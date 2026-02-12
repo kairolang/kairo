@@ -222,8 +222,12 @@ class CLIArgs {
                     }
                     
                     if pointer > start {
-                        var flag_str : string = sentence.subslice(start, pointer - start);
-                        parsedFlags[parser] = static_cast::<FlagType>(compute_hash(&flag_str));
+                        ////var flag_str : string = sentence.subslice(start, pointer - start);
+0;
+
+                        //std::print(flag_str);
+
+;
                         parser++;
                     }
                     
@@ -248,8 +252,11 @@ class CLIArgs {
                         }
                         
                         if pointer > start {
-                            var flag_str : string = sentence.subslice(start, pointer - start);
-                            parsedFlags[parser] = static_cast::<FlagType>(compute_hash(&flag_str));
+                            //var flag_str : string = sentence.subslice(start, pointer - start);
+                            0;
+                            //std::print(flag_str);
+
+;
                             parser++;
                         }
                     } else {
@@ -258,7 +265,9 @@ class CLIArgs {
                             sentence[pointer] != ' ' && 
                             sentence[pointer] != '-' {
                             var flag_str : string = sentence.subslice(pointer, 1);
-                            parsedFlags[parser] = static_cast::<FlagType>(compute_hash(&flag_str));
+                            //std::print(flag_str);
+
+;
                             parser++;
                             pointer++;
                         }
@@ -282,8 +291,11 @@ class CLIArgs {
                     }
                     
                     if pointer > start {
-                        var flag_str : string = sentence.subslice(start, pointer - start);
-                        parsedFlags[parser] = static_cast::<FlagType>(compute_hash(&flag_str));
+                        //var flag_str : string = sentence.subslice(start, pointer - start);
+0;
+                        //std::print(flag_str);
+
+;
                         parser++;
                     }
                 } else {
@@ -291,7 +303,9 @@ class CLIArgs {
                         sentence[pointer] != ' ' && 
                         sentence[pointer] != '/' {
                         var flag_str : string = sentence.subslice(pointer, 1);
-                        parsedFlags[parser] = static_cast::<FlagType>(compute_hash(&flag_str));
+                        //std::print(flag_str);
+
+;
                         parser++;
                         pointer++;
                     }
@@ -319,8 +333,34 @@ class CLIArgs {
 fn Test() -> i32 {
     var args : CLIArgs = CLIArgs();
     
-    std::print("helix Lexer.hlx -g -fno-unsafe -fconst-checks -fno-exceptions -O2 --verbose");
-    
+    // Test cases to benchmark
+    var scenarios : array::<string, 5> = __inline_cpp("{
+        \"Lexer.hlx -g -fno-unsafe -fconst-checks -fno-exceptions -O2 --verbose\",
+        \"helix-compiler --verbose -O3 -Wall -Wextra --target=x86_64-unknown-linux-gnu --std=helix20 -I./include -L./lib -lssl -lcrypto --fno-exceptions --fstrict-null --funsafe ./src/main.hlx ./src/parser.hlx ./src/lexer.hlx ./src/codegen.hlx --output=./bin/helix-app --profile=release --save-temps --dump-passes --coverage -DDEBUG_LEVEL=3 --sysroot=/usr/local/helix --prelude=./std/prelude.hlx -fPIC -fPIE -pthread main.hlx util.hlx -O2 -g helper.hlx --verbose\",
+        \"--profile=release -std=helix20 main.hlx\",
+        \"a.hlx-g-O3-Wall-Werror b.hlx\",
+        \"--help--version util.hlx -O2 -g helper.hlx\"
+    }");
+
+    std::print("Starting Helix CLI Benchmarks...\n");
+    std::print("--------------------------------------------------");
+
+    for var i : i32 = 0; i<5; ++i {
+        // --- START TIMER ---
+        var t1 = libcxx::chrono::high_resolution_clock::now();
+        
+        args.Tokenize(scenarios[i]);
+        
+        // --- END TIMER ---
+        var t2 = libcxx::chrono::high_resolution_clock::now();
+        
+        var duration = libcxx::chrono::duration_cast::<libcxx::chrono::nanoseconds>(t2 - t1).count();
+        
+        std::print("Latency:  ", duration, " ns");
+        std::print("--------------------------------------------------");
+    }
+
+    libcxx::this_thread::sleep_for(libcxx::chrono::seconds(10));
     return 0;
 }
 
