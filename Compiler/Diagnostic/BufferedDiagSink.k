@@ -28,7 +28,7 @@ class BufferedDiagSink derives DiagEngineVBase {
 
     // The destructor does not free the diagnostics; finally() asserts the sink was drained.
     fn op delete (self) {
-        std::ICE(self._diags.size() == 0, "BufferedDiagSink dropped without drain");
+        ICE_IF(self._diags.size() != 0, "BufferedDiagSink dropped without drain");
     }
 
     // --- report: mirror DiagEngine exactly so DiagBuilder binds to us -------
