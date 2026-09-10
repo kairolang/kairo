@@ -1,0 +1,403 @@
+/// --- The Kairo Project ---------------------- Sema/Type/CallTyping.k --- ///
+///
+///   \brief `callee(args)`: what the callee denotes, the candidate set that
+///          gives, the arguments against it, and the result type.
+///
+///   \detail
+///     Callee shapes, in the order they are recognised:
+///
+///       name            bound function        -> one candidate
+///                       overload set          -> the cell
+///                       type decl             -> constructor call
+///                       value with fn type    -> call through a fn pointer
+///       chain           last step is a method / set -> candidates with the
+///                       chain's receiver
+///                       last step is a type   -> constructor call
+///                       otherwise a value     -> call through a fn pointer
+///       Type<Args>      explicit instance     -> constructor on the instance
+///       anything else   its type must be a fn pointer
+///
+///     Arguments are typed BEFORE resolution, except untyped literals, which
+///     are ranked by shape and typed AFTER selection with the parameter type
+///     (§5). Named arguments need a parser node; see the spec.
+///
+///     The one write to the tree outside `type_`: promoting a candidate cell
+///     to the selected decl on the callee (NamedIdentExpr::resolved_decl or
+///     Step::resolved_decl), which is the "cell -> decl: inference" line of
+///     hard invariant #7.
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   See: https://www.kairolang.org/LICENSE.txt
+///   SPDX-License-Identifier: Apache-2.0 WITH KAIRO-RUNTIME-EXCEPTION
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+import Sema::SemaContext::*;
+import Sema::Resolve::NameLookup::*;
+import Sema::Type::TypeUtil::*;
+import Sema::Type::Conversion::*;
+import Sema::Type::OverloadResolution::*;
+import Sema::Type::ArgumentDeduction::*;
+import AST::Context::DeclContext::*;
+import AST::Context::SymbolTable::*;
+import AST::Context::InstantiationRegistry::*;
+import AST::ASTSupport::*;
+import AST::Node::Base::*;
+import AST::Node::PrimaryExpressions::*;
+import AST::Node::Expressions::*;
+import AST::Node::Types::*;
+import AST::Node::CanonicalNodes::*;
+import AST::Node::Declarations::*;
+import AST::Node::Casting::*;
+import AST::Kind::DeclKind::*;
+import AST::Kind::ExprKind::*;
+import AST::Visitor::RecursiveASTVisitor::*;
+import Diagnostic::Registry::*;
+
+class <T> CallTyping {
+    priv inline fn dyn(self) -> *T { return static_cast::<*T>(&self); }
+
+    // === argument plumbing ==================================================
+
+    /// Type \p e now unless it is an untyped literal, and describe it.
+    ///
+    /// A named argument has no node of its own: `f(x: 1)` is parsed as an
+    /// AssignOperatorExpr whose operator token is `:` and whose lhs is a bare
+    /// identifier. `named_call_arg_value` is the one decoder of that shape
+    /// (the RAV skips the label for the same reason). Unwrap it here so that
+    /// everything downstream: literal shapes, conversion checks, the
+    /// diagnostics, sees the VALUE, with the name carried beside it for
+    /// OverloadResolution to place.
+    fn arg_info(self, e_in: *Expr) -> ArgInfo {
+        var a = ArgInfo{};
+        var e = e_in;
+        a.carrier = e_in;
+        var value = named_call_arg_value(e_in);
+        if value != &null {
+            var id = cast::<NamedIdentExpr>(cast::<AssignOperatorExpr>(e_in)->lhs);
+            a.name       = dyn()->sc->ctx->get_spelling(id->name);
+            a.name_range = id->range;
+            e = value;
+        }
+        a.expr  = e;
+        a.range = e->range;
+        if dyn()->literal_shape(e, &a) { return a; }
+        a.ty = dyn()->type_of(e, &null);
+        if (a.ty == &null) && (!e->is_poisoned()) { a.dependent = true; }
+        return a;
+    }
+
+    fn build_args(self, list: FrozenList::<*Expr>, out: *vec::<ArgInfo>) -> bool {
+        var ok = true;
+        for var i: usize = 0; i < list.size(); ++i {
+            var e = list[i];
+            if e == &null { continue; }
+            var a = self.arg_info(e);
+            if a.expr->is_poisoned() { ok = false; }
+            out->push_back(a);
+        }
+        return ok;
+    }
+
+    /// After selection: type the untyped literals against their parameters,
+    /// and re-check every argument against the substituted parameter type.
+    fn finish_call_args(self, f: *FunctionDecl, args: *vec::<ArgInfo>, r: *OvlResult) {
+        var params = vec::<*ParamDecl>();
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var p = f->params[i];
+            if p == &null { continue; }
+            params.push_back(p);
+        }
+        // the resolver's param indices exclude a bound receiver; rebuild that view.
+        var view = vec::<*ParamDecl>();
+        var has_self_skipped = false;
+        // Determine whether self was skipped: the resolver never maps an arg
+        // onto a self param, so if params[0] is self and any arg maps to 0,
+        // self was NOT skipped.
+        var mapped_zero = false;
+        for var i: usize = 0; i < r->arg_to_param.size(); ++i { if r->arg_to_param[i] == 0 { mapped_zero = true; } }
+        for var i: usize = 0; i < params.size(); ++i {
+            if (i == 0) && params[0]->is_self && (!mapped_zero) { has_self_skipped = true; continue; }
+            view.push_back(params[i]);
+        }
+
+        for var i: usize = 0; i < args->size(); ++i {
+            var a  = &((*args)[i]);
+            var pi = (r->arg_to_param[i]) if (i < r->arg_to_param.size()) else (usize(-1));
+            var p: *ParamDecl = &null;
+            if pi != usize(-1) { if pi < view.size() { p = view[pi]; } }
+            else if view.size() > 0 { p = view[view.size() - 1]; }   // pack tail
+            if (p == &null) || (p->type_ == &null) { if a->lit != LitKind::None { dyn()->type_of(a->expr, &null); } continue; }
+            var pt = p->type_->canonical;
+            if (pt != &null) && pt->is_dependent() { pt = r->ded.substitute(pt); }
+            // `other: Self` is `other: T`. Resolution already judged the
+            // argument this way; this is the same rule applied to the winner.
+            pt = r->ded.through_receiver(f, r->receiver, pt);
+            if a->lit != LitKind::None {
+                dyn()->type_of(a->expr, pt);
+                continue;
+            }
+            if pt != &null { dyn()->check_convertible(a->expr, pt); }
+        }
+
+        // The `name: value` wrapper is syntax, not a value: give it the type
+        // of what it wraps so the dump does not report a hole where the
+        // source only wrote a parameter name.
+        for var i: usize = 0; i < args->size(); ++i {
+            var a = &((*args)[i]);
+            if (a->carrier == &null) || (a->carrier == a->expr) { continue; }
+            if a->expr->is_poisoned() { a->carrier->poison(); }
+            dyn()->finish(a->carrier, a->expr->type_);
+        }
+    }
+
+    /// The declared return type of \p f after deduction. Expression-bodied
+    /// functions without an annotation are inferred on demand.
+    fn call_result_type(self, f: *FunctionDecl, r: *OvlResult) -> *Type {
+        if f->is_noreturn { return dyn()->tu.builtin(BuiltinKind::Never); }
+        var rt = dyn()->fn_return_type(f);
+        if rt == &null { return &null; }
+        if rt->is_dependent() {
+            var s = r->ded.substitute(rt);
+            if s == &null { return &null; }   // still dependent: caller marks unknown.
+            rt = s;
+        }
+        // An interface member's `Self` is the receiver, so `-> Self` through a
+        // bound `T impl I` reads back as T. AFTER the deduced substitution,
+        // not before, and the order is not cosmetic: rewriting first turns
+        // `-> Self` into `T`, and `T` is the CALLER's parameter, which this
+        // call's deduction never binds: substitute would fail and the call
+        // would type as unknown. Substituting first leaves `record(I)` alone
+        // (a non-generic interface's record is not dependent) and the rewrite
+        // then lands on the finished type.
+        rt = r->ded.through_receiver(f, r->receiver, rt);
+        // Register the generic function instance for M1/EmitPlan (see spec).
+        if f->generic_params.size() > 0 {
+            var args = vec::<*Type>();
+            var gps  = f->generic_params;
+            var ok   = true;
+            for var i: usize = 0; i < gps.size(); ++i {
+                var gp = gps[i];
+                if (gp == &null) || gp->is_pack { continue; }
+                var b = r->ded.lookup(static_cast::<*Decl>(f), gp->index);
+                if (b == &null) || b->is_dependent() { ok = false; break; }
+                args.push_back(b);
+            }
+            if ok {
+                dyn()->sc->instances->instance_for(NameLookup::representative(static_cast::<*Decl>(f)), &args,
+                                                   dyn()->sc->ctx->fid, NameLookup::ctx_of(static_cast::<*Decl>(f)));
+            }
+        }
+        return rt;
+    }
+
+    // === the call ===========================================================
+
+    fn type_call(self, n: *CallExpr, expected: *Type) -> *Type {
+        var callee = dyn()->tu.strip_parens(n->callee);
+        if callee == &null { dyn()->fail(n, "call with no callee"); return &null; }
+
+        // --- name -----------------------------------------------------------
+        if isa::<NamedIdentExpr>(callee) {
+            var id = cast::<NamedIdentExpr>(callee);
+            if id->is_poisoned() { dyn()->poison_only(n); return &null; }
+            if id->foreign { dyn()->mark_unknown(n); self._type_args_blind(n); return &null; }
+
+            if id->is_deferred() {
+                var cands = vec::<*Decl>();
+                for var i: usize = 0; i < id->candidate_cell->size(); ++i { cands.push_back(id->candidate_cell->get(i)); }
+                return self._call_candidates(n, &cands, false, &null, dyn()->sc->ctx->get_spelling(id->name),
+                                             id, &null);
+            }
+            if !id->is_bound() { dyn()->mark_unknown(n); return &null; }
+
+            var d = id->resolved_decl;
+            if isa::<FunctionDecl>(d) {
+                var cands = vec::<*Decl>();
+                cands.push_back(d);
+                return self._call_candidates(n, &cands, false, &null, dyn()->sc->ctx->get_spelling(id->name), &null, &null);
+            }
+            if dyn()->tu.is_type_decl(d) {
+                var rec = dyn()->denoted_type(callee);
+                if rec == &null { dyn()->poison_only(n); return &null; }
+                return self._ctor_call(n, rec);
+            }
+            if isa::<GenericParamDecl>(d) { dyn()->mark_unknown(n); self._type_args_blind(n); return &null; }
+            // a value: must be a function pointer.
+            var vt = dyn()->type_of(callee, &null);
+            return self._call_through(n, vt);
+        }
+
+        // --- chain ----------------------------------------------------------
+        if isa::<ChainExpr>(callee) {
+            var ce = cast::<ChainExpr>(callee);
+            dyn()->type_of(callee, &null);
+            if callee->is_poisoned() { dyn()->poison_only(n); return &null; }
+            var info = dyn()->chain_info(ce);
+            if info == &null { dyn()->mark_unknown(n); self._type_args_blind(n); return &null; }
+
+            if info->last_is_type {
+                var rec = dyn()->denoted_type(callee);
+                if rec == &null { dyn()->poison_only(n); return &null; }
+                return self._ctor_call(n, rec);
+            }
+            if info->callable_cands.size() > 0 {
+                var last = ce->steps.get(ce->steps.size() - 1);
+                var recv_expr: *Expr = &null;
+                var nm = "<operator>";
+                if last->name != &null { nm = dyn()->sc->ctx->get_spelling(last->name->name); }
+                return self._call_candidates(n, &(info->callable_cands), info->has_receiver, info->receiver,
+                                             nm, &null, last);
+            }
+            if info->unknown { dyn()->mark_unknown(n); self._type_args_blind(n); return &null; }
+            return self._call_through(n, callee->type_);
+        }
+
+        // --- anything else: a fn-pointer value ---------------------------------
+        var t = dyn()->type_of(callee, &null);
+        if callee->is_poisoned() { dyn()->poison_only(n); return &null; }
+        return self._call_through(n, t);
+    }
+
+    priv fn _type_args_blind(self, n: *CallExpr) {
+        for var i: usize = 0; i < n->args.size(); ++i { dyn()->type_of(n->args[i], &null); }
+    }
+
+    /// Resolve against \p cands, promote the winner onto \p ident or \p step.
+    priv fn _call_candidates(self, n: *CallExpr, cands: *vec::<*Decl>, has_receiver: bool,
+                             receiver: *Type, name: string, ident: *NamedIdentExpr,
+                             step: *ChainExpr::Step) -> *Type {
+        var args = vec::<ArgInfo>();
+        var ok = self.build_args(n->args, &args);
+
+        // The receiver goes IN, not on afterwards: an interface member's
+        // `Self` is the receiver, and viability is judged against it.
+        var recv: *Type = &null;
+        if receiver != &null {
+            recv = dyn()->tu.strip_nullable(receiver);
+            var pt = dyn()->tu.pointee(recv);
+            if pt != &null { recv = pt; }
+        }
+
+        var r = dyn()->ovl.resolve(cands, &args, has_receiver, n->range, name, recv);
+        if r.outcome == OvlOutcome::Dependent { dyn()->mark_unknown(n); return &null; }
+        if r.outcome != OvlOutcome::Selected { dyn()->poison_only(n); return &null; }
+        if !ok { dyn()->poison_only(n); return &null; }
+
+        if recv != &null { r.ded.bind_from_record(recv); }
+
+        // promote cell -> decl (hard invariant #7).
+        if (ident != &null) && (ident->resolved_decl == &null) {
+            ident->resolved_decl  = static_cast::<*Decl>(r.decl);
+            ident->candidate_cell = &null;
+        }
+        if (step != &null) && (step->resolved_decl == &null) {
+            step->resolved_decl  = static_cast::<*Decl>(r.decl);
+            step->candidate_cell = &null;
+        }
+
+        self.finish_call_args(r.decl, &args, &r);
+        var rt = self.call_result_type(r.decl, &r);
+        if rt == &null { dyn()->mark_unknown(n); return &null; }
+        return rt;
+    }
+
+    /// `Foo(args)` on a record type: constructors live in the type's own
+    /// table under DeclName::ctor(). No ctor + no args is the default ctor.
+    priv fn _ctor_call(self, n: *CallExpr, rec: *Type) -> *Type {
+        var d = dyn()->tu.record_decl(rec);
+        if d == &null {
+            // an alias of a builtin, `i32(x)` style: not a call.
+            dyn()->fail(n, f"'{dyn()->tu.str(rec)}' is not constructible with a call; use 'as\x27");
+            return &null;
+        }
+        if rec->is_dependent() { dyn()->mark_unknown(n); self._type_args_blind(n); return &null; }
+
+        var body = dyn()->tu.pattern_of(d);   // an unfilled instance has an empty table.
+        var dc   = NameLookup::context_of(body);
+        var cands = vec::<*Decl>();
+        if dc != &null {
+            var cell = dyn()->sc->lookup.in_context(dc, DeclName::ctor());
+            if cell.found() {
+                for var i: usize = 0; i < cell.cell->size(); ++i { cands.push_back(cell.cell->get(i)); }
+            }
+        }
+        if cands.size() == 0 {
+            if n->args.size() == 0 { return rec; }   // implicit default ctor
+            self._type_args_blind(n);
+            dyn()->sc->diag->report(DiagID::SC001E, n->range.start,
+                f"'{dyn()->tu.decl_name(d)}' declares no constructor taking arguments"
+            ).first(n->range)
+             .note(d->range.start, "type declared here").first(d->range)
+             .emit();
+            n->poison();
+            return &null;
+        }
+        var args = vec::<ArgInfo>();
+        var ok = self.build_args(n->args, &args);
+        var r = dyn()->ovl.resolve(&cands, &args, true, n->range, dyn()->tu.decl_name(d), rec);
+        if r.outcome == OvlOutcome::Dependent { dyn()->mark_unknown(n); return &null; }
+        if r.outcome != OvlOutcome::Selected { dyn()->poison_only(n); return &null; }
+        if !ok { dyn()->poison_only(n); return &null; }
+        r.ded.bind_from_record(rec);
+        self.finish_call_args(r.decl, &args, &r);
+        return rec;
+    }
+
+    /// Call through a function-pointer-typed value.
+    priv fn _call_through(self, n: *CallExpr, t: *Type) -> *Type {
+        if t == &null {
+            self._type_args_blind(n);
+            if !n->callee->is_poisoned() { dyn()->mark_unknown(n); } else { dyn()->poison_only(n); }
+            return &null;
+        }
+        var ft = dyn()->tu.strip_nullable(t);
+        if ft != t {
+            // A nullable callable is not callable: there is no code to run on
+            // the null side, and nothing implicitly unwraps it here either.
+            self._type_args_blind(n);
+            dyn()->fail(n, f"'{dyn()->tu.str(t)}' may be null; unwrap it before calling, with '??' or 'unwrap!()\x27");
+            return &null;
+        }
+        if (ft == &null) || (!isa::<FunctionPointerType>(ft)) {
+            self._type_args_blind(n);
+            dyn()->fail(n, f"'{dyn()->tu.str(t)}' is not callable");
+            return &null;
+        }
+        var fp = cast::<FunctionPointerType>(ft);
+
+        // No candidate set and no deduction: one signature, arguments
+        // positional, each converted to its own parameter type. An
+        // unprototyped C import declares no parameters to check against, so
+        // the arguments are typed on their own and the declaration is trusted.
+        // That is exactly what C does with `void f()`.
+        if fp->is_unprototyped {
+            self._type_args_blind(n);
+            return fp->return_type;
+        }
+        if n->args.size() != fp->params.size() {
+            self._type_args_blind(n);
+            dyn()->fail(n, f"'{dyn()->tu.str(ft)}' takes {fp->params.size()} argument(s), {n->args.size()} given");
+            return &null;
+        }
+
+        var bad = false;
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var a = n->args[i];
+            if a == &null { continue; }
+            // The parameter type is the EXPECTED type, not a post-hoc check:
+            // an untyped literal argument takes it the same way it would
+            // through an overload set (§5).
+            var pt = fp->params[i];
+            dyn()->type_of(a, pt);
+            if a->is_poisoned() { bad = true; continue; }
+            if !dyn()->check_convertible(a, pt) { bad = true; }
+        }
+        if bad { dyn()->poison_only(n); return &null; }
+        if fp->return_type == &null { dyn()->mark_unknown(n); return &null; }
+        return fp->return_type;
+    }
+}
