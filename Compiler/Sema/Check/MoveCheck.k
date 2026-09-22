@@ -530,7 +530,11 @@ class MoveCheck derives RecursiveASTVisitor::<MoveCheck> {
             var p: *ParamDecl = &null;
             if f != &null {
                 if value != &null {
-                    var nm = self.sc->ctx->get_spelling(cast::<NamedIdentExpr>(cast::<AssignOperatorExpr>(a)->lhs)->name);
+                    // The label is on the NamedArgExpr itself: a named argument is that node,
+                    // not an AssignOperatorExpr whose operator is `:`. Casting the argument to
+                    // an lhs would read the name's bytes as an lhs pointer, which UBSan reports
+                    // as a misaligned downcast.
+                    var nm = self.sc->ctx->get_spelling(cast::<NamedArgExpr>(a)->name);
                     for var j: usize = 0; j < view.size(); ++j {
                         if self._tu.param_name(view[j]) == nm { p = view[j]; break; }
                     }
