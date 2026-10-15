@@ -97,6 +97,8 @@
 ///   the driver thread, so there is nothing to race with.
 ///
 
+ffi "c++" import "llvm/Support/Allocator.h";
+ffi "c++" import "llvm/Support/StringSaver.h";
 ffi "c++" import "Native/Types.hh";
 ffi "c++" import "clang/Basic/SourceLocation.h";
 ffi "c++" import "clang/Basic/SourceManager.h";
@@ -123,7 +125,10 @@ class ClangLocMap {
     /// Number of kairo fids in the contiguous block (== _sloc.size()).
     priv var _n: usize = 0;
 
-    priv var _names: libcxx::deque::<libcxx::string>;
+    /// Buffer names the clang SM keeps as StringRefs (it does not copy).
+    /// Bump-allocated so they never move; Reset() with the SM's tables in
+    /// rebind.
+    priv var _names: llvm::BumpPtrAllocator;
 
     /// Set by rebind(); queries before the first successful rebind are a
     /// driver bug. Cleared at the START of every rebind so a failed
@@ -164,7 +169,7 @@ class ClangLocMap {
 
         self._ready = false;
         self._sloc.clear();
-        self._names.clear();
+        self._names.Reset();
         self._cfid0 = clang::FileID();
         self._n     = 0;
 
@@ -232,13 +237,13 @@ class ClangLocMap {
             return clang::FileID();
         }
 
-        self._names.push_back(path.std_string());
+        var name = llvm::StringSaver(self._names).save(sref(path));
 
         var bref = llvm::MemoryBufferRef(
             llvm::StringRef(
                 reinterpret_cast::<std::ConstPtr::<std::Legacy::char>>(hview.data),
                 hview.size),
-            llvm::StringRef(self._names.back()));
+            name);
 
         return self._csm->createFileID(bref, clang::SrcMgr::C_User);
     }
