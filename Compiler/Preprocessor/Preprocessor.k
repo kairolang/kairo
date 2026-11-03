@@ -921,8 +921,20 @@ class PPWalker
             }
 
             // m is the index of the matching `)`
+            // The invocation's `( ... )` is a bracket like any other: a
+            // newline in it terminates nothing, so it is not part of an
+            // argument. Kept, it would reach the expansion as a statement end
+            // (`check!(x` newline `> 3, ...)` would become `if (x` / `> 3)`), so a
+            // call spelled over lines would parse unlike the same call on one line.
+            // Inside a `{ }` of an argument (a block or
+            // closure body) the newlines still separate statements.
+            var braces: i32 = 0;
             for var k: usize = arg_start; k < m; ++k {
-                result.arg_toks.push_back(self._src->peek(k));
+                var at = self._src->peek(k);
+                if at.kind == TokenKind::OpLBrace { braces += 1; }
+                if (at.kind == TokenKind::OpRBrace) && (braces > 0) { braces -= 1; }
+                if (at.kind == TokenKind::TkNewLine) && (braces == 0) { continue; }
+                result.arg_toks.push_back(at);
             }
 
             total_consumed = m + 1; // past `)`
