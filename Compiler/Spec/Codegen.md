@@ -1,0 +1,21 @@
+# Codegen
+
+Code generation takes the lowered tree of a translation unit (TU) and hands it to the backend. Its input is the core that lowering leaves ([Lowering.md](Lowering.md#the-core)). Calls through interface bounds are specified in [Witnesses.md](Witnesses.md), and the instantiation model behind generics in [Generics.md](Generics.md#instantiation-model). What a C++ caller or includer sees of a Kairo declaration is specified in [Interop.md](Interop.md).
+
+## Model
+
+Kairo has its own front end and its own semantic analysis. It lexes, parses, resolves names, types expressions, selects overloads, checks ownership, effects and interface conformance, checks generic bodies against their bounds, decides which instances exist, and lowers each program to a small core ([Lowering.md](Lowering.md#the-core)). Clang and LLVM are the backend. Kairo hands clang that core as a stream of C++ tokens; clang instantiates templates, evaluates compile-time code, lays out types, applies the target's calling convention and generates machine code.
+
+Kairo's analysis is not yet independent of the backend's. The backend also decides in six categories:
+
+- Unchecked generic bodies. Some generic bodies in the builtin and standard libraries are not checked against bounds ([Generics.md](Generics.md#body-regimes)). The backend resolves and checks every call in such a body, per instance.
+- The C and C++ boundary. What an imported C or C++ declaration is comes from clang: which file a header import names, what the header declares, the members of an instance of an imported template, and the layout of an imported type ([Interop.md](Interop.md)). For a call into an imported C++ declaration the backend completes what Kairo does not read: it deduces the remaining arguments of an imported template, finds an imported free operator, supplies trailing default arguments, and converts an argument to a parameter type that Kairo cannot read. It matches a C++ exception arm of a `try` by the C++ rules for a handler.
+- Compile-time evaluation. The backend evaluates `eval` functions, `eval` bindings and computed values such as array extents, and chooses the branch of an `eval if` that Sema did not fold.
+- Per-instance choices in generic code. The backend selects the specialization that serves an instance, lays the instance out, and settles what Sema left undecided for it, such as the formatter of an f-string hole whose type only the instance knows. Where Sema predicts the outcome, the prediction is checked when the instance is compiled.
+- Instances that Kairo does not enumerate. The backend instantiates a member generic of a generic class, an instance over a computed value, and what Kairo never names, such as a coroutine's promise or a C++ library algorithm that calls a Kairo comparator.
+- Run-time mechanisms and implicit operations. The backend initializes and destroys globals, destroys a local at scope exit when nothing ends the local early, implements a generator as a coroutine, performs the run-time check of a downcast, chooses between the copy and the move constructor of a record argument, and applies an implicit conversion through a member's `op as`.
+
+An agreement check compares the backend's binding of each call with Kairo's, for the calls that Kairo binds ([SemaAgreement.md](SemaAgreement.md)).
+
+Each TU's stream holds the declarations the TU needs, its own and those it imports, then the bodies it defines together with the generic and `inline` bodies of other TUs that it can see, then the definitions of the generic instances it is the home of.
+

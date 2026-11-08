@@ -1,0 +1,61 @@
+// Kairo grammar, W3C-style EBNF.
+//
+// Generated from the tree-sitter grammar (Extras/LSPClients/tree-sitter-kairo/grammar.js,
+// via its src/grammar.json) by Scripts/gen_grammar_ebnf.py. Do not edit by hand:
+// change grammar.js, run `tree-sitter generate`, then rerun the script.
+//
+// The parser in Compiler/Parser/ remains the authority for syntax (see
+// Compiler/Spec/Parsing.md), and the language reference for meaning. This grammar
+// describes the same language for tooling; where they disagree, the parser wins.
+//
+// Notation: `::=` defines, `|` separates alternatives, `?` `*` `+` are optional,
+// zero-or-more and one-or-more, `( )` groups, quoted text is literal, /.../ is a
+// regular expression over characters, and ε is the empty sequence.
+//
+// Not expressed here: operator precedence and associativity, which the tree-sitter
+// grammar encodes with prec annotations; and its 63 declared GLR conflicts.
+// The start symbol is `source_file`. Keywords are lexed as the word token
+// `identifier`.
+//
+// Allowed between any two tokens (tree-sitter extras): /\s/, line_comment, block_comment.
+//
+// Produced by the external scanner (src/scanner.c), not defined below:
+//   _newline, block_comment, raw_block, _init_open, _dot_float, _fstring, _error_sentinel.
+
+visibility ::= "pub" | "priv" | "prot"
+
+generic_params ::= "<" generic_param ( "," generic_param )* ","?? ">"
+
+_return_type ::= "!" | _type
+
+panic_set ::= "(" ( _type ( "," _type )* ","? )? ")"
+
+unsafe_block ::= "unsafe" block
+
+stmt_expr ::= "(" block ")"
+
+builtin ::= "__file__" | "__line__" | "__column__" | "__function__" | "__module__"
+
+pointer_type ::= ( "*" | "&" ) _type
+
+paren_type ::= "(" _type ")"
+
+tuple_type ::= "(" ( _type "," ( _type ( "," _type )* ","? )? )? ")"
+
+list_type ::= "[" _type "]"
+
+array_type ::= "[" _type ";" _expression? "]"
+
+set_type ::= "{" _type "}"
+
+map_type ::= "{" _type ":" _type "}"
+
+boolean ::= "true" | "false"
+
+null ::= "null"
+
+_decimal ::= /[0-9][0-9_]*/ /[a-zA-Z][a-zA-Z0-9_]*/?
+
+_tuple_float ::= /[0-9][0-9_]*\.[0-9][0-9_]*/ /[eE][+-]?[0-9_]+/? /[a-zA-Z][a-zA-Z0-9_]*/?
+               | /[0-9][0-9_]*[eE][+-]?[0-9_]+/ /[a-zA-Z][a-zA-Z0-9_]*/?
+
