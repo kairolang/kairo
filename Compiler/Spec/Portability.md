@@ -34,6 +34,31 @@ The vendor of the default Linux triple is always `unknown`, and never that of th
 
 The compiler never substitutes another type for `f80`. The limits of `f80`, such as `f80::MAX`, are under the same rule.
 
+### Codegen targets
+
+The bundled LLVM has 16 backends and the experimental Xtensa one: X86, AArch64, ARM, RISC-V, WebAssembly, PowerPC, SystemZ, MIPS, LoongArch, SPARC, AVR, MSP430, BPF, NVPTX, AMDGPU and SPIR-V. A backend does not imply a sysroot: `ksys` builds one on first use for the targets that its inputs cover ([SysRoot.md](SysRoot.md)).
+
+Target resolution reports, among others:
+
+### Target CPU
+
+The CPU of a compile is decided once and reaches every part of the build: Kairo code, C and C++ inputs, and the runtime's objects.
+
+| Build | CPU |
+|---|---|
+| `--march` or `--mcpu` given | what the flag names. `--mcpu` is the CPU alone and wins over `--march` for the CPU. `--mcpu native` is the CPU of the host and is refused with `--target`. |
+| `--target` given | the default CPU of the target (`x86-64` with generic tuning on x86-64) |
+| neither, on an x86-64 host | the host CPU default: the highest x86-64 level that the host has (`x86-64-v2`, `-v3`, `-v4`, else `x86-64`), tuned for the CPU of the host unless `--mtune` names another |
+| neither, on an AArch64 host | the host CPU default: the CPU of the host and its features |
+| neither, on any other host; `-m32` or `-m64` that leaves the architecture of the host | the default CPU of the target |
+| `--mcpu baseline` | the default CPU of the target, on the host as well: the same choice that a `--target` build gets |
+
+- An x86-64 level counts only on top of the level below it, and only when the host has its whole feature set. The level is used, and not the exact model of the host, so the program runs on every CPU of that level.
+- A `--target` build never follows the host, even when the triple is the host's own: the host says nothing about the machine that the program will run on. A program meant for other machines is built with `--mcpu baseline` or, on x86-64, with `--march=x86-64`.
+- `--mtune native` tunes for the CPU of the host. Tuning changes no result, so a `--target` build for the architecture of the host takes it as well; for a target of another architecture it is P006E.
+- `kcc` keeps the rule of clang on the host as well: the default CPU of the target unless `-march` or `-mcpu` is given.
+- `--print-target-info` labels the CPU by its source: `CPU` for `--mcpu`, `Host CPU`, with `Tune CPU` under it where they differ, for the host default, and `Default CPU` for the target's own.
+
 ## Standards compliance
 
 Kairo uses the target's C++ ABI, Itanium or MSVC. Object formats, calling conventions, the C++ ABIs and DWARF are those that clang and LLVM implement for the target triple ([Codegen.md](Codegen.md#model)). The rules that bind a Kairo declaration to the C and C++ ABI are language rules, in the language reference; the propagation of exceptions across the boundary is specified in [Panic.md](Panic.md).

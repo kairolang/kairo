@@ -11,6 +11,22 @@ python3 build.py --release kairo kcc   # seed, then staging, then release
 python3 build.py --debug kairo kcc     # the debug profile
 ```
 
+The tree is compiled against its own builtin and standard libraries, not against those of the seed. `--lib-dir DIR` names another library root. `--out` names the output tree; an output whose `bin/` holds the compiler that is doing the build is refused.
+
+`--print-jobs` prints the compile jobs and the link that a build would run, and builds nothing. `--print-command` prints the exact `kairo` command line of each tool and stops before compiling it.
+
+### Targets
+
+| Target | What it is |
+|---|---|
+| `kairo` | the compiler driver |
+| `kcc` | the driver that takes a clang command line |
+| `kld` | the linker driver |
+| `kfmt` | the formatter |
+| `ksys` | the sysroot generator |
+| `kals` | the language server |
+| `kunit` | the runner of the tests inside modules; not staged |
+
 ### Toolchain linkage
 
 | Host | LLVM linkage |
@@ -31,3 +47,6 @@ The toolchain links a fork of llvm-project, the submodule `Lib/llvm-runtimes`.
 
 `Scripts/build_llvm.py` configures and builds the fork with CMake and Ninja, and stages its libraries into the build tree. A build runs it first unless `--no-prebuild` is given.
 
+## Release packaging
+
+`Scripts/package_release.py <triple>...` archives each release tree as `kairo-<version>-<triple>.tar.xz` (Linux, BSD) or `.zip` (Windows, macOS), with a `SHA256SUMS` file. An archive holds `bin/` and `lib/`, the sysroot generator with its input tree under `share/kairo/`, and in `sysroot/` only the prebuilt sysroots of the host itself. The sysroot of every other target is built by `ksys` on first use ([SysRoot.md](SysRoot.md)).

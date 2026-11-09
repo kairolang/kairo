@@ -72,11 +72,50 @@ The runtime is the C and C++ sources in the `rt` directory beside the builtin li
 
 The cache root is `$KAIRO_CACHE_DIR`, else `$XDG_CACHE_HOME/kairo`, else `~/.cache/kairo`, else `%LOCALAPPDATA%/kairo`. With no root, nothing is cached.
 
+### The heap behind malloc and operator new
+
+`--heaplib=kairo|libc` (`-heaplib=` for `kcc`) picks the heap that serves C `malloc` and C++ `operator new`. Unset, it is `kairo` when the link holds Kairo code and `libc` otherwise. Any other value is U003E.
+
+- A link that holds Kairo code links the runtime whole. Under `kairo`, the runtime's allocator replaces `malloc`, `free` and `operator new`. Under `libc`, Kairo's own allocations still come from the runtime's allocator, and `malloc` and `operator new` stay those of the C and C++ libraries.
+- A link with no Kairo code links the runtime's heap alone under `kairo`, with no builtin, std or other runtime object, and nothing of Kairo's under `libc`.
+
+The replacement happens only where the runtime's allocator can override: ELF and WebAssembly targets replace the C heap and `operator new`; MinGW replaces `operator new` and `delete` only; Apple, MSVC and NetBSD targets keep the system heap under either value.
+
+## Flags
+
+`kairo --help` lists the flags.
+
+Accepted spellings are `--flag`, `--flag=value`, `--flag value`, short flags and clusters (`-abc`), joined short values (`-ofile`), and long flags with a single dash for the prefixes `W O f m X s D A E F g I L l Z` (`-Wall`, `-O2`, `-march=...`, `-DFOO=1`). `--` ends the options. `-` is the standard input. `-x <lang>` (`--language`) tags every following input until the next `-x`, and `-x none` restores classification by extension. A limit is spelled `--c<name>=<value>`, for example `--cmax-errors=50`.
+
+### Progress
+
+`--progress=auto|always|never|lines` reports how far a run is, on the standard error.
+
+| Value | Behaviour |
+|---|---|
+| `auto` (the default) | a status line when the standard error is a terminal and `TERM` is not `dumb`; nothing otherwise |
+| `always` | the status line regardless of those checks |
+| `never` | nothing |
+| `lines` | one plain line per event |
+
+The status line is erased before diagnostics print.
+
 ## Toolchain discovery
 
 ### Layout
 
 An installed tree runs with no root flags. Everything is found relative to the toolchain prefix, the directory above the directory of the binary; a symlink on `PATH` still finds its tree.
+
+| Root | Default | Flag or variable |
+|---|---|---|
+| resource directory of the C and C++ compiler | the highest version under `<prefix>/lib/clang/` | `--resource-dir` |
+| builtin library | `<prefix>/lib/builtin` | `--builtins-dir` |
+| standard library | `<prefix>/lib/std` | `--std-dir` |
+| bundled sysroots | `<prefix>/sysroot/<triple>` | `--sysroot` |
+| linker | `<prefix>/bin/kld` | |
+| inputs of the sysroot generator | `<prefix>/share/kairo/sysroot` | `$KAIRO_SYSROOT_SHARE` |
+| cache of the sysroot generator | `sysroot` under the cache root | `$KAIRO_SYSROOT_CACHE` |
+| project templates | `<prefix>/share/kairo/templates/` | |
 
 ### Root discovery
 
