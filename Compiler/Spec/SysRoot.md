@@ -1,0 +1,32 @@
+# Sysroots
+
+A sysroot holds what a target needs beyond the compiler: the headers and libraries of the C library, the C++ standard library, and the compiler runtime. The sysroot of a target is generated on demand, by `--target`, from inputs that ship with the toolchain. Apple's SDK and Microsoft's MSVC and Windows SDK are never shipped or generated: on macOS and on Windows the installed SDK is used, and cross-compiling to either needs an SDK that the user supplies, with `--sysroot` or with `--input` to `ksys`.
+
+## ksys
+
+`ksys` builds a sysroot for a target name from the input tree of the release, `share/kairo/sysroot/`. It builds with the tools of the toolchain and uses no network. The compiler runs the same generator in its own process when `--target T` is given without `--sysroot` and no sysroot for `T` is installed or cached ([Driver.md](Driver.md#sysroot-selection)).
+
+```text
+ksys probe    <target>
+ksys ensure   <target> [--glibc=X.Y] [--input DIR]
+ksys build    <target> [--glibc=X.Y] [--input DIR] [--libc-only] --out DIR
+ksys tables   <target> --out DIR
+ksys validate <dir>
+ksys verify-share
+ksys ls | gc | rm <name>
+```
+
+| Command | What it does |
+|---|---|
+| `probe` | parses the target and runs the first checks on it; prints a table |
+| `ensure` | prints the path of the cached sysroot, after building it if it is missing |
+| `build` | builds into `DIR`, with no cache; `--libc-only` builds the C library stages only |
+| `tables` | writes the build tables of the target's runtimes, and builds nothing |
+| `validate` | checks a sysroot ([Validation](#validation)) |
+| `verify-share` | hashes every input of the input tree again |
+| `ls`, `gc`, `rm` | list the cached sysroots by name, drop the ones that no name refers to, drop one |
+
+## Licensing of generated sysroots
+
+A generated sysroot is something that a user may redistribute, inside a container image for example, so it carries its own notices.
+

@@ -11,6 +11,28 @@ How a name written in one file comes to refer to a declaration in another: how a
 | import resolution | folds the names that each imported file offers into the overlay of the importing file |
 | name resolution, type resolution, chain binding | read the overlay as any other scope ([NameResolution.md](NameResolution.md#binding), [TypeResolution.md](TypeResolution.md#chain-binding)) |
 
+Sema runs per file in the order of the import graph, so the overlay of an imported file is complete and its types are canonical before an importer reads them ([Pipeline.md](Pipeline.md#compilation-phases)).
+
+## Import forms
+
+| # | Form | Example | Binds in the overlay |
+|---|---|---|---|
+| 1 | plain | `import foo` | `foo`, to the module `foo` |
+| 2 | aliased plain | `import foo as f` | `f`, to the module `foo` |
+| 3 | symbol path | `import foo::MyClass` | `MyClass`, to the type `foo::MyClass` |
+| 4 | aliased symbol | `import foo::add as my_add` | `my_add`, to the function set of `foo::add` |
+| 5 | selective | `import foo::{A, b as c, x::Y}` | `A`, `c` and `Y`, each to its target |
+| 6 | wildcard | `import foo::*` | the declarations of `foo` that are named by an identifier |
+| 7 | anchored | `import self::foo`, `import module::foo` | as forms 1 to 6, with the path looked for in one directory ([Path resolution](#path-resolution)) |
+| 8 | ffi bare | `ffi "c++" import "h.hh"` | see [Interop.md](Interop.md) |
+| 9 | ffi aliased | `ffi "c++" import "h.hh" as my_h` | see [Interop.md](Interop.md) |
+
+A mixed form, `import foo::{*, A as B}`, is form 5 with a wildcard item. An anchor combines with every native form: `import self::json::{a, b}`, `import module::x as y`, `import self::j::*`. The keyword `self` or `module` is not a segment of the path, so an anchored path binds the same name as a plain one. `pub` or `prot` on any form makes it a [re-export](#re-exports).
+
+`import module foo`, with a space, is S089E, with a fix-it that deletes `module`; the line then parses as the plain `import foo`. `import self` or `import module::` with no path after the `::` is S046E.
+
+After import resolution the form does not matter: all seven native forms are entries of the overlay. A macro import, `import foo::mac!`, is the preprocessor's and makes no entry ([Lexing.md](Lexing.md#definitions)).
+
 ## Path resolution
 
 Import paths are resolved during preprocessing. Import resolution never reads the filesystem.
@@ -19,7 +41,29 @@ Import paths are resolved during preprocessing. Import resolution never reads th
 
 The current directory and every `-I dir` (and `--macro-search-path dir`) are search dirs with no name. A file under one, and under no [pinned library](#module-pinning), has its path relative to that dir as its module path: `./a.k` is `a`, and `inc/sub/b.k` under `-I inc` is `sub::b`. The name of the folder itself is never part of the path.
 
+`-I` is also a header search path for C and C++ inputs and for `ffi` headers. `--ffi-include` and `--cxx-include` are for headers only. An `-I` argument that contains `=` and is not an existing directory is U007E.
+
 A directory given twice (`-I inc -I inc`, an `-I` that names the current directory, a symlink and its target) is one search dir.
+
+The module path of a file, and so its identity, is a function of the set of search dirs. Every TU of one build must therefore be compiled with the same `-I` list. R018E catches two files that claim one path within one run; it does not catch two runs that disagree about one file.
+
+### One place per form
+
+Each form has its place:
+
+| Form | Place |
+|---|---|
+| `import foo` | the search roots: the libraries, the unnamed search dirs, std and builtin, in the [order below](#resolution-order) |
+| `import self::foo` | the directory of the importing file |
+| `import module::foo` | the module root of the importing file: the nearest directory at or above it that holds a `module.k`, pinned or not |
+
+The module root is the directory across which `prot` is shared ([Visibility](#visibility)). A file with no `module.k` above it has no module root, and `import module::foo` there is R069E, whose note R069N says what is missing.
+
+The current directory is a search root, so a file in it reaches `./foo.k` as the plain `import foo`. An anchored path is resolved in that one directory and never against the search roots, so no file added to a search root changes what it means.
+
+### Sibling files
+
+A plain import that every root misses, for every prefix of its path, is retried in the directory of the importing file. A hit there resolves, and is R068E at the first path segment, with a fix-it that inserts `self::`. An answer from a root always wins, so a plain import of a library is never affected by a file of the same name beside the importer.
 
 ### Files and `module.k`
 
@@ -34,6 +78,10 @@ For a plain import the places are tried in this order:
 3. the libraries for which the leading segments of the path are what source writes for the library (its name, or `std` for the standard library), longest first;
 4. the remaining roots, with the path as written.
 
+The directory of the importing file is not on the list, except as the retry of [Sibling files](#sibling-files).
+
+Matching the longest first is what lets the name of one library be a prefix of the name of another.
+
 ### Collisions
 
 One module path that names two files is an error, never a first-wins choice:
@@ -47,3 +95,66 @@ One module path that names two files is an error, never a first-wins choice:
 
 Unnamed search dirs never collide by name.
 
+### The std and builtin roots
+
+Two roots are registered by the driver:
+
+| Root | Name | What source writes | Directory | Flags |
+|---|---|---|---|---|
+| std | `kairo::std` | `std` | installed with the toolchain | `--std-dir` names another; `--no-stdlib` leaves the root out |
+| builtin | `builtin` | `builtin` | installed with the toolchain | `--builtins-dir` names another |
+| every other library | the name its `module.k` pins | the same name | its own | none |
+
+With no flag for that library, an input that lies inside a copy of either library makes that copy the root, in place of the installed one ([Driver.md](Driver.md)). The sibling directory that pins the other library is taken as well. Inputs that lie in two different copies of one library are R018E.
+
+The name is the identity of the root: `io.k` of the standard library is `kairo::std::io`. The spelling is only what an import path is matched against.
+
+There is no std prelude. `import std::io` binds `io`, `import std` binds `std`, and a bare `std` in a file that did neither is an ordinary unresolved name. The C++ `std` is reached as `cxx::std` ([Interop.md](Interop.md)).
+
+## Overlays and visibility
+
+### Overlay entries
+
+An entry of the overlay holds the targets that were folded under one name:
+
+Two distinct entities under one name that are not functions are R016E at the import, with one note R016N per candidate. Modules do not count, and one entity that arrives twice, as with `import foo::MyClass` beside `import foo::*`, counts once. The error is contained: every use of the name is marked where it is looked up, so the signatures of the TU still resolve. A collision among entities of headers only is reported at the use ([Interop.md](Interop.md)).
+
+### Visibility
+
+- A declaration that is folded into an overlay keeps its own visibility. One that writes none has the default of its file: `priv`, or `prot` when a `module.k` is above the file; in the builtin and standard libraries it is `pub`.
+- A name reached through the overlay with no visible target is R047E: a private target never is visible, and a protected one only from a file of the same module. The report says why, has a note at the declaration, offers `pub`, and adds SC272W when a `prot` failed for want of a `module.k`.
+- The same rule for a declaration reached through a module, as in `geo::area`, or named as a type is specified in [SemanticChecks.md](SemanticChecks.md#access).
+
+The module of a file is the directory tree under the nearest `module.k` at or above it, pinned or not.
+
+## Re-exports
+
+A `pub` or `prot` import is part of the surface of its file. There are three ways to reach a re-exported name:
+
+A form re-exports what it bound. `pub import bar` re-exports the name `bar`, so an importer of `foo` writes `foo::bar::f()`. `pub import bar::*` re-exports the contents of `bar`, so the importer writes `foo::f()`.
+
+## Module pinning
+
+A library is named by a declaration in its `module.k`, and not by its folder or by the command line; the two libraries that the compiler ships are the exception ([Registration](#registration)). This follows from one requirement: the module path of a file is a property of the file. A separate compilation of `lib/y.k` and a run that reaches `y.k` through an import must agree on what `y` is, or separately compiled objects do not link ([Interop.md](Interop.md)).
+
+### The pin
+
+A `module.k` whose first declaration is the bare `module a::b`, a module path ended by a newline or `;`, makes its directory the root of the library `a::b`. `geometry/module.k` that says `module geo` is imported as `geo`, and `geometry/inner/x.k` is `geo::inner::x`. A name may have several segments, as `kairo::std` has.
+
+### Finding a file's library
+
+The library of a file is found by walking up from its directory to the nearest directory that is a named root or whose `module.k` pins a name, past the current directory and past any `-I` dir that holds the file, and never downward. That name prefixes the path. So `cd geometry/inner && kairo x.k`, `-I geometry/inner`, an absolute path to `x.k` and an importer above the library all give `geo::inner::x`. Only a file with no library above it takes its path relative to the deepest search dir that holds it. The path of a file is therefore fixed by its root: `~/foo/b.k` that writes `import a`, under a `~/foo/module.k` that pins `foo`, resolves to `~/foo/a.k`, which is `foo::a` from every importer.
+
+### Registration
+
+Libraries are registered from each search dir itself (an `-I` dir whose own `module.k` pins a name is that library) and from its immediate subdirectories, and no deeper. A pinned library is reachable by its name only: `-I libfoo` over `module foo` does not make `libfoo/x.k` importable as `x` as well as `foo::x`.
+
+A pinned directory that is deeper than that, or above every root, is not registered and cannot be imported by name from outside it. Its own files resolve their imports against it, with the path as written and with its name as a leading segment, so `geometry/inner/x.k` that writes `import geo::shapes` or `import shapes` resolves however `x.k` was reached.
+
+### Inputs are modules
+
+A `.k` file on the command line, or one that a C++ input includes, takes the module path that an import of it would get. `lib/y.k` compiled from the current directory is `lib::y` whether it is compiled, imported or included. A path with `..` is folded as the filesystem resolves it, so a file named with `..` has the module path it has when named directly.
+
+A TU has no module path when it is outside every search dir and every library, when its path under an unnamed dir starts with the name of a named root (`./builtin.k` would claim the path of the builtin library), or when it is a `module.k` at the top of an unnamed dir with no pin. Such a TU is named by its file stem.
+
+`main` declared at file scope in any TU is the entry point of the program. One inside a `module foo { }` block is `foo::main`.

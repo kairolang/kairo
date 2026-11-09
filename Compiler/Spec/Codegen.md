@@ -19,3 +19,28 @@ An agreement check compares the backend's binding of each call with Kairo's, for
 
 Each TU's stream holds the declarations the TU needs, its own and those it imports, then the bodies it defines together with the generic and `inline` bodies of other TUs that it can see, then the definitions of the generic instances it is the home of.
 
+Three rules govern code generation for the calls and names that Sema binds. The categories above are their exceptions.
+
+1. Code generation renders the decisions Sema made. A name is spelled from its declaration, a type from its canonical type, and a call from the callee Sema chose. Code generation performs no lookup of its own.
+2. The stream is written so that what Sema chose is the backend's one candidate, and the agreement check tests that it was. A Kairo name is written fully qualified, an argument that is not a record is cast to its parameter's type where the two differ, a compound expression is parenthesized, an operator that Kairo declares is an explicit call, and a generic instance that another TU is the home of is declared as defined elsewhere.
+3. Lowering reduces; code generation takes the core. A node of a kind that a lowering removes is an internal compiler error in code generation, which names its owner. Two leftovers escape that: a null test that its lowering missed is reported under another lowering's name, and a narrowed read of a nullable that its lowering missed is not caught.
+
+## Diagnostics
+
+Code generation reports these codes. The codes are defined in [Diagnostics.md](Diagnostics.md#codes).
+
+| Code | Meaning |
+|---|---|
+| I011W | a declaration or an expression reached code generation with no type |
+| SC241W | under `-Wshift-count-unproven`: a masked shift on ARM32, in the user's own code |
+| I012W | the Sema agreement check: the backend bound a call to a declaration other than the one Sema chose ([SemaAgreement.md](SemaAgreement.md)) |
+| SC333E | two member specializations overlap for one instance and argument list ([Generics.md](Generics.md#member-specializations)) |
+| U001E | the name of a primitive type is used as the name of a declaration |
+| I003E | internal compiler error, raised at a source location |
+
+Any other failure of code generation is an internal compiler error. One raised with no source location stops the compiler without a diagnostic code.
+
+## `@assume`
+
+`@assume(c)` tells the optimizer that `c` holds. What it does depends on the optimization level:
+

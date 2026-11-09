@@ -1,0 +1,79 @@
+# Name resolution
+
+This document covers three steps of Sema: expansion, the surface rewrites that run before any name is bound; verification, the structural checks; and name resolution, the binding of every name head. Their place in the order of phases is in [Pipeline.md](Pipeline.md#compilation-phases).
+
+## Expansion
+
+Expansion rewrites the tree so that verification, name resolution and type resolution see one canonical form. It runs after import resolution. In order:
+
+| Form | Effect |
+|---|---|
+| `@no_warn(CODE, ...)` on a declaration | a warning with one of those codes that the parser or Sema reports inside the declaration is dropped ([Diagnostics.md](Diagnostics.md#policy)) |
+| a primitive's associated constant | becomes a literal ([Primitive limits](#primitive-limits)) |
+| an allocation attribute | becomes a call of a function of the builtin library ([Allocation attributes](#allocation-attributes)) |
+| `eval if` | is folded when its condition folds, and deferred otherwise ([`eval if`](#eval-if)) |
+| `@set_scoped_allocator(A)` on a function, a block, a class or a struct | opens an allocator scope ([Scoped allocators](#scoped-allocators)) |
+| `__builtin_is_declared<P>()` | becomes `true` or `false` ([Declared-query folding](#declared-query-folding)) |
+| an inline generic bound | joins the `requires` clause ([Bounds](#bounds)) |
+
+### Primitive limits
+
+Every `<primitive>::NAME` that is one of the associated constants of a primitive, such as `i32::MAX`, `f64::NAN` or `u8::BITS`, becomes the literal it denotes, with its type fixed as a suffix would fix it. No name lookup is involved: a primitive keyword is in no scope, and every value follows from the type and the target. A generic argument such as `Buf<u8::BITS>` is a value argument. A limit that the type lacks, as in `f8e4m3::INFINITY`, is R024E with a note, and so is a name that is no limit at all. A constant wider than 128 bits is SC232E. The limits are replaced first, so `eval if i32::MAX > N` folds.
+
+### Allocation attributes
+
+Each allocation attribute stands for a call of a function of the builtin library's allocation module. A file that writes one needs no import for it. A hand-written call of `create` with no import is still R020E. With no builtin library (`--no-prelude`, or a custom `--builtins-dir` without the module), the call is left to ordinary lookup.
+
+The attribute is chosen by its name, by what it is applied to (nothing, a type, a construction or an expression) and by the keyword arguments written: `count:`, `size:`, `new_size:` and `align:` as the form requires, and `in:`, which every form accepts.
+
+| Form | Without `in:` | With `in:` |
+|---|---|---|
+| `@create T(args)`, `T { f: v }` | `create<T>` | `create_in<T, A>` |
+| `@try_create T(args)` | `try_create<T>` | `try_create_in<T, A>` |
+| `@destroy p` | `destroy` | `destroy_with<A>` |
+| `@alloc T` | `alloc_storage<T>` | `alloc_in<T, A>` |
+| `@alloc(count: n) T` | `create_slice<T>` | `create_slice_in<T, A>` |
+| `@alloc(size: n, align: a)` | `alloc_raw` | `alloc_bytes<A>` |
+| `@alloc_zeroed(size: n, align: a)` | `alloc_raw_zeroed` | `alloc_zeroed<A>` |
+| `@free p` | `free_storage` | `free_storage_with<A>` |
+| `@free(size: n, align: a) p` | `free_raw` | `free_bytes<A>` |
+| `@resize(size: o, new_size: n, align: a) p` | `resize_raw` | `resize_bytes<A>` |
+| `@resize_in_place(size: o, new_size: n, align: a) p` | `resize_raw_in_place` | `resize_in_place<A>` |
+| `@try_resize_in_place(size: o, new_size: n, align: a) p` | `try_resize_raw_in_place` | `try_resize_in_place<A>` |
+
+`T` is the type the attribute is applied to and `A` the type given by `in:`. The `resize_in_place` forms return a `bool`, and the `try_` forms raise `AllocError`. A construction passes its constructor arguments, or its initializer. The initializer of an enum variant (`@create E::V { f: v }`) is a construction of `E`: the storage is that of the enum, and the result is a `*E`. A variant path elsewhere in a type position is a value argument. The type of the operand does not choose the form: `@free p` for a `*T`, an `Uninitialized<T>` or an `UninitializedSlice<T>` is one form, whose target is an overload set that call typing chooses from ([ExprTyping.md](ExprTyping.md#calls)). A type operand is read from an expression (a name, a `::` path or a generic application); any other type is named through an alias.
+
+### `eval if`
+
+An `eval if` whose condition folds is replaced by its taken branch, and the declarations of the other branches are discarded ([Eval.md](Eval.md#eval-if)). This happens before verification and name resolution, which never see an untaken branch, and after import resolution, so a condition can read an imported `eval` constant and the macros of imported headers.
+
+`<` disambiguation in an importer reads the names of every branch, before any fold: a generic declared in any branch makes the name generic, as an overload would.
+
+## Verification
+
+Verification runs structural checks over the expanded tree. They need no names and no types, they rewrite nothing, and they are independent, so all of them run and report. Their errors stop the compiler before name resolution.
+
+| Check | Codes |
+|---|---|
+| `break` or `continue` outside a loop, or naming no enclosing label; a nested label that reuses an enclosing one; `break`, `continue`, `return`, `yield` or `panic` that leaves a `finally` body; `finally` outside a function body. `match` is transparent: a `break` in an arm targets the enclosing loop. | SC012E, SC013E, SC014E, SC015W, SC239E |
+| a `catch` arm after a bare `catch` in the statement form; two bare `catch` arms | SC008E, SC240E |
+| every `jump!` names a `label!` in the same function; no label is declared twice | SC006E, SC007E |
+| every alternative of a pattern binds the same names; no name is bound twice in one alternative or in one destructuring | SC010E, SC011E |
+| a declared name that is a C++ keyword (SC004E), that uses a prefix the compiler reserves (SC017E), or that is the name of a primitive type (SC331E); a name in a pattern that C++ reserves is a warning (SC005W) | SC004E, SC005W, SC017E, SC331E |
+| a bare `module a::b` pin stands where it has a meaning | R064E |
+
+## Lookup rules
+
+### The explicit-qualifier rule
+
+Kairo has no implicit `this->`. A name that a type scope answers, used inside a function or closure body, is a member access with its qualifier left off, and is R049E: the qualifier is `self.` for an instance member and `Self::`, or the name of the type, for a static one. The exception is a name that denotes a scope (a nested type, a type alias, a nested module), because naming a type is not an access through an object: `Nested { .. }` inside a method means `Self::Nested` and is legal.
+
+A member hit does not end the lookup. Since a bare name never denotes a member, lookup continues outward past the type scope, to the enclosing namespaces and the file's imports, so a method named `open` can call the imported C function `open`. R049E is reported only when nothing outside answers. Field defaults and the values of enum variants are looked up in the scope of the type body.
+
+### Unqualified member types
+
+A bare nested type, type alias or associated type of the record that `Self` denotes at the use is legal and is warned, SC243W, with a fix-it that inserts `Self::`: nothing at the use says the name is a member. The warning is given once per use, in expression position (`Node { .. }`, `Node::make()`) and in type position, and it does not change what the name is bound to. It applies in any body, so a field type or a method signature in the class body is warned too.
+
+### Operators on builtin records
+
+Operators on the builtin records (`[T]`, `{T}`, `{K: V}`, `[T;]`, `string`) resolve as those of any record do ([ExprTyping.md](ExprTyping.md)).

@@ -1,0 +1,35 @@
+# Parsing
+
+The parser turns the preprocessed tokens of one file ([Lexing.md](Lexing.md#preprocessor)) into a syntax tree, a table of the declarations of each scope, and the syntax diagnostics of the file. It is recursive descent, with a Pratt loop for expressions. It runs twice per file: an index pass records which names are types, generics and macros, and the full parse then uses those records to settle the ambiguities of the grammar. Where parsing sits in a compilation is in [Pipeline.md](Pipeline.md#compilation-phases).
+
+## Parser structure
+
+### Statement ends
+
+A newline or a `;` ends a statement. Inside a bracketed construct, newlines are skipped up to the matching closer.
+
+Two continuations cross a newline outside brackets. An infix operator at the end of a line takes its right operand from the next line; a line that ends in `..` or `..=` is an open range instead. An infix operator at the start of the next line continues the expression, and so does a `.`, `->`, `?.` or `?->` that continues a member chain. The tokens that can also begin an expression end it instead: `+ - * & ~ ! ? @ = ++ -- .. ...` and `as`. `impl` and `derives` are infix operators in an expression (a conformance constraint), so `a`, a newline, `impl`, a newline and `T` are the one constraint `a impl T`.
+
+A comment that reaches the parser ([Lexing.md](Lexing.md#comments)) becomes an annotation on the next declaration, or a trailing annotation on the previous one.
+
+### The two passes
+
+The index pass uses the declaration grammar of the full parse, but it stops after the head of each declaration (the name, the generic parameters, the specialization pattern) and skips signatures, function bodies and statements. It reports no diagnostics. For each name it records what the name declares (a class, a struct, an enum, a union, an interface, a type alias, a function, a variable) and whether it is generic. Every branch of an `eval if` is indexed, since Sema decides which branch is taken. A declaration is generic when it has type parameters or is a primary template; an explicit or partial specialization does not make its name generic.
+
+## Disambiguation
+
+The grammar has ambiguities that tokens alone cannot settle. The parser settles each at a fixed point, from lexical scope, from the index pass and, where those give no answer, from a tentative parse.
+
+### Generic arguments or comparison
+
+When `<` follows a name in expression position:
+
+1. A lexical binding (a parameter, a local) shadows everything. A type parameter of the enclosing function or type, or a `var` bound to a generic closure, is generic. Any other binding is a value, so `<` is a comparison: a value parameter followed by `<` compares, and `T<>` with `T` a type parameter is a written empty list.
+2. Otherwise the index of the file decides. Any generic entry for the name makes it generic, whichever overload is first. If every entry is a variable, `<` is a comparison. A known function or type that is not generic gives no verdict, so `foo<a>(10)` can still report that `foo` takes no generic arguments while `foo < limit` is a comparison.
+3. When the index of the file does not have the name, the indexes of the files it imports are asked: a wildcard import with the name as written, and a selective import through the visible name of the item (its alias, if it has one). A plain import of a module contributes nothing to an unqualified name. A hit makes the name generic.
+4. Without a verdict, generic arguments are parsed tentatively and kept only if the list parsed, is not empty (an empty list is kept where the name is known generic, by rules 1 to 3), and the next token can follow a generic name: `(`, `.`, `->`, `::`, `?.`, `?->`, `[`, `{`, `,`, `;`, `)`, `]`, `}`, a newline or the end of the file. Otherwise `<` is a comparison.
+
+`Self` never takes generic arguments, and `<` after it is always a comparison.
+
+A generic list that is closed by `>>` or `>>>` splits the token between the lists it closes. The lexer already splits `>=>` and `>>=>` ([Lexing.md](Lexing.md#operators-and-punctuation)).
+
