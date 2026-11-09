@@ -78,6 +78,12 @@ A generated sysroot is laid out by the family of its target:
 
 The manifest also records `llvm_version`, `family`, `resource_dir`, `linker`, `has_libcxx`, `cc_isolation` and `extra_cflags`. A manifest whose `triple` names another target is rejected at the link.
 
+A generated sysroot also holds `.kairo-sysroot.json`, with the facts of its build: the inputs and their hashes, the components whose licence texts were copied, the clang triple, and the version of the generator. Two builds from the same inputs and the same toolchain write the same two files, byte for byte.
+
+## Validation
+
+`ksys validate DIR` checks a sysroot, and a generated sysroot is checked in the same way before it is published. The checks run in order, and a failure exits with a nonzero status:
+
 ## Licensing of generated sysroots
 
 A generated sysroot is something that a user may redistribute, inside a container image for example, so it carries its own notices.
