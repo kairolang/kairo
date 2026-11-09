@@ -26,6 +26,15 @@ ksys ls | gc | rm <name>
 | `verify-share` | hashes every input of the input tree again |
 | `ls`, `gc`, `rm` | list the cached sysroots by name, drop the ones that no name refers to, drop one |
 
+The global options are `--share DIR`, `--cache DIR`, `-j N` (`--jobs N`) and `-q`; `--help`, `--version` and `--print-runtimes-revision` print and exit. The exit status is 0 for success, 1 for a usage error, 2 for a refusal and 3 for a build or validation failure. A refusal is P009E, with a note P009N where it has one; a build failure is P010E.
+
+## Names
+
+A target has two spellings, which are kept apart:
+
+- the name, such as `armv7-linux-musl`, `x86_64-linux-gnu-glibc2.31` or `wasm32-wasi`: the name of the sysroot's directory, the `triple` of its manifest, and what `--target` is matched against;
+- the clang triple, such as `armv7-unknown-linux-musleabihf` or `x86_64-unknown-linux-gnu`: what the C and C++ compiles of the target are given.
+
 ## Licensing of generated sysroots
 
 A generated sysroot is something that a user may redistribute, inside a container image for example, so it carries its own notices.

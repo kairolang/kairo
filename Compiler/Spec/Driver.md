@@ -30,6 +30,31 @@ Three checks on the target are made before any input is read:
 - `--native` with `--target` is U016E.
 - `--native` on a host that is not Linux is U017E.
 
+### Batch execution
+
+1. A run with no input is U004E.
+2. Every input is classified and the plan of outputs is fixed before anything compiles ([Outputs and the object directory](#outputs-and-the-object-directory)). An input that cannot be used stops the run, and every such input is reported.
+3. The `.k` files that C and C++ inputs include are found ([Interop.md](Interop.md)).
+4. Whether the program sets the global allocator is settled: by `--global-allocator-set`, by a linked object whose file set it, or by a file that the inputs reach and that writes `@set_global_allocator(` at file scope.
+5. Each Kairo input runs through the pipeline. An input runs even after an earlier one failed, and the errors of one input do not stop the checks of the next. After a fatal error, the C and C++ compiles, the runtime and the link do not run.
+6. When the run links, a second script ([ScriptMode.md](ScriptMode.md#several-inputs)) or a second global allocator is an error.
+7. With no errors, the C and C++ inputs are compiled, and the runtime when Kairo objects were emitted.
+8. The link runs when the plan links and nothing failed. A link input in a run that does not link is L006W.
+
+### Per-file stages
+
+A Kairo input advances through these stages, and stops early for a flag:
+
+| Stage | Stops here for |
+|---|---|
+| load: a file that cannot be read is I005F | |
+| preprocess | `--preprocess` |
+| parse | `--syntax-only` |
+| Sema | `--type-check-only` |
+| code generation | |
+
+`--syntax-only` parses its inputs and none of their imports, and reads no C or C++ header, but still preprocesses the files they import, so that imported macros expand. When a C or C++ input includes a Kairo file, the Kairo inputs are analysed in full, because the include needs them.
+
 ### Outputs and the object directory
 
 - `-o` names one output: the executable or library when the run links, and otherwise the single object, `.s`, `.ll`, `.bc` or `.pch`. `-o` that names a directory is I960F. In a run that does not link, more than one output with `-o` is I959F.
@@ -38,6 +63,14 @@ Three checks on the target are made before any input is read:
 - With `--emit` kinds besides `obj` on a run that links, objects are still produced for the link. The listed kinds are outputs, written beside the executable when no `--cache-dir` is given.
 - `--emit-scope=graph`, the default, writes objects for every Kairo file that the run reaches. `--emit-scope=inputs` writes them for the files of the command line only.
 - In a run that reaches code generation, two C or C++ inputs with one stem, or two headers with one file name, are U013E. A Kairo input of the same stem writes `<stem>.k.<ext>` and does not clash.
+
+### Runtime and the Kairo library
+
+The runtime is the C and C++ sources in the `rt` directory beside the builtin library. The driver compiles them for the program and caches the objects under the cache root.
+
+`--kairo-lib`, which `kcc` sets when it links, links builtin, std and the runtime from a library that the driver makes on first use, once per target and set of options, and kept under the cache root. Its objects are linked lazily, so a run's own copy of builtin wins ([Linking.md](Linking.md)).
+
+The cache root is `$KAIRO_CACHE_DIR`, else `$XDG_CACHE_HOME/kairo`, else `~/.cache/kairo`, else `%LOCALAPPDATA%/kairo`. With no root, nothing is cached.
 
 ## Toolchain discovery
 
