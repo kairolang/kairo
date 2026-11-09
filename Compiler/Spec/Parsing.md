@@ -16,6 +16,18 @@ A comment that reaches the parser ([Lexing.md](Lexing.md#comments)) becomes an a
 
 The index pass uses the declaration grammar of the full parse, but it stops after the head of each declaration (the name, the generic parameters, the specialization pattern) and skips signatures, function bodies and statements. It reports no diagnostics. For each name it records what the name declares (a class, a struct, an enum, a union, an interface, a type alias, a function, a variable) and whether it is generic. Every branch of an `eval if` is indexed, since Sema decides which branch is taken. A declaration is generic when it has type parameters or is a primary template; an explicit or partial specialization does not make its name generic.
 
+The index pass runs for every file of the program before any full parse starts, so a full parse can consult the index of any imported file. Diagnostics are reported in file order, so the output of a parallel run is that of a serial one. `--syntax-only` indexes every file and fully parses only the input file.
+
+### Top level
+
+For each top-level item the parser reads the leading annotations, takes `@set_global_allocator(...)` as a property of the program, takes a bare `module a::b` as the module pin of the file ([Imports.md](Imports.md#module-pinning)), and reads anything else as a declaration or as a statement ([Disambiguation](#disambiguation)). A file may hold top-level statements; what they mean is in [ScriptMode.md](ScriptMode.md#script-files).
+
+### Parse output
+
+For each scope that declares names, the parser builds a table of them. It reports nothing while it does: duplicates, forward declarations with their definitions, and specializations all stay in the table for Sema ([NameResolution.md](NameResolution.md#declaration-validation)).
+
+Every file except the root also declares its own module, named by the last segment of its module path, so a plain `import bar` binds a declaration. The root file has no name and no such declaration.
+
 ## Disambiguation
 
 The grammar has ambiguities that tokens alone cannot settle. The parser settles each at a fixed point, from lexical scope, from the index pass and, where those give no answer, from a tentative parse.
@@ -33,3 +45,6 @@ When `<` follows a name in expression position:
 
 A generic list that is closed by `>>` or `>>>` splits the token between the lists it closes. The lexer already splits `>=>` and `>>=>` ([Lexing.md](Lexing.md#operators-and-punctuation)).
 
+## Grammar
+
+[Grammar.ebnf](Grammar.ebnf) is the grammar of the language in W3C-style EBNF, generated from the tree-sitter grammar. It leaves out what EBNF cannot say: operator precedence and associativity, and the conflicts that the tree-sitter grammar declares. Where the two disagree the parser is the authority, and the language reference defines what each construct means.

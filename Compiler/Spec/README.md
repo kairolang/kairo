@@ -22,6 +22,8 @@ source (.k)
   -> link                           Linking.md
 ```
 
+The order of the phases and the invariants between them are specified in [Pipeline.md](Pipeline.md).
+
 ## Documents
 
 ### Front end
