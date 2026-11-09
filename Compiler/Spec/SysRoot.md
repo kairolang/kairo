@@ -39,6 +39,14 @@ A name is `<arch>-<os>[-<env>][-glibc<ver>]`. The vendor is dropped, except that
 
 A triple names a target when its operating system and environment belong to one of the families: Linux with musl or glibc, Windows with MinGW or MSVC, FreeBSD, NetBSD, WASI and macOS. A glibc version is written `-glibc<X.Y>`, or as a suffix `.<X.Y>` on the environment: `x86_64-linux-gnu.2.17` is `x86_64-linux-gnu-glibc2.17`. 32-bit Arm on Linux is always hard-float; a soft-float environment (`musleabi`, `gnueabi`) is refused, and so is an unknown Linux environment.
 
+Whether a target can be built is asked after it is named, and each refusal is a P009E of its own ([Refusals](#refusals)).
+
+## Inputs
+
+The input tree is the directory that `--share` names, else `$KAIRO_SYSROOT_SHARE`, else `<prefix>/share/kairo/sysroot`. It records a hash for every input, and `ksys verify-share` computes them again. The revision of the runtimes in the tree must equal the one that the compiler was built from, which `--print-runtimes-revision` prints; a mismatch is a refusal.
+
+A sysroot is built in stages: the headers of the C library, the compiler runtime, the libraries of the C library, the C++ runtimes, the layout, the manifest, and validation. Each stage is cached under its own key and skipped when its result exists. A stage that failed keeps its log and is retried on the next run. Nothing comes from the host: every compile is made against the sysroot that is being built.
+
 ## Licensing of generated sysroots
 
 A generated sysroot is something that a user may redistribute, inside a container image for example, so it carries its own notices.
