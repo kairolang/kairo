@@ -35,6 +35,10 @@ A target has two spellings, which are kept apart:
 - the name, such as `armv7-linux-musl`, `x86_64-linux-gnu-glibc2.31` or `wasm32-wasi`: the name of the sysroot's directory, the `triple` of its manifest, and what `--target` is matched against;
 - the clang triple, such as `armv7-unknown-linux-musleabihf` or `x86_64-unknown-linux-gnu`: what the C and C++ compiles of the target are given.
 
+A name is `<arch>-<os>[-<env>][-glibc<ver>]`. The vendor is dropped, except that BSD names keep `unknown` and macOS names keep `apple`. `ksys` accepts either spelling. Input that matches several targets is an error that lists the candidates.
+
+A triple names a target when its operating system and environment belong to one of the families: Linux with musl or glibc, Windows with MinGW or MSVC, FreeBSD, NetBSD, WASI and macOS. A glibc version is written `-glibc<X.Y>`, or as a suffix `.<X.Y>` on the environment: `x86_64-linux-gnu.2.17` is `x86_64-linux-gnu-glibc2.17`. 32-bit Arm on Linux is always hard-float; a soft-float environment (`musleabi`, `gnueabi`) is refused, and so is an unknown Linux environment.
+
 ## Licensing of generated sysroots
 
 A generated sysroot is something that a user may redistribute, inside a container image for example, so it carries its own notices.
