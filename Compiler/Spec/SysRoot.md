@@ -47,6 +47,17 @@ The input tree is the directory that `--share` names, else `$KAIRO_SYSROOT_SHARE
 
 A sysroot is built in stages: the headers of the C library, the compiler runtime, the libraries of the C library, the C++ runtimes, the layout, the manifest, and validation. Each stage is cached under its own key and skipped when its result exists. A stage that failed keeps its log and is retried on the next run. Nothing comes from the host: every compile is made against the sysroot that is being built.
 
+## Layout
+
+A generated sysroot is laid out by the family of its target:
+
+- musl and glibc: `include/` (the C headers and `c++/v1`), `lib/` (the C library, its start-up objects and the archives of the runtimes), and `compiler-rt/lib/<triple>/`;
+- `windows-gnu`: `include/`, `lib/` (the C runtime, the import libraries, and the C++ standard library and unwinder as archives), and `compiler-rt/lib/windows/`;
+- FreeBSD and NetBSD: `usr/include` and `usr/lib` of the base system, `libcxx/`, and `compiler-rt/lib/`;
+- WASI: the WASI layout, and `compiler-rt/lib/wasm32-unknown-wasi/`;
+- `windows-msvc`: `include/c++/v1`, `lib/`, `compiler-rt/lib/windows/` and `msvc/`;
+- macOS: the layout of the SDK, with `usr/include/c++/v1` and the C++ standard library as an archive.
+
 ## Licensing of generated sysroots
 
 A generated sysroot is something that a user may redistribute, inside a container image for example, so it carries its own notices.
