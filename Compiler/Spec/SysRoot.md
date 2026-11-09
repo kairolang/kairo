@@ -58,6 +58,26 @@ A generated sysroot is laid out by the family of its target:
 - `windows-msvc`: `include/c++/v1`, `lib/`, `compiler-rt/lib/windows/` and `msvc/`;
 - macOS: the layout of the SDK, with `usr/include/c++/v1` and the C++ standard library as an archive.
 
+### SYSROOT.toml
+
+`SYSROOT.toml`, at the root of a sysroot, is its manifest. Where one exists it is the authority for the link ([Linking.md](Linking.md#sysroot-shapes)). It is flat TOML: strings, booleans, and arrays of strings, which may span lines, with `#` comments. Table headers are skipped and unknown keys are ignored. `sysroot` is resolved against the directory of the manifest, and every other path against the resolved sysroot.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `triple` | string | the name of the target that the sysroot is for |
+| `clang_triple` | string | the triple given to C and C++ compiles in place of the name's, when present |
+| `glibc_version` | string | the glibc that the C library of the sysroot is; empty for other C libraries |
+| `sysroot` | string | the root directory; the default is `.` |
+| `rtlib`, `unwindlib` | string | the runtime library and the unwind library ([Linking.md](Linking.md#runtime-choice)) |
+| `static` | bool | a sysroot for static linking only, as with musl: on ELF, `--shared` is not available |
+| `include_dirs`, `lib_dirs` | array | search dirs |
+| `crt_startup`, `crt_end` | array | the C runtime start-up and end objects |
+| `libc_link`, `libcxx_link` | array | the link words for the C library and for the C++ standard library |
+| `cc_defines` | array | the macros that the prebuilt C++ standard library was built with |
+| `redistributable`, `local_only` | bool, array | marks on a sysroot staged from an SDK ([Licensing](#licensing-of-generated-sysroots)); the compiler does not read them |
+
+The manifest also records `llvm_version`, `family`, `resource_dir`, `linker`, `has_libcxx`, `cc_isolation` and `extra_cflags`. A manifest whose `triple` names another target is rejected at the link.
+
 ## Licensing of generated sysroots
 
 A generated sysroot is something that a user may redistribute, inside a container image for example, so it carries its own notices.
