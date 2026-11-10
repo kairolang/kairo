@@ -63,6 +63,10 @@ An `eval if` whose condition folds is replaced by its taken branch, and the decl
 
 A condition that needs a type fact (`sizeof`, `alignof`, a triviality fact, or an `eval` constant whose initializer reads one) is deferred ([Eval.md](Eval.md#deferred-conditions)). Verification, name resolution and type resolution see every branch of a deferred `eval if` until it is decided ([TypeResolution.md](TypeResolution.md#late-eval-if-folding)). A declaration-scope condition that folds at neither point is SC230E; in a function body it is left for the backend to decide.
 
+### Bounds
+
+An inline bound, `<T impl I>` or `<T derives B>`, is a conjunct of the `requires` clause of its declaration: after expansion the clause is the one statement of the bounds. This holds for every generic declaration of the file, those inside `module` blocks, visibility groups and `eval` blocks included.
+
 ## Verification
 
 Verification runs structural checks over the expanded tree. They need no names and no types, they rewrite nothing, and they are independent, so all of them run and report. Their errors stop the compiler before name resolution.
@@ -75,6 +79,22 @@ Verification runs structural checks over the expanded tree. They need no names a
 | every alternative of a pattern binds the same names; no name is bound twice in one alternative or in one destructuring | SC010E, SC011E |
 | a declared name that is a C++ keyword (SC004E), that uses a prefix the compiler reserves (SC017E), or that is the name of a primitive type (SC331E); a name in a pattern that C++ reserves is a warning (SC005W) | SC004E, SC005W, SC017E, SC331E |
 | a bare `module a::b` pin stands where it has a meaning | R064E |
+
+The patterns of SC005W are `__x` and `_Upper` on every name, and a plain `_lower` on a declaration that C++ code can name. The name of a primitive type always denotes the type. The reason for the naming rules is interop: every Kairo declaration can be named from C++, so its name has to be one that C++ can spell ([Interop.md](Interop.md)).
+
+Unreachable code is not found here: it needs the types of expressions ([SemanticChecks.md](SemanticChecks.md)).
+
+## Name resolution
+
+Name resolution has two halves: it validates declarations, and then it binds names. Its errors do not stop the compiler at once: type resolution still runs ([Pipeline.md](Pipeline.md#hard-stops)).
+
+### Declaration validation
+
+The declarations of one name in one scope are examined together:
+
+Modules reopen. Every `module Foo { }` block is a definition, so a module may have several, where a type may have one. Unqualified lookup treats a module scope as all of its blocks. A type name that two blocks of one module share is judged as one name: a forward declaration in one block is linked to its definition in another. This covers the blocks of one TU.
+
+Declarations in sibling branches of one deferred `eval if` are never a redefinition of each other.
 
 ## Lookup rules
 
