@@ -27,6 +27,14 @@ The tree is compiled against its own builtin and standard libraries, not against
 | `kals` | the language server |
 | `kunit` | the runner of the tests inside modules; not staged |
 
+These six tools, without `kunit`, are the toolchain that a release ships. Building any of them stages the tree ([Staged trees](#staged-trees)).
+
+### Pipeline
+
+- `--debug`: the release compiler builds the tools into `build/<triple>/debug`.
+- Release, the default: the seed builds `kairo` alone into a staging tree, and the staging compiler builds the toolchain into `build/<triple>/release`. On Linux the release tree is that of the static musl triple, which still runs on the host. A failure at any step restores the previous release tree and exits with a nonzero status.
+- `--target T`, for a target that this host cannot run: the release compiler of the host builds `build/T/release` directly, with no staging step.
+
 ### Toolchain linkage
 
 | Host | LLVM linkage |
