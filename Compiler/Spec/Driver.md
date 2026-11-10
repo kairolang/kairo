@@ -87,6 +87,24 @@ The replacement happens only where the runtime's allocator can override: ELF and
 
 Accepted spellings are `--flag`, `--flag=value`, `--flag value`, short flags and clusters (`-abc`), joined short values (`-ofile`), and long flags with a single dash for the prefixes `W O f m X s D A E F g I L l Z` (`-Wall`, `-O2`, `-march=...`, `-DFOO=1`). `--` ends the options. `-` is the standard input. `-x <lang>` (`--language`) tags every following input until the next `-x`, and `-x none` restores classification by extension. A limit is spelled `--c<name>=<value>`, for example `--cmax-errors=50`.
 
+Several letters have meanings of Kairo's own:
+
+- `-I` is an import search dir and also a header search path ([Imports.md](Imports.md#search-dirs)).
+- `-D` defines a Kairo macro and is not passed to C and C++ compiles; `--cxx-define` is.
+- `-E`, `-A`, `-F` and `-W <code>` are the diagnostic policy flags ([Diagnostics.md](Diagnostics.md#policy)). `--preprocess` is the spelling for preprocessing.
+
+`--linker-arg` and `--ld-flags` are two spellings of one list, so their words reach the linker in the order of the command line.
+
+### Flags with no effect
+
+A flag that is accepted but has no effect is U005W, once per flag. `--help-hidden` lists those flags, marked `[not implemented]`, and the internal flags, marked `[internal]`.
+
+### Pipeline control
+
+The action of a run is chosen by the highest of these flags that is given:
+
+`--emit` takes a comma list of `obj`, `asm`, `llvm-ir` and `llvm-bc`; any other item is U003E. `-S` beside an explicit `--emit` adds `asm`, and alone it replaces `obj`. Each file writes `<module>.o`, `.s`, `.ll` or `.bc` under the object directory.
+
 ### Progress
 
 `--progress=auto|always|never|lines` reports how far a run is, on the standard error.
@@ -120,6 +138,25 @@ An installed tree runs with no root flags. Everything is found relative to the t
 ### Root discovery
 
 A root that no flag gives is discovered. A flag always wins. A given `--resource-dir` is also searched for `builtin/` and `std/`, before the layout. No builtin root is searched under `--no-prelude` or `--freestanding`, and no std root under `--no-stdlib` or `--freestanding`.
+
+### Sysroot selection
+
+Without `--target`, the build compiles for the default target of the host ([Portability.md](Portability.md#targets)). An explicit `--target` is canonicalized once: a glibc version in the triple (`-glibc2.28`, or `.2.28`) is taken off and used only to look up the sysroot, and a macOS triple with no OS version gets a deployment floor of 11.0 on arm64 and 10.15 on x86_64. `-m32` and `-m64` rewrite the architecture of the triple.
+
+The sysroot is chosen as follows:
+
+- `--native`: the host is the sysroot, and the bundle for the host's C library still supplies the C++ standard library and the compiler runtime.
+- `--target`, or no `--sysroot`: `<prefix>/sysroot/<triple>`, or the one directory there that names the same target in another spelling. A bundle that is not a directory, or has no valid `SYSROOT.toml`, is P007E.
+- `--sysroot` without `--target`: that directory, as given.
+- No bundle and no `--sysroot`: the cache of the sysroot generator, and then a build by the generator in the same process ([SysRoot.md](SysRoot.md)). A refusal is P009E and exit status 2, and `--no-sysroot-build` turns a missing root into that refusal. A build that fails is P010E and exit status 3. `--help`, `--version`, `--explain` and the info queries start no such build.
+
+| Mode | When | Effect |
+|---|---|---|
+| floor | a Linux host, the same architecture, and no `--target`, `--sysroot` or `--freestanding` | the host's system include and library dirs are searched after the bundled sysroot, so a header or library that the sysroot lacks comes from the host, while the C library never does. `LIBRARY_PATH`, `NIX_CFLAGS_COMPILE` and `NIX_LDFLAGS` are read. A header that resolves through a host dir is P012W when a named include root is missing, or holds the first path component of the include but not the include. |
+| native | `--native` | the host's C library, headers and libraries, with the bundled C++ standard library and compiler runtime |
+| hermetic | anything else | no host dir and no search path from the host's environment: a cross build is the same on every machine |
+
+`--pkg-config <name>` runs pkg-config and routes its words: `-I` and `-isystem` to `--ffi-include`, `-D` and `-U` to `--cxx-define` and `--cxx-undefine`, and `-L`, `-l`, `-pthread` and `-Wl,` to the link. In the floor and native modes, an `-I` or `-L` that names a system dir of the host is dropped. With `--target` it requires `PKG_CONFIG_SYSROOT_DIR` or `PKG_CONFIG_LIBDIR` (U018E). A query that fails is U019E.
 
 ## Native inputs
 

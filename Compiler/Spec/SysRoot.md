@@ -84,6 +84,19 @@ A generated sysroot also holds `.kairo-sysroot.json`, with the facts of its buil
 
 `ksys validate DIR` checks a sysroot, and a generated sysroot is checked in the same way before it is published. The checks run in order, and a failure exits with a nonzero status:
 
+1. structure: the manifest, and the directories that it names;
+2. the toolchain accepts the sysroot;
+3. C, C++ and Kairo test programs are built against it, from the manifest alone;
+4. the programs are run where the host can run them: natively, under an emulator found on `PATH`, or not at all. A program that is not run is printed as skipped and never as passed.
+
+## Cache
+
+The cache is `$KAIRO_SYSROOT_CACHE`, else `sysroot` under the cache root of the toolchain ([Driver.md](Driver.md#runtime-and-the-kairo-library)). A finished sysroot is found there by its name. Concurrent `ksys ensure` runs for one sysroot wait for one another. `ksys gc` also drops the results of stages that are older than 30 days.
+
+## SDK families
+
+The sysroots of macOS and of `windows-msvc` targets are staged from an SDK, with a part that ships with the toolchain laid over it.
+
 ## Licensing of generated sysroots
 
 A generated sysroot is something that a user may redistribute, inside a container image for example, so it carries its own notices.
