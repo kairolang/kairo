@@ -43,11 +43,25 @@ The attribute is chosen by its name, by what it is applied to (nothing, a type, 
 
 `T` is the type the attribute is applied to and `A` the type given by `in:`. The `resize_in_place` forms return a `bool`, and the `try_` forms raise `AllocError`. A construction passes its constructor arguments, or its initializer. The initializer of an enum variant (`@create E::V { f: v }`) is a construction of `E`: the storage is that of the enum, and the result is a `*E`. A variant path elsewhere in a type position is a value argument. The type of the operand does not choose the form: `@free p` for a `*T`, an `Uninitialized<T>` or an `UninitializedSlice<T>` is one form, whose target is an overload set that call typing chooses from ([ExprTyping.md](ExprTyping.md#calls)). A type operand is read from an expression (a name, a `::` path or a generic application); any other type is named through an alias.
 
+A use that matches no form is SC364E for the operand, a positional argument on `@create` or `@destroy` included, and SC365E for the arguments. Any other attribute on an expression is SC116E, and `@set_scoped_allocator` on one is SC143E. `@create<T>(args)` and `@destroy<T>(p)` are SC364E ([Ownership.md](Ownership.md#destruction-and-freeing)).
+
+### Scoped allocators
+
+`@set_scoped_allocator(A)` is expanded after `eval if` is folded, so an `eval if` that drops a declaration drops its attribute too.
+
+On a function or a block, an allocator scope over `A` is open from the first statement to every exit. Several attributes on one function or block open one scope each, the last written innermost. An expression-bodied function with a written return type is treated as the block it abbreviates; one without is SC366E. In a constructor the scope opens after the base initializers.
+
+On a class or a struct, the record holds an arena over `A`. The arena is constructed before the other fields and destroyed after them, so it brackets their construction, their destruction and their member-wise assignment. Each method with a body that is not static, in the record or in an `extend` of it, in any file and generic or not, runs with the arena as its allocator scope. A `@move` constructor first takes the arena of its source; a `@copy` constructor only opens the scope. A derived class does not inherit the attribute.
+
+A method that cannot open the scope is an error, so that none allocates outside the arena: an expression body with no written return type is SC366E, a `yield` in the body is SC367E, and a method of an `extend` of a record whose `A` is one of the record's generic parameters is SC116E.
+
 ### `eval if`
 
 An `eval if` whose condition folds is replaced by its taken branch, and the declarations of the other branches are discarded ([Eval.md](Eval.md#eval-if)). This happens before verification and name resolution, which never see an untaken branch, and after import resolution, so a condition can read an imported `eval` constant and the macros of imported headers.
 
 `<` disambiguation in an importer reads the names of every branch, before any fold: a generic declared in any branch makes the name generic, as an overload would.
+
+A condition that needs a type fact (`sizeof`, `alignof`, a triviality fact, or an `eval` constant whose initializer reads one) is deferred ([Eval.md](Eval.md#deferred-conditions)). Verification, name resolution and type resolution see every branch of a deferred `eval if` until it is decided ([TypeResolution.md](TypeResolution.md#late-eval-if-folding)). A declaration-scope condition that folds at neither point is SC230E; in a function body it is left for the backend to decide.
 
 ## Verification
 
