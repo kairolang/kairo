@@ -97,6 +97,11 @@ The cache is `$KAIRO_SYSROOT_CACHE`, else `sysroot` under the cache root of the 
 
 The sysroots of macOS and of `windows-msvc` targets are staged from an SDK, with a part that ships with the toolchain laid over it.
 
+- macOS: the SDK is `--input`, else, on a macOS host, the installed one (`SDKROOT`, `DEVELOPER_DIR`, the selected developer tools).
+- MSVC: the SDK tree is `--input`, else `$XWIN`, else `$MSVC_CACHE` or the cache of the toolchain. With none of them, on a Windows host that has the C++ tools of Visual Studio, the installed SDK is staged. Otherwise the refusal names the command to run. The SDK is a licensed download and is never fetched silently.
+
+`--target` for an Apple or MSVC target, on a host of another operating system and with no `--sysroot` and no cached sysroot, is P008E.
+
 ## Licensing of generated sysroots
 
 A generated sysroot is something that a user may redistribute, inside a container image for example, so it carries its own notices.
