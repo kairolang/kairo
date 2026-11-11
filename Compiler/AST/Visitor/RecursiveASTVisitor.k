@@ -4621,8 +4621,6 @@ pub class <D: type> RecursiveASTVisitor {
 ///          surviving to runtime.
 ///
 ///          It overrides nothing on purpose, so the base defaults are what runs.
-///          not replace them. Do not delete losing it reopens the
-///          compile-clean-but-wrong gap that the dispatch_decln bug slipped
-///          through.
+///          Do not delete.
 ///
 pub class RAVProbe derives RecursiveASTVisitor<RAVProbe> { }
