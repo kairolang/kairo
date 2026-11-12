@@ -28,3 +28,11 @@ B and C must be identical bit for bit, in the binary and in every object. A and 
 
 Bit identity requires the output to be a function of the source tree, the compiler and the flags alone. `build.py --reproducible` adds what that needs:
 
+| Flag | Removes |
+|---|---|
+| `--source-date-epoch`, from the argument, else `$SOURCE_DATE_EPOCH`, else the commit time of the source tree | the build date |
+| `--remap-path-prefix` for the repository root, the source root and the output directory, and the same maps for C and C++ inputs | absolute paths |
+| a linker flag that drops the build id | ids that the linker generates |
+
+`--threads` does not change the bytes of the output. Before a fixed-point comparison is trusted, the same compiler builds the same tree twice, with all threads and with one, and the two results must match.
+

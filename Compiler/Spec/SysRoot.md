@@ -102,6 +102,19 @@ The sysroots of macOS and of `windows-msvc` targets are staged from an SDK, with
 
 `--target` for an Apple or MSVC target, on a host of another operating system and with no `--sysroot` and no cached sysroot, is P008E.
 
+## Refusals
+
+A target is refused, with exit status 2, among other cases when:
+
+- its backend is not part of the toolchain;
+- the revision of the runtimes in the input tree does not match the compiler;
+- its family has no port for its architecture;
+- the glibc version asked for is below the floor, or is not in the shipped set;
+- an input is missing, or its hash does not match;
+- the build tables of the runtimes do not cover the target.
+
+A stage that fails exits with status 3 and names its log.
+
 ## Licensing of generated sysroots
 
 A generated sysroot is something that a user may redistribute, inside a container image for example, so it carries its own notices.

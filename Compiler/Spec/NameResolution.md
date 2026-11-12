@@ -92,9 +92,37 @@ Name resolution has two halves: it validates declarations, and then it binds nam
 
 The declarations of one name in one scope are examined together:
 
+- The redeclarations of a type and the blocks of a module are linked into one entity, whose definition stands for it.
+- A redefinition is R029E, and declarations of conflicting kinds are an error.
+- An out-of-line definition is attached to the member it defines. A qualifier segment with generic arguments names the type's own parameters, all of them, in order, each declared again after `fn`; the definition then sees those parameters as a member written in the type does.
+
+A record that is named with two of `class`, `struct` and `union` across a forward declaration and its definition is R063E at each forward declaration that disagrees, with a fix-it to the keyword of the definition, or of the first forward declaration when there is no definition. There is no fix-it on a declaration that starts with `final` or `abstract`. The declarations that agree are still linked. A `struct S` or `union U` with no body is a forward declaration, as `class C` is, outside `ffi` too. Two bodies are R029E. A record that is only ever forward-declared is complete nowhere: holding it by value is SC227E.
+
+Specializations take no part: they are linked during type resolution, on their arguments. Redeclarations of functions are merged there as well ([TypeResolution.md](TypeResolution.md#redeclaration-merging)).
+
 Modules reopen. Every `module Foo { }` block is a definition, so a module may have several, where a type may have one. Unqualified lookup treats a module scope as all of its blocks. A type name that two blocks of one module share is judged as one name: a forward declaration in one block is linked to its definition in another. This covers the blocks of one TU.
 
 Declarations in sibling branches of one deferred `eval if` are never a redefinition of each other.
+
+### Binding
+
+Every name head is bound to a declaration or to an overload set. The lookup order is:
+
+1. the locals, innermost first;
+2. the enclosing declaration scopes, outward, and the file's imports;
+3. the target of an enclosing `extend`;
+4. the compiler builtins ([Compiler builtins](#compiler-builtins));
+5. otherwise the name is R020E.
+
+The redeclarations of one entity count as one declaration. Specializations never compete for a name. A true overload set is bound as a whole, and call typing chooses from it.
+
+The locals are: parameters; the generic parameters of the enclosing function or type; statement binders (`for`, `catch`, destructuring, `case var n`, context bindings); `var`s of the body, which are declared after their initializer; and named declarations at statement scope (`fn inner`, `class Local`, `type X`), which are declared before their body, so recursion binds. A C-style `for var i = ...` scopes `i` to the loop.
+
+`Self` in expression position is bound to the declaration of the enclosing type body: the record, or the extension.
+
+Pattern heads are uses of names. A bare identifier in a pattern is never a binder, since binders are written `var x` or `const x`. The heads of `case MAX`, `case Color::Red` and `case Point(...)` are bound like any other expression, and a bare head that misses is R020E; its note suggests `var n`. The alternatives of an arm, or of an `A | B` pattern, share their binders: the first alternative declares, and a later binder of the same name denotes that declaration.
+
+A use of a name that more than one branch of a deferred `eval if` declares is bound to all of those declarations until the `eval if` is decided, and then to the survivor.
 
 ## Lookup rules
 

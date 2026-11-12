@@ -66,6 +66,31 @@ A maximal run of whitespace and newlines is one unit. A run with no newline is d
 
 A run of seven or more of one of `<`, `=` and `>` at the start of a line is a git conflict marker. The rest of the line is consumed and the whole is one error token, which the parser reports as an unexpected token (S063E). A run in the middle of a line is ordinary operators, so seven nested generic closers are read as such.
 
+## Keywords
+
+A keyword is a name that passes the candidate test of [Identifiers](#identifiers) and spells one of the words below. Since `#` is a name character that occurs in no keyword, `#op` or `#type` is an identifier that is spelled like a keyword. A spelling outside the table is an identifier, type names that the library declares, such as `string`, included.
+
+| Group | Keywords |
+|---|---|
+| Control flow | `return` `break` `continue` `panic` `match` `case` `default` `catch` `try` `finally` `if` `else` `while` `for` `assert` `loop` |
+| Declarations | `var` `const` `fn` `op` `class` `union` `enum` `type` `struct` `interface` `extend` `module` `test` `macro` `import` `override` `final` `ffi` `impl` `derives` `where` `requires` |
+| Access control | `pub` `priv` `prot` |
+| Specifiers and qualifiers | `eval` `unsafe` `static` `async` `inline` `atomic` `volatile` `virtual` `mutable` |
+| Special identifiers | `self` |
+| Literals | `true` `false` `null` |
+| Binary operators | `in` `as` |
+| Word operators | `and` `and_eq` `bitand` `bitor` `compl` `not` `not_eq` `or` `or_eq` `xor` `xor_eq` |
+| Primitive types | `void` `bool` `byte` `char` `usize` `isize` `f8` `f8e4m3` `f8e5m2` `bf16` `f16` `f32` `f64` `f80` `f128` `f256` `f512` `u8` `u16` `u32` `u64` `u128` `u256` `u512` `i8` `i16` `i32` `i64` `i128` `i256` `i512` |
+| Unary keywords | `await` `thread` `spawn` `yield` `sizeof` `alignof` `typeof` |
+| Reserved | `delete` |
+| Builtins | `__file__` `__line__` `__column__` `__function__` `__module__` `Self` |
+
+- `test` is contextual: it is a member name after `fn` in a type body and after an access operator ([Parsing.md](Parsing.md)). A storage, modifier or declaration keyword directly followed by `::` is a name too ([Parsing.md](Parsing.md)).
+- Each word operator is an alternative spelling of an operator: `and` is `&&`, `bitand` is `&`, `xor_eq` is `^=`, and so on. The lexer replaces the word, and nothing later sees it.
+- The names of primitive types are keywords and never identifiers, so `i32` needs no lookup.
+- `Self` is a keyword, so no declaration, an enum variant included, can be named `Self`. In expression and pattern position it is an ordinary name and never takes generic arguments.
+- `delete` is reserved although Kairo has no `delete` expression: `delete p` is S091E, with a fix-it to `@destroy`, and `fn op delete(self)` and `x.op delete()` are S090E, with a fix-it to `finally`. It is also the body `= delete` and the second word of `@cxx::delete`.
+
 ## Literals
 
 ### Numbers
@@ -78,6 +103,8 @@ A run of seven or more of one of `<`, `=` and `>` at the start of a line is a gi
 | Tuple index | a number that directly follows `.`, `->`, `?.` or `?->` never takes a fraction: `t.0.1` is two member accesses |
 | Exponent | `e` or `E` in base 10, `p` or `P` in base 16, then an optional sign and decimal digits; once per literal. Bases 2 and 8 have no fraction and no exponent. |
 | Suffix | name characters directly after the digits |
+
+A literal with a fraction or an exponent is a float literal, and any other is an integer literal. Range checks against a target type belong to Sema ([ExprTyping.md](ExprTyping.md#literals)).
 
 Any name after the digits is a suffix, and the placement of an underscore is checked only against the character before it.
 
@@ -106,9 +133,31 @@ A prefix is an identifier of one or two letters written directly before the quot
 
 In a raw string a backslash is content. In a raw string that is not triple-quoted, `\` followed by the closing quote warns S017W: the quote ends the string. A missing closing quote is S012E.
 
+#### Byte strings
+
+In a byte string, `\u` and `\U` are S029E, and `\b` is S032E. Each run of bytes outside ASCII is S097E. A suffix is S097E. A chain whose segments differ in being byte strings is S097E. Each escape stands for one byte.
+
 #### Holes
 
 In a format string, `{` opens a hole. Nested braces, brackets and parentheses are tracked, and string literals inside the hole are skipped. At the top level of the hole, outside brackets, a `:` that is not half of `::` starts the format spec. An `=` directly before `}` or `:`, and not the second character of `==`, `!=`, `<=` or `>=`, marks a self-documenting hole, `{x=}`. A newline inside a hole is S018E, and an unmatched `}` is S016E. The expression of each hole is lexed as code; the spec is not. How holes are formatted is specified in [FormatStrings.md](FormatStrings.md#holes).
+
+Name characters directly after the closing quote are the suffix of the literal, except a string prefix that is glued to a following `"`, as in `"a"f"b"`: that starts the next segment of a chain.
+
+#### Adjacent string literals
+
+Adjacent string literals that are separated only by spaces, tabs and newlines form one logical string, whatever their prefixes. The next literal is one that starts with `"`, or with a string prefix glued to its quote. A prefix with a space before its quote (`"a" f "b"`), a word that is not a prefix (`ff"b"`) and a character literal do not continue a chain. Triple-quoted literals chain as any other. Each segment is read under its own prefix, so its escapes and its holes are its own, and a diagnostic names the segment that a byte came from. When no literal follows, the newline after a lone string still ends its statement.
+
+A chain is one string literal. If any segment is a format string, the chain is one format string: its value is that of the segments joined, and its holes are evaluated in source order. A chain with no format segment is one compile-time literal.
+
+A literal suffix on any segment is the suffix of the whole chain: `"12" "3"_km` is `"123"_km`. A chain with a suffix and no format segment warns SC276W, with a fix-it that joins the segments into one literal when their text can be joined (every segment has the prefix of the first, and none is a format string, triple-quoted or made by a macro). Segments that spell different suffixes are SC277E. A suffix on any segment of a chain with a format segment is SC074E.
+
+## Preprocessor
+
+The preprocessor runs once per compilation, over the entry file and every file that it imports, directly or not.
+
+### Import graph
+
+The import statements of each file are read first, and each path is resolved ([Imports.md](Imports.md#path-resolution)). An import that closes a cycle is reported at that import, with a note at each import of the cycle: R058W by default, and R058E under `-fno-import-cycles`, which stops the build after parsing. A cycle inside the builtin library is not reported. Sema compiles a cycle as one group ([Pipeline.md](Pipeline.md#compilation-phases)). An import chain deeper than `--cmax-import-depth` (default 512) is R019E.
 
 ## Macros
 

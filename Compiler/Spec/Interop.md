@@ -12,6 +12,8 @@ An `ffi` import imports real declarations. Clang parses the header, each of its 
 | `ffi "c++" import "h.hh" as my_h` | `my_h`, through which those names are reached as `my_h::name` |
 | `ffi "c" import ...` | as above, with the header included inside `extern "C"` |
 
+The language word is matched without case. `"c"` is C. `"c++"`, `"cpp"`, `"cxx"` and the C++ source and header extensions, such as `"hpp"`, `"hh"` and `"cc"`, are C++.
+
 The headers that the Kairo files of a build import are parsed together, all those of one file in one C++ translation unit at the least. Two imports whose headers both define one `struct Base` are therefore a redefinition error from clang, and its note names both files. One program sees one definition of each C or C++ entity whichever Kairo files import the headers, so importing the two from different Kairo files is still an error; the ways out are to import only one of the headers, to put one definition in a namespace, or to give it a different name.
 
 ### Headers that fail
@@ -81,6 +83,8 @@ A C or C++ type is mapped through its canonical type, so two spellings of one C+
 
 Integers map by width and signedness, and never by the keyword of C. In the other direction `i64` and `u64` are the `int64_t` and `uint64_t` of the target. A C integer type of the same width that is not that type (`long` beside `int` on a 64-bit Windows target, `unsigned long` beside `uint64_t` on Darwin) is an alias: overload resolution prefers the natural parameter on a tie, and an argument that is passed by pointer or by non-const reference to an alias parameter is converted to the type of the parameter at the call.
 
+One C++ entity that is reached through several imports is one Kairo declaration. Not imported, among others: friend classes, using-directives, `static_assert`, deduction guides, variable templates, the widths of bit-fields, and the expressions of default arguments.
+
 ### Template arguments
 
 | Argument | Rule |
@@ -90,4 +94,54 @@ Integers map by width and signedness, and never by the keyword of C. In the othe
 | `T?` | the nullable type of the builtin library over `T` |
 | a Kairo record | the record itself, under its C++ name ([Names](#names)) |
 | `fn(A) -> R` | the C function pointer `R(*)(A)` |
+
+A Kairo record can be the argument of an imported template, as in `cxx::std::vector<S>`. The copy and move traits that C++ computes for the instance follow the record: an `optional`, a `tuple`, a `variant` or a `pair` over a move-only record is itself move-only. Not supported as arguments, among others, so that the instance cannot be completed: a class with a virtual base, a generic with a pack parameter, and an ADT with a pack-expanded variant.
+
+### Kairo definitions of functions that C++ declares
+
+An out-of-line definition that is attached to an imported declaration (`fn Widget::get(self)`, `fn ns::Widget::get(self)`, `static fn Widget::make()`, `fn ns::f(...)`) defines that C++ function. Its parameter types are those of the C++ declaration, and it is `noexcept` only when the declaration is. Constructors, destructors, function templates and the members of class templates cannot be defined in this way; such a definition is SC116E.
+
+`fn ::gf(...)` is S093E ([Parsing.md](Parsing.md#top-level)): a C++ global cannot be defined from Kairo by a rooted name.
+
+## Exposing Kairo to C++
+
+A C++ file sees a Kairo module in two ways: through a header that `--emit-headers` writes, and through `#include "foo.k"` in a file that `kcc` compiles ([kcc](#kcc)). Both give the same declarations.
+
+### Headers
+
+`--emit-headers=<dir>` writes one header per module, `<dir>/<module path>.hh`, after Sema and only when there are no errors. A header holds the `pub` declarations of the module in their namespaces, with what their `inline` and generic bodies need, and includes the headers of the modules that those declarations and bodies need and the C and C++ headers that the module itself imports. A file with no module path ([Imports.md](Imports.md#inputs-are-modules)) has no header, and neither has a module that defines nothing.
+
+A C++ file includes `X.hh` also when the headers of two modules include each other.
+
+A header that defines a `@relocatable` record refuses a C++ compiler other than clang.
+
+### Names
+
+- The namespace of a declaration is the module path of its file, and is the same for whoever compiles, imports or includes the file ([Imports.md](Imports.md#module-pinning)). The standard library is `::kairo::std`, which cannot collide with the `std` of C++.
+- The first segment of a module path stands at the global scope of C++. When that name is taken there, the namespace is renamed by appending `_`, repeated while the name is still taken: `main` is `main_`. A name is taken, among other cases, when it is a program entry point (`main`, `wmain`, `WinMain`, `wWinMain`, `DllMain`, `_start`), and when a C or C++ header that the Kairo files of the build import declares it at global scope as anything but a namespace. The choice is made once per run of the compiler, so every object and every header of that run agrees on it. Kairo code is unaffected.
+- Names that begin with `__kairo_` are reserved. C++ code must not declare such a name, and must not read or write a `__kairo_` member of a Kairo class.
+- Since every Kairo declaration can be named from C++, its name has to be one that C++ can spell ([NameResolution.md](NameResolution.md#verification)).
+
+### Declarations
+
+| Kairo | What C++ sees |
+|---|---|
+| a function | a function in the namespace of the module; under default flags it is `noexcept`, unless it is `@unwind` or is written with `ffi "c"` |
+| a class or a struct | a class of the same name; a generic one is a class template, with its bodies in the header |
+| a method | a member function |
+| a method of an `extend` block | a static function of the companion struct `__kairo_ext_<Type>`, with the receiver as its first parameter: `geo::vec::__kairo_ext_Vec2::len(&v)` |
+| a plain enum | an `enum class` over its underlying type |
+| an ADT enum | a class, with a static factory for each variant ([Constructing variants](#constructing-variants)) |
+| `i32`, `i64`, `u8`, `f64`, `usize` | `std::int32_t`, `std::int64_t`, `std::uint8_t`, `double`, `std::size_t` |
+| `*T` | `T*` |
+| `T?` | `::builtin::Null<T>` ([Nullables](#nullables)) |
+| a tuple `(A, B)` | `::builtin::Tuple2<A, B>`, with the fields `_0` and `_1`, in source order |
+| `@inout x: T`, `@move x: T` | `T&`, `T&&` |
+| a parameter or a field of type `fn(A) -> R` | `::__kairo_fn<R(A)>` |
+| a `type` alias in a class | a member alias of the same name |
+
+### Visibility
+
+- A `pub` declaration is visible to C++. A `prot` one is visible to a C++ file of the same module that includes the `.k`. Any other top-level declaration is left out, unless a visible `inline` or generic body names it: that body is compiled by the C++ code, so it must see what it calls.
+- A `priv` member is as a rule `private:`, and a `pub` one `public:`. A `prot` member is `protected:`, or `public:` when the file of the class is in a module, since C++ has no word for a module. A member with no modifier that is `priv` by default is `private:`, except an operator, which stays public.
 

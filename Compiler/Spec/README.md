@@ -60,6 +60,17 @@ The order of the phases and the invariants between them are specified in [Pipeli
 | [ScriptMode.md](ScriptMode.md) | Top-level statements |
 | [FormatStrings.md](FormatStrings.md) | How the holes of an f-string are formatted |
 
+### Back end
+
+| Document | Contents |
+|---|---|
+| [Codegen.md](Codegen.md) | The model of code generation and where the backend decides; Kairo's own optimization passes |
+| [Witnesses.md](Witnesses.md) | Calls through an interface bound |
+| [SemaAgreement.md](SemaAgreement.md) | The check that the backend bound each call to the declaration that Sema chose |
+| [Interop.md](Interop.md) | FFI imports, type mapping, what C++ sees of Kairo, `kcc` |
+| [Linking.md](Linking.md) | What is linked, output shapes, how a sysroot is read |
+| [ArchiveFormat.md](ArchiveFormat.md) | The KaTAR archive format |
+
 ## Language reference
 
 The language reference is maintained on the website (https://www.kairolang.org/docs/language/) and mirrored read-only in `Docs/`. The documents here refer to its pages by name, and this table maps a name to its file.

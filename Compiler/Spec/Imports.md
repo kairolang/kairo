@@ -111,6 +111,20 @@ The name is the identity of the root: `io.k` of the standard library is `kairo::
 
 There is no std prelude. `import std::io` binds `io`, `import std` binds `std`, and a bare `std` in a file that did neither is an ordinary unresolved name. The C++ `std` is reached as `cxx::std` ([Interop.md](Interop.md)).
 
+builtin is the prelude: by default every TU outside the builtin library imports it as a wildcard import ([NameResolution.md](NameResolution.md#the-builtin-library)), and the flags that change this are listed in [Lexing.md](Lexing.md#import-graph). The `pub import`s of the library's `module.k` re-export in the ordinary way.
+
+## Import resolution
+
+For each import, the names that the source file offers are folded into the overlay of the importing TU. Nothing is copied: an entry refers to the declaration in its own file.
+
+After import resolution a TU is self-contained for lookup: unqualified lookup is the enclosing declaration scopes, then the overlay, then a miss. Later steps only read other TUs ([Pipeline.md](Pipeline.md#invariants)).
+
+Import cycles are legal. The files of a cycle are resolved as one group, and the re-exports of the group are folded again until nothing changes ([Pipeline.md](Pipeline.md#compilation-phases)). A cycle is reported by the preprocessor ([Lexing.md](Lexing.md#import-graph)).
+
+### Symbol paths
+
+In forms 3 and 4, and in an item of form 5 with several segments, the segments after the file are walked one by one: the first in the names of the file, each following one in the declaration that the previous one named. The last one is bound under the alias, or under its own name.
+
 ## Overlays and visibility
 
 ### Overlay entries
@@ -132,6 +146,8 @@ The module of a file is the directory tree under the nearest `module.k` at or ab
 A `pub` or `prot` import is part of the surface of its file. There are three ways to reach a re-exported name:
 
 A form re-exports what it bound. `pub import bar` re-exports the name `bar`, so an importer of `foo` writes `foo::bar::f()`. `pub import bar::*` re-exports the contents of `bar`, so the importer writes `foo::f()`.
+
+A re-export also carries the `extend` blocks of its target onward, whatever its form ([MemberLookup.md](MemberLookup.md#visibility)).
 
 ## Module pinning
 

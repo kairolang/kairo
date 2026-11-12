@@ -28,11 +28,15 @@ The order is the import graph's: a module's Sema runs before that of any module 
 
 The graph is cut into groups, one per strongly connected component of the import graph. Each group is placed after every group it imports, and otherwise in import order. With no import cycle every group is one TU. An import cycle is one group. How the preprocessor detects and reports a cycle (R058W, or R058E under `-fno-import-cycles`) is specified in [Lexing.md](Lexing.md).
 
+The TUs of a group advance in lockstep up to the typed state, one phase across every member before the next, because each phase of one member reads what the same phase of another produced. Within type resolution, a member can read a node of another member before that member's own type resolution has reached it. After import resolution the group's re-exports are folded to a fixpoint. After the barrier ([The typed barrier](#the-typed-barrier)) each member runs the late checks, lowering and instance enumeration on its own. A member that a stage's hard stop ends goes no further, and the others continue. A member that only has errors is not stopped: it goes on to the next phase as a TU outside a cycle does, so a file reports the same diagnostics whether or not it sits in an import cycle.
+
 ## Phase barriers
 
 ### Hard stops
 
 The pipeline stops at a stage's gate when the TU has by then reported an error that is not contained. A contained error poisons only its own uses. The policy per stage:
+
+Running checks or lowering over a tree whose names or types did not resolve produces cascade noise, so the resolution stages stop the pipeline. A construct that lowering cannot render is reported by a check, which keeps the TU out of lowering, so a failure to render inside lowering is an internal error. Lowering itself reports the errors of script statements (SC234E to SC237E) and the lints on values that are never mutated (SC224W, SC273W, SC274W, SC360W). This applies under `--type-check-only` too, which runs through lowering and instance enumeration.
 
 ### The typed barrier
 

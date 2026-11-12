@@ -43,9 +43,17 @@ These six tools, without `kunit`, are the toolchain that a release ships. Buildi
 | Windows | static |
 | every cross target | static |
 
+There is no fallback to a system LLVM: the toolchain links Kairo's fork of llvm-project, and a missing fork is an error.
+
 ### Cross targets
 
 `--target T` builds a tree for another target on this host. Its LLVM is built for that target by `Scripts/cross_llvm.py`, the linkage is static, and the tree and the LLVM that it links share the CPU floor of the target ([Portability.md](Portability.md#target-cpu)).
+
+## Staged trees
+
+A build ends by staging: the build tree becomes a toolchain that runs with no root flags ([Driver.md](Driver.md#toolchain-discovery)).
+
+In a debug tree, `lib/builtin`, `lib/std` and `lib/rt` are relative symlinks into the source tree, so a debug compiler sees the current library sources; on Linux the shared LLVM libraries are symlinks to the LLVM build as well. A release tree copies them and stays relocatable, and a Windows tree always copies. Staging is idempotent: a file is copied only when it is missing or older than its source.
 
 ## LLVM
 

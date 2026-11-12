@@ -73,11 +73,42 @@ Constructing an abstract class, one with a pure virtual method that it and its b
 
 The default parameters of a closure belong to the binding and not to its `fn` type. A call through a local that is initialized with a closure literal takes the defaults of the literal for the trailing arguments it omits; a `fn` value carries none. Only literal defaults are taken. The defaults apply only while the variable cannot hold another function: it is `const`, or nothing in its function assigns it, takes its address or captures it by pointer. A global that is not `const` never qualifies. Otherwise the short call is SC099E.
 
+### Chains
+
+| A step that binds | Has the type |
+|---|---|
+| a field, a variable, a parameter | the declared type, read through the receiver; it is an lvalue, except a field of a temporary |
+| a variant | the enum |
+| a method or an overload set | none: it is legal only as a callee |
+| a nested type or an alias | it denotes the type |
+| `.0` | the element of the tuple |
+
+`?.` looks through the nullable and wraps the result again ([Nullables.md](Nullables.md#safe-access)). A callable has no type, with two exceptions that are `fn` values: a unique function that is not a method, named as a value, and a generic one named with every type argument written, as in `pick<i32>`. Any other callable used as a value (a generic function short of its arguments, an overload set, a method) is SC094E. A chain whose base is such a callable is SC100E, "cannot access a member of a function".
+
+Names reached through a dependent head, `T::Item` or `x.f()` on a bounded `T`, follow the bounds ([Interfaces.md](Interfaces.md#associated-types)). Member types of a generic instance are in [Generics.md](Generics.md#member-types-of-a-generic-instance).
+
 ### Operators
 
 Builtin operators on primitives follow the language reference (conversion lattice, section 6): `u32 + i32` is an error, a shift types its right operand on its own, and a compound assignment converts only its right operand.
 
+Integer arithmetic wraps at the type of the expression, and operands are evaluated left to right. The count of a shift is taken modulo the register width of the type (32 for a type of up to 32 bits, then 64 and 128, and the type's own width above that), and the shift is done at that width and truncated: `u8 << 9` is 0, and `u8 << 33` shifts by 1. A signed `>>` of a narrow type fills with the sign. A constant count that is negative or not below the width of the type is SC262E. `-Wshift-count-unproven` reports, on ARM32, each shift whose count is not proven to be in range (SC241W), in the user's own code. `/` and `%` crash on a zero divisor ([Panic.md](Panic.md#crashes-are-not-panics)); `MIN / -1` is `MIN`, and `MIN % -1` is 0. An integer of 32 bits or more cast to `bf16` is rounded once, so the run-time result equals the compile-time one on every target. Operators of imported C++ types keep C++ semantics.
+
+`byte` takes `<<`, `>>`, `<<=` and `>>=` with an integer count, and the result is a `byte`, shifted as an unsigned 8-bit value. A count that is not an integer is SC067E, a constant count of 8 or more is SC262E, and a run-time count from 8 to 31 gives 0. Every other arithmetic operator on `byte` is SC067E.
+
+A comparison is `bool`, and `<=>` is `Ordering`. A comparison on imported C++ operands is the declared result type of the C++ operator. In a body checked per instance (`: type`), a comparison whose operands are each a builtin value or a call bound to one member function declaring a builtin result is `bool` when those types unify; any other comparison with an operand typed only per instance has the instance's type, since an imported operator may return another type. `??` on a `T?` joins the inner type with the right operand ([Nullables.md](Nullables.md#coalesce)). `^^` on primitives needs an integer exponent. `*p` yields the pointee as an lvalue.
+
+On pointers, `p + n` and `p - n` with any integer `n` are builtin on both kinds of pointer. `p - q` is an `isize` and is for raw pointers only. `<`, `<=`, `>` and `>=` compare two pointers of one type. A `void` pointee is SC067E.
+
+For operands that are not primitives, the candidates are, in one set:
+
+1. the members and extensions of the left operand;
+2. the free operator functions found by argument-dependent lookup in the modules of the type of either operand;
+3. the free operators in the file scope in which the record is declared ([MemberLookup.md](MemberLookup.md#argument-dependent-lookup));
+4. the functions that unqualified lookup finds at the use, and the hidden friends of the C++ class of either operand.
+
 Members and free functions are ranked together, so a tie between them is ambiguous.
+
+`x in y` where `y` has a dependent type binds to the `op in` of `y` as on a concrete record. A generic class that declares no `op in` is SC066E at the definition ("'in' needs an 'op in' on 'Bag<T>' taking a 'T'"), as a concrete class is. A container whose only `op in` is the iteration form still defers. A binary operator whose left operand is a dependent record binds to a viable operator that the record itself declares, and has the declared result type; an operator from an extension or a free function stays deferred, and the backend resolves it per instance.
 
 Derived comparisons: `!=` comes from `op ==`; `<`, `<=`, `>` and `>=` come from `op <=>`; and `==` and `!=` come from `op <=>` when no `op ==` answers, which is a Kairo rule and is never applied to an imported record. A comparison declared beside an `op <=>` wins every use and is warned about as shadowing the derived one (SC202W).
 
@@ -89,6 +120,10 @@ An operand that takes its type from context (an untyped scalar literal, `null` o
 
 `[T]`, `{T}`, `{K: V}`, `[T;]` and `string` are records of the builtin library ([TypeResolution.md](TypeResolution.md#containers)), and every operator on one resolves as on any user type: its own members and those of its extensions, bounds, and generic instances.
 
+#### Subscripts
+
+`c[i]` on a vector, a map or a string resolves among the `op []` that the type declares. Arrays, tuples and pointers have the builtin element access. The receiver keeps the constness of the object: a const container offers only its `const self` `op []`, and a `self`-only `op []` on a const object is SC063E, whose note says "'op []' is not const". An element of a const array, vector, map or string is a const place; a slice keeps the constness of its own elements. A write to such an element is SC071E, which names the const container, and `&cb[i]` is a `*const T`.
+
 ### Checked parameters
 
 A value of a bare type parameter with no `derives` bound follows the bounded rule; the table per construct is in [Generics.md](Generics.md#body-regimes). An operator (binary, unary, compound, `^^`, and the derived `!=`, relational operators and `a + b`), `===`, `as T` and an f-string hole bind only to the requirements of the bounds. With none, the use is R051E for an unbounded parameter and R025E for bounds that do not declare it, at the definition and never deferred.
@@ -97,7 +132,28 @@ The f-string hole is the exception: with no bound that grants a string it is def
 
 A checked parameter is never nullable, and a pattern on it other than a binder or `_` is an error. An element of a pack (the binding of `for x in xs` over `...xs: T`) has the type of the pack and is the same checked parameter, held to the bounds that every element meets. A generic ADT at dependent arguments, `Rep<T>`, is matched against the variants of `Rep`.
 
+A call whose deduction binds an `impl`-bounded parameter of the callee to a checked parameter of the caller (`one(x)` with `x` of type `T`, or a pack forwarded with `args...`) is checked at the call against the bounds of the caller: the interface of the callee, or one that derives it, meets the bound, and a `derives` bound is taken on trust. With none, the call is R051E, with a fix-it that adds the bound, or R025E, and is never left to the instance. This holds for an imported callee's bounds as well. The same rule governs a cast `a as R` and a construction `R(a)` with `a` a checked parameter: a generic constructor of `R` is taken only when the bounds of `T` grant its bound.
+
 The operators on a `derives`-bounded parameter follow the same rule over the interface bounds and then the bases: a base that declares the operator, or one that the derivations build from, binds it as an ordinary member, and an operator that no bound declares is R025E at the definition. The free operators of a base are not consulted (SC063E). The conversions, f-string holes and patterns of such a parameter read only the interface bounds, and otherwise defer.
+
+### Casts
+
+The written target is the type of the result. A cast to the type the source already has is accepted first. Then the first case that matches decides:
+
+1. The target is the source with `const` added, on the type or on the pointee (`*T as *const T`): a const cast, one way.
+2. The target is an `unsafe *X`: a reinterpretation, from any pointer or an integer, which needs an unsafe context.
+3. The target is a `*X` and the source a related `*S`: an upcast, which a lint calls redundant, or the asserting downcast, for which `S` must be polymorphic.
+4. The target is a `*X` where `X` is a bare generic parameter whose `derives` bound is `S` or reaches it: a static downcast that the bound proves.
+5. The target is a `*X?` and the types are related: the checked downcast, null on a miss.
+6. The primitive ladder of the language reference: implicit, widening with a lint, explicit, unsafe, or an error.
+7. A plain enum and its exact underlying type: a value cast.
+8. `[T; N] as [T;]`: the array view.
+9. A named function as a `fn` value.
+10. An `op as` of the source that yields the target, a member or one of an extension the TU sees. A member and an extension, or two extensions, that yield the target are SC340E.
+11. A slice to a vector that the previous case did not take is SC027E.
+12. A converting constructor of the target, one with one parameter.
+
+Anything else is an error.
 
 ### Control expressions
 
@@ -128,6 +184,14 @@ The conversion classes (I, W, E, U, X), the primitive rule set and the binary op
 Two rules apply only to the arguments of imported callees. Kairo signatures, assignments and joins never see them.
 
 The C string literal rule ranks Exact. A plain string literal, not an f-string, not a byte string and not parenthesized, passed to an imported callee at a parameter that is a pointer of either kind to `const c_char` or `const u8`, or a C++ `const T&` or `T&&` whose `T` is one, binds as a C string, so a candidate that is not generic beats a template deduced from the literal's `string`. A C `...` tail takes a literal in the same way; any other `string` there is SC245E, with a `.c_str()` fix-it. A `string` that is not a literal at a C string parameter gets the same fix-it on its note.
+
+### C++ implicit conversions at a crossing
+
+Where a value crosses into C++ (an argument of an imported callee; an initialization, an assignment or a return whose target is a C++ class), C++ would apply one implicit user-defined conversion: a converting constructor or conversion function that is not explicit, or a string literal taken as a character array. Kairo applies it only under `-fcxx-implicit-conv`, which is off unless given. It then ranks below every standard conversion, and the backend performs the conversion. At an initialization, an assignment or a return the rule covers a string literal and a value of a C++ class; at a call it does not cover a plain `T&` parameter or an argument marked `&`.
+
+Without the flag the crossing is an error (SC063E at a call, SC028E at an initialization). Its note names the C++ conversion and says that `-fcxx-implicit-conv` allows it, and its fix-it writes ` as T`. `as` reaches the same conversion under every flag setting.
+
+The two flags compose without overlap. A string literal that reaches a C++ class needs no Kairo conversion, so `-fno-implicit-conv -fcxx-implicit-conv` accepts it. The conversion of the Kairo argument to the parameter of a converting constructor, such as an `i32` to `Wide(long)`, is judged by Kairo's builtin steps, so under `-fno-implicit-conv` it is refused with or without `-fcxx-implicit-conv`. C++ sources compiled by kcc read neither flag.
 
 ## Overload resolution
 

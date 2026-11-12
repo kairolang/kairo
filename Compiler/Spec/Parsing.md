@@ -26,6 +26,12 @@ For each top-level item the parser reads the leading annotations, takes `@set_gl
 
 For each scope that declares names, the parser builds a table of them. It reports nothing while it does: duplicates, forward declarations with their definitions, and specializations all stay in the table for Sema ([NameResolution.md](NameResolution.md#declaration-validation)).
 
+- The declarations of an anonymous container (an anonymous module, a visibility group, an `eval` block, an `ffi` block) belong to the enclosing scope.
+- The members of an extension belong to the extension.
+- A function in the body of a type that is named as the type is a constructor.
+- An out-of-line definition, `fn Class::method`, is in no table and is kept apart. Generic arguments after a qualifier segment (`Box<T>::`) belong to the qualifier only when `::` follows them; otherwise `<` after the name is a specialization pattern.
+- Locals and parameters are in no table. A type or a function declared in a function body has tables for its own members, and its name is in none.
+
 Every file except the root also declares its own module, named by the last segment of its module path, so a plain `import bar` binds a declaration. The root file has no name and no such declaration.
 
 ## Disambiguation
@@ -44,6 +50,27 @@ When `<` follows a name in expression position:
 `Self` never takes generic arguments, and `<` after it is always a comparison.
 
 A generic list that is closed by `>>` or `>>>` splits the token between the lists it closes. The lexer already splits `>=>` and `>>=>` ([Lexing.md](Lexing.md#operators-and-punctuation)).
+
+### Declaration or statement
+
+The first keyword of an item decides whether it is a declaration or a statement:
+
+| Lead | The item is |
+|---|---|
+| `var`, `const` | a statement, which is a plain binding or a destructuring; `const static`, `const thread`, `const eval`, and `const` before a function are declarations, so both orders of the modifiers build the same tree |
+| `thread` | a declaration when a binding follows (`thread n: T`), and otherwise an expression (`thread work()`) |
+| `eval` | a declaration for `eval { }`, `eval fn` and `eval N = e`; `eval if`, `eval for` and `eval f(3)` are statements |
+| `fn` | a declaration; an anonymous closure that is invoked in place, `fn () { }()`, is a statement |
+| `inline` | a declaration for `inline fn`; an inline foreign block, `inline "..." { }`, is a statement |
+| any other declaration keyword | a declaration |
+
+### Trailing function modifiers
+
+The modifiers after a parameter list (`const`, `volatile`, `unsafe`, `eval`, `async`, `final`, `panic`, `inline`) are read only up to the end of the line. A keyword that starts the next line starts the next item, so a declaration without a body can be followed by `eval if`, `eval N: T`, `inline fn` or `const x`. A trailing `const` makes a free function a const function ([SemanticChecks.md](SemanticChecks.md#const-fn-and-pure)); on a method it is S047E, since a const method is written `fn name(const self)`.
+
+### Allocation attributes in expressions
+
+An allocation attribute ([NameResolution.md](NameResolution.md#allocation-attributes)) is parsed with its operand where it takes one.
 
 ## Grammar
 

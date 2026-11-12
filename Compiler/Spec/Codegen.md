@@ -44,3 +44,17 @@ Any other failure of code generation is an internal compiler error. One raised w
 
 `@assume(c)` tells the optimizer that `c` holds. What it does depends on the optimization level:
 
+From `-O1`, an `@assume(c)`, a direct call of `__builtin_assume` or a call of `__builtin_unreachable` outside `unsafe` is SC362W: the test that `-O0` makes is gone, so a false condition is undefined behavior, and the warning asks for `unsafe` to acknowledge that. At `-O0`, and inside `unsafe`, there is no warning. The statement form `unsafe { @assume(c) }` is the acknowledged spelling.
+
+## `__builtin_unpredictable`
+
+`__builtin_unpredictable(cond: bool) -> bool` returns `cond` and tells the optimizer that a branch on it is unpredictable, which lets the optimizer turn the branch into a select. The hint holds only where the call is the whole condition of an `if`, parentheses aside. Anywhere else the call still returns `cond`, and the hint is lost. `@unpredictable if c { }` marks the condition the same way. The attribute applies only to an `if` statement, as `@likely` and `@unlikely` do.
+
+## Speculative devirtualization
+
+Kairo runs its own LLVM module pass, `spec-devirt`, over each Kairo TU at the start of the optimization pipeline, before the inliner. It runs above `-O0` and not under `-Os` or `-Oz`. kcc's C and C++ compiles do not run it.
+
+A virtual call collects its possible targets from every vtable in the module with the same type. Pure and deleted virtuals are not targets. A call with more than one target, up to a fixed limit, where each target is defined in the module, has the call's signature and is under a size limit, is versioned, the most derived class first and the base's own body last. A call site in a function optimized for size, a `musttail` call and a call with a pointer-authentication bundle are left alone.
+
+A versioned call compares the object's vtable pointer with each vtable's address when the vtables are few and the pointer is available as a value, and compares the loaded slot with each target otherwise.
+

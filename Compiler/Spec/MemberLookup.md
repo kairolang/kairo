@@ -20,12 +20,53 @@ Inside a closure that captures a binding by pointer (`|*x|`, `|const *x|`, or `|
 
 A derived member named `foo` does not hide the `foo` overloads of a base: the lookup unites every matching set. Overload resolution then removes from the merged set a base method that a derived method with the same parameters, the same parameter modes and the same `self` constness overrides or hides (a generic method is never hidden), so a call of an overridden method on a derived object binds the derived class's method and is not an ambiguity (SC064E).
 
+The merge has two exceptions:
+
 - A field or a nested type that the class declares hides a base's member of the same name, unless an extension of the class adds a function of that name. Only overload sets merge.
 - An imported class hides as C++ does: a name that the class itself declares ends the lookup there, unless the header merges the base's name back with a using-declaration. Operators hide in the same way; a using-declaration of any operator in the class keeps all of its operators merged.
 
 ### Interfaces
 
 The names of an interface are answered from its composed requirement list ([Interfaces.md](Interfaces.md#interface-algebra)) and never from a walk of its `derives` clause, which would answer `X - Y` with the members of `Y`. The interfaces that the `impl` clause of a record names are not searched: an interface has no default bodies, so each requirement is met by a member that the lookup already finds. A bounded receiver reaches requirements through its bounds ([Interfaces.md](Interfaces.md#associated-types)).
+
+A method that implements a requirement is an ordinary member: `v.push(x)` resolves the member that implements the `push` requirement of `VectorI` as it resolves any other. The qualified form, `VectorI::push(v, x)`, resolves through the interface instance that declares the requirement ([ExprTyping.md](ExprTyping.md#receiver-seeding)).
+
+### Conversion hop
+
+A member name for which the lookup finds nothing is answered through one `@implicit op as` of the receiver. The hop is asked only after the receiver's own members, extensions and bases yield nothing. A conversion is a candidate only if its result has members of that name and every one of them is a function. The hop is one level: the lookup on the result converts nothing.
+
+A `const` receiver uses a `const self` conversion only. A mutable receiver uses a `self` conversion that is a candidate, and a `const self` one otherwise. The choice is by name, before the arguments are seen, and two candidates in the deciding tier are R028E.
+
+## Extensions
+
+An extension of a record contributes to the record and, when its target is generic, as in `extend <T> Vec<T>`, to every instance by name; which instance's body runs is decided later. An extension of any other type, such as `extend i32` or `extend [u8]`, contributes to exactly that type. A generic extension of a nullable of a record, such as `extend <T> [T]?`, contributes to every `[X]?`, as `extend <T> [T]` does to every `[X]`, and deduction decides the instance.
+
+### Targets
+
+Five targets are errors at the target, once per block:
+
+- a pointer (`*T`, `*const T`, `unsafe *T`, generic or not, and a nullable pointer) is SC282E, since the members of a pointer are those of its pointee, reached with `->`;
+- a function type (`fn(A) -> R`, `unsafe fn`, with a calling convention or without) is SC283E;
+- a bare type parameter (`extend <T> T`, bounded or not, and `extend <T> T?`) is SC284E, since the target matches every type;
+- a union, generic or not and through an alias too, is SC361E;
+- a generic fixed array, such as `extend <T> [T; 2]`, is SC116E.
+
+A container of pointers, `extend <T> [*T]`, is an ordinary target.
+
+A nullable is an ordinary target: `extend i32?`, `extend string?`, `extend Foo?`, `extend <T> [T]?`, `extend <T> Box<T>?`. Its members are the nullable's own: `self` is the `T?`, so `x.m()` reads no value and is legal whether `x` is null or not. Where both `extend T` and `extend T?` declare `m`, `x.m()` on a `T?` is the nullable's and `x?.m()` is that of `T`. A static is reached through an alias (`type OI = i32?`, then `OI::make()`), since `i32?` cannot head a `::` path.
+
+A static that an extension gives a primitive is reached as `i32::make()` or `void::make()`, when the first `::` step names an extension member that the file sees; otherwise the path is R024E.
+
+### Visibility
+
+An extension contributes to the lookup of a TU if and only if the TU sees its file. Member lookup, operator lookup, the statics of an extension, associated types and conformance all follow this one rule. A TU sees the `extend` blocks of:
+
+- its own file;
+- every file it imports, and every file those re-export, transitively. The TU's own import edges count in every form, a selective `import m::{x}` and an aliased `import m as n` included. Past them only a re-export carries extensions onward: a `pub import`, or a `prot import` when the TU is in the module of the file that wrote it. A `priv import` further down the chain, or a plain `import`, which is `priv`, carries nothing. An `impl` that arrives only through a private edge cannot meet a bound here either (SC162E, "... is implemented by an extension this file does not import");
+- the file that declares the extended record: an extension of a record that is written beside the record travels with it;
+- the builtin library. The standard library is not implicit: it is seen through its import, as any other file is.
+
+A generic body reaches members of a type parameter only through its bounds, so what an extension contributes there is a conformance. A conformance at an instantiation is judged with the view of the instantiating TU.
 
 ## Inheritance
 

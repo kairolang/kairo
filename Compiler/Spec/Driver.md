@@ -95,6 +95,8 @@ Several letters have meanings of Kairo's own:
 
 `--linker-arg` and `--ld-flags` are two spellings of one list, so their words reach the linker in the order of the command line.
 
+`-f[no-]implicit-conv` and `-f[no-]cxx-implicit-conv` are specified in [ExprTyping.md](ExprTyping.md#c-implicit-conversions-at-a-crossing).
+
 ### Flags with no effect
 
 A flag that is accepted but has no effect is U005W, once per flag. `--help-hidden` lists those flags, marked `[not implemented]`, and the internal flags, marked `[internal]`.
@@ -103,7 +105,33 @@ A flag that is accepted but has no effect is U005W, once per flag. `--help-hidde
 
 The action of a run is chosen by the highest of these flags that is given:
 
+| Priority | Flag | The run |
+|---|---|---|
+| 1 | `--preprocess` | stops after preprocessing |
+| 2 | `--syntax-only` | stops after parsing |
+| 3 | `--type-check-only` | stops after Sema |
+| 4 | `-c` | writes objects and does not link |
+| 5 | `-S`, or `--emit=asm` alone | writes assembly |
+| 6 | `--emit=llvm-ir` alone | writes LLVM IR |
+| 7 | `--emit=llvm-bc` alone | writes LLVM bitcode |
+| default | | compiles and links |
+
 `--emit` takes a comma list of `obj`, `asm`, `llvm-ir` and `llvm-bc`; any other item is U003E. `-S` beside an explicit `--emit` adds `asm`, and alone it replaces `obj`. Each file writes `<module>.o`, `.s`, `.ll` or `.bc` under the object directory.
+
+### Dumps
+
+A dump flag does not change the action:
+
+| Flag | Output | Point |
+|---|---|---|
+| `--print-macros` | the macros | after preprocessing |
+| `--print-ast=tree\|flat\|canonical` | the syntax tree ([Parsing.md](Parsing.md#tree-dump)) | after parsing |
+| `--print-unchecked-assumptions` | the C++ calls that are assumed not to move out of an argument ([Ownership.md](Ownership.md)) | after the checks |
+| `--emit-headers=<dir>` | the interop headers ([Interop.md](Interop.md)) | after Sema, and only without errors |
+
+### Parallelism
+
+`--threads=N` sets the parallelism of a compile; 0, the default, is the number of logical CPUs, and `--cmax-threads` caps it. `--sema-threads=N` and `--codegen-threads=N` set the threads of Sema and of code generation; 0, the default, is `--threads`.
 
 ### Progress
 

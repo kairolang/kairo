@@ -41,6 +41,26 @@ A generic ADT at dependent arguments is not opaque: a `match` on `Rep<T>` resolv
 
 Every per-instance fact is the result of substituting an instance's arguments, or a call's deduced arguments, for the generic parameters.
 
+- A default argument that names earlier parameters is substituted: with `<K, V = K>`, `Pair<i32>` is `Pair<i32, i32>`.
+- Derived-to-base conversion on types follows a generic base through its arguments, hop by hop, so `Const<i32>` of `derives Source<T>` reaches `Source<i32>`.
+- A constructor, a static member or a method of a primary that is called on a concrete instance is ranked with the instance's arguments bound, as the members of a selected partial specialization are. An inherited member of a generic base is ranked with the arguments of the base instance.
+- A generic alias application such as `Mat<i32>` is the aliased type substituted at the arguments, concrete or dependent. An empty argument list `<>` is an argument list: it is checked against the parameters like any other, so a type with no generic parameters, a type parameter or a non-generic alias refuses it (R032E). For a type whose parameters are all a pack it names the instance with an empty pack, the same type that a bare name denotes in a type position; in an expression the bare name is the generic type itself and `Seq<>` is the instance. Substituting an empty pack into `Seq<T...>` yields that instance. A primary type's type pack must be its last generic parameter (SC116E), as a partial specialization's already must.
+- The result of a call bound through an interface bound is an ordinary value: members bind on it, initializers and returns are checked, and arguments are ranked against the types of the bound. With no written qualifier, the interface parameters of the requirement are taken from the first interface bound of the receiver's parameter that reaches the requirement, `derives` chain included. When two bounds declare one requirement at different arguments, the first bound wins.
+
+### Unified types
+
+`requires __builtin_is_same<A, B>()` makes `A` and `B` one type inside the declaration: a function, or a generic class and its extensions. A use whose arguments do not meet the clause is SC300E. Without the clause, two type parameters or associated types are distinct, and a conversion between two bound-only types is SC028E.
+
+A generic extension binds from a dependent receiver, so its members are found on a receiver that names the parameters of the enclosing generic.
+
+### Member types of a generic instance
+
+A record nested in a generic record and named through an instance, such as `L<i32>::P` or `L<i32>::M::P`, has the instance as part of its identity: `L<i32>::P` and `L<f64>::P` are two types. A field read on a value of type `L<i32>::P` sees the arguments of the enclosing instance. Deduction unifies the enclosing instances, as in `fn <T> f(r: L<T>::P)`.
+
+Each `::` step of such a path is read at the instance the path has reached, and that instance alone names the rest of the chain: with `struct <T> Node { type Next = Node<*T> }`, `Node<i32>::Next::Next` is `Node<**i32>`. Each qualifier instance is checked against the bounds of its generic as a use of the type is, so `Holder<i32>::Element` is an error when `i32` misses the bound. A member that neither the instance nor its partial specialization declares is R025E, also through a template that has partial specializations.
+
+A type alias that an `extend` block declares is a member type of the instances its target matches, named through `::` like a body's own (`Seq::A`, `Wrap<Box<i32>>::U` for `extend <T> Wrap<Box<T>> { type U = T }`, which is `i32`). A block whose target does not match the instance contributes nothing, so `Wrap<i32>::U` is R025E. The alias is read with the binding of the target. The block's bounds are checked at the use, as for a method: `Bag<i32>::G` with `extend <T impl Named> Bag<T>` is SC162E at the member.
+
 ### Where groups on generic functions
 
 A `where` group whose members are generic becomes one dispatcher. Every guard is an ordinary run-time `if`, including a guard that reads only the types of the parameters, such as `sizeof T > 4`. Every candidate is checked against the shared bounds and is well formed for every argument they admit, so a run-time test of a per-instance constant is correct.
