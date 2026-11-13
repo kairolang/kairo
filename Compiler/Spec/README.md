@@ -71,6 +71,18 @@ The order of the phases and the invariants between them are specified in [Pipeli
 | [Linking.md](Linking.md) | What is linked, output shapes, how a sysroot is read |
 | [ArchiveFormat.md](ArchiveFormat.md) | The KaTAR archive format |
 
+### Driver, tools and infrastructure
+
+| Document | Contents |
+|---|---|
+| [Driver.md](Driver.md) | A run of the driver, flags, toolchain discovery, C and C++ inputs |
+| [Diagnostics.md](Diagnostics.md) | Diagnostic codes, the registry, policy and rendering, backend diagnostics, fix-its |
+| [LanguageServer.md](LanguageServer.md) | `kals`: the project file `kairo_compile.json` and the requests it answers |
+| [SysRoot.md](SysRoot.md) | `ksys`: target names, the layout of a sysroot, `SYSROOT.toml` |
+| [BuildSystem.md](BuildSystem.md) | `build.py`, staged trees, LLVM, release packaging |
+| [SelfHosting.md](SelfHosting.md) | The stages of the bootstrap and the fixed-point check |
+| [Portability.md](Portability.md) | Targets, the target CPU, standards compliance |
+
 ## Language reference
 
 The language reference is maintained on the website (https://www.kairolang.org/docs/language/) and mirrored read-only in `Docs/`. The documents here refer to its pages by name, and this table maps a name to its file.

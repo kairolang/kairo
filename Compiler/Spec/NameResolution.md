@@ -118,11 +118,23 @@ The redeclarations of one entity count as one declaration. Specializations never
 
 The locals are: parameters; the generic parameters of the enclosing function or type; statement binders (`for`, `catch`, destructuring, `case var n`, context bindings); `var`s of the body, which are declared after their initializer; and named declarations at statement scope (`fn inner`, `class Local`, `type X`), which are declared before their body, so recursion binds. A C-style `for var i = ...` scopes `i` to the loop.
 
+A second `const` of one name in one block rebinds the name; both must be `const`, or it is R029E. A body `var _ = e` or `const _ = e` is a discard: it binds no name, so any number of them share a scope without R029E, and a use of `_` never finds one (R020E when nothing else named `_` is visible). Its value is a local all the same and lives to the end of its scope. A parameter named `_` is a discard by the same rule: it binds no name, so a parameter list may hold any number of them without R029E, and a use of `_` in the body is R020E unless something else named `_` is visible. The parameter is still part of the signature: calls pass an argument for it, and C++ callers see a parameter in its position. A name introduced in a body may hide a visible local of the same name, in its own block or in an outer one. Parameters and the binders of the function share the outermost block of the body: a `var` or `const` there with the name of a parameter is R029E. Every binder is declared after the expression it is bound from, so `const (a, b) = (b, a)` reads the old `a` and `b`, and `for xs in xs` iterates the outer `xs`.
+
 `Self` in expression position is bound to the declaration of the enclosing type body: the record, or the extension.
+
+An unqualified miss is a miss in every TU, including one that imports C or C++ headers: an `ffi` import brings real declarations ([Interop.md](Interop.md)).
 
 Pattern heads are uses of names. A bare identifier in a pattern is never a binder, since binders are written `var x` or `const x`. The heads of `case MAX`, `case Color::Red` and `case Point(...)` are bound like any other expression, and a bare head that misses is R020E; its note suggests `var n`. The alternatives of an arm, or of an `A | B` pattern, share their binders: the first alternative declares, and a later binder of the same name denotes that declaration.
 
 A use of a name that more than one branch of a deferred `eval if` declares is bound to all of those declarations until the `eval if` is decided, and then to the survivor.
+
+Name resolution does not bind the steps of a member chain ([MemberLookup.md](MemberLookup.md)), the head of a `.Variant` pattern, which is bound against the enum of the scrutinee, the field names of a named initializer, or the arguments of an attribute.
+
+When name resolution ends, every name head that can be reached is bound to a declaration or to an overload set, or is marked as already reported.
+
+### Out-of-line bodies of imported members
+
+An out-of-line body whose owner comes from a C++ header, such as `fn S::g` in a Kairo file with `S` declared in the header, is looked up as C++ looks up a member body: the locals; then the owner and its enclosing namespaces, stopping before the file scope of the header and never reading the header's imports; then the scope in which the definition is written. Type heads in such a body follow the same order.
 
 ## Lookup rules
 
@@ -132,9 +144,15 @@ Kairo has no implicit `this->`. A name that a type scope answers, used inside a 
 
 A member hit does not end the lookup. Since a bare name never denotes a member, lookup continues outward past the type scope, to the enclosing namespaces and the file's imports, so a method named `open` can call the imported C function `open`. R049E is reported only when nothing outside answers. Field defaults and the values of enum variants are looked up in the scope of the type body.
 
+### Rooted type paths
+
+The type path of a bound may be rooted, `::m::I`, as an expression path may (`::m::f()`). The head is then looked up from the file only: no generic parameter, local type or member of an `extend` target can be it. Inside `module m`, `impl I` is `m::I` and `impl ::I` is the file's `I`. Only a bound takes a rooted path: the `impl` or `derives` bound of a generic parameter (`fn <T impl ::m::I>`), an inherit list (`class D derives ::m::Base`) and a `requires` constraint (`requires T impl ::m::I`). Elsewhere, as in `var v: ::m::P`, it is S053E.
+
 ### Unqualified member types
 
 A bare nested type, type alias or associated type of the record that `Self` denotes at the use is legal and is warned, SC243W, with a fix-it that inserts `Self::`: nothing at the use says the name is a member. The warning is given once per use, in expression position (`Node { .. }`, `Node::make()`) and in type position, and it does not change what the name is bound to. It applies in any body, so a field type or a method signature in the class body is warned too.
+
+Only the innermost `Self` counts. A sibling of an enclosing type seen from a nested one, the type's own name, an inherited nested type and a nested module are not warned. An inherited nested type written bare in a derived class is not in scope at all: in type position it is R021E ("'Inner' is not a member of 'D'; 'B::Inner' is"), with a fix-it that inserts the qualifier of the base, and in expression position it is R020E. `B::Inner`, `D::Inner` and `Self::Inner` all name it.
 
 ### Operators on builtin records
 

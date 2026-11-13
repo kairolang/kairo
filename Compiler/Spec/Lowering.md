@@ -63,3 +63,21 @@ A sugar lowering replaces a form with the Kairo it abbreviates. The forms are an
 | `a += b`, with `op +=` | `a.op+=(b)` |
 | `a += b`, with only `op +` | `a = a.op+(b)`, `a` evaluated once |
 
+- After lowering every call has one positional argument list in parameter order, with two exceptions: the trailing defaults of an imported C++ function are left for the backend to supply, and a type pack stays one argument per element. Explicit arguments are evaluated left to right as written, whatever parameter each one names, and defaults are evaluated after them, in parameter order. A call whose result is a record value or a reference is the exception: its named arguments and defaults are placed without that ordering, so they are evaluated in parameter order. A pack over one type is passed as one slice over an array that lives for the call's full-expression. A call whose callee is chosen per instance is left as written. A call bound to one function whose generic arguments are still dependent gets its defaults like any other call, at those arguments.
+- A range becomes the range record of its shape, formed from its bounds in the order written, so `f()..g()` evaluates its left bound first. An open range is valid only as a slice index, or where a `RangeFrom` or `RangeTo` is expected.
+
+| Range | Record |
+|---|---|
+| `a..b`, `a..=b` | `Range<T>`, with its begin, its end and whether it is inclusive |
+| `a..` | `RangeFrom<T>`, with its begin |
+| `..b`, `..=b` | `RangeTo<T>`, with its end and whether it is inclusive |
+| `..` | `RangeFrom<T>`, beginning at 0, with `T` the expected element type, or `usize` when there is none |
+
+- A call of an extension member becomes a call of the function the extension declares, with the receiver as its first argument ([MemberLookup.md](MemberLookup.md#extensions)). A receiver that is a temporary lives to the end of the full-expression, or to the end of the loop when the call is in a `for` header. A member found on a base class receives the base. A call through an interface bound goes through the bound's witness ([Witnesses.md](Witnesses.md#calls-through-a-bound)).
+- A list, set or map literal becomes the construction that expression typing decided for it ([ExprTyping.md](ExprTyping.md#list-literals)): an array, a slice over a backing array, a vector constructed from such a slice, a set or a map. The backing array of a slice literal lives for the full-expression. Where expression typing extends the literal to the lifetime of the variable it initializes, the backing array lives as long as that variable. A vector, set or map literal whose elements cannot be copied takes each element by move.
+- A string literal becomes a `string` that borrows the literal's bytes. Escapes are decoded once, into UTF-8, and adjacent parts are concatenated. A byte string becomes a slice of constant bytes, and no `string` is constructed. A literal that is passed as a C string argument stays its bytes.
+
+### Control flow
+
+A control-flow lowering rewrites a statement into the core's conditions, loops, labels and jumps, and fixes the order of evaluation. The forms are the ranged `for`, `match`, and `break` and `continue` with a label. `panic`, `try` and `catch` are specified in [Panic.md](Panic.md).
+

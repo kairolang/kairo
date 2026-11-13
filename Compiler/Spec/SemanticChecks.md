@@ -28,6 +28,8 @@ An operator that shadows one derived from `op <=>` is SC202W.
 
 An `op []` that returns a safe `*T` or `*const T` is a place operator: a use yields the pointee as an lvalue, const if the pointer was, and `&a[i]` takes the pointer back. Any other result makes it a value operator, whose use is an rvalue.
 
+A type that declares `op []=` has a read form and a place form ([ExprTyping.md](ExprTyping.md#the-split-subscript)). The pair is held to these rules, each SC280E unless noted: `op []=` takes `self` and returns a `*T` or a mutable view `[T;]` (an `unsafe *T` is SC114E); the `op []` beside it returns a `*const T`, a value or a view, and never a `*T`; for one index type both forms name one element; a type that declares `op []=` inherits no place-returning `op []` from a base; and `op []=` is a member, never in an `extend` block and never free (SC055E). An `op []=` with no result is a setter ([ExprTyping.md](ExprTyping.md#the-setter-form-of-op-)). SC281W: a `var t = a[i..j]` binding that took the place form and is only read.
+
 ### Class allocators
 
 A class cannot declare its own allocator: every `op new` and every `static fn op delete` is SC149E at its name, whatever its signature. A destructor written `fn op delete(self)` is S090E outside library files, with a fix-it to `finally` ([Ownership.md](Ownership.md#destruction-and-freeing)).
@@ -91,13 +93,35 @@ A run-time check that the compiler inserts itself, such as the test of an intege
 
 With `-finfer-purity`, which is on by default, the same rules decide silently, for a function that made no promise, whether it keeps one ([Lowering.md](Lowering.md)). Inference leaves out more functions than the check does, among them functions that can panic, generic functions and methods of polymorphic classes.
 
+### Calling conventions
+
+Where `@preserve_most`, `@preserve_all` and `@preserve_none` may stand is SC134E to SC137E. A convention may not be on code that Kairo does not call itself (a constructor, a destructor, an operator, `main`, a generator, an `async` function, a closure, an `eval fn`); it must be the same across an override set; and every route that a call can take must know it. The conventions exist on x86-64 and AArch64; on another target one is SC137E. A function that C or C++ can see (an `ffi` declaration, or one that is not `priv` by its effective visibility) may carry none (SC136E).
+
+An `override` whose parameter types differ from those of the base method, whose parameter passing differs (an override keeps that of the base method; a note at the base method says so), or whose `self` constness differs is SC150E, when the base has a virtual of that name and parameter count. A `const self` method over a virtual with a plain `self` is another method, and no `override` is written for it.
+
+### Overrides of a virtual method
+
+The return type of an override is compared with that of the method it overrides: SC297E for a Kairo virtual, and SC294E for a C++ one. For a C++ virtual, a pointer to a record is left to the backend, a reference must match exactly, and `-> *T` is accepted over a `T&`. For a Kairo virtual the check accepts: the same type; a pointer, safe or unsafe on either side, to the same record or to one that derives from it, whose pointee is no more const or volatile than that of the base; and a pointer to the same type that is not a record, with the same qualifiers. It rejects any other value type, a value over `void` or the reverse, a pointer to an unrelated record, a nullable pointer to a derived record (`*D?` over `*B?`), and a pointee that is more qualified. The fix-it writes the return type of the base. A method that overrides without the word `override` is compared too. A return type that depends on a type parameter is checked per instance by the backend.
+
 ### Allocator scope escapes
 
 SC225W is reported when a pointer from an open `AllocatorScope` visibly outlives it: it is returned, stored to a static or `thread` variable, or stored to a variable declared outside the block of the scope, or through a pointer, a field or an index whose base is one, or through a parameter. The check is within one function and follows pointers only.
 
+### Unreachable code
+
+SC003W is reported once per run of statements after one that ends the path, up to the end of the block or a `label!`. What ends a path is as in [Return paths](#return-paths), except that what cannot be judged falls through, so code that may run is never called dead. An infinite loop falls through only when a `break` leaves it. Dead match arms are SC121E. The top level of a script is checked as one block: a declaration between two runs of code is never part of a dead region.
+
 ### Jumps in scripts
 
 In a script, a top-level `jump!` whose path crosses the line of a deferred binding, forward or back, is SC238E at the jump, with notes at the binding and at the label ([ScriptMode.md](ScriptMode.md)).
+
+### `where` groups
+
+Each `where` dispatch group ([TypeResolution.md](TypeResolution.md#deferred-eval-if-and-where-groups)) is judged as a whole. SC228E: a guard on an interface method, on an `unsafe` overload or on a declaration with no body; a group with no fallback; members that disagree on the return type, `const self`, `inline`, `-> !` or linkage. SC116E: a member that is virtual or an override, is in an extension, or is an operator, a constructor, an out-of-line definition, forward-declared, a generator or `async`, or that has a default argument or is variadic. The panic set of a group is the union of the sets of its members ([Panic.md](Panic.md#inference)). A `where` on an `eval fn` is SC187E ([Eval.md](Eval.md#eval-contexts)).
+
+The members of a generic group are equal up to the names of their parameters. They must also agree on those names and on their bounds (SC228E), and two unguarded ones are R029E. A generic group with a pack parameter is SC116E.
+
+Every guard is a run-time test, a guard on a type alone, such as `sizeof T > 8`, included. Guards that are conjunctions of comparisons of an integer parameter with a constant, and of `bool` parameters, are compared: one that is inside an earlier one is unreachable, one that meets an earlier one with neither inside the other overlaps, and one that never holds is empty, each SC229W. Guards that together cover every value are a fallback.
 
 ### Closure captures
 
@@ -123,7 +147,25 @@ A `priv` or `prot` member implements an interface requirement only for an `impl`
 
 The default of a field reads only fields that are declared before it (SC178E, which names both, with a note at the later one). A static field is never refused as a source. The initializer of a static reads no instance field (SC177E), and a static with no initializer needs a type that has a default (SC179E). In a generic record, a default that reads an earlier field is SC116E.
 
+### Fields with no default
+
+A class or struct that declares no constructor is built by its implicit default constructor or by braces, and a field with no initializer starts from its type's default. A field whose type has none (`bool`, an enum with payloads, a record with no default constructor, an array of these) is SC371E at the record, once per field, with a note at the field and a fix-it that inserts ` = false` for a `bool` and ` = ...` otherwise. The record is then well-formed for the checks that follow: a local of the type, a construction, a base or a field of the type are not a second error. A `const` field and a base with no default stay errors at the use, a record that is only forward-declared is SC227E at that edge, and a generic record is checked at its pattern with dependent fields not judged. A record that declares a constructor is checked per constructor (SC173E, SC179E, SC181E).
+
 ### Base initializers
 
 `Base::Base(self, args)` is legal only as one of the leading statements of a constructor, for a direct or virtual base, with `self` first, and once per base. Any other call of a constructor by name is SC180E. A base with no default constructor (none declared, a deleted one, or only a transfer constructor) must be initialized by every constructor of a class that derives it (SC181E).
+
+### Array indices
+
+A builtin subscript on a fixed array of known extent whose index folds to a value that is negative or not below the extent is SC291E, at the index. An extent that is a generic parameter, an index that is not constant and a slice are not checked. A subscript that is proven in range (a constant index below the extent, or the binder of an enclosing `for i in lo..hi` whose bounds are constants within the extent and whose body never writes the binder) has no run-time check.
+
+SC363E: `p + k` or `p - k` with a constant `k`, where `p` is `&a[c]` for a constant `c`, written in place or held in a local that nothing assigns or steps, that lands before `a[0]` or past one past the end.
+
+### Kind bounds and bases
+
+Beside `impl` and `derives` bounds ([Interfaces.md](Interfaces.md#conformance)), the kind bounds of each live instance are checked: for `T: class`, `struct`, `enum` or `union`, the argument must be a record declared with that keyword, else SC292E at the use, with a note at the bound and the instantiation chain. A dependent argument is left to the instance of the enclosing generic.
+
+### Scoped allocators
+
+`@set_scoped_allocator` ([NameResolution.md](NameResolution.md#scoped-allocators)) in any position but a function, a block, a class or a struct is SC143E. SC366E: arguments that are not one type, a function with no body or with an expression body and no return type, an `extend` (the fix-it removes the attribute), and a second attribute on one record. A `yield` inside a function or block that carries the attribute is SC367E, with a note at the attribute: a scope that stayed open across a suspension would be in effect for the caller. The check is lexical: a closure or function declared inside does not count, and a generator called inside a scope is accepted. The `A` of a class or struct must be an `ArenaAllocator` (SC162E).
 

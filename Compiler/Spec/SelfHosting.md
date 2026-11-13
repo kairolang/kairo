@@ -36,3 +36,4 @@ Bit identity requires the output to be a function of the source tree, the compil
 
 `--threads` does not change the bytes of the output. Before a fixed-point comparison is trusted, the same compiler builds the same tree twice, with all threads and with one, and the two results must match.
 
+Reproducible debug information names placeholder roots in place of real paths, so a debugger cannot find the sources; a build keeps real paths unless `--reproducible` is given.

@@ -15,6 +15,23 @@ pub fn <T impl Scalable> twice(a: T) -> i32 = a.scale(2)
 
 In `twice`, the call `a.scale(2)` goes through the witness of `Scalable` for `T`. For `Metric` that witness names the extension member.
 
+## Rules
+
+- A witness belongs to the bound. A call bound to the `read` requirement of `Read` through `T impl Stream` goes through the witness of `Stream`, and the one row of `Stream` for a conformer covers the whole requirement list of `Stream`.
+- Each call is bound to one requirement and goes through the bound whose list contains it. When several bounds contain it, the first is used. In the taken branch of an `eval if T impl I`, the witness is that of `I`.
+- A generic interface has one witness per conformer and list of interface arguments, so `impl Container<i32>` and `impl Container<string>` on one type are two witnesses. This is why an interface bound names every interface argument ([Pipeline.md](Pipeline.md#invariants), invariant 19).
+- Interfaces have no default methods, so a witness holds no default body.
+- A const-qualified conformer meets the row of the unqualified type.
+- A conformer that meets a requirement structurally keeps its own result type. Where that differs from the result of a panicking requirement (a smaller panic set, or no panic), the witness converts it ([Panic.md](Panic.md)).
+- Constructors never go through the witness. An extension cannot add a constructor, so an ordinary constructor requirement is met by a constructor of the type itself, and a record with no declared constructor meets a zero-parameter one. A `@copy` or `@move` lifecycle requirement is met by the type's lifecycle category. A primitive meets every lifecycle requirement and no ordinary constructor requirement: the name of a primitive type is not callable (SC037E).
+
+A requirement is its own witness in these cases:
+
+- an operator requirement that a builtin type or a pointer provides natively, with the requirement's shape ([Interfaces.md](Interfaces.md#builtin-operators-as-witnesses));
+- `op ==(const self, other: Self) -> bool` on an imported C++ record with no matching member;
+- the `hash` requirement of the Hash lang item, on a pointer, which hashes the address, and on an imported C++ type with no `hash` member, which uses the C++ standard library's hash for that type;
+- the `copy` requirement of the Copyable lang item, on a COPY type with no member `copy`.
+
 ## Associated types
 
 `T::Node` in a bounded body is the type that the conformer's row supplies for `Node`: the conformer's alias, or the default that an explicit conformance took. One body serves every instance, and the type is picked per instance.

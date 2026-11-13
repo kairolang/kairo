@@ -65,3 +65,7 @@ A type alias that an `extend` block declares is a member type of the instances i
 
 A `where` group whose members are generic becomes one dispatcher. Every guard is an ordinary run-time `if`, including a guard that reads only the types of the parameters, such as `sizeof T > 4`. Every candidate is checked against the shared bounds and is well formed for every argument they admit, so a run-time test of a per-instance constant is correct.
 
+- Two generic functions are one signature when they have the same number of generic parameters of the same kinds and their parameter types and modes agree once one function's parameters are read as the other's. The test is made only when one of the pair is guarded, so an unguarded declaration and its definition keep plain identity.
+- The members of a group must have identical generic parameter names, identical bounds and equal return types. They must also agree on `const self`, `inline`, `-> !` and linkage, and a mismatch there is SC228E. A second unguarded member is R029E.
+- A pack parameter is SC116E.
+

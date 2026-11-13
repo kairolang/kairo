@@ -115,7 +115,14 @@ A target is refused, with exit status 2, among other cases when:
 
 A stage that fails exits with status 3 and names its log.
 
+## Shipped roots
+
+A release ships the prebuilt sysroots of its own host only, under `<prefix>/sysroot/<name>/`. The sysroot of every other target is built by `ksys` from the input tree, which ships beside them ([BuildSystem.md](BuildSystem.md#release-packaging)). The sysroots of Apple and MSVC targets are never packaged. Nothing is fetched from a network at any point.
+
 ## Licensing of generated sysroots
 
 A generated sysroot is something that a user may redistribute, inside a container image for example, so it carries its own notices.
 
+- For every input that was used, the license texts of that component are copied into `LICENSES/` of the sysroot: musl, the Linux user-space API headers, glibc, mingw-w64, the FreeBSD and NetBSD base systems, wasi-libc, and the LLVM runtimes.
+- `.kairo-sysroot.json` lists the components whose licence texts were copied. The build of a sysroot is refused when an input has no licence entry.
+- A sysroot staged from an Apple or Microsoft SDK gets no `LICENSES/` copy and is marked in its manifest: `redistributable = false` for Apple, and `local_only = ["msvc"]` for MSVC. Such a sysroot is kept only in the local cache, and release packaging refuses to ship one.

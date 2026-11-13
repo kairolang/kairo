@@ -36,11 +36,21 @@ The TUs of a group advance in lockstep up to the typed state, one phase across e
 
 The pipeline stops at a stage's gate when the TU has by then reported an error that is not contained. A contained error poisons only its own uses. The policy per stage:
 
+| Stage | On error |
+|---|---|
+| import resolution, expansion, verification | stop before the next stage |
+| name resolution | continue into type resolution. Name resolution poisons every name it could not bind, and type resolution over the rest of the TU is what gives declarations their types. An undeclared expression head (R020E) is contained, as a member miss (R025E) and import resolution's eager R016E are, so it alone does not stop expression typing, and the rest of the file keeps its types. Name resolution's other errors stop everything past type resolution. |
+| type resolution | stop before the checks |
+| the typed checks, the late checks | keep going; poisoned nodes carry the state. An error still keeps the TU out of lowering. |
+| instance enumeration, instance facts | stop |
+
 Running checks or lowering over a tree whose names or types did not resolve produces cascade noise, so the resolution stages stop the pipeline. A construct that lowering cannot render is reported by a check, which keeps the TU out of lowering, so a failure to render inside lowering is an internal error. Lowering itself reports the errors of script statements (SC234E to SC237E) and the lints on values that are never mutated (SC224W, SC273W, SC274W, SC360W). This applies under `--type-check-only` too, which runs through lowering and instance enumeration.
 
 ### The typed barrier
 
 The barrier between the typed state and the checked state is the one point where a TU waits for others. A panic set is the union of what a body raises and what its callees leave, and a callee is always in the caller's import closure (the set of an override or of a conformer is bounded by the declared set of the base or of the requirement). A TU's sets are therefore final once every TU it reaches through imports is typed ([Panic.md](Panic.md#effect-sets)). Each group reaches the typed state as a whole. Then every inferred set of the group is solved to one fixpoint ([SemanticChecks.md](SemanticChecks.md#effect-propagation), [Panic.md](Panic.md#the-solve)). Only then does any member run the late checks. In an acyclic graph this is one TU at a time, and a TU's lowering still runs before the next TU reaches the typed state.
+
+A TU that did not reach the typed state takes no part in the solve and is not continued; a call into it says nothing about panics. A TU that reached the typed state with errors takes part, and its poisoned nodes are skipped.
 
 ## Invariants
 

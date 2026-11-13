@@ -89,5 +89,27 @@ With `WIDE` true, the declarations of the first branch stand where the `eval if`
 | class body | each `var` becomes a field, laid out where the branch is written, and each `fn` a method |
 | function body | its statements are spliced into the enclosing block, with no scope of their own; a branch that is decided late stays a block |
 
+A condition folds from literals, `!`, `&&`, `||`, comparisons, integer arithmetic, parentheses, an `eval` name whose initializer folds, `defined!` and `__builtin_is_declared`. `~`, an `as` cast and a `const` name do not fold in a condition (SC230E), and a shift there is exact. A local of a function body is not visible to the fold, so a body `eval if` on a local eval constant does not fold.
+
+An unknown macro in an untaken branch is no error: the deferred R013E reports ([Lexing.md](Lexing.md)) are issued only outside discarded branches. A `compile_error!`, `compile_warn!` or `compile_note!` in an `eval if` branch is reported only if the branch is kept; in an `eval if` decided by a type fact it is reported once that fact is decided.
+
+A condition that does not fold is SC230E at declaration scope, at the sub-expression that fails and with the reason. In a function body, a condition on a type fact of a concrete type is deferred ([Deferred conditions](#deferred-conditions)). A body condition that cannot be folded otherwise is left for the backend to decide: both branches are resolved and typed, the declarations of each branch are local to it, and the condition must still be eval-able. A condition on a type parameter is decided per instance.
+
 In a class branch a binding with no type is SC231E, since a field declares its type. A statement that is not a declaration in a module or class branch is SC231E. An `eval for` in a module or class body is SC116E.
+
+An interface body and an extension body are declaration scopes too. In an interface, a `fn` of the taken branch is a requirement and an associated type is a member; in an extension, a `fn` of the taken branch is a method. An untaken branch contributes nothing, and a branch `var` is SC231E. `__builtin_is_declared` in the `eval if` of an interface is SC342E, as in a class. SC132E on a condition that reads a fact of a type parameter carries the note SC132N, which points to `extend <...> requires <condition>`, in a generic extension, and no note in an interface.
+
+### `defined!`
+
+`defined!(NAME)` answers from Kairo's macro table and from the macros of the C and C++ headers the file imports. A file with no such headers gets the target's predefined macros. The result is a `bool`; `defined!(X) as i32` gives the integer. A platform test is written `defined!(__linux__)`.
+
+### Deferred conditions
+
+`sizeof`, `alignof`, `is_trivially_copyable!(T)` and `is_trivially_destructible!(T)` need resolved types, which the first fold does not have. Each declaration-scope condition therefore folds at once, is an error at once, or is deferred. A failure anywhere is reported at once. `false && <fact>`, `<fact> && false`, `true || <fact>` and `<fact> || true` still fold at once. Anything else that touches a type fact, directly or through the initializer of an `eval` constant, waits, and so does a condition that names a constant only a deferred branch declares.
+
+Until a deferred `eval if` is decided, name resolution and type resolution see every branch. Two declarations in different branches of one deferred `eval if` never coexist, so they are neither a redefinition nor one entity. A deferred branch may not declare a type (SC231E). A `sizeof`, `alignof` or triviality fact of a type parameter in a declaration-scope condition is SC132E, and the note SC132N names the `requires`-selected partial specialization to write in its place. A value parameter or a `typeof` of a type parameter there is SC230E.
+
+The deferred conditions are decided once types are resolved ([TypeResolution.md](TypeResolution.md#late-eval-if-folding)). `sizeof` and `alignof` are answered for builtin types, pointers, arrays, plain enums and records of those. Another layout, a triviality fact with no answer, and two `eval if`s that wait on each other are SC230E; for a layout that Sema does not predict, the note SC230N points to a function-body `eval if`, where the backend decides. In a function body, the taken branch stays as a block and the untaken branches are discarded without being typed. A condition that cannot be answered then, such as one on a type parameter, is left for the backend.
+
+In a function body, `typeof A == B` over two concrete types is decided by Sema, and the untaken branch is dropped before it is typed. A branch under a `typeof` comparison that depends on a generic parameter, as in `eval if typeof T == U`, is typed once with its diagnostics suppressed, since it may be valid for some instances only. An operand pair of two concrete types that does not unify is still reported.
 

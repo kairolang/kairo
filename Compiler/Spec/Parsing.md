@@ -22,6 +22,8 @@ The index pass runs for every file of the program before any full parse starts, 
 
 For each top-level item the parser reads the leading annotations, takes `@set_global_allocator(...)` as a property of the program, takes a bare `module a::b` as the module pin of the file ([Imports.md](Imports.md#module-pinning)), and reads anything else as a declaration or as a statement ([Disambiguation](#disambiguation)). A file may hold top-level statements; what they mean is in [ScriptMode.md](ScriptMode.md#script-files).
 
+An item never fails silently: an item that fails with no error of its own is S063E at its first token, and parsing resumes at the next line or declaration. A function name with a leading `::`, as in `fn ::gf` or `fn ::ns::f`, is S093E at the name, and the declaration is parsed on without the `::`.
+
 ### Parse output
 
 For each scope that declares names, the parser builds a table of them. It reports nothing while it does: duplicates, forward declarations with their definitions, and specializations all stay in the table for Sema ([NameResolution.md](NameResolution.md#declaration-validation)).
@@ -71,6 +73,59 @@ The modifiers after a parameter list (`const`, `volatile`, `unsafe`, `eval`, `as
 ### Allocation attributes in expressions
 
 An allocation attribute ([NameResolution.md](NameResolution.md#allocation-attributes)) is parsed with its operand where it takes one.
+
+- `@destroy(p)` and `@free(p)` are the parenthesized spelling of `@destroy p`: the one argument is the operand, and a keyword argument is never the operand.
+- `@alloc(size: n, align: a)` and `@alloc_zeroed(...)` take no operand. What follows belongs to the enclosing expression, as in `@alloc(size: n, align: a) as unsafe *Header`.
+- `in` is a keyword and also the name of an argument. `in :` starts no expression, so `@create(in: A) T()` reads `in:` as a named argument.
+- After `@alloc`, the name of a primitive type is a type, as in `@alloc i32` and `@alloc(count: n) u8`, although it opens no expression elsewhere.
+- `@create<T>(args)` is SC364E.
+
+### Other fixed rules
+
+- In the head of `if`, `while`, `for` and similar constructs, a `{` after the condition opens the body and is never a named initializer.
+- `unsafe` in expression position takes `unsafe (e)`. `unsafe { e }` there is the set literal of one element and is S073E ("'unsafe { e }' in an expression is a set literal; the expression form is 'unsafe (e)'"), with two fix-its that replace the braces by parentheses. A set of two or more elements, or one with a trailing comma, stays a set, and the statement block `unsafe { ... }` is unaffected.
+- `const &x` in expression position is a form of the address-of `&x` ([ExprTyping.md](ExprTyping.md)). `const` begins no other expression: `const` before anything but `&` or `unsafe &` is S052E "expected expression, found 'const'". A statement that starts with `const` is a declaration, so a bare `const &a` statement is S046E. `unsafe const &x` is the unsafe form. `const unsafe &x` is S096E, with the swap as its fix-it, and is read as `unsafe const &x`.
+- `.Variant` and `.Variant { ... }` are an initializer without a head. Sema decides which enum is meant.
+- `panic` directly followed by `(` on the same line, after the parameter list of a function, a closure or an `fn` type, is the declared panic set, and never a tuple or a `panic` statement. A newline ends the specifier. An empty set `panic()` is S055E, with a fix-it that removes the parentheses, and is read as a bare `panic`. What the set means is in [Panic.md](Panic.md#model).
+- `fn op panic (const self)` is an operator declaration, as `op await` is.
+- The name of a function is an identifier. A keyword (`fn class`, `fn while`, `fn self`) or the name of a primitive type is S047E. `self` after `fn` is accepted only as the head of a qualified name, `fn self::...`.
+- `fn op []=`, the place form of the subscript, is three tokens, `[`, `]` and `=`, with the `=` touching the `]`. Written apart, as `op [] =`, it is S045E, with a fix-it that closes the gap, and it is still read as `op []=`. It is a different operator from `op []`.
+- An operator declaration in a macro body may take its operator from a parameter: `fn op t (...)` with `t` bound to `<` declares `op <`. `op []`, `op []=` and `op ()` are recognized there as well.
+- In a pattern, `(` at the start is always a tuple pattern. A literal or a path is classified by what follows it. The first segment of a path is looked up in the index: a type found there makes a constructor pattern, and a miss is left for Sema to resolve or to report. The dotted form `.Variant` is never looked up.
+- A `[` or `{` in primary position whose matching closer is directly followed by `::` opens a container type that heads a path: `[T]::make()`, `{T}::make()`, `{K: V}::make()`. It names the vector, set or map type of the builtin library, whatever names are in scope. No list, set or map literal is followed by `::`, so the literals are unaffected. A fixed array or a slice in that position is S094E.
+- The heads of classes, structs and unions share one grammar: generic parameters or a specialization intro, the name, specialization arguments, heritage, and an optional `requires` clause. A `where` there is S045E. A class reads its lead modifiers and its `derives` and `impl` lists in either order, and each may open a continuation line. A struct or a union reads `impl` lists only. A missing body is a forward declaration. The body of a struct or a union admits constructors and operators and no named method (S048E).
+- `else eval if c { }` is a link of a conditional chain: it is the nested `else { eval if c { } }` written as one. The conditional after `else` is an `eval if`, and the rest of its chain is `eval` as well. After a run-time `if`, the `eval` part is decided inside that `else` branch.
+- `t.0` and `.5` are told apart by the lexer ([Lexing.md](Lexing.md#operators-and-punctuation)).
+- An inline foreign block as a statement accepts only `inline "asm"`. Any other language, `"c++"` and `"c"` included, is S095E at the block. Kairo does not embed C or C++ source; declarations come in through `ffi "c++" import` ([Interop.md](Interop.md)).
+- An arm of an `if`, a `match` or a `try` has a value form, `=> e`, and a statement form, a block with no `=>`. An arm written `=> { ... }` is S073E, with a fix-it: braces around one expression are a value arm, which takes no braces, and braces around statements are a statement arm, which takes no `=>`. A set literal of one element as the value of an arm takes a trailing comma, `=> { e, }`.
+- `test` is a keyword only where a test block can start. It is an identifier after `fn` in a type body, after `Class::` in an out-of-line definition, and after `.`, `->`, `?.`, `?->` and `::`, so a method may be named `test`, and a C++ member named `test` can be called. A top-level `fn test()` is S047E.
+- A storage, modifier or declaration keyword (`thread`, `static`, `test`, `type`, `inline`, `virtual`, `override`, `final`, `mutable`, `async`, `volatile`, `interface`, `class`, `struct`, `enum`, `union`) is also a name when `::` starts where the keyword ends. This holds in code, in f-string holes and in a macro call's path (`thread::m!()`). In an import such a keyword may be a path segment, the bound name or the `as` name (`import self::thread`). With whitespace before the `::` it stays the keyword, so `thread ::m::f()` is a thread expression. Keywords that take an operand, `macro`, `self`, `module` and `ffi` are never read this way, and `#thread` is a separate name.
+
+## Error recovery
+
+A production that fails reports a diagnostic, leaves a recovery node in the tree, and resynchronizes. A recovery node records which kind of node was intended and keeps what was parsed of it.
+
+### What recovery never consumes
+
+A failed operand, type or pattern does not consume a token that ends something around it:
+
+- a closer (`}`, `)`, `]`) whose opener is still open. A `}` must in addition end its line or be followed by `else`, `catch`, `;`, `,` or a closer;
+- a statement terminator: a `;` or a newline;
+- the end of the file;
+- in an expression, a `,` that separates the elements of a list, and a `case` or `default` that starts a line, which is the next arm of a `match`.
+
+The failure is reported (S052E for an expression, S053E for a type, S061E for a pattern) and the token is left in place. Anything else in that position, a stray closer included, is skipped.
+
+The construct that owns the token then continues. A block and the body of a `match` end on their `}`. A list (call arguments, a tuple, a list, a set, a map, initializers, the parameters of a function pointer) ends on its own closer, takes a `,` as a separator and goes on, and stops at a closer of something around it, so that construct reports what is missing. `foo(1,` followed by the `}` of the body is one S054E for the `)`, and the block still closes.
+
+- A closer that a failed operand reported is reported once.
+- A type body that is still open at the end of the file is S048E at the last token read, with a note at the `{` of the body.
+- A list element that is absent, as in `[1, , 3]`, `f(1, , 2)` or `P { a: }`, is S052E.
+- A `match` arm whose value failed counts as neither form of arm, so it does not make the `match` mixed (S075E). A `case` whose pattern failed on the `}` of the `match` stops there without S074E.
+
+### Depth limits
+
+Scopes nested deeper than `--cmax-scope-depth` (default 256) and an expression nested deeper than `--cmax-expr-depth` (default 512) are S063E, with an S063N note. The parse then ends.
 
 ## Grammar
 

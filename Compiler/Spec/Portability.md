@@ -40,6 +40,15 @@ The bundled LLVM has 16 backends and the experimental Xtensa one: X86, AArch64, 
 
 Target resolution reports, among others:
 
+| Code | When |
+|---|---|
+| P003E | a primitive type does not exist on the target (`f80`) |
+| P004F | the triple is unknown |
+| P005F | the target machine cannot be constructed (reported by the info queries) |
+| P006E | `--mcpu` names a CPU that the target does not have; `--mcpu native` with `--target`; `--mtune native` for a target whose architecture is not the host's; on x86, `--march` that names an unknown CPU |
+| P007E | a bundled sysroot is malformed |
+| P008W | a root or a sysroot is not found |
+
 ### Target CPU
 
 The CPU of a compile is decided once and reaches every part of the build: Kairo code, C and C++ inputs, and the runtime's objects.
@@ -59,9 +68,17 @@ The CPU of a compile is decided once and reaches every part of the build: Kairo 
 - `kcc` keeps the rule of clang on the host as well: the default CPU of the target unless `-march` or `-mcpu` is given.
 - `--print-target-info` labels the CPU by its source: `CPU` for `--mcpu`, `Host CPU`, with `Tune CPU` under it where they differ, for the host default, and `Default CPU` for the target's own.
 
+### Compiler hosts
+
+The compiler itself is built for Linux with musl, Windows with MinGW, FreeBSD, NetBSD and macOS, with conservative CPU floors: x86-64-v2, pentium4 for 32-bit x86, armv8-a, rv64gc and apple-m1 ([BuildSystem.md](BuildSystem.md#cross-targets)). The toolchain's own binaries are not built for the machine that builds them.
+
 ## Standards compliance
 
 Kairo uses the target's C++ ABI, Itanium or MSVC. Object formats, calling conventions, the C++ ABIs and DWARF are those that clang and LLVM implement for the target triple ([Codegen.md](Codegen.md#model)). The rules that bind a Kairo declaration to the C and C++ ABI are language rules, in the language reference; the propagation of exceptions across the boundary is specified in [Panic.md](Panic.md).
+
+### C++ dialect
+
+C++ is compiled as `--cxx-std`, whose default is `c++23`. The accepted values are `c++20`, `c++23`, `c++26` and the `gnu++` spelling of each. A C input is compiled with clang's default C standard unless `--c-std` is given.
 
 ### C++ ABI
 
@@ -70,6 +87,25 @@ The C++ ABI follows the triple: Itanium everywhere except on `*-windows-msvc`, w
 ### Floating point
 
 The binary floating-point types other than `f80` are IEEE 754 formats; their semantics are defined by the language reference (primitives).
+
+| Flag | Default | Effect |
+|---|---|---|
+| `--fp-model` | `precise` | `strict`: no contraction, rounding-mode and exception behaviour honoured. `fast`: the fast-math set. |
+| `--fp-contract` | `on` where the target has a fused multiply-add, else `off` | `off`, `on` or `fast`; when given, it wins over `--fp-model` |
+| `--fast-math` | off | the fast-math set |
+
+Kairo's contraction is `on` where the target has a fused multiply-add for `f32` or `f64`, and `off` elsewhere. Under `on`, a multiply and an add within one expression may fuse, and never across statements. It is `off` without the instruction because a fused operation that is folded at compile time and the same operation computed at run time as a multiply and an add would round differently in one program; `off` rounds every evaluation alike. The decision reads the CPU and the features of the compile, so `--march`, `--mcpu`, `--mfeatures` and the host CPU default all count:
+
+| Architecture | Fuses when the CPU has |
+|---|---|
+| x86, x86-64 | `fma` or `fma4` (x86-64-v3 and up; not baseline x86-64, not i686) |
+| AArch64 | floating point (always, unless it is turned off) |
+| 32-bit Arm | VFPv4, outside Darwin, with no soft float, on a CPU whose fused operations are not slow |
+| RISC-V | `f` or `zfinx` |
+| LoongArch | `f` |
+| PowerPC | hard float without `spe` |
+| SystemZ | no soft float |
+| any other (WebAssembly, MIPS) | never |
 
 ### Source text
 

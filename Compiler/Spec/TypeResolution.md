@@ -68,3 +68,61 @@ The declared panic set of a function is made of written types, resolved in the s
 
 An array length is folded during type resolution, before expressions are typed ([Eval.md](Eval.md#what-sema-folds)). A length or a value argument that does not fold is a computed value, which the backend evaluates; its identity, and when it folds after substitution, are specified in [Eval.md](Eval.md#value-arguments-and-extents). A computed value is accepted in any position, the type of a declaration included.
 
+The alignment of a builtin type is the one the target gives the corresponding C++ type, so `u64` and `f64` are 4-byte aligned on i686 Linux. Sema's layout answers use it, so the layouts of `T?` and of ADTs agree with the backend's.
+
+## Redeclaration merging
+
+Redeclaration merging links the redeclarations of a function: declarations at file scope by signature, each out-of-line `fn Class::method` against the declarations in the class, and `inline` definitions.
+
+### The signature
+
+Two function declarations are one entity when their signatures agree:
+
+| Component | In the signature |
+|---|---|
+| arity, the canonical parameter types in order, generic arity, the passing mode of each parameter, a C `...` tail | yes |
+| the return type | no; a mismatch is a conflict, not an overload |
+| `const` on the receiver | no for a declaration written in Kairo; yes for an imported one and for `op []`, `op ->` and the iteration form of `op in`, where a `self` and `const self` pair is two entities, chosen by the constness of the receiver |
+| fixity | yes: `op l++` beside `op r++` is two functions |
+| top-level `const` of a parameter | no: the `const` of the binding and a `const` at the top of the type. `f(x: const *i32)` and `f(x: *i32)` are one function; `f(*const i32)` and `f(*i32)` are two. |
+| the `@copy` or `@move` marker | yes, when both declarations carry one |
+| bounds | no ([Generic signatures](#generic-signatures)) |
+
+Two constructors that both carry a marker are never merged: how many transfer constructors a class may have is a separate rule ([Ownership.md](Ownership.md#categories), SC057E).
+
+Across the redeclarations of one function, the return type, the defaults, the linkage and the modifiers must agree. File scope permits repeated declarations. A type body does not: a repeat is R041E. Every `extend` block of one target in one file, in one module and under one `requires` condition, is one member list: a repeat across blocks is R041E at the later declaration, with a note at the earlier. Generic blocks are compared over the parameters of the first block when neither has a bound or a `requires` clause; other generic blocks are not compared. A `self` and `const self` pair of any other Kairo declaration is one entity and is an error: R041E in a type body, R039E elsewhere. `op []=` has no const pair.
+
+A pair with distinct signatures whose parameters are all the same types on the target is R052E at the second declaration, as with `f(u64)` and `f(usize)` on a 64-bit target: the two would be one function in the target's C++ ABI. Only builtin types are compared this way (`usize` and `isize` against the fixed-width integer of the target's pointer width), and only pairs written in Kairo.
+
+### Generic signatures
+
+Generic signatures compare up to the names of their parameters. `fn <T impl G> g(x: T)` followed by `fn <U impl G> g(x: U) { ... }` is one function, out of line too (`fn <W> C::m`). Agreement of the return type is judged in the same way.
+
+Bounds are not in the signature. A declaration and a definition that disagree about the bounds of a parameter, at file scope or an out-of-line method against its declaration in the class, are R061E at the later one. Only a pair with at most one body is linked: two generic definitions of one shape stay two overloads whatever their bounds (the members of a `where` group, or a pair ordered by constraints), and so do two members with no body that differ only in their bounds. Packs never align.
+
+### `op as`
+
+`op as` is the one operator whose return type is part of its identity: two `op as` with different result types are two entities, and R052E does not apply to them. Two with one result type are R041E. A cast selects by the exact result type, and the `op as -> T` of a generic record is compared through the source instance (`Wrap<i64> as i64`). Two `op as` requirements of an interface with different results are two requirements ([Interfaces.md](Interfaces.md#composition)).
+
+### Defaults and `inline`
+
+An out-of-line definition may not carry a default: R056E. The defaults of a method are those of its declaration in the class, and the definition is still linked. Redeclarations of a free function accumulate defaults.
+
+`inline` is part of the agreement of modifiers for declarations written in Kairo (R039E). An `inline` function with no definition among its declarations in the TU is R062E: the body must be in the declaring file, which an importer needs anyway. `= default` and `= delete` count as bodies. A pure virtual method is a `virtual fn` with no body; the spelling `= virtual` is S047E, with a fix-it that removes it.
+
+### Deferred `eval if` and `where` groups
+
+Two functions in sibling branches of one deferred `eval if` are never paired, as one entity or as overloads: the fold keeps one of them.
+
+Two functions with the same signature, either of which has a `where` guard, are never linked: they are members of one dispatch group. The first member in source order leads the group, and every safe function with the signature of a guarded one is a member. An `unsafe` function is never a member. Two unguarded definitions with one signature that are not generic are still linked, so a second fallback is R029E. Overload resolution treats a group as one candidate with one signature, and every call, in every TU, is bound to the lead. Generic groups are formed up to the names of their parameters ([SemanticChecks.md](SemanticChecks.md)).
+
+## Late eval-if folding
+
+A declaration-scope `eval if` that expansion deferred on a type fact ([Eval.md](Eval.md#deferred-conditions)) is decided after redeclaration merging and before interface composition and chain binding, so everything after it sees one branch. The taken branch takes the place of the `eval if` as in the first fold.
+
+`sizeof` and `alignof` are answered for builtin types, pointers, arrays, plain enums and plain records of those; any other layout is SC230E, whose note points to a function-body `eval if`. `is_trivially_copyable!` and `is_trivially_destructible!` are answered from the lifecycle facts of the type ([Ownership.md](Ownership.md#lifecycle-facts)). A fact about a type parameter is SC132E: the members of a generic cannot differ per instance, and the note names the `requires`-selected partial specialization to write ([Generics.md](Generics.md#partial-selection)).
+
+A fact about a record whose own members another deferred `eval if` still decides waits for it; this covers the record itself and one that it holds by value through a field, a base, an array element or a type argument. A name that only such branches declare waits as well. The fold repeats while a round decides something, and what still waits when a round decides nothing is SC230E. A use of a name that was bound to a discarded declaration is then bound to the surviving declaration of that name in that scope; with no survivor it is R020E. A TU that already has an error is not folded.
+
+The value of an `eval` constant of the TU that the fold read through a type fact is checked against the value the backend computes, and a difference fails the build.
+

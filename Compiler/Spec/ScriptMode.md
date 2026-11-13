@@ -28,6 +28,14 @@ Two top-level bindings of one name are R029E ([NameResolution.md](NameResolution
 
 A top-level binding of a script is deferred when its initializer has to run at its source line. A binding is not deferred when it is `eval`, when it is `thread`, when it has no initializer, or when its initializer is constant:
 
+- an integer, float, `char`, `bool` or `null` literal;
+- a string literal that is not an f-string;
+- `sizeof` or `alignof`;
+- an integer that folds and fits the declared type, such as `-1`, `1 << 4` or an `eval` name;
+- a list literal that initializes a fixed array and whose every element is constant, nested arrays included.
+
+Every other initializer is deferred: a call or any other list literal, for example.
+
 ## Desugaring
 
 The top-level statements of a script become, in order, the body of an implicit public `fn main() -> i32`. Each top-level binding stays a global and is never a local of `main`, because functions in the file name it. The initializer of a deferred binding runs at the position of the binding in `main`.
@@ -41,6 +49,20 @@ Three shapes are SC235E:
 - a deferred binding of fixed-array type, as in `var a: [i32; 2] = [1, f()]`. The note suggests a list literal of constants and assigning the elements afterwards;
 - a deferred binding whose type, declared or inferred, is itself nullable, as in `var g: i32? = find()`. The note suggests `= null` and an assignment on the next line;
 - a top-level destructuring binding, as in `var (a, b) = f()`.
+
+### Reads
+
+A read of a deferred global `g` depends on where it stands:
+
+| Where | The read |
+|---|---|
+| in the top-level code, in a statement after the line of `g` | is an ordinary read: the order of the statements proves that `g` has its value |
+| in the top-level code, at or before the line of `g`, its own initializer included | is SC236E "script variable 'g' is read before the line that gives it a value has run", with a note at the binding |
+| anywhere else: another function, a method, the body of any closure (one written in the top-level code included), the initializer of a global that is not deferred | is checked at run time |
+
+A read that fails its run-time check is a crash ([Panic.md](Panic.md#crashes-are-not-panics)), with the message "script variable 'g' used before its line ran (`<file>`:`<line>`)". The check is present in every build mode, because the order of calls cannot be proven.
+
+The body of a closure is always checked, even when the closure is written in the top-level code: it runs when it is called. The rule is positional: a write `g = 5` before the line of the binding does not make a later read before that line legal.
 
 ### Reads through calls
 

@@ -37,6 +37,26 @@ A member name for which the lookup finds nothing is answered through one `@impli
 
 A `const` receiver uses a `const self` conversion only. A mutable receiver uses a `self` conversion that is a candidate, and a `const self` one otherwise. The choice is by name, before the arguments are seen, and two candidates in the deciding tier are R028E.
 
+An infix binary operator with the converting type as its left operand takes the hop, unless the type has the operator that the form derives from (`op <=>`, `op ==`, a compound `op`); two candidates for an operator are not R028E, and the use is then reported as having no operator. These do not take the hop: unary operators, compound assignment, indexing, `in`, an explicit `x.op==(y)`, `?.` and `?->`, `->` through `op ->`, fields, and the `op as` of a generic extension whose result names the parameters of the extension.
+
+### Fixed array members
+
+A `[T; N]` declares no members, so a member that it lacks is looked up on its slice view `[T;]`, or `[const T;]` for a const array or one reached through a const path (a `const` parameter, a field through `const self`, a `*const` pointer). `a.m(args)` then calls `m` on a view over the array's own storage, as `a[0..].m(args)` does, so a mutating member changes the array. The operators that the view declares (`==`, `in`) apply in the same way. The view is not used for an array whose extent is a generic parameter, for an incomplete C array, or through `?.` and `?->`.
+
+`size` and `is_empty` are the extent: on a receiver that is a path of fields they fold, so they are usable as an array length and in `eval` contexts ([Eval.md](Eval.md#what-sema-folds)). The members are those of the slice, spelled as on a slice and on a vector (`get`, `at`, `first`, `last`, the searches, the mutators that keep the length); the pointer accessors are `data` and `data_mut`, as on a slice. A member that only a vector has (`push`, `insert`, anything that changes the length) is R025E, which says that the array has a fixed size; its note names the vector. A miss of a const array on a mutating member is the R025E of the const slice. A name that nothing declares is the plain miss.
+
+### The `copy` fallback
+
+A lookup of `copy` on a COPY type that declares none finds the requirement of the Copyable lang item ([Interfaces.md](Interfaces.md#rows)). `.` on a pointer reaches it too: `p.copy()` copies the pointer. It is not offered on a dependent type or through `?.`.
+
+### Argument-dependent lookup
+
+The operand of an operator and the argument of an unqualified call associate scopes: the modules that enclose the declaration of the type, up to and not including the file. Pointers, references and nullables are looked through, and generic arguments associate their own scopes. For a C++ namespace every reopening is searched, whichever block the record sits in.
+
+The file is left out on purpose: the top level of a Kairo file is its own module, and including it would make every free function of the declaring file a candidate wherever the type is used. The consequence for C++ is that a type in the global namespace associates no scope, so a global `operator<<` for it is not found this way.
+
+For operator lookup only, the file scope in which the record is declared is added: an operator is the one thing a file declares for its types, and without this a free `op *` beside a file-scope type would be unreachable from every other file. The candidates are the functions of that name in those scopes, less what member lookup already found. How the sets are combined is specified in [ExprTyping.md](ExprTyping.md).
+
 ## Extensions
 
 An extension of a record contributes to the record and, when its target is generic, as in `extend <T> Vec<T>`, to every instance by name; which instance's body runs is decided later. An extension of any other type, such as `extend i32` or `extend [u8]`, contributes to exactly that type. A generic extension of a nullable of a record, such as `extend <T> [T]?`, contributes to every `[X]?`, as `extend <T> [T]` does to every `[X]`, and deduction decides the instance.
@@ -54,6 +74,8 @@ Five targets are errors at the target, once per block:
 A container of pointers, `extend <T> [*T]`, is an ordinary target.
 
 A nullable is an ordinary target: `extend i32?`, `extend string?`, `extend Foo?`, `extend <T> [T]?`, `extend <T> Box<T>?`. Its members are the nullable's own: `self` is the `T?`, so `x.m()` reads no value and is legal whether `x` is null or not. Where both `extend T` and `extend T?` declare `m`, `x.m()` on a `T?` is the nullable's and `x?.m()` is that of `T`. A static is reached through an alias (`type OI = i32?`, then `OI::make()`), since `i32?` cannot head a `::` path.
+
+A binary operator (`+ - * / % & | ^ << >> < <= > >=`) in an extension of the nullable of a record that the program declares, where the extension is not generic, is the nullable's own: `a + b` with `a` of type `Foo?` calls it with the operands as they are and reads no value, so there is no narrowing and no nullness error. When `Foo` has that operator too, the use is SC384E, which names both. Every other operator in an extension of a nullable is refused at its declaration (SC001E): any operator on the nullable of a primitive, any operator in a generic block or on the nullable of a vector, map, set, slice or string, `==` and `!=`, `<=>`, and unary and compound operators.
 
 A static that an extension gives a primitive is reached as `i32::make()` or `void::make()`, when the first `::` step names an extension member that the file sees; otherwise the path is R024E.
 

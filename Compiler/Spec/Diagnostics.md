@@ -43,6 +43,8 @@ In each of Kairo's own categories the number 001 is a placeholder at every sever
 
 A diagnostic has a message, and can carry labels, notes and fix-its. A note is a child diagnostic and can carry a label and a fix-it of its own.
 
+A declaration that a macro expansion made has the invocation as its range, so its errors are reported where the macro was used. A redeclaration error (R029E, R041E) adds the note "in expansion of macro 'm!'" at the text of the macro body that wrote the name. A syntax error on expanded tokens is reported with the chain of invocations ([Lexing.md](Lexing.md#origin-tracking)).
+
 ## Registry
 
 Codes are defined in tables, one per category, from which the compiler's registry is generated. Each base code has:
@@ -83,4 +85,24 @@ For a fixed input and fixed flags, the compiler prints the same diagnostics in t
 - the parser's, file by file;
 - Sema's, in the order of the import groups ([Pipeline.md](Pipeline.md#compilation-phases));
 - code generation's, in the order of the translation units.
+
+### Formats
+
+`--error-format` selects the output:
+
+Any other value is U021E. In the pretty format a primary label is drawn as `^^^`, a secondary label as `+++`, a highlighted region as `---` and a struck region as `~~~`.
+
+Color is off under `--no-color`, when `NO_COLOR` is set, and when the stream is not a terminal. `--diag-absolute-paths` prints absolute paths. `--diag-show-context` and `--cmax-diag-context-lines` control the source context of the pretty format. Codes are always printed; `--diag-show-ids` is accepted and changes nothing.
+
+## Backend diagnostics
+
+A diagnostic of the backend ([Codegen.md](Codegen.md#model)) is reported through the same engine, with a Kairo code and, where there is one, a Kairo location.
+
+- Its code is the `C` code of its warning group, or `CL001` when it has none. A `C` number is given to a warning group once and never changes; the number of a group that the backend has dropped is not reused.
+- Its severity is the backend's, except that a fatal of the backend is an error.
+- Its notes become its children, in the backend's order.
+- A location in a file that Kairo does not know stays in the message, as `file:line:col:`, and the diagnostic has no location.
+- An access error that the backend raises in a Kairo file, on code that Kairo's own access check admitted, is I003E, a compiler bug.
+
+An error inside the body of a C++ template that was instantiated for a use in Kairo code is reported at that use. It is CL002E at the outermost instantiation step that lies in a Kairo file outside the builtin and standard libraries. Its message names what is instantiated and gives the backend's message as the reason. A note is placed at the backend's location in the header, and several instantiation steps are folded into a single note with their count; `--diag-cxx-chain` prints the steps. A further error at the same use, reported right after the first, is folded into it as a note. A second use of the same failing template instance gets no error of its own until the first is fixed. An error whose instantiation steps never reach such a Kairo file is reported at the backend's location.
 

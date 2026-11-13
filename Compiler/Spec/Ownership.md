@@ -17,6 +17,8 @@ Each record has these facts, each of them Yes, No or Unknown:
 | trivially copyable | trivially destructible, no user-provided or deleted transfer constructor on the type, its bases or its by-value fields, and no virtual method or base; never for a NON_TRANSFER record |
 | destructible | no `op finally = delete` on the type, its bases or its by-value fields |
 
+User-provided means neither `= default` nor `= delete`. The facts of an imported record are those of its C++ declaration, with its imported constructors. An imported record that declares both transfers `= default` takes its category from its members, as one that declares none does, so `std::pair<Mv, i32>` is MOVE. An instance of an imported template that holds a value that cannot be copied (as its `value_type`, a field or a base) cannot be copied either, while one that only points at its argument, such as `shared_ptr<Mv>`, stays COPY.
+
 An enum follows the record rule over every payload of every variant, and a plain enum is an integer. The facts of a tuple are those of its elements, folded.
 
 Folding is a three-valued AND: one definite No decides, and an Unknown only spoils a Yes. A component whose type is dependent is Unknown. A pointer is trivial whatever it points at. Every rule that diagnoses from a fact skips an Unknown one.
@@ -80,9 +82,34 @@ Two transfers move only if the binding is not read again on any path, the next i
 
 The context of a call decides on which paths a part is marked: only on a path that an outcome in the part's record reaches.
 
+### What is not tracked
+
+Each of these leaves a moved-from value behind with no diagnostic:
+
+In these cases a conditional move ([Conditional moves](#conditional-moves)) is treated as a move on every outcome, because the outcome is not known where the result is read:
+
+- the result of the call is passed on to another call, as in `return pass_on(q.push(&t))`;
+- the result is compared with anything but `null`, as in `q.push(&t) == true`;
+- the result is held by a local that has stopped holding the outcome ([Stored results](#stored-results)), or by a local initialized from an expression around the call, as in `var ok = !q.push(&t)`;
+- a `bool` function returns a value that is neither a call nor a condition on a call;
+- a `T?` function returns a nullable value that is not a call of a function with the same `T?` return type;
+- the result is the scrutinee of a `match`.
+
+A call of a function whose panic set is inferred names no panic types, so the state it leaves when it panics reaches every catch arm ([The panic path of a call](#the-panic-path-of-a-call)).
+
+### Parameter passing
+
+A by-value parameter of a COPY record that its function never mutates is passed by reference, so a call borrows the value of the caller and does not copy it. A trivially copyable record is still passed by value, and the rule does not apply to a MOVE record, since taking ownership is the point of the parameter. It holds only for a function that stays in its TU: one that is `priv`, by itself or through an enclosing scope, or local to another function. Generic functions, virtual methods and overrides, interface members, generators and `async` functions are among those excluded. An exported function (`pub`, `prot`, `internal`, `ffi`) uses the written by-value form, because other TUs declare it from its signature alone. SC224W still asks for `const` there, which is how such a parameter is passed by reference.
+
 ### Destruction and freeing
 
 The destructor is `fn op finally(self)`; `fn op delete(self)` is S090E, with a fix-it that renames it. It is the same member that a standalone `finally { }` block uses ([Lowering.md](Lowering.md#lifecycle)). Kairo has no `delete` expression, so destruction and freeing are separate:
+
+An attribute takes no generic arguments: `@create<T>(args)` and `@destroy<T>(p)` are SC364E, with fix-its to `@create T(args)` and `@destroy(p)`. The `@cxx::` forms are not routed through the allocator. Pairing `@create` with `@cxx::delete`, or `@cxx::new` with `@destroy`, is the caller's error. How C++ code allocates a Kairo type is specified in [Interop.md](Interop.md).
+
+## Move-only types
+
+A MOVE value is transferred as above, and a NON_TRANSFER value is never transferred. A `const` parameter of a MOVE type borrows: the argument is not moved and stays usable. `string`, `Vector<T>`, `HashMap<K, V>` and `HashSet<T>` of the builtin library are MOVE.
 
 ## Safe pointers
 

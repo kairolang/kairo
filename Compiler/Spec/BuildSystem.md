@@ -53,6 +53,15 @@ There is no fallback to a system LLVM: the toolchain links Kairo's fork of llvm-
 
 A build ends by staging: the build tree becomes a toolchain that runs with no root flags ([Driver.md](Driver.md#toolchain-discovery)).
 
+| Path | Contents |
+|---|---|
+| `bin/` | the tools, and the clang, lld and LLVM binaries that the toolchain and its tests use |
+| `lib/clang/<version>` | the resource directory of the C and C++ compiler |
+| `lib/builtin`, `lib/std`, `lib/rt` | the builtin library, the standard library and the runtime |
+| `sysroot` | the bundled sysroots |
+
+The runtime's directory must sit beside the builtin library, since the compiler finds it there.
+
 In a debug tree, `lib/builtin`, `lib/std` and `lib/rt` are relative symlinks into the source tree, so a debug compiler sees the current library sources; on Linux the shared LLVM libraries are symlinks to the LLVM build as well. A release tree copies them and stays relocatable, and a Windows tree always copies. Staging is idempotent: a file is copied only when it is missing or older than its source.
 
 ## LLVM

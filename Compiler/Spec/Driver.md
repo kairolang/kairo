@@ -97,6 +97,10 @@ Several letters have meanings of Kairo's own:
 
 `-f[no-]implicit-conv` and `-f[no-]cxx-implicit-conv` are specified in [ExprTyping.md](ExprTyping.md#c-implicit-conversions-at-a-crossing).
 
+### Dialect flags and the library
+
+A flag that changes a language rule, such as `-fno-implicit-conv`, `-fcxx-implicit-conv` or `-fno-strict-cxx-moves`, applies to the user's files only. The builtin and standard libraries compile in one fixed mode, whatever the user passes. `-fno-infer-purity` is the exception: it turns inference off in the libraries as well.
+
 ### Flags with no effect
 
 A flag that is accepted but has no effect is U005W, once per flag. `--help-hidden` lists those flags, marked `[not implemented]`, and the internal flags, marked `[internal]`.
@@ -163,9 +167,17 @@ An installed tree runs with no root flags. Everything is found relative to the t
 | cache of the sysroot generator | `sysroot` under the cache root | `$KAIRO_SYSROOT_CACHE` |
 | project templates | `<prefix>/share/kairo/templates/` | |
 
+### Project templates
+
+`kairo --init [dir]` creates a project in `dir`, the one input, or in the working directory when none is given. Two inputs are an error. The project is named by the base name of `dir`. A path whose base name is empty, or that exists and is not a directory, is refused. Where an identifier is needed, every byte of the name outside `[A-Za-z0-9_]` becomes `_`, and a leading digit gets a `_` before it: `my-app` is `my_app`, and `9.lives` is `_9_lives`.
+
+`--init` never overwrites. Every destination is checked before the first write; if one exists, nothing is written, the first existing path is reported, and the exit status is 1. A missing template is an error as well. A write that fails removes every file already written and every directory that `--init` created, and exits with status 1, so a project is either complete or absent. When every file is written, each is printed as `created <path>`, followed by the template's closing lines.
+
 ### Root discovery
 
 A root that no flag gives is discovered. A flag always wins. A given `--resource-dir` is also searched for `builtin/` and `std/`, before the layout. No builtin root is searched under `--no-prelude` or `--freestanding`, and no std root under `--no-stdlib` or `--freestanding`.
+
+A root that is still missing is P008W, and its note P008N names the flag to pass. `--help`, `--version` and the info queries do not print it.
 
 ### Sysroot selection
 
@@ -177,6 +189,8 @@ The sysroot is chosen as follows:
 - `--target`, or no `--sysroot`: `<prefix>/sysroot/<triple>`, or the one directory there that names the same target in another spelling. A bundle that is not a directory, or has no valid `SYSROOT.toml`, is P007E.
 - `--sysroot` without `--target`: that directory, as given.
 - No bundle and no `--sysroot`: the cache of the sysroot generator, and then a build by the generator in the same process ([SysRoot.md](SysRoot.md)). A refusal is P009E and exit status 2, and `--no-sysroot-build` turns a missing root into that refusal. A build that fails is P010E and exit status 3. `--help`, `--version`, `--explain` and the info queries start no such build.
+
+P008W is reported when no sysroot was found or the given one is not a directory, unless `--freestanding` asked for none or `--macos-sdk` stands in for one. For an Apple or MSVC target on a host of another operating system, the missing sysroot is P008E ([SysRoot.md](SysRoot.md#sdk-families)).
 
 | Mode | When | Effect |
 |---|---|---|

@@ -58,3 +58,16 @@ A virtual call collects its possible targets from every vtable in the module wit
 
 A versioned call compares the object's vtable pointer with each vtable's address when the vtables are few and the pointer is available as a value, and compares the loaded slot with each target otherwise.
 
+The original indirect call stays as the fallback, so the rewrite needs no closed hierarchy: a C++ subclass, a class the TU does not see, or a vtable from a shared library takes the indirect call. A call whose targets' vtables are in another module's TU stays indirect.
+
+A call site with one possible target is left to LLVM's own speculative pass, which Kairo TUs enable above `-O0` (`-fdevirtualize-speculatively`). `--disable-kairo-pass=spec-devirt` turns off both, so neither kind of site is versioned.
+
+## Kairo passes
+
+Kairo runs LLVM passes of its own at fixed points of LLVM's pipeline. `--print-kairo-passes` lists them, and `--disable-kairo-pass=<name>` removes one.
+
+`alloc-model` runs at the start of the pipeline, above `-O0`. It tells LLVM which functions allocate and free, in two families:
+
+- the runtime heap's allocation and free functions;
+- `kairo_global_alloc`, `kairo_global_alloc_zeroed` and `kairo_global_free`, the symbols that a program provides when it sets its allocator with `@set_global_allocator(A)`. In the file that defines them they are `A`'s code, which LLVM reads and inlines as any function.
+

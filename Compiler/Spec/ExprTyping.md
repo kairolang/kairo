@@ -83,6 +83,8 @@ The default parameters of a closure belong to the binding and not to its `fn` ty
 | a nested type or an alias | it denotes the type |
 | `.0` | the element of the tuple |
 
+A field step through `.` on a temporary (the result of a by-value call, of a by-value `op []`, a brace initializer, or a field of one of those) yields a temporary as well. No write form binds to it: `=`, a compound assignment and `++` or `--` are SC071E ("not assignable"), and `&`, and so an `@inout` argument, is SC069E. A step through `->`, a static named through a type, and every step on an lvalue object are lvalues. Calling a method on the temporary itself is unaffected.
+
 `?.` looks through the nullable and wraps the result again ([Nullables.md](Nullables.md#safe-access)). A callable has no type, with two exceptions that are `fn` values: a unique function that is not a method, named as a value, and a generic one named with every type argument written, as in `pick<i32>`. Any other callable used as a value (a generic function short of its arguments, an overload set, a method) is SC094E. A chain whose base is such a callable is SC100E, "cannot access a member of a function".
 
 Names reached through a dependent head, `T::Item` or `x.f()` on a bounded `T`, follow the bounds ([Interfaces.md](Interfaces.md#associated-types)). Member types of a generic instance are in [Generics.md](Generics.md#member-types-of-a-generic-instance).
@@ -120,9 +122,30 @@ An operand that takes its type from context (an untyped scalar literal, `null` o
 
 `[T]`, `{T}`, `{K: V}`, `[T;]` and `string` are records of the builtin library ([TypeResolution.md](TypeResolution.md#containers)), and every operator on one resolves as on any user type: its own members and those of its extensions, bounds, and generic instances.
 
+#### Iteration
+
+`for x in c` asks the record's `op in (self) -> yield T` first. A containment `op in (self, x)` is not an iteration form. The form is resolved on the constness of the iterable: a const iterable (a const binding or parameter, a field through `const self`) takes `op in (const self)`, and with only `op in (self)` the loop is SC063E, whose note says "'op in' is not const; it cannot be called on a const object". Over a mutable object the form is picked by what the loop does: a loop with a mutable pointer binder (`*x`, `unsafe *x`, alone or in a binder list) takes `op in (self)`; every other loop takes `op in (const self)` when the type declares one, and `op in (self)` when it does not. A loop through `op in (const self)` only reads its iterable ([Ownership.md](Ownership.md#parameter-passing)).
+
+#### Fixed arrays in generic calls
+
+A by-value parameter whose declared type is generic, `fn <T> f(a: T)`, that a call binds to a fixed array is SC045E at the argument; `const a: T` and `@inout a: T` take the array in place. A call whose deduction binds a type parameter to a fixed array, where the body of the callee copies a value of exactly that parameter or returns it by value, is SC083E at the argument, with a note at the copy. A copy inside a callee of that body belongs to the check of that call.
+
 #### Subscripts
 
 `c[i]` on a vector, a map or a string resolves among the `op []` that the type declares. Arrays, tuples and pointers have the builtin element access. The receiver keeps the constness of the object: a const container offers only its `const self` `op []`, and a `self`-only `op []` on a const object is SC063E, whose note says "'op []' is not const". An element of a const array, vector, map or string is a const place; a slice keeps the constness of its own elements. A write to such an element is SC071E, which names the const container, and `&cb[i]` is a `*const T`.
+
+An imported C++ `operator[]` is a place only when it returns a reference. A by-value result is a temporary: a write to it is SC071E, `&c[i]` is SC069E, and `+=` and `++` are SC071E.
+
+#### The split subscript
+
+A type that declares `op []=` has two subscript forms: `op []` is the read form and `op []=` the place form. Which one a use calls is decided by what the use does, never by the return type:
+
+- a write (the left side of `=` or of a compound assignment, the operand of `++` or `--`, and the container of either reached through a field, a tuple index or a nested subscript, as in `x[i].a = v`) takes the place form; on a const container it is SC071E;
+- `&x[i]`, `for *e in x[...]` and `var t = a[i..j]` take the place form on a mutable container, and the read form on a const one or where a `*const T` is the target. SC281W warns when the `t` of the last form is only read;
+- a method receiver (`x[i].m()`) and a `for` iterable take the place form on a mutable container only when the method or the `op in` chosen takes `self`;
+- every other use reads, a call argument included, so a range subscript of a mutable container passed to a `[T;]` parameter is `[const T;]` and is refused (SC063E); the candidate note suggests binding the place form first, `var s: [T;] = v[a..b]`. A read through a type that declares only `op []=` is SC279E.
+
+A type with no `op []=` has the single `op []`.
 
 ### Checked parameters
 
@@ -155,6 +178,16 @@ The written target is the type of the result. A cast to the type the source alre
 
 Anything else is an error.
 
+- `as static` refuses the downcasts of cases 3 and 5 (SC024E); an upcast still passes. A static downcast is forbidden, except case 4.
+- `as const` asserts case 1.
+- An `op as` with a `requires` clause converts only a source whose arguments meet it: a clause that does not hold is SC153E, which names the cast and the bound, with a note at the declaration of the argument.
+- `T? as T` is SC029E, whose note names `??` ([Nullables.md](Nullables.md#casts)). `T? as U?` keeps null and converts the value, as specified there.
+- Pointers and integers: `ptr as usize` needs no unsafe context; `ptr as u8` is an error; `int as unsafe *T` needs an unsafe context; `int as *T` is an error; `*T as unsafe *T` and `unsafe *T as *T` need an unsafe context.
+
+Every plain enum that is not marked `@open` is closed. An imported C++ enum is open. A cast into a closed enum must produce the value of a variant. A constant operand is checked at once (SC252E, with a fix-it to `@open` on an enum that the file declares); any other operand is checked at run time and crashes on a miss ([Panic.md](Panic.md#crashes-are-not-panics)). `@open` gives up the check and the compact layout of a nullable of the enum ([Nullables.md](Nullables.md#layout)).
+
+The asserting downcast, `p as *D` with `D` below the polymorphic pointee of `p`, always warns (SC253W, with a fix-it that appends `?`) and crashes when the source was not null and is not a `D`. On a dependent pointee it is SC091E, except in case 4: inside `class <X derives Mixin<X>> Mixin`, `&self as *X` is proven by the bound. Dropping `const` there is SC030E. The bound itself is checked at the use of the instance.
+
 ### Control expressions
 
 - `if`, `match` and `try` as expressions join their arms ([The implicit sequence](#the-implicit-sequence)), and every arm must convert to the join.
@@ -175,13 +208,50 @@ Anything else is an error.
 - A parameter default is typed against its parameter. It may not refer to another parameter or to `self` (SC106E), and it may not be a slice literal (SC082E).
 - An enum discriminant is typed against the underlying type, `u32` when none is written, with the variants of the enum reading as that integer, and is then evaluated exactly. `~x` is taken in the type of `x`, so `~0` is all ones. A variant without a discriminant is the previous value plus one, and the first is 0; the value of an ADT variant is its position. Only variants above the one being defined may be read. A discriminant that does not evaluate or does not fit is SC128E (a literal that is too large for the underlying type is SC075E), and a value that repeats one above it is SC130E. ADTs and imported C++ enums are not checked.
 
+### Patterns
+
+The head that a pattern names is a variant, a record type, or a `const` or `eval` constant. Payload subpatterns are matched to fields by name first and then by position. A binder takes the type of the scrutinee, literal and range patterns are checked against it, and tuple patterns split it.
+
+Checked after expression typing ([SemanticChecks.md](SemanticChecks.md)): the legality of constructor heads, exhaustiveness and dead arms; panic effects ([Panic.md](Panic.md#effect-sets)); access control.
+
 ## Conversions
 
 The conversion classes (I, W, E, U, X), the primitive rule set and the binary operator table are in the language reference (conversion lattice, sections 1 to 6; primitives, "Implicit Conversions"). This section states the implicit relation.
 
+### Ranks
+
+There are two ranks: Exact, which is class I, and Converted. Converted covers class W, `T` to `T?`, the pointer conversions (`*Derived` to `*Base` of the same safety, qualification, `unsafe *T` to `unsafe *void`), the `fn` value conversions, `!` to anything, ABI widening ([Boundary rules](#boundary-rules)) and the user conversions below. The rank Converted has no ordering inside it; the tiebreaks that exist are rules of overload resolution ([Ranking and tiebreaks](#ranking-and-tiebreaks)). Under `-fcxx-implicit-conv` a C++ user conversion ranks below both.
+
+`-fno-implicit-conv` turns the W class off for primitives, and with it the widening of [Boundary rules](#boundary-rules). It never makes a call select a different candidate: a call that resolved either resolves to the same candidate or becomes an error. It governs Kairo's rules only: whether C++'s own implicit conversions apply where a value crosses into C++ is `-fcxx-implicit-conv` ([C++ implicit conversions at a crossing](#c-implicit-conversions-at-a-crossing)), and neither flag reads the other. Neither has any effect inside the builtin and standard libraries.
+
+### The implicit sequence
+
+An implicit conversion from one type to another is tried in this order:
+
+| Step | Rule |
+|---|---|
+| identity | the same type: Exact |
+| never | `!` to anything: Converted |
+| a C++ reference target | reference binding; only imported signatures carry references |
+| a C++ reference source | read as its referee |
+| top-level constness | removed on both sides; equal afterwards is Exact |
+| primitives | class W is Converted, or nothing under `-fno-implicit-conv`; any other class is nothing |
+| `T` to `T?` | one level per conversion: `T` to `(T?)?` is nothing; `T?` to `(T?)?` wraps the whole nullable; `T?` to `U?` and `T` to `U?` hold when the inner types relate through the builtin steps. Always Converted. |
+| pointers | the same safety on both sides, and no qualifier lost: derived to base, qualification, and `unsafe *T` to `unsafe *void` |
+| `fn` values | the same signature, parameter modes and calling convention, with the panic set of the source within that of the target ([Panic.md](Panic.md#the-fn-type)); a raw `unsafe fn` converts to a `fn` value and never the reverse |
+| user conversions | `[T;]` and `[T]` to `[const T;]`; `[T; N]` to `[T;]`; then `@implicit op as` ([User conversions](#user-conversions)) |
+
+`char`, a 32-bit Unicode scalar, converts implicitly to an integer only when the target is unsigned and at least 32 bits, or signed and wider than 32 bits, and from an integer only when the source is unsigned and at most 32 bits. Every other pair, and `usize` and `isize` in either direction, is explicit. Since both directions are implicit, `char + u32` does not unify and needs a cast. The C character types (`c_char`, `c_wchar`, `c_char16`, `c_char8`) convert only explicitly, and none converts to another or to `char`. An untyped literal takes `c_char` in 0..=127, `c_wchar` and `c_char16` in 0..=0xFFFF, and `c_char8` in 0..=255: the values that fit on every target.
+
+No C++ converting constructor is an implicit conversion in this relation, and no enum converts implicitly to an integer, an imported unnamed C++ enum included: `as` is required.
+
+The join of two types is the type of an `if`, `match` or `try` expression: the same type; or the other side when one side is `!`; or the side that the other converts to, when that holds in one direction only and through the builtin steps. With neither direction or both, there is no join and the expression is an error. The join carries no top-level constness.
+
 ### Boundary rules
 
 Two rules apply only to the arguments of imported callees. Kairo signatures, assignments and joins never see them.
+
+ABI widening ranks Converted. It is asked only after the steps above found nothing. It applies when one side is `usize` or `isize` and neither side is wider than 64 bits. For it, `usize` and `isize` stand for the range of widths 32 to 64 over every supported target, and a fixed-width integer for its own width. A source converts when its largest width is at most the smallest width of the target, strictly so from unsigned to signed, and never from signed to unsigned. So `u32` reaches a `size_t` parameter without `as`, and `usize` to `u64` holds, while `u32` to `isize` and `u64` to `usize` do not. The result is the same on every 32-bit and 64-bit target; a 16-bit target refuses `u32` to `usize`. It is off under `-fno-implicit-conv`.
 
 The C string literal rule ranks Exact. A plain string literal, not an f-string, not a byte string and not parenthesized, passed to an imported callee at a parameter that is a pointer of either kind to `const c_char` or `const u8`, or a C++ `const T&` or `T&&` whose `T` is one, binds as a C string, so a candidate that is not generic beats a template deduced from the literal's `string`. A C `...` tail takes a literal in the same way; any other `string` there is SC245E, with a `.c_str()` fix-it. A `string` that is not a literal at a C string parameter gets the same fix-it on its note.
 
@@ -192,6 +262,14 @@ Where a value crosses into C++ (an argument of an imported callee; an initializa
 Without the flag the crossing is an error (SC063E at a call, SC028E at an initialization). Its note names the C++ conversion and says that `-fcxx-implicit-conv` allows it, and its fix-it writes ` as T`. `as` reaches the same conversion under every flag setting.
 
 The two flags compose without overlap. A string literal that reaches a C++ class needs no Kairo conversion, so `-fno-implicit-conv -fcxx-implicit-conv` accepts it. The conversion of the Kairo argument to the parameter of a converting constructor, such as an `i32` to `Wide(long)`, is judged by Kairo's builtin steps, so under `-fno-implicit-conv` it is refused with or without `-fcxx-implicit-conv`. C++ sources compiled by kcc read neither flag.
+
+### User conversions
+
+Each is Converted. None applies inside a join, when operands are unified, or under `T` to `U?`, so at most one applies per conversion.
+
+- `[T;]` and `[T]` to `[const T;]`: a read-only view of the same elements, with the source evaluated once.
+- `[T; N]` to `[T;]`: a view, with nothing copied. A const array views only as a `[const T;]`. `a[i..j]` on an array is the same view.
+- `@implicit fn op as (self) -> T`: an `op as` with the attribute, a member or one of an extension the TU sees, whose result is exactly the target, read through the generic arguments of the receiver. Conversions do not chain. `@implicit` on anything but an `op as` in the body of a type or in an extension is SC115E. `[T]` to `[T;]` is such a conversion of the library.
 
 ## Overload resolution
 

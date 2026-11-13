@@ -12,6 +12,8 @@ An `ffi` import imports real declarations. Clang parses the header, each of its 
 | `ffi "c++" import "h.hh" as my_h` | `my_h`, through which those names are reached as `my_h::name` |
 | `ffi "c" import ...` | as above, with the header included inside `extern "C"` |
 
+An ffi import names exactly one header string, optionally followed by `as name`, on one line. Anything else after `import` is S064E at the first stray token, and the line then imports nothing: a brace list, two header strings, `as` with no name, no header. The language string follows `ffi` on the same line.
+
 The language word is matched without case. `"c"` is C. `"c++"`, `"cpp"`, `"cxx"` and the C++ source and header extensions, such as `"hpp"`, `"hh"` and `"cc"`, are C++.
 
 The headers that the Kairo files of a build import are parsed together, all those of one file in one C++ translation unit at the least. Two imports whose headers both define one `struct Base` are therefore a redefinition error from clang, and its note names both files. One program sees one definition of each C or C++ entity whichever Kairo files import the headers, so importing the two from different Kairo files is still an error; the ways out are to import only one of the headers, to put one definition in a namespace, or to give it a different name.
@@ -97,6 +99,21 @@ One C++ entity that is reached through several imports is one Kairo declaration.
 
 A Kairo record can be the argument of an imported template, as in `cxx::std::vector<S>`. The copy and move traits that C++ computes for the instance follow the record: an `optional`, a `tuple`, a `variant` or a `pair` over a move-only record is itself move-only. Not supported as arguments, among others, so that the instance cannot be completed: a class with a virtual base, a generic with a pack parameter, and an ADT with a pack-expanded variant.
 
+### Reference returns: `ffi::ref` and `ffi::mref`
+
+A C++ reference return is written in Kairo only where Kairo defines a function that C++ declares:
+
+| C++ return | Kairo return |
+|---|---|
+| `T&` | `ffi::ref<T>` |
+| `const T&` | `ffi::ref<const T>` |
+| `T&&` | `ffi::mref<T>` |
+
+- It is legal only as the whole return type of an out-of-line definition of an imported declaration (`fn Widget::at`, `fn ns::f`), or of a method of a Kairo class that overrides an imported virtual. Anywhere else it is SC293E: on a parameter, a variable, a field, an alias, a generic argument, inside another type, on a closure, in an interface or an extension, and on a function that Kairo declares. Any other name after `ffi::`, a missing argument list and more than one argument are S092E.
+- A definition whose return disagrees with that of the C++ declaration, when either is a reference, is SC294E, with the right spelling as a fix-it; the older form `-> *T` with `return &x` for a `T&` declaration is still accepted. The return of an override is compared as well, reference or not.
+- In the body, `return a` is written with no `&`. `a` must be an lvalue (an xvalue as well for `ffi::mref`) whose storage outlives the call: a temporary, a local that is not `static` or `thread`, a by-value parameter, and a part of one that is reached with no pointer or reference step, are SC295E.
+- A call of such a function has the type of the reference: an lvalue of `T`, or an xvalue for `T&&`. So `f() = x` and `&f()` work, and `var y = f()` copies.
+
 ### Kairo definitions of functions that C++ declares
 
 An out-of-line definition that is attached to an imported declaration (`fn Widget::get(self)`, `fn ns::Widget::get(self)`, `static fn Widget::make()`, `fn ns::f(...)`) defines that C++ function. Its parameter types are those of the C++ declaration, and it is `noexcept` only when the declaration is. Constructors, destructors, function templates and the members of class templates cannot be defined in this way; such a definition is SC116E.
@@ -144,4 +161,48 @@ A header that defines a `@relocatable` record refuses a C++ compiler other than 
 
 - A `pub` declaration is visible to C++. A `prot` one is visible to a C++ file of the same module that includes the `.k`. Any other top-level declaration is left out, unless a visible `inline` or generic body names it: that body is compiled by the C++ code, so it must see what it calls.
 - A `priv` member is as a rule `private:`, and a `pub` one `public:`. A `prot` member is `protected:`, or `public:` when the file of the class is in a module, since C++ has no word for a module. A member with no modifier that is `priv` by default is `private:`, except an operator, which stays public.
+
+### C names: `@export`
+
+`@export("name")` on a function also defines the C function `name`, with no mangling, beside it, so a C caller declares it and links against the object of the module. On WebAssembly the name is the export of the module as well.
+
+- It stands on a free function with a body: at file scope, with no `self`, not a member of an extension, and not `main` (SC143E).
+- The name is one string literal that is a C identifier and does not begin with `__kairo_` (SC144E). A second `@export` on one function is SC144E.
+- The function is not generic, `eval` or `async`, and has no panic set. Every parameter is passed by value. Every parameter and the result is a C type: `bool`, an integer of at most 64 bits, `f32`, `f64`, a pointer, a raw function pointer, or a plain enum that is not generic; the result may also be absent, `void` or `!`. Each failure is SC369E at the part that fails.
+- Two exports of one name in a TU, and an export with the name of an `ffi "c"` function that the TU defines, are SC370E. Across TUs the linker reports the duplicate symbol.
+
+### Allocation from C++
+
+In a header and in an included `.k`, every class, struct and ADT enum carries class-scope `operator new` and `operator delete`, with the array, aligned, `nothrow` and placement forms, bound to the global allocator of the program. `new MyKairoType()` and `delete p`, with `p` a pointer to the type of the object itself, therefore pair with `@create` and `@destroy` in C++, and a global `operator new` that C++ code overrides never reaches a Kairo object. A class with a virtual destructor frees through its own `operator delete` when C++ deletes it, through a base pointer or not. Memory that must follow the allocator of C++ uses `@cxx::new` and `@cxx::delete` ([Ownership.md](Ownership.md)).
+
+### The global allocator
+
+The global allocator is five C symbols. Their names, the order of their arguments and their types are fixed:
+
+```c
+unsigned char *kairo_global_alloc(size_t size, size_t align);
+void           kairo_global_free(unsigned char *ptr, size_t size, size_t align);
+bool           kairo_global_resize(unsigned char *ptr, size_t old_size, size_t new_size, size_t align);
+unsigned char *kairo_global_realloc(unsigned char *ptr, size_t old_size, size_t new_size, size_t align);
+unsigned char *kairo_global_alloc_zeroed(size_t size, size_t align);
+```
+
+The runtime defines each of them weakly, and the file that writes `@set_global_allocator(A)` defines each strongly ([Linking.md](Linking.md#link-jobs)). A C or C++ object may define them itself to supply the allocator; the Kairo files of the program are then compiled with `--global-allocator-set` ([Driver.md](Driver.md#batch-execution)). `align` is a power of two and `size` is never 0. `kairo_global_free` gets the size and the alignment that the block was made with. A failed allocation is a null return. `kairo_global_resize` never moves the block, and returns `false` when it fails.
+
+### Generics and interfaces
+
+A Kairo generic is a C++ template, with its body. A header declares the instances that Kairo compiled as `extern template`, so a link against the objects of the module reuses them, and C++ instantiates any other instance itself. An included `.k` declares none: the C++ side instantiates every instance that it uses, and the linker keeps one copy.
+
+An `impl` bound on a generic function is a C++ constraint. Each interface `I` has a C++ concept `I_c` in the namespace of the interface, and the template requires it, so a call with a type that does not satisfy the bound is rejected at the call. A C++ class satisfies an interface by defining ordinary members with the signatures that the interface requires: it conforms with no Kairo declaration.
+
+### Constructing variants
+
+An ADT enum is a class in C++, and each variant has a public static factory, so C++ writes `packet::Frame<int>::Burst(20, 4)` or `Res::Nothing()`.
+
+- The parameters are the fields of the variant, in declaration order and with their names. The factory of a variant with no payload takes nothing, and is still called with parentheses.
+- The factories exist in a header and in an included `.k` only. They are inline, and they work at every instance of a generic enum. Each is a member template with a defaulted parameter, so taking its address needs empty angle brackets: `&E::V<>`.
+- A factory has the name of its variant unless that name is taken in the class: by the name of the enum itself, by a type parameter, or by a member that the class is written with. It then gets `_` appended, repeated while the name is taken. Variants whose names are free claim them first: in `enum Node { Node {..}, Node_ {..} }` the factories are `Node__` and `Node_`.
+- No factory is written for a pack-expanded variant, for a variant with an array field, or for the result type of a panicking function.
+
+A plain enum needs no factory: a variant is the enumerator `E::V`.
 

@@ -159,6 +159,15 @@ The preprocessor runs once per compilation, over the entry file and every file t
 
 The import statements of each file are read first, and each path is resolved ([Imports.md](Imports.md#path-resolution)). An import that closes a cycle is reported at that import, with a note at each import of the cycle: R058W by default, and R058E under `-fno-import-cycles`, which stops the build after parsing. A cycle inside the builtin library is not reported. Sema compiles a cycle as one group ([Pipeline.md](Pipeline.md#compilation-phases)). An import chain deeper than `--cmax-import-depth` (default 512) is R019E.
 
+Some imports are added that no file wrote:
+
+| Import | Condition |
+|---|---|
+| from the entry file to the builtin library | unless `--no-prelude` or `--freestanding`; `--prelude <file>` puts that file in its place |
+| from the entry file to each `--force-include` file | always |
+| from each file that uses an allocation attribute to the library's allocation module | with the default prelude only |
+| from every file outside the builtin library to the builtin library | so that builtin macros are defined before any file expands one |
+
 ## Macros
 
 The language rules for token macros (parameters, defaults, variadics, pattern expansion, scoping) are in the language reference (macros, builtin macros).
@@ -166,4 +175,6 @@ The language rules for token macros (parameters, defaults, variadics, pattern ex
 ### Definitions
 
 The header of a macro is `name ! ( params )?`, where a parameter is `IDENT`, `IDENT = default`, `...IDENT` or `...`. The `!` is required (S037E), a variadic parameter is last and cannot follow a defaulted one (S042E), and a required parameter cannot follow a defaulted one. The body is a run of tokens with balanced braces. A definition whose body contains `import` or `macro` is R012E. The name of a builtin macro cannot be redefined.
+
+`import Foo::mac!`, `import Foo::{mac!}` and `import Foo::*` make a macro that `Foo` defines visible by its bare name, and a plain or aliased import of a module makes it visible as `Foo::mac!`. An `as` on a macro import is an error. The bare `import Foo::mac` names a declaration: when `Foo` defines only the macro, the import is R015E and a use `mac!` is R013E, each with a note and a fix-it that inserts the `!`.
 

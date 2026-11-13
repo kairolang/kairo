@@ -32,6 +32,8 @@ Which rows a TU may use is a filter on that set. A row is usable in a TU when it
 
 A row that does not hold is not recorded: it is one TU's view.
 
+A direct use of an instance that another TU made live is checked once more in each TU, against that TU's view, and reported at that use with no instantiation chain. An instance that already failed is not checked again. An instance reached through another is not checked again either: its rows follow from the bounds of its root.
+
 ### Conformance diagnostics
 
 | Code | Condition |
@@ -46,6 +48,12 @@ A row that does not hold is not recorded: it is one TU's view.
 
 An unmet bound is reported at the use of the instance, with its instantiation chain ([Generics.md](Generics.md#instance-diagnostics)).
 
+A declared `impl I`, on a class, struct or union or on an `extend X impl I`, is checked at its clause. When every requirement that the conformer does not meet is a plain method, of `I` or of an interface that `I` derives, the clause is SC162E, with a note at the declaration of each missing requirement and a fix-it that inserts a stub for each missing method with no member of its name. A member of that name with another signature gets a note and no stub, and so does a requirement with generic parameters. When a missing requirement is of another kind (an associated type, a constructor or lifecycle requirement, a witness the file cannot see), the clause gets the report a use would get: it names the first failure only, a missing associated type first (SC161E), and has no stub.
+
+The check runs against what the declaring file sees: its own members and the extensions of the files it imports. A generic conformer is checked only for what no argument can change: a method requirement with no member of its name, and an associated type that it neither declares nor has a default for. Signatures and bounds that read a type parameter are checked per instance. A declared `impl Copyable` with no `copy` of its own holds, because each COPY instance meets `copy` natively. Not reported at the clause: instances, imported records, interfaces imported from C++, a record nested in a generic, a conformer that depends on an enclosing generic, and a conformance with two implementations.
+
+Two complete implementations of one conformance in different files each hold at their declaration; the clash is SC163E at the use that sees both. A record that is redeclared with the clause is one conformance: it is reported at the clause of the definition when that names the interface, and otherwise at the first redeclaration that does. Only the definition carries the stub fix-it.
+
 ## Interface algebra
 
 `interface F derives (X + (Y - Z)) & W` composes requirement sets. Every interface is normalized into a plain requirement list before binding and conformance see it.
@@ -59,6 +67,8 @@ An unmet bound is reported at the use of the instance, with its instantiation ch
 | `-` | difference |
 | `&` | intersection: only the shared requirements |
 | `( )` | grouping |
+
+`+` and `-` bind tighter than `&`, as in an expression, so `A + B & C` is `(A + B) & C`. Mixing them without parentheses is S085W, with fix-its that insert the parentheses: `derives X + (Y - Z) & W` draws it, and `derives (X + (Y - Z)) & W` is the same composition with no warning. There is no `|`, no `^`, and no complement, since a requirement set has no universe. `interface F impl X` is S087E, with a fix-it that replaces `impl` by `derives`. Removing a single member, as in `X - fn goo`, is S086E: requirements come and go by whole interface.
 
 ## Associated types
 
@@ -77,3 +87,20 @@ type <K impl Hash> M    // generic associated type
 
 `type N impl X + Y`, with an interface expression as the bound, is not accepted.
 
+## Builtin operators as witnesses
+
+A builtin type meets an operator requirement through its native operator. The requirement must be a method with no generic parameters and with `const self` (`self` for a compound assignment), its operands all `Self`, and its result the result of the native operator: `void` for a compound assignment, `bool` for a comparison, `Ordering` for `<=>`, and `Self` otherwise.
+
+| Operator | Native on |
+|---|---|
+| `==` `!=` | integers, floats, `bool`, `char`, the C character types, `byte`, pointers |
+| `<` `<=` `>` `>=` | integers, floats, `char`, the C character types, pointers |
+| `<=>` | integers, floats, `bool`, `char` |
+| `+` `-` `*` `/` | integers, floats |
+| `%` `<<` `>>`, unary `~` | integers |
+| `&` `\|` `^` | integers, `bool` |
+| unary `-` | signed integers, floats |
+| unary `+` | integers, floats |
+| a compound assignment | wherever its binary operator gives back `Self` |
+
+Not granted: `%` on a float, `^^`, anything on `byte` beyond `==` and `!=`, `++` and `--`, and every operator but `==` and `!=` on a float that the library implements as a class (`f8e4m3`, `f8e5m2`, `f256`, `f512`). `!` cannot be a requirement, since it is not overloadable (S045E). A requirement that is not in the table fails with SC162E, as a missing member does. The other requirements of the same interface still need a member or an extension member. An imported C++ record keeps only the `==` grant; its other operators are its members.

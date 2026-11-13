@@ -69,6 +69,8 @@ A plain import that every root misses, for every prefix of its path, is retried 
 
 In its one place, a path segment `foo` is `foo.k` or `foo/module.k`. Both being present is R005E, which names the two; the file answers, so that the import does not fail as well. A `module.k` names its directory, and at the top level of a root that directory is the root itself: the `module.k` of the standard library is `kairo::std`, not `kairo::std::module`. A path that is the whole of what source writes for a library resolves to the `module.k` of that library, which is how `import builtin` and `import std` resolve. `module X { }` inside a file appends `X` to the path of the file.
 
+The word of a primitive type is a path segment like any name: `import self::f8::*` imports `f8.k`. Only where the word would be the bound name, as in `import self::i32` or an item `{u8}` without `as`, is it S046E, with a fix-it that adds an alias: a path that starts with `i32` names the primitive type and never the module.
+
 ### Resolution order
 
 For a plain import the places are tried in this order:
@@ -125,11 +127,25 @@ Import cycles are legal. The files of a cycle are resolved as one group, and the
 
 In forms 3 and 4, and in an item of form 5 with several segments, the segments after the file are walked one by one: the first in the names of the file, each following one in the declaration that the previous one named. The last one is bound under the alias, or under its own name.
 
+A segment that is missing, in the middle or at the end, is R015E, and so is a middle segment that names no scope, such as a function. A type alias as a segment in the middle is R015E "cannot import through a type alias": aliases are expanded during type resolution, which has not run yet.
+
+A module that is named through a symbol path is bound as a module and not as a type, so `import u1::util` beside `import u2::util` is treated as two plain imports of one name are ([Reopened namespaces](#reopened-namespaces)).
+
+### Names of the builtin library
+
+The prelude is consulted last. A name that an import written by the user brings, by wildcard or by name, shadows the builtin library's name, so a new public name in the builtin library never breaks a program that declares its own. This holds for a module, a type, an interface, a value and any private declaration of the library. Function sets merge into one overload set, as those of two imports do. A name of the library that is the only target of its key is kept; a private one is then R047E ("declared private") at its use, and not an unknown name. A declaration in the file itself shadows every import.
+
 ## Overlays and visibility
 
 ### Overlay entries
 
 An entry of the overlay holds the targets that were folded under one name:
+
+| Target | What lookup gets |
+|---|---|
+| a type | its declaration |
+| a module, or the module of a header under an `ffi` alias | its declaration: a name that denotes a scope is an answer |
+| a function set | the set, united with the other function sets of the name: overloads across imports |
 
 Two distinct entities under one name that are not functions are R016E at the import, with one note R016N per candidate. Modules do not count, and one entity that arrives twice, as with `import foo::MyClass` beside `import foo::*`, counts once. The error is contained: every use of the name is marked where it is looked up, so the signatures of the TU still resolve. A collision among entities of headers only is reported at the use ([Interop.md](Interop.md)).
 
@@ -140,6 +156,14 @@ Two distinct entities under one name that are not functions are R016E at the imp
 - The same rule for a declaration reached through a module, as in `geo::area`, or named as a type is specified in [SemanticChecks.md](SemanticChecks.md#access).
 
 The module of a file is the directory tree under the nearest `module.k` at or above it, pinned or not.
+
+### Reopened namespaces
+
+A name whose candidates are all modules is one module with several scopes. A `::` step on it searches all of them and unites what it finds; a true ambiguity among the results is still reported. The same holds in type position, so `cxx::std::vector<i32>` finds `vector` in whichever opening of the C++ `std` declares it.
+
+Two files that each write `module Util` form two separate modules of that name.
+
+A C++ namespace is one module across headers, however many headers reopen it. Each header keeps its own names, and argument-dependent lookup searches all of them ([MemberLookup.md](MemberLookup.md#argument-dependent-lookup)).
 
 ## Re-exports
 
