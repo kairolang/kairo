@@ -30,6 +30,10 @@ The graph is cut into groups, one per strongly connected component of the import
 
 The TUs of a group advance in lockstep up to the typed state, one phase across every member before the next, because each phase of one member reads what the same phase of another produced. Within type resolution, a member can read a node of another member before that member's own type resolution has reached it. After import resolution the group's re-exports are folded to a fixpoint. After the barrier ([The typed barrier](#the-typed-barrier)) each member runs the late checks, lowering and instance enumeration on its own. A member that a stage's hard stop ends goes no further, and the others continue. A member that only has errors is not stopped: it goes on to the next phase as a TU outside a cycle does, so a file reports the same diagnostics whether or not it sits in an import cycle.
 
+### After Sema
+
+Code generation runs per TU ([Codegen.md](Codegen.md)). Inside each TU's backend run, after the backend has checked a declaration and before it generates code for it, the Sema agreement check compares the backend's callee for each call with the declaration Sema chose ([SemaAgreement.md](SemaAgreement.md)). It is not a stop: a disagreement is counted, and it is reported as the warning I012W by a debug build of the compiler or under `-fsema-agreement`.
+
 ## Phase barriers
 
 ### Hard stops
@@ -80,3 +84,24 @@ The hard invariants of the pipeline.
 | 25 | Bodies are out of line. A class definition contains no user-written function body, in its home TU too, so the definition is identical in every TU that sees it. A body is in its home TU only, except the bodies that are part of the interface: those of generics and of `inline` functions, which every TU and header that sees the declaration also carries, with the same text. |
 | 26 | Kairo enumerates the instances it names at a use. Every such generic instantiation is enumerated by Sema, checked once against its bounds, and placed in its home TU. The backend instantiates the rest from the visible bodies: a member generic of a generic class, a record nested in a generic instance, what the taken branch of an `eval if` in a generic body uses, and what Kairo never names (a coroutine's promise, a C++ library algorithm that calls a Kairo comparator, a C++ host) ([Generics.md](Generics.md#instantiation-model)). |
 
+### Error homes
+
+Invariant 3 in full: the stage that reports each error.
+
+| Error | Home |
+|---|---|
+| import existence, import ambiguity | import resolution; an ambiguity between header entities only is reported at the use, by name resolution or type resolution ([Imports.md](Imports.md#import-resolution)) |
+| import access | name resolution, at binding |
+| redefinition, conflicting kinds | name resolution, at declaration validation |
+| function redefinition, signature disagreement, a default on an out-of-line definition | type resolution, at redeclaration merging; a second unguarded member of a generic `where` group is reported as a redefinition (R029E) by the typed checks |
+| unresolved head; `Self` outside a type body in expression position | name resolution, at binding; a name declared only in a discarded deferred `eval if` branch is reported (R020E) by type resolution, at the late fold |
+| unusable clang builtin (R057E) | name resolution, at binding |
+| unknown type, arity, alias cycle, primitive misuse, no primary for a specialization, specialization redefinition, specialization after instantiation | type resolution |
+| no member, wrong separator, member ambiguity, member of an unconstrained parameter | type resolution, at the binding of member chains; for a step that binds only once its base is typed, expression typing |
+| literal fit, operand unification, no viable overload, ambiguous call, bad cast, branch join, return against signature, uninferrable declaration | expression typing |
+| non-constant clang builtin argument (SC108E), builtin used as a value (SC109E) | expression typing |
+| dependent conformance | conformance checking, at the outer use |
+| access | the typed checks |
+| a declaration-scope `eval if` on a type fact that reads a type parameter (SC132E), or that cannot be decided or waits on another forever (SC230E) | type resolution, at the late fold |
+
+Two declarations in sibling branches of one deferred `eval if` are never a redefinition and never a redeclaration.

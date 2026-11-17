@@ -105,6 +105,8 @@ An allocation attribute ([NameResolution.md](NameResolution.md#allocation-attrib
 
 A production that fails reports a diagnostic, leaves a recovery node in the tree, and resynchronizes. A recovery node records which kind of node was intended and keeps what was parsed of it.
 
+Resynchronization skips tokens, balancing `()`, `[]` and `{}`, and stops at the boundary of the construct that failed.
+
 ### What recovery never consumes
 
 A failed operand, type or pattern does not consume a token that ends something around it:
@@ -123,9 +125,15 @@ The construct that owns the token then continues. A block and the body of a `mat
 - A list element that is absent, as in `[1, , 3]`, `f(1, , 2)` or `P { a: }`, is S052E.
 - A `match` arm whose value failed counts as neither form of arm, so it does not make the `match` mixed (S075E). A `case` whose pattern failed on the `}` of the `match` stops there without S074E.
 
+A pack is declared with `...` before its name and expanded with `...` after it. Written the other way round, or with `..` for `...` in a generic parameter list, a generic argument list or a parameter, it is S106E (where a pack is declared), S107E (where one is expanded) or S108E (`..`), with a fix-it that moves or respells the `...`. The parser builds the declaration or expansion the fix-it spells, so nothing after it is reported again. In an expression `..` is a range, so `f(xs..)` passes an open range. An unnamed `const ...T` parameter is a const pack.
+
 ### Depth limits
 
 Scopes nested deeper than `--cmax-scope-depth` (default 256) and an expression nested deeper than `--cmax-expr-depth` (default 512) are S063E, with an S063N note. The parse then ends.
+
+## Tree dump
+
+`--print-ast` prints the tree as it is at the end of parsing, before Sema runs, in one of three formats: `tree` (the default), `flat` and `canonical`.
 
 ## Grammar
 

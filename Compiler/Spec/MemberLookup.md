@@ -57,6 +57,10 @@ The file is left out on purpose: the top level of a Kairo file is its own module
 
 For operator lookup only, the file scope in which the record is declared is added: an operator is the one thing a file declares for its types, and without this a free `op *` beside a file-scope type would be unreachable from every other file. The candidates are the functions of that name in those scopes, less what member lookup already found. How the sets are combined is specified in [ExprTyping.md](ExprTyping.md).
 
+### Imported using-declarations
+
+A using-declaration at namespace scope in a header, such as `namespace std { using ::sqrt; }`, makes the name a member of that namespace as well as of its home, so `cxx::std::sqrt` finds `::sqrt`. A using-declaration at class scope only merges overloads ([Merge, not hide](#merge-not-hide)). A using-declaration at file scope is not imported.
+
 ## Extensions
 
 An extension of a record contributes to the record and, when its target is generic, as in `extend <T> Vec<T>`, to every instance by name; which instance's body runs is decided later. An extension of any other type, such as `extend i32` or `extend [u8]`, contributes to exactly that type. A generic extension of a nullable of a record, such as `extend <T> [T]?`, contributes to every `[X]?`, as `extend <T> [T]` does to every `[X]`, and deduction decides the instance.
@@ -79,6 +83,8 @@ A binary operator (`+ - * / % & | ^ << >> < <= > >=`) in an extension of the nul
 
 A static that an extension gives a primitive is reached as `i32::make()` or `void::make()`, when the first `::` step names an extension member that the file sees; otherwise the path is R024E.
 
+Extensions in the file that declares the type see its `priv` members. An `impl` extension in the file of the interface sees the public members of the type, and its `prot` members when that file is in the module of the type.
+
 ### Visibility
 
 An extension contributes to the lookup of a TU if and only if the TU sees its file. Member lookup, operator lookup, the statics of an extension, associated types and conformance all follow this one rule. A TU sees the `extend` blocks of:
@@ -88,6 +94,12 @@ An extension contributes to the lookup of a TU if and only if the TU sees its fi
 - the file that declares the extended record: an extension of a record that is written beside the record travels with it;
 - the builtin library. The standard library is not implicit: it is seen through its import, as any other file is.
 
+This set differs from the set of names a TU can see: a `prot` re-export passes names to any importer ([Imports.md](Imports.md#re-exports)), and passes extensions only to a TU of the same module.
+
+A conditional extension ([Generics.md](Generics.md#conditional-extensions)) passes one more test, after the rule above: each path of its condition resolves, in the scope of the asking TU, to the declaration that the extension's own file bound. Operator lookup and conformance apply the same test. The extension's own file sees a block whose paths it does not declare, and a use from outside such a block is SC343E. A member that is missed for want of the path is R025E with the note "an extension of 'string' declares 'cxx_size' only in a file that declares 'cxx::std::string'; this file does not"; a conformance that is missed gets the same note.
+
+For a member of an extension that the file does not see, the R025E notes "an extension of 'Point' in '<file>' declares 'twice'; import it to use it", with a fix-it that inserts the import after the last import when the file is under the importer's directory. For an extension in another module, the fix-it imports the module when the module re-exports the file; otherwise there is no fix-it, and a note says that the file is not exported.
+
 A generic body reaches members of a type parameter only through its bounds, so what an extension contributes there is a conformance. A conformance at an instantiation is judged with the view of the instantiating TU.
 
 ## Inheritance
@@ -96,3 +108,6 @@ Derived-to-base is decided on canonical types and is what every implicit upcast,
 
 `derives virtual A` makes `A` a virtual base.
 
+A base that is a type parameter ([Generics.md](Generics.md#a-base-that-is-a-type-parameter)) is searched as the record of the argument in an instance, and as the class of the bound otherwise. A class that derives its own parameter is distinguished by instance, so `M<M<X>>` is searched at both levels. The hiding rule of overload resolution treats such a class as deriving every class that derives its bound, so a member found through the parameter is hidden by a member of the class with the same signature.
+
+The visibility of a member is that of the declaration that decides it: the one that writes a visibility keyword, and otherwise the declaration in the class. An out-of-line definition, `fn C::m`, writes no keyword, so a `pub` in the class makes the method public from every file. A keyword on the definition is R071E, with a fix-it that removes it, and the visibility in the class stands. Notes and fix-its about access point at the declaration in the class.

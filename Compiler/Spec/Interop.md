@@ -206,3 +206,77 @@ An ADT enum is a class in C++, and each variant has a public static factory, so 
 
 A plain enum needs no factory: a variant is the enumerator `E::V`.
 
+### Nullables
+
+`T?` is the class template `::builtin::Null<T>`, and `null` is the constant `::builtin::null`, the one value of the type `::builtin::null_t`. `Null<T>` has a constructor from `null_t` and one from `T`, and a member `is_null()`:
+
+```cpp
+::builtin::Null<int> a = ::builtin::null;   // Kairo: var a: i32? = null
+::builtin::Null<int> b = 5;                 // Kairo: var b: i32? = 5
+```
+
+### Panics
+
+Kairo code never throws ([Panic.md](Panic.md)). A function with a panic set returns its result by value, and is `[[nodiscard]]`. C++ inspects the result with free function templates of the namespace `::builtin`:
+
+| Helper | Meaning |
+|---|---|
+| `::builtin::ok(p)` | true when `p` holds a value |
+| `::builtin::value(p)` | the value; valid only when `ok(p)` |
+| `::builtin::is<E>(p)` | true when `p` holds an error of the type `E` itself |
+| `::builtin::error<E>(p)` | the error, as `E&`; valid only when `is<E>(p)` |
+| `::builtin::site(p)` | where the error was raised: a file, a line and a column |
+
+`::builtin::value_or_throw(p)` converts a result into an exception on the C++ side: it returns the value, or throws `::builtin::panic_error<E>` for the error type that the result holds. `panic_error<E>` derives from `::builtin::panic_error_base`, which derives from `std::exception`, and its `error` member holds the Kairo error value. `what()` is the message of the error's `op panic`, where it has one, followed by its type and location, as in `-1 is out of range [RangeError at app.k:59:9]`. These three exist only where the C++ is compiled with exceptions.
+
+### ABI
+
+Kairo uses the target's C++ ABI ([Portability.md](Portability.md#standards-compliance)). An `ffi "c"` declaration has C linkage. The checks that a link makes on Kairo objects are specified in [Linking.md](Linking.md#compatibility-of-objects).
+
+## kcc
+
+`kcc` is the driver of the toolchain for clang command lines, and under it a C++ file may `#include "foo.k"`:
+
+1. `main.cc` is compiled by clang. At `#include "foo.k"` it receives the C++ view of `foo.k`, from the tree that the same build analysed.
+2. `foo.k` is compiled by the Kairo pipeline.
+3. The objects are linked with those of the builtin library, the standard library and the runtime.
+
+### Including a `.k`
+
+- The include takes the ordinary include path of clang, so it may stand inside `#if`.
+- The same `.k` twice in one C++ translation unit is included once.
+- The included text is not subject to macro expansion: a `#define add` of the C++ file cannot rewrite a Kairo name.
+- It carries no explicit instantiation: the C++ file instantiates implicitly, and the linker folds the copies. This holds across objects that are compiled separately.
+- Under `-E` the output is valid C++ that rebuilds the same program.
+
+An include is refused, with one error at the include, among other cases when the file is not part of the build, when the including file is not C++ or Objective-C++, and when its dialect is below C++20.
+
+`#include "foo.k"` belongs to a C++ file that `kcc` compiles. A header that Kairo imports with `ffi import`, directly or through its own includes, and that includes a `.k`, and an `ffi import` that names a `.k` itself, are R070E. The rest of the header is still imported.
+
+### Discovery and outputs
+
+Before the Kairo files run, every C++ and Objective-C++ input is scanned for `.k` includes. Quoted includes are followed recursively, and resolved through the directory of the including file, then `-iquote`, then `-I`. Each `.k` that is found and that the command line does not name joins the build: it is analysed, compiled and linked when the run links, and never written to `-o`. The scan ignores conditions, so a `.k` behind `#if 0` is still built, and it misses an include that is spelled through a macro, which is then refused as not part of the build.
+
+When an included `.k` is found, every Kairo input runs through Sema even if the action stops earlier for C++ ([Driver.md](Driver.md#per-file-stages)). The C and C++ inputs are compiled after every Kairo file.
+
+### The kcc driver
+
+`kcc` translates a clang command line into the flags of `kairo`:
+
+| Input | Becomes |
+|---|---|
+| a clang option that `kairo` has a flag for | that flag |
+| any other clang option | `--cxx-flags=<word>`: it reaches C and C++ compiles only, and never the link |
+| `-Xkairo <word>` | one `kairo` word, untranslated |
+| no `-std=` | `--cxx-std=c++23` |
+| `-c`, `-S`, `--emit` | `--emit-scope=inputs` |
+| always | `--kairo-lib` |
+| `-###` | each compile line, then the link line |
+| `-emit-llvm` with `-S` or `-c` | `--emit=llvm-ir` or `--emit=llvm-bc` |
+
+- The target and the sysroot are those of `kairo` and not those of the host: `kcc` is not the `clang++` of the host.
+- The default dialect is C++23. A user may go lower, down to C++20, which an included `.k` requires.
+- `--version` prints the banner of clang with `kcc-` joined to its first word and the version of `kcc` after it, so that build systems that look for `clang version` recognize it.
+- Under `--driver-mode=cl`, or a program name that ends in `-cl`, `kcc` reads the line with the options of clang-cl.
+- A C++ file that includes Kairo sees `i256` and `u512` as `_BitInt(256)` and `unsigned _BitInt(512)`.
+- Separate compilation works as with clang: `kcc -c x.cc; kcc -c y.k; kcc x.o y.o -o main`. `--emit-scope=inputs` and `--kairo-lib` are specified in [Driver.md](Driver.md#outputs-and-the-object-directory).

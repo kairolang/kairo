@@ -64,11 +64,19 @@ A read that fails its run-time check is a crash ([Panic.md](Panic.md#crashes-are
 
 The body of a closure is always checked, even when the closure is written in the top-level code: it runs when it is called. The rule is positional: a write `g = 5` before the line of the binding does not make a later read before that line legal.
 
+A whole-object write `g = e` as a statement of the top-level code, with the builtin assignment, is not a read for the table above: it is no SC236E, and it assigns the global with no run-time check.
+
 ### Reads through calls
 
 A direct call from the top-level code, made before the line of `g`, of a function in the same file whose body reads `g` on every path is SC236E at the call ("'f' reads script variable 'g' before the line that gives it a value has run"), with notes at the read and at the binding.
 
+A read is on every path when it is in no branch body, loop body, `match` arm, `try`, right operand of `&&`, `||` or `??`, or closure, and when no `return`, `panic` or `jump!` precedes it in source order. The part of a construct that runs whenever the construct does counts with the construct: the condition of an `if` or a `while`, the scrutinee of a `match`, the iterable of a `for`, the initializer of a C-style `for`, the condition of an `if` expression, the left operand of a short-circuit operator. A `try` has no such part. A call anywhere in a top-level statement, outside a closure, counts, even under an `if`: if it runs, it reads.
+
 Only one level is followed: a function `relay` that calls a function `report` that reads `g` is left to the run-time check. Method calls and calls through values are not followed.
+
+### Destruction
+
+The deferred globals are destroyed on every exit from the top-level code (a top-level `return`, or the end of the file), last declared first, after everything the top-level code did and before any global that is not deferred is destroyed. A global whose line never ran has nothing to destroy.
 
 ### Control flow
 

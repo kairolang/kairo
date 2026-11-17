@@ -113,3 +113,42 @@ The deferred conditions are decided once types are resolved ([TypeResolution.md]
 
 In a function body, `typeof A == B` over two concrete types is decided by Sema, and the untaken branch is dropped before it is typed. A branch under a `typeof` comparison that depends on a generic parameter, as in `eval if typeof T == U`, is typed once with its diagnostics suppressed, since it may be valid for some instances only. An operand pair of two concrete types that does not unify is still reported.
 
+`__builtin_is_base_of`, `__builtin_is_convertible` and `__builtin_is_constructible` are not folded by Sema. In a function-body `eval if` the backend decides them.
+
+## Eval contexts
+
+An eval context is the body of an `eval fn`, the initializer of an `eval` binding or field, the operand of `eval e`, the condition of a function-body `eval if`, the iterable of an `eval for`, and a `requires` value predicate. The backend evaluates every eval value, so a mistake left to it would be reported on the backend's terms; Sema reports the ones it can name, at the Kairo source, each with a label, a note at the offending callee or declaration, and a fix-it where one is obvious.
+
+The rules of the table apply to the body of an `eval fn`, to the initializer of an `eval` binding or field, and to the operand of `eval e`. The condition of a function-body `eval if`, the iterable of an `eval for` and a `requires` predicate are checked only for being eval-able: a call there that is not `eval` is SC192E, SC190E and SC186E in turn.
+
+| Rule | Code |
+|---|---|
+| a call only of an `eval fn`, an eval constructor or an eval operator, with a fix-it that adds `eval` to a callee in the user's code | SC189E |
+| no mutable global, static or thread variable, and no global that is not `eval`; outside an `eval fn`, no run-time local | SC189E |
+| an `eval fn` takes no pointer parameter | SC188E |
+| no pointer operations (`&x`, `*p`, `->`), and no pointer-typed, static or thread local in an `eval fn` | SC194E |
+| no `await`, `spawn` or `panic` | SC194E |
+| no local of a type with a user-written destructor, in an `eval fn`; a defaulted destructor does not count | SC184E |
+| an `eval fn` has no `where` clause | SC187E |
+| a destructor is not `eval` | SC290E |
+| no vector, set or map value, no f-string, no byte string and no value of a float that the library implements as a class, and no `eval fn` parameter or return of those types | SC116E |
+| no `eval` constant of slice type, `[T;]` | SC116E at the declaration |
+| a compile-time value where one is required | SC192E |
+
+Eval-able: literals; `null`; a variant of a plain enum; `sizeof`, `alignof`, `typeof`, the triviality facts and an `impl` test; builtin operators and casts over eval-able operands; `a.size()` on a fixed array; an `eval` variable or field; an imported C++ `constexpr` variable, a static data member included; a generic value parameter; the binding of an enclosing `eval for`; and a call of an `eval fn`, or of a C++ `constexpr` or `consteval` function, with eval-able arguments. An imported `constexpr` variable of integer or enumeration type also folds where Kairo needs the number: `Buf<K>` is `Buf<4>` when the header has `constexpr unsigned K = 4;`. A C++ variable that is not `constexpr` is a run-time value, a `const int` and an in-class `static const` member included. A declaration-scope `eval if` cannot read an imported `constexpr` variable (SC230E).
+
+The body of an `eval fn` is part of its interface, as the body of an `inline` function is: an importer needs it to evaluate a call.
+
+An early eval item that needs its own declaring record complete (through `sizeof`, a local, a member of it, or a record that holds it by value) is SC195E, and an eval binding whose value reaches itself is SC196E, each with a note. A generic record is checked on its primary.
+
+A closure inside an `eval fn` is accepted, and its body is checked as an eval context. Recursion depth is not checked by Sema: the backend's limits apply. A run-time call of an `eval fn` with arguments that are not constant is accepted by Sema and rejected by the backend.
+
+### `eval for`
+
+The iterable of an `eval for` is a range with eval-able bounds, an eval-able array (an `eval` constant, or a list literal of eval-able elements), or a call of an eval generator, `eval fn g() -> yield T`. Anything else is SC190E, with a fix-it that adds `eval` to a generator that is not `eval`. It has one binding (SC194E), no label (SC116E) and no C-style form (SC190E), and a range that lacks a bound is SC194E. An eval generator may be called only as the iterable of an `eval for`.
+
+An `eval for` is unrolled: its body is copied once per value, and in each copy the binding is a constant. `continue` ends the copy, and `break` ends the copies. A `return` with a value from inside it must be of a scalar type, a pointer, a plain enum or a generic parameter type; another type is SC116E. A failing call inside a copy reaches a `try` around the loop.
+
+A function-body `eval if` may test `impl` only on a generic parameter of the function or of its class, and may not test `derives` (SC191E).
+
+Inside an `eval fn` an `eval for` is an ordinary loop, possibly over a parameter, and none of these rules applies.

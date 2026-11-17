@@ -79,6 +79,14 @@ An `override` may infer. The subset rules are each SC208E. The fix-it adds the m
 - The set of a declared conformer's method is within that of the requirement. A structural conformance is held to it at the use of the instance, once per conformance in each TU. A structural conformer keeps its own result type, and where that differs from the result of the requirement, a call through the bound converts it ([Witnesses.md](Witnesses.md#rules)).
 - A method that meets two requirements, or a base method and a requirement, with different sets is SC116E.
 
+The set of a base method or of a requirement is read with the parameters of a generic base or interface substituted.
+
+### The `fn` type
+
+The set is part of the identity of a `fn` type. A `fn` value converts to a `fn` type with the same signature, the same calling convention and a set that contains its own, and a function that does not panic converts to any panicking `fn` type. A failed conversion is the ordinary SC028E, whose types print their sets.
+
+The value type of a function carries its declared set. A function with a bare `panic` that is used as a value is SC219E, with a fix-it that writes its inferred set: its value type is fixed during typing, before the set is solved.
+
 ### Where nothing may leave
 
 Each kind of body fixes what may leave it. A site whose leftover is not allowed is reported at the site, with a note at the origin of the call chain.
@@ -92,6 +100,8 @@ Each kind of body fixes what may leave it. A site whose leftover is not allowed 
 | a field default, a parameter default | nothing | SC221E; a `try` there is allowed |
 | a constructor, a destructor | nothing | SC221E with the `try` and `crash!()` fix-its; for a constructor, its note says fallible construction is a static factory |
 | the initializer of a global or of a static field | no panicking site and no `try` at all | SC222E |
+
+A local `static` belongs to its function. Script globals are initialized in `main` ([ScriptMode.md](ScriptMode.md)), so they follow the row of `main`. Neither a constructor nor a destructor ever adds to the set of a caller.
 
 | Declaration | Code |
 |---|---|
@@ -107,7 +117,15 @@ The set of each site is routed outward through the enclosing `try`s, innermost f
 
 Sets have no subtyping: an element is an exact type. `catch e: Base` does not catch a `Derived` error, and a set that holds both has two elements.
 
+- A typed arm whose type the body cannot raise is dead. It is SC210W, with a fix-it that removes it, also when nothing in the body can panic. It is a warning so that removing an error from the set of a callee does not break the callers that catch it.
+- `panic e` of the binding of an arm is a re-panic: the error is forwarded as it came in, with its original site.
+- The binding of a bare `catch e` is the error over what the typed arms left.
+- Two typed arms for one type are SC209E, with a note at the first. An arm after a bare `catch` is SC240E in the statement form and S054E in the expression form.
+- A C++ type outside the set makes a [C++ exception arm](#c-exception-arms). A C++ type in the set makes a panic arm.
+
 An expression arm may leave: `=> return [v]`, `=> break [label]` and `=> continue [label]`. An arm of type `!`, a `crash!()` or a call of a `-> !` function included, is executed as a statement and is never stored as the value of the arm.
+
+A `finally` is never attached to a `try`: it is registered where it stands and runs when its block exits. A `finally` whose previous sibling in its block is a `try` is therefore SC211W, since an early exit from the `try` skips it. The warning has notes at the closing brace of the block and at the `try`, and a further note suggests placing the `finally` above the `try`. `} finally {` and a `finally` on the next line both warn. A `finally` outside a function body is SC239E. The body of a `finally` holds no `return`, `yield` or `panic`, and no `break` or `continue` of a loop outside it (SC014E); a closure inside the body is not restricted.
 
 ### The solve
 
@@ -128,15 +146,46 @@ The set of a generic body is computed once, at its definition, as any other is. 
 
 A set that names a parameter the call does not bind adds nothing and is SC116E at the call. A set element nested deeper than 48 levels through record arguments and pointees, as in a recursion at ever larger arguments, is SC216E at the function; its note says a declared set bounds it.
 
+A dead arm is dead at the definition, and so at every instance. Two typed arms that name one type only at an instance, `catch e: T` beside `catch e: A` with `T` bound to `A`, are SC209E at the use of the instance, with the instantiation chain as notes. A collision of identifiers in the set of an instance is reported at the use of the instance (SC223E). A member generic of a generic class is checked per instance with the parameters of the class left unbound.
+
+### What is not supported
+
+SC116E marks what panics do not cover:
+
+- a generic closure;
+- a `fn` type whose set names a generic parameter, since deduction never reads the effect of a `fn` type;
+- generators, and `async` functions and closures;
+- a stored panic result;
+- a `for` over a panicking `op in`, a panicking place `op []`, a panicking `op as`, and `===` through a panicking `op ==`;
+- the panic set of an interface requirement that names `Self`, and a panicking method requirement (not static) whose result names `Self` or an interface type;
+- a pack-expanded variant constructed or matched at a dependent type.
+
+In a generic closure, a generator and an `async` body, every panicking site is reported, caught or not.
+
+A panicking static requirement whose result names `Self` is accepted: the result of a conformer is that of the requirement with `Self` replaced by the conformer, the same match as for a requirement that does not panic.
+
+In an unchecked generic body ([Generics.md](Generics.md#body-regimes)) Sema does not see that a member call panics. A panic result that such a call would discard is rejected by the backend.
+
 ## Propagation
 
 A call of a panicking function tests its result. On an error, the error goes to the innermost target: the dispatch of the innermost enclosing `try`, or the return of the function, widened to the function's set. A re-panic forwards the result that the error came in, so its original site is kept.
 
 Evaluation order and short circuits are those of the source: a call under `&&`, `||` or in an arm of an `if` expression runs only on its branch.
 
+`return x` and `panic x` of a whole local or of a by-value parameter move it when its type is a class. The local must be one that the body itself declares, and not `static`, `thread`, `const` or `eval`. A by-value `self` is read. Inside the body of a closure, a variable that the closure captures is read. `panic x` that is caught by a `try` in the same function copies, because the local lives on after the `try`. `panic Big(n)` constructs the payload in place, and each widening moves it once.
+
 In a `try`, `catch e: E` tests for exactly `E`, with `e` a reference to the payload. A bare `catch e` takes what is left. With no bare arm, the leftover goes to the next target. Every exit from an arm (falling through, `return`, `break`, `continue`, `jump!`, a re-panic) destroys the error, so no path leaks the payload.
+
+A panic leaves a function as a return does: `finally` bodies and destructors run in the reverse order of their declaration.
 
 ## C++ exceptions
 
 Kairo code never throws. Panics and C++ exceptions meet in two places: a Kairo `try` can catch a C++ exception, and a C++ caller can turn a panic result into an exception ([Interop.md](Interop.md)).
 
+### C++ exception arms
+
+`catch e: cxx::...` whose type is a C++ type outside the set of the body is a C++ exception arm. It is never part of a set and never dead, and it is matched by the C++ rules for a handler. `panic e` of the binding of such an arm panics a copy of the caught object, as a new panic from that site. A bare `catch` catches panics only.
+
+Coverage is lexical: a C++ call written anywhere inside the `try` is caught there. A call inside a Kairo callee is caught only if every frame between is `@unwind`, or the program is compiled with `-funwind`; a function marked `@no_unwind` lets no exception pass under either. An exception that no arm matches goes on to the caller. An exception that reaches a frame that does not let it pass terminates the program.
+
+Without C++ exceptions (`-fno-exceptions`, or `--freestanding`, `--kernel-mode` or a target with no operating system, where they are off by default), a C++ exception arm is SC220E, with a fix-it that removes it and a note at the type.

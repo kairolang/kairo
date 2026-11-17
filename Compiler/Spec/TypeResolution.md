@@ -126,3 +126,47 @@ A fact about a record whose own members another deferred `eval if` still decides
 
 The value of an `eval` constant of the TU that the fold read through a type fact is checked against the value the backend computes, and a difference fails the build.
 
+## Chain binding
+
+Chain binding walks every member chain from left to right, from its head, and binds each step. It is the last part of type resolution. What a step such as `x.draw()` on an `x` of type `T` may bind to is exactly what the declaration of `T` promises in its bounds.
+
+### Steps
+
+| The base is | Step |
+|---|---|
+| a module | `::` looks the name up in every block of the module, with what the module re-exports; `.` is an error |
+| a type | `::` is member lookup ([MemberLookup.md](MemberLookup.md)); `.` is an error |
+| a value | `->`, `?.` and `?->` look through the pointer or the nullable and then do member lookup on the type; `.` on a pointer is R027E, except for `copy`; `::` is an error. `->` on a record goes through its `op ->`, repeated while the result is a record; the constness of the object picks the overload, and the pointee keeps its own constness. |
+| a value of a type parameter | the bounds of the parameter ([Type parameters](#type-parameters)) |
+
+What the head of a chain is decides the kind of its base:
+
+| Head | Base |
+|---|---|
+| a parameter, a field, a variable with a written type | a value |
+| a class, a struct, an enum, an interface, an alias | a type |
+| `Self` in an extension | a type, the target of the extension |
+| a module; an `ffi` alias | a module |
+| a generic parameter | a type parameter; a value parameter of an `eval` class (`<eval C: Config>`) is a value of that class |
+| a call, a variable with an inferred type, an overload set, an operator or a tuple index | left to expression typing |
+| `.` or `->` on a value whose declared type is nullable | left to expression typing: whether the step reads the value depends on the nullness analysis at that use ([Nullables.md](Nullables.md#nullness-analysis)). A member that an `extend T?` declares is bound on the nullable. |
+
+A module is searched in all of its blocks, so a name declared in the second `module Util { }` block is found through `Util::`. A type head with explicit arguments, as in `Box<i32>::make()`, is the instance. A dependent record is still searched by name, so `self.x` in `class <T> Foo` binds to the field.
+
+A step that finds one declaration is bound to it. A step that finds only functions is bound to the overload set. Distinct entities under one name that are not all functions are an ambiguity (R028E). The other errors of a step are a name that is no member (R025E), the wrong separator (R027E), and a member of an unconstrained parameter (R051E).
+
+### C++ templates over Kairo parameters
+
+A `::` step on an instance of an imported record whose arguments are dependent, as in `cxx::std::is_trivially_destructible<T>::value`, is a dependent qualified name in C++: its members may come from a base, or from a partial specialization that the template itself does not show. A name that the template declares is bound. One that it lacks is left unbound, and the backend resolves it per instance. In an `eval if` such a name is read as a compile-time value. The form with concrete arguments, `<i32>`, is bound through the instance.
+
+### Type parameters
+
+A step on a value of a bare type parameter follows the regime of the parameter's declaration ([Generics.md](Generics.md#body-regimes); [Pipeline.md](Pipeline.md#invariants), invariant 17). An opaque `<T>` has no members and no `::`: a step on it is R051E at the definition. A bounded `<T impl I>` is searched in `I` and in what `I` derives, united across the bounds, and the step is bound to the requirement; a `derives B` bound exposes the members of `B` likewise. The check is at the definition: the error is on the generic and not on an instantiation.
+
+A dependent composite, such as `*T`, `[T]` or `Foo<T>::Inner`, has no scope to look into under either regime.
+
+### `eval if T impl I`
+
+In a function body, the backend decides an `eval if T impl I` per instance and discards the other branch. In the taken branch `I` is a bound of `T` for the steps that chain binding binds, `T::f(...)` and `T::Assoc`: the step is bound to the requirement of `I`. Only `&&` conjuncts narrow, and only an `impl` over a generic parameter ([Eval.md](Eval.md#eval-for)); the `else` branch sees the declared bounds. A step on a value with the written type `T`, such as `x.f()`, is narrowed as well. A step on a value whose type is inferred, and operators, do not see the narrowing.
+
+Operators, conversions, f-string holes and patterns on a bounded parameter follow the bounded rule as well ([ExprTyping.md](ExprTyping.md)).

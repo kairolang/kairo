@@ -177,6 +177,8 @@ An installed tree runs with no root flags. Everything is found relative to the t
 
 A root that no flag gives is discovered. A flag always wins. A given `--resource-dir` is also searched for `builtin/` and `std/`, before the layout. No builtin root is searched under `--no-prelude` or `--freestanding`, and no std root under `--no-stdlib` or `--freestanding`.
 
+Between the flag and the layout comes the library that an input lies in. A Kairo input whose nearest pinned `module.k`, walking up from its directory, says `module builtin` or `module kairo::std` makes that directory the builtin or std root, so a file of a checkout of the standard library is checked against that checkout and not against the installed copy ([Imports.md](Imports.md#the-std-and-builtin-roots)). Directories compare by real path. Inputs in two different copies of one library select nothing. When one library is selected in this way, the directory beside it whose `module.k` pins the other library becomes the root of that library. A flag for a library still wins for that library. The runtime's directory follows the builtin root.
+
 A root that is still missing is P008W, and its note P008N names the flag to pass. `--help`, `--version` and the info queries do not print it.
 
 ### Sysroot selection
@@ -192,6 +194,8 @@ The sysroot is chosen as follows:
 
 P008W is reported when no sysroot was found or the given one is not a directory, unless `--freestanding` asked for none or `--macos-sdk` stands in for one. For an Apple or MSVC target on a host of another operating system, the missing sysroot is P008E ([SysRoot.md](SysRoot.md#sdk-families)).
 
+How far the host's own headers and libraries are used depends on the mode:
+
 | Mode | When | Effect |
 |---|---|---|
 | floor | a Linux host, the same architecture, and no `--target`, `--sysroot` or `--freestanding` | the host's system include and library dirs are searched after the bundled sysroot, so a header or library that the sysroot lacks comes from the host, while the C library never does. `LIBRARY_PATH`, `NIX_CFLAGS_COMPILE` and `NIX_LDFLAGS` are read. A header that resolves through a host dir is P012W when a named include root is missing, or holds the first path component of the include but not the include. |
@@ -206,5 +210,22 @@ P008W is reported when no sysroot was found or the given one is not a directory,
 
 An input that clang accepts is classified as clang classifies it, and `-x` takes clang's type names. Kairo adds `.k` and the link inputs.
 
+| Class | Inputs | Handling |
+|---|---|---|
+| Kairo | `.k`, or `-x kairo` on a `.k` | the pipeline |
+| source | C, C++, Objective-C, LLVM IR, preprocessed source, assembly (`.s`, `.S`) and the other sources clang compiles | compiled as a C or C++ input ([below](#c-and-c-inputs)) |
+| header | `.h`, `.hh`, `.hpp` and the other header types | precompiled to `<file>.pch`; never linked |
+| link input | `.o`, `.obj`, `.lib`, `.a`, `.so`, `.dylib`, `.dll`, `.tbd`, `.res` | the link |
+| unsupported | a type that is not compiled, or `-x kairo` on a file that is not `.k` | U011E |
+| unknown | no recognized extension and no `-x`; `-` without `-x` | U011E, which names `-x` |
+| bad language | an `-x` that names no language | U011E |
+
 An unknown extension is an error.
 
+### C and C++ inputs
+
+A C or C++ input is compiled by clang for the target of the build, against the sysroot of the build and at its optimization level, so that its objects match the Kairo objects of the same link. The words of `--cxx-flags` reach only these compiles. The language standard is that of [Portability.md](Portability.md#c-dialect). In a hermetic build, `CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH` and `OBJC_INCLUDE_PATH` are not read. The errors of a C or C++ input are rendered as Kairo's are ([Diagnostics.md](Diagnostics.md#backend-diagnostics)), and one bad input does not fail the next. Kairo's linker is the only linker: no C or C++ compile links.
+
+### Actions and output naming
+
+A C or C++ input follows the action of the batch: `-c` writes `.o`, `-S` writes `.s`, the `--emit` kinds write `.ll` and `.bc`, `--preprocess` preprocesses to the standard output or to `-o`, and `--syntax-only` and `--type-check-only` both check the syntax only. An input that has no such phase, such as LLVM IR under `--preprocess`, is skipped with U012W. An output is named `<object dir>/<stem>.<ext>`. The output of a header is `<file>.pch`, so `foo.h` writes `foo.h.pch`, kept in the working directory when the object directory is temporary.

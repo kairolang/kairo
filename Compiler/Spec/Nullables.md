@@ -87,9 +87,33 @@ A place is a local, a parameter or a global, with a path of fields read with `.`
 
 A definition or an assignment sets the state of the place from its right side. A value of non-nullable type converted to `T?`, and `&e`, give NonNull. `null` gives Null. Another place gives the state of that place. Anything else gives Maybe: a call that returns `T?`, an untracked field, `??` with a nullable right side. A nullable parameter starts Maybe, and a `var x: T?` with no initializer starts Null.
 
+A condition has a true set and a false set. `x?` gives NonNull and Null. `!c` swaps the sets. In `a && b`, `b` is typed under the true set of `a`; the true set of the whole is both true sets, and its false set is the join of the false set of `a` with the case where `a` is true and `b` is false. `a || b` is the dual. An `if` and an `if` expression start their arms from these sets. The code after a `return`, `break`, `continue`, `panic` or a call of a `-> !` function is unreachable, so after `if !x? { return }` the join leaves `x` NonNull.
+
+### Weakening
+
+A write whose value the analysis cannot see makes a place Maybe, and the cause is kept for the note of a later diagnostic:
+
+- An `@inout` argument, whether marked, unmarked or passed through a `fn` pointer, weakens the place and every path under it.
+- A call of a non-const method, or of a user operator that is a method with a mutable `self`, weakens every path strictly under its receiver. The receiver itself stays NonNull. A free user operator weakens nothing under its operands.
+- Taking `&x` weakens nothing by itself. Until a consumer accounts for the pointer (the `@inout` marker, a `*const` parameter) it has escaped, and every later call, and every write that the analysis cannot place (`*p = v`, `p->f = v`, `++*p`, a mutable `(*p).m()`), weakens `x`.
+
+A `const` pointer, a call with `const self` and a pass by value weaken nothing. A move does not change the state; a later use is reported as a use after a move (SC052E).
+
+### Loops
+
+The body of a loop is typed once, so what holds at the head must hold on every back edge: the end of the body, each `continue`, and then the update of a `for`. A place that is NonNull at the head stays NonNull in the body only if every path to a back edge either leaves it alone or gives it a value known to be non-null. A place that is Null at the head stays Null only if every path leaves it alone. Known to be non-null means one of: a literal, `&e`, a constructor, a call of a function declared `-> T` for every candidate, a place declared `T`, a builtin operator on scalars, a cast to `T`, `unwrap!`, a null test, `??` with a non-null fallback, or an `if` expression of those. Globals and escaped places are Maybe at every head.
+
+The condition is typed at the head, so `while x?` proves `x` at the top of the body whatever the body does. After a `while`, the state is its false set joined with each `break`. After a ranged `for`, it is the head joined with each `break`, and after a C-style `for` with a condition, the false set of the condition joined with each `break`. After a `loop`, it is the breaks. A labeled `break` joins into the loop it names. A `catch` arm starts from the state before the `try`, less what the body may change; every global is dropped there, and every escaped place is weakened.
+
 ### Match
 
 A match on a `T?` answers null first. When the first arm is a lone, unguarded `case null`, that arm starts Null, every later arm starts NonNull, `default` included, and a binding pattern binds the unwrapped `T`. The match is then equivalent to a null test, with the first arm's body on null and a match on the value otherwise.
+
+Any other match on a `T?` is SC254E "a match on 'T?' must answer null first", at the scrutinee. An empty match is exempt. The error carries a fix-it that inserts `case null { }` when no arm mentions `null` and the match is a statement, a note for the expression form, where a fix-it cannot invent the value, and a note at a `case null` that is late, guarded or part of an alternation. A match that is SC254E has its arms typed as if the scrutinee held a value, so they report nothing more. That proves nothing: after the match the place of the scrutinee has the state it had before. A `case null` after a valid first arm is its own error, unless `T` is itself nullable.
+
+The true set of a guard refines its arm. After a match, the state is the join of the end states of the arms, diverging arms excluded.
+
+A match whose scrutinee is a `T?` place that is proven non-null where it is written matches the value: the scrutinee is a narrowed read, and no `case null` is needed. A lone, unguarded first `case null` is still accepted there; its body is unreachable and adds nothing to the join after the match. This paragraph does not apply when the scrutinee is not a proven place, when `T` is itself nullable (a `case null` may then be the null of `T`), or when an arm other than the first names `null`.
 
 ### Aliases and closures
 
@@ -107,9 +131,30 @@ A global or a static is Maybe at function entry, and Maybe again after any call.
 
 A read is narrowed by its consumer, and the name itself only records the state its place had at that point. A consumer that is typed after a later assignment, as in `f(x, x = null)`, therefore still reads the state where the name was written. A consumer that needs the value asks for it, and on NonNull the use is typed `T`. The consumers are:
 
+- every binary operator but `==`, `!=`, `??`, `===` and `in`; `==` and `!=` when the other side is not nullable, where a proven place is read as its value and an unproven one is compared as a nullable, with no error, and when the other side has no type until instantiation, where a proven place is read as its value; every unary operator but `&` and postfix `?`; both sides of a compound assignment;
+- `.` and `->`, on the base or on the path so far, and the base of a subscript;
+- a conversion where a `T` is wanted and a `T?` is given (an initializer, a `return`, an argument through a `fn` pointer), also in a generic body, and the initializer of a pointer shorthand `var *y = e`;
+- call arguments, only when no candidate takes the arguments as written and one does with the nullable places read, so a `T?` overload wins and a `T?` parameter never asks. The same holds for the `op []` and `op []=` of a type and for an infix user operator other than `==`, `!=`, `===` and `??`;
+- each bound of a range (`a..b`, `a..=b`, an open range, a `for` header, a slice), where an unproven bound is SC085E;
+- the index of a builtin index on a fixed array or a pointer, where an unproven index is SC103E;
+- a condition, as in `if b` on a `bool?`, and a call through a nullable `fn` pointer;
+- a hole of an f-string and an arm of an `if` expression, where a proven place narrows and an unproven one keeps its `T?` and its ordinary error;
+- a cast toward a non-nullable target ([Casts](#casts));
+- the scrutinee of a match ([Match](#match)).
+
+Uses that need no value never ask: assigning the whole nullable, passing it to a `T?` parameter, `x?`, `== null`, `??`, `?.`, `===` and `unwrap!()`. So `var y = x` stays a `T?`. A member access on a nullable that is no place, as in `mk().v`, is R025E. A narrowed read is the value in place, so a write through a narrowed record writes the value that the nullable holds.
+
+### Casts
+
+`x as U?` with `x` of type `T?` keeps null: it is equivalent to `if x? => x as U? else => null`. This applies when the nullable has no conversion of its own to `U?` (no implicit one, and no `op as` that an `extend T?` declares) and neither side is dependent. The cast is then judged as `T as U?`, so every conversion of the value applies: a numeric conversion, the `op as` of the value, a converting constructor of `U`, a closed enum, and the checked downcast `p as *D?` from a `(*B)?`. With a generic pointee the checked downcast is checked per instance by the backend. A conversion that `T as U?` lacks is SC027E, which names the `T?` as written. The operand needs no proof. A dependent source, `T?` or `Wrap<T>?` in a generic body, is SC027E.
+
+Toward a non-nullable target, `x as i64`, `p as usize` and `x as T` read the value of a proven place. For an unproven place, `T?` to `T` is SC029E and `T?` to anything else is SC027E. When the `op as` of the value yields the target, the SC027E reads "'T' converts, but this 'T?' may be null", and its note names the null test, `??` and `as U?`. Into a slot of exactly the target type, the cast of a narrowed read is redundant (SC031W). Elsewhere it is what makes the value a `T`, since `var a = x` keeps the `T?`.
+
 ### Access diagnostics
 
 A value read of a Maybe place is SC265E "'x' may be null here; check it with 'if x?' first". A value read of a Null place is SC265E "'x' is always null here". One note names the cause: the definition or assignment that made the place Maybe or Null, the failed test on this path, a call that may change a global or a place that a closure reaches, a loop that may change it, an `@inout` argument, a call with a mutable `self`, a `try` body, a write through a pointer, a call that runs a closure holding a pointer, an escaping pointer, a nullable parameter, a global, a captured variable, or otherwise "declared nullable here".
+
+In `if a? && a > 0 || a < 0`, the `a < 0` is typed under the false set of `a? && a > 0`, where `a` is Maybe. In `t && y || z`, where `t` is a present test of a place and `y` is not a test of it, the access errors in `z` are examined together. If every one of them reads that place, the first carries two fix-its, which insert `(` before `y` and `)` after `z` and give `a? && (a > 0 || a < 0)`, and its note names `unwrap!`. Otherwise the errors are reported plainly.
 
 ## Diagnostics
 

@@ -107,6 +107,25 @@ Kairo's contraction is `on` where the target has a fused multiply-add for `f32` 
 | SystemZ | no soft float |
 | any other (WebAssembly, MIPS) | never |
 
+`--soft-float` turns contraction off on every architecture.
+
+Kairo code and the C++ headers that it imports keep different floating-point defaults. The code of a header keeps the defaults that C++ has on the target, or what the user's floating-point flags say, also where one of its templates is instantiated for a use in Kairo; the same expression written in Kairo keeps Kairo's. C and C++ input files are compiled with clang's floating-point defaults and the user's flags.
+
+### Debug information
+
+`-g` emits DWARF of the version that `--dwarf-version` names (2 to 5; the default is 5). On `*-windows-msvc` it emits CodeView.
+
+### Reproducible output
+
+| Flag | Effect |
+|---|---|
+| `--source-date-epoch=<n>` | sets the date and time that the date and time macros of C and C++ report |
+| `--no-timestamps` | the same as `--source-date-epoch=0` |
+| `--remap-path-prefix=old=new` | rewrites the prefix in debug information, in coverage mappings, in the file-name macros and in the file names a program carries (panic locations, crash messages, `file!`) |
+| `--debug-prefix-map`, `--coverage-prefix-map` | the narrower maps |
+
+Objects are never LLVM bitcode.
+
 ### Source text
 
 Source files are UTF-8 ([Lexing.md](Lexing.md#source-files)).

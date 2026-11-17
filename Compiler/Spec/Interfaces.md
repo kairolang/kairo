@@ -54,6 +54,8 @@ The check runs against what the declaring file sees: its own members and the ext
 
 Two complete implementations of one conformance in different files each hold at their declaration; the clash is SC163E at the use that sees both. A record that is redeclared with the clause is one conformance: it is reported at the clause of the definition when that names the interface, and otherwise at the first redeclaration that does. Only the definition carries the stub fix-it.
 
+A pointer to an interface is rejected: `*I` of a `virtual interface` is SC116E, and `*I` of a plain interface is SC332E, as `I` itself is when used as a type ([SemanticChecks.md](SemanticChecks.md#unsupported-constructs)).
+
 ## Interface algebra
 
 `interface F derives (X + (Y - Z)) & W` composes requirement sets. Every interface is normalized into a plain requirement list before binding and conformance see it.
@@ -69,6 +71,22 @@ Two complete implementations of one conformance in different files each hold at 
 | `( )` | grouping |
 
 `+` and `-` bind tighter than `&`, as in an expression, so `A + B & C` is `(A + B) & C`. Mixing them without parentheses is S085W, with fix-its that insert the parentheses: `derives X + (Y - Z) & W` draws it, and `derives (X + (Y - Z)) & W` is the same composition with no warning. There is no `|`, no `^`, and no complement, since a requirement set has no universe. `interface F impl X` is S087E, with a fix-it that replaces `impl` by `derives`. Removing a single member, as in `X - fn goo`, is S086E: requirements come and go by whole interface.
+
+### Composition
+
+An operand interface is composed before the interface that names it, and a cycle is SC164E. The result is one requirement list per interface, its own members included, so `derives A, B` and `derives A + B` remove duplicates the same way.
+
+Two method requirements are the same element when they agree on the name, the receiver (none, `self`, `const self`), their own generic parameters with their bounds, and the parameter modes and canonical types, with the `Self` of each source read as that of the composed interface and its parameters bound by the arguments written. The return type is not part of identity, except for `op as`. Bounds compare as the set of `impl` and `derives` conjuncts per own parameter, and a requirement that carries a value predicate is identical only to itself. So `A::process<T>(val: T)` and `B::process<T impl Serialize>(val: T)` are two elements, and `A - B` keeps the first.
+
+| Operation | Methods | Associated types (by name) |
+|---|---|---|
+| `+` | the same identity is one element; the same identity with different return types is SC167E | one element with the union of both bounds; one default is kept; two different defaults are SC168E |
+| `-` | removed on identity alone, whatever the return type | removed, whatever its bounds |
+| `&` | kept on identity alone | kept with the bounds both state, and with a default only if both give the same |
+
+Other errors: an operand that is not an interface is SC166E; a kept method that names `Self::N` for an associated type the composition removed is SC169E; an interface whose list is empty, a written `interface Marker {}` included, is SC165E, unless an undecided `eval if` remains in it ([Eval.md](Eval.md#deferred-conditions)). An empty interface would constrain nothing, because conformance is structural. The `requires` clause of an operand is not carried into the composition.
+
+Is-a follows from structure: a type that meets `F` meets `X` wherever every requirement of `X` is in the list of `F`. A call to an inherited requirement goes through the bound's interface, not through the interface that declares it ([Witnesses.md](Witnesses.md#rules)).
 
 ## Associated types
 
@@ -86,6 +104,22 @@ type <K impl Hash> M    // generic associated type
 ```
 
 `type N impl X + Y`, with an interface expression as the bound, is not accepted.
+
+### Naming an associated type
+
+An associated type is named as `Self::N`, as bare `N` inside the interface, and as `T::N` on a parameter with interface bounds. It is always dependent. Inside a generic interface `Self` is the interface over its own parameters. The name is looked up in the bounds: a name that no bound declares is R025E, and one that two bounds declare is R028E. A generic associated type is named with exactly its arity, as in `T::Map<K>`. A path of any depth, such as `H::A::B` or `Self::Item::Inner`, is resolved head by head, in a type and in an expression.
+
+### What it is for a type
+
+What `N` is for a conformer `X` is the alias of that name on `X`: a member, an inherited one or an extension's, read through the arguments of `X`. Failing that, and for an explicit conformance only (an `impl` on `X`, an `extend X impl`, or one of an interface that derives it), it is the default, with `Self` read as `X`. The conformance match, the result of a call through a bound and the per-instance fact (`T::Node` is `S` at a call) are the same computation.
+
+A structural conformer must declare every associated type, and the supplied type must meet the associated type's own bounds. A bound that stays dependent is not checked there. A derived interface may give a default to an inherited associated type, as in `interface D derives G { type Node = i64 }`, and a conformer that declares the derived interface takes it. Where two declared interfaces give different defaults for one inherited requirement, neither applies, and conformance fails with SC161E, which names both, unless the conformer declares the type itself. A default must meet its own bounds. For an interface's own associated type that is checked once, at the interface (SC154E); a default that a derived interface gives to an inherited one is checked per conformer.
+
+A generic associated type is supplied by a generic alias of the same arity. The bounds of its parameters are checked at a written use with concrete arguments. An alias of a generic extension that supplies an associated type, as in `extend <I impl It> D<I> impl It { type Item = I::Item }`, is read at the extension's own parameters. A requirement may name `Self::Item?`.
+
+A body uses a value of an associated type only through the bounds of that type: operators, conversions, formatting, null tests and patterns on it follow the rules for a checked parameter ([Generics.md](Generics.md#body-regimes)). Construction, `T::Node{}` or `T::Node(args)`, needs a constructor requirement of that arity in the bounds of the associated type and is SC251E otherwise; the argument types are checked per instance by the backend. A field list is always rejected (SC088E). The members of such a value are exactly those its own bounds declare, at any depth.
+
+A non-generic ADT enum nested in a generic class is SC116E when the lifecycle of its payload is not known until instantiation.
 
 ## Builtin operators as witnesses
 

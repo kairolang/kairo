@@ -12,6 +12,8 @@ Every attribute that is written on a declaration, a statement, an expression or 
 
 `@copy` or `@move` on a function with no `self` is SC143E. A `@move` constructor that only reads `other` is SC377W ([Ownership.md](Ownership.md#categories)).
 
+A use of a `@deprecated` declaration is SC146W, except inside the deprecated declaration itself: a name, a member step, a type segment, an overload, a constructor, and an operator, binary, assignment or unary, with a subscript reported at its `[` and a conversion at the cast. There is one warning per position. A `@deprecated` `@copy` constructor has a second report, SC354W, for the copies that name nothing: a transfer of an lvalue (an initialization, a by-value argument, a field initializer, an assignment, a return of anything but a local or a by-value parameter), a tuple, list, set or map literal, a loop binder, the left operand of a derived binary operator, a yielded const place, and a by-copy capture of a closure. The copy may be that of the type itself, or reach the deprecated constructor through a base, a field, a tuple element, the value of a nullable or the element type of a container. The first note ends at the copied expression and carries a `.copy()` fix-it when the type has a public `copy(const self)` that returns the type. A copy of a value of dependent type is not reported.
+
 `@export` is specified in [Interop.md](Interop.md).
 
 ### Type cycles
@@ -23,6 +25,16 @@ A generic argument is a by-value edge only when the parameter it binds is held b
 ### Operator declarations
 
 These declarations are errors, SC055E unless another code is given:
+
+- `===` or `=` declared at all, since neither is overloadable;
+- both halves of a compound pair, `op +=` and `op +`;
+- a default argument on an operator;
+- a comparison or a containment `op in` that does not return `bool`, and an `op <=>` that does not return `Ordering`;
+- a compound assignment with a result;
+- `op ->` that does not return a safe `*T` or `*const T` (SC113E);
+- `op []` that returns nothing, or that returns an `unsafe *T` (SC114E). An `unsafe *T` result of `op []` or of `op ->` is refused even when it is dependent;
+- an operator that must be a member (`op []`, `op []=`, `op ->`, `op finally`) in an extension; `op as` may be declared in one;
+- an `op panic` whose signature is not `const self` and `-> string` (SC201E).
 
 An operator that shadows one derived from `op <=>` is SC202W.
 
@@ -139,9 +151,15 @@ A free binding that a named list or `||` leaves out is SC152E at its first use, 
 
 An `extend` is outside code and never a class that derives from anything: an `extend Derived` does not get the `prot` members of the base of `Derived` through `Derived`. It reaches them as any code does, from a file in the module of the file that declares the member. An extension counts as the class of its target only in the target's own file.
 
+An edge `derives priv Base` or `derives prot Base` narrows a member of the base reached through the derived class to the file of that class and, for `prot`, its subclasses and the module of that file. This is judged for a member reached through a value and for one named through the class by a `::` path, through an alias of the class or a class that derives it as well.
+
 From a subclass in a file outside the module, a `prot` instance member is reached only through an object of the subclass's own kind (`self`, another object of that class, or of a class that derives it; never a bare `*Base` or a sibling), and a `prot` constructor only as a base initializer. The access rules of an imported C++ member are those of C++.
 
 A `priv` or `prot` member implements an interface requirement only for an `impl` declared in its own file, on the record or on an `extend` there ([Interfaces.md](Interfaces.md#conformance-diagnostics)).
+
+### Conditional extensions
+
+A conditional extension ([Generics.md](Generics.md#conditional-extensions)) exists only in the files that declare its paths. When its own file does not declare them, the rest of that file is unconditional code, so a use of a member of the block from it is SC343E, with a note at the extension. The members of the block may use each other.
 
 ### Field defaults
 
@@ -155,6 +173,18 @@ A class or struct that declares no constructor is built by its implicit default 
 
 `Base::Base(self, args)` is legal only as one of the leading statements of a constructor, for a direct or virtual base, with `self` first, and once per base. Any other call of a constructor by name is SC180E. A base with no default constructor (none declared, a deleted one, or only a transfer constructor) must be initialized by every constructor of a class that derives it (SC181E).
 
+### Constructor initialization
+
+- A const field with no declared initializer is assigned on every path through each constructor, exactly once and never in a loop (SC172E, SC173E). One with an initializer is never assigned (SC172E), and outside a constructor of its own record no const field is assigned at all (SC171E).
+- A field with no initializer whose type has no default (`bool`, an enum with payloads, a record with no usable default constructor, an array of those) is required in the same way. A C++ record has a usable default constructor when C++ can build it with no arguments: none found, an ambiguous or deleted one, a non-public one, and an aggregate whose implicit default constructor is deleted (a `const` or reference member, a member with no default) leave it without. Such a field is SC173E when a constructor leaves it out, and a local of the type with no initializer is SC179E: the first whole write in the constructor is its initializer, on every path, and later writes are assignments. A write to part of it before that is an error.
+- A one-dimensional array field of known length that is not const may be initialized element by element: `self.f[k] = e` with a constant `k`, every `k` from 0 to N-1 exactly once on every path, outside any loop, and before `f` or `self` is read (SC176E otherwise; an element that is left out is SC173E).
+- An array field is assigned once: its one whole write in a constructor initializes it, on every path or on none (SC173E for some paths only), and a second whole write is SC071E.
+- The bases are constructed before the constructor's own code runs, so a field of a base may be read, written whole or in part, and updated in place from the first statement. A const field or an array field of a base is no more assignable there than anywhere else.
+
+The body of a constructor is read in two parts. The first part ends at the last top-level statement that initializes a required field. It runs before the object exists, so in it `self` appears only as `self.f = e`, as a read of a field that is already assigned on every path, or as a use of a field of a base; any other use, a method call on `self` included, is SC175E, and the part holds no `return` (SC174E). SC116E: a generic constructor; an expression-bodied constructor; `try`, `finally`, `label!` and `jump!` in the first part; a static or array local carried across the two parts; and an array field of arrays, or of generic length, initialized in place.
+
+A record with a const field cannot be assigned member by member; a transfer constructor with a body still rebuilds it.
+
 ### Array indices
 
 A builtin subscript on a fixed array of known extent whose index folds to a value that is negative or not below the extent is SC291E, at the index. An extent that is a generic parameter, an index that is not constant and a slice are not checked. A subscript that is proven in range (a constant index below the extent, or the binder of an enclosing `for i in lo..hi` whose bounds are constants within the extent and whose body never writes the binder) has no run-time check.
@@ -165,7 +195,51 @@ SC363E: `p + k` or `p - k` with a constant `k`, where `p` is `&a[c]` for a const
 
 Beside `impl` and `derives` bounds ([Interfaces.md](Interfaces.md#conformance)), the kind bounds of each live instance are checked: for `T: class`, `struct`, `enum` or `union`, the argument must be a record declared with that keyword, else SC292E at the use, with a note at the bound and the instantiation chain. A dependent argument is left to the instance of the enclosing generic.
 
+What a class `derives` must be a Kairo class, or a class or struct of an imported C++ header, that is not `final`. A primitive, an enum, a union, a Kairo struct, a pointer type, an interface (the message names `impl`) or a `final` class is SC353E at the edge, with a note at the declaration of the named type. An alias of a class, an instance, a dependent base, a base that is a type parameter and a `priv` edge are accepted. A forward-declared base is SC227E.
+
 ### Scoped allocators
 
 `@set_scoped_allocator` ([NameResolution.md](NameResolution.md#scoped-allocators)) in any position but a function, a block, a class or a struct is SC143E. SC366E: arguments that are not one type, a function with no body or with an expression body and no return type, an `extend` (the fix-it removes the attribute), and a second attribute on one record. A `yield` inside a function or block that carries the attribute is SC367E, with a note at the attribute: a scope that stayed open across a suspension would be in effect for the caller. The check is lexical: a closure or function declared inside does not count, and a generator called inside a scope is accepted. The `A` of a class or struct must be an `ArenaAllocator` (SC162E).
 
+### Unsupported constructs
+
+A well-typed construct that the compiler cannot compile is SC116E:
+
+- a ranged `for` over a vector, a set, a map or a string through the builtin fallback, without the `op in` of the type;
+- `label!` and `jump!` in user code;
+- a non-generic ADT enum whose payload's lifecycle is not known until instantiation;
+- an initializer on a field of array type that is not a list literal;
+- a ranged `for` over an array whose length is a generic parameter;
+- `spawn` and `thread` expressions;
+- a call through a pointer to an interface;
+- an `eval { }` block in a function body;
+- destructuring a struct by field name, `var {a, b} = s`;
+- an attribute on an expression other than the allocation attributes;
+- an `eval for` directly in a module or class body;
+- a generic closure, `fn <T>(x: T)`;
+- a function or a type declared in a body that names a generic parameter of a declaration around it;
+- an `extend` in a body;
+- an `ffi` block in a function body, a context binding (`x as var r { }`), a `test "name" { }` block, and a pack expansion over a pattern (`Box<T>...`) in the type of a pack parameter or in a type argument;
+- a match test that cannot be compiled.
+
+A file-scope `eval { }` block is accepted. A plain enum declared generic is SC197E. An interface written where the type of a value goes (the type of a variable, a parameter, a field or a return, an element or a generic argument of one, a generic argument in an expression, the operand of `sizeof` or `alignof`) is SC332E: an interface is a set of requirements and has no values of its own. A pointer to a `virtual interface` is SC116E, and a pointer to a plain interface is SC332E.
+
+### Flag gates
+
+The flags that turn a language feature off (`--no-unsafe`, `--no-fp`, `--no-ffi`, `--no-cxx`, `--no-yield`, `--no-modules`) make a use of the feature SC198E, and a declaration that exceeds a `--cmax-*` limit is SC199E ([Driver.md](Driver.md)). `--no-cxx` refuses an `ffi` block or import whose language is C++, in any spelling; `ffi "C"` stays legal. Only the program's own files are checked.
+
+### Field order
+
+OPT003W is reported on a struct, a class or the payload of an enum variant whose declared field order leaves padding that the same fields ordered by alignment, then size, widest first, would remove. The warning gives the size as written and as reordered, and the note OPT003N lists the order; fields that tie keep their order, and behind an enum tag the narrowest-first order is suggested when it is smaller. An enum payload is reported only when reordering lowers the widest payload of the enum. Not reported: unions, `@packed` or `@align` records or fields, `ffi` and imported records, generic records, classes with a base or a virtual method, records with a field of unknown size, and library code.
+
+### Checks specified elsewhere
+
+Expression typing is in [ExprTyping.md](ExprTyping.md); lifecycle facts and moves in [Ownership.md](Ownership.md#copy-and-move); conformance in [Interfaces.md](Interfaces.md#conformance); panic effects in [Panic.md](Panic.md#effect-sets); and `eval` contexts in [Eval.md](Eval.md#eval-contexts).
+
+## Effect propagation
+
+The panic set of every function and closure declared with a bare `panic` is inferred; what a set contains, and how a call reads the set of its callee, is in [Panic.md](Panic.md#effect-sets). The sets of one import group are solved together at the typed barrier ([Pipeline.md](Pipeline.md#the-typed-barrier)), round after round until no set grows. With no import cycle the group is one TU, and the sets of its callees are already final.
+
+A recursion at ever larger type arguments, `f<Box<T>>` inside `f<T>`, would add a deeper type each round. Past a nesting limit the set of the function is treated as unknown, and the function is reported ([Panic.md](Panic.md#generic-bodies), SC216E).
+
+A set that cannot be known adds nothing to its caller: a callee in a TU that stopped before it was typed, an undefined prototype with a bare `panic`, or a callee that is not supported.

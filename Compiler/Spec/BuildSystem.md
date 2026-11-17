@@ -64,6 +64,10 @@ The runtime's directory must sit beside the builtin library, since the compiler 
 
 In a debug tree, `lib/builtin`, `lib/std` and `lib/rt` are relative symlinks into the source tree, so a debug compiler sees the current library sources; on Linux the shared LLVM libraries are symlinks to the LLVM build as well. A release tree copies them and stays relocatable, and a Windows tree always copies. Staging is idempotent: a file is copied only when it is missing or older than its source.
 
+### Relocation
+
+After staging, a release tree is made relocatable and checked. Every shared library that it needs and that is not a system library is copied into the tree, and the binaries find those libraries relative to their own location. The check fails, and prints `NOT relocatable`, on a dependency that does not resolve, on a wrong search path, on a symlink that dangles outside `sysroot/`, and, on Linux when a glibc floor is set, on a binary that needs a newer glibc. A tree for another operating system is not processed on this host.
+
 ## LLVM
 
 The toolchain links a fork of llvm-project, the submodule `Lib/llvm-runtimes`.

@@ -63,6 +63,14 @@ An `eval if` whose condition folds is replaced by its taken branch, and the decl
 
 A condition that needs a type fact (`sizeof`, `alignof`, a triviality fact, or an `eval` constant whose initializer reads one) is deferred ([Eval.md](Eval.md#deferred-conditions)). Verification, name resolution and type resolution see every branch of a deferred `eval if` until it is decided ([TypeResolution.md](TypeResolution.md#late-eval-if-folding)). A declaration-scope condition that folds at neither point is SC230E; in a function body it is left for the backend to decide.
 
+### Declared-query folding
+
+`__builtin_is_declared<P>()` is the one query whose operand may fail to resolve, so it is recognized by its spelling and answered before name resolution or type resolution meet the path. A function declared with that name is SC341E. The query is answered after `eval if` is folded, so a name that only an untaken branch declares is gone. In the condition of an `eval if` the fold answers it itself, without the declarations it dropped, and waits on branches that are still undecided. Every other call becomes the literal `true` or `false`; in the `requires` clause of an extension it becomes the condition of the extension ([Generics.md](Generics.md#conditional-extensions)).
+
+`P` is a path of plain names, and a template is named bare, as in `cxx::std::vector`. Template arguments, a pointer or array type, or call arguments are SC341E. `P` is looked up from the declaration scopes that enclose the call (the body of a type, module blocks, the file) and then among the file's imports, where the names of a C++ header and `cxx` are. In the `requires` clause of an extension it is also looked up in every C++ header of the build. The locals of a function are not asked. A miss is `false` and never an error.
+
+A type, an alias, a class template, a module or namespace, a function, a variable, an enum variant and a method count, and a primitive keyword is always `true`. A record that is only forward-declared does not count. A name that only a branch of a deferred `eval if` declares counts. The answer is that of the file where the call is written, so a generic or `inline` body carries the answer of its defining file into every file that instantiates or inlines it. The query may stand in a file-scope `eval if`, in an `eval` constant and in a function body. In an `eval if` in the body of a type it is SC342E.
+
 ### Bounds
 
 An inline bound, `<T impl I>` or `<T derives B>`, is a conjunct of the `requires` clause of its declaration: after expansion the clause is the one statement of the bounds. This holds for every generic declaration of the file, those inside `module` blocks, visibility groups and `eval` blocks included.
@@ -153,6 +161,28 @@ The type path of a bound may be rooted, `::m::I`, as an expression path may (`::
 A bare nested type, type alias or associated type of the record that `Self` denotes at the use is legal and is warned, SC243W, with a fix-it that inserts `Self::`: nothing at the use says the name is a member. The warning is given once per use, in expression position (`Node { .. }`, `Node::make()`) and in type position, and it does not change what the name is bound to. It applies in any body, so a field type or a method signature in the class body is warned too.
 
 Only the innermost `Self` counts. A sibling of an enclosing type seen from a nested one, the type's own name, an inherited nested type and a nested module are not warned. An inherited nested type written bare in a derived class is not in scope at all: in type position it is R021E ("'Inner' is not a member of 'D'; 'B::Inner' is"), with a fix-it that inserts the qualifier of the base, and in expression position it is R020E. `B::Inner`, `D::Inner` and `Self::Inner` all name it.
+
+### Compiler builtins
+
+A name that the backend knows as a builtin, such as `__builtin_expect` or `__builtin_popcount`, is a foreign function that a file does not have to import.
+
+- A builtin is bound only when every other lookup misses, so a declaration of the same name always wins. It is never reachable through a qualified name or an import.
+- Library builtins (`printf`, `memcpy`) and builtins that depend on a header are not taken: they miss, and resolve through their header. Their `__builtin_` forms, such as `__builtin_memcpy`, are taken.
+- A builtin that Kairo cannot type (one that the backend checks per call, one with no prototype, one whose type only a header declares, one with more than 32 parameters, or one with a parameter or a return type that Kairo cannot express) is R057E at the use.
+- A builtin can be called and nothing else: using one as a value is SC109E. An argument in a position that must be an integer constant is checked at the Kairo argument (SC108E); what counts is an integer, `bool` or `char` literal, `sizeof`, `alignof`, a type-trait test, any of those under unary `-`, `+`, `~` or `!`, and a cast of one to an integer or `bool` type.
+
+### The builtin library
+
+The compiler ships a library root named `builtin`, installed with the toolchain; `--builtins-dir` names another. Every TU outside that root imports it as if by `import builtin::*`. `--no-builtins` leaves the import out, and `--no-prelude` also keeps the library out of the build; `--freestanding` implies `--no-prelude`. `--prelude <file>` replaces the import with that file, and then nothing below is loaded on demand. The declarations that the compiler itself relies on, the lang items (the library's string, slice and vector types, the allocation functions and others), are found in the library's own files, never by a lookup from the TU that uses them ([Pipeline.md](Pipeline.md#invariants), invariant 22).
+
+Some parts of the library are not part of that import and are loaded for the files that use them:
+
+- the allocation module, for a file that writes an allocation attribute;
+- the `f256` and `f512` types, for a file that spells the type keyword, a literal with its suffix, or the class name (`F256`, `F512`);
+- the methods of `f128`, for a file that spells `f128` or a literal with its suffix;
+- the `f8e4m3` and `f8e5m2` types, which come from the standard library, for a file that spells either keyword or their class names.
+
+The test is the spelling in the file; a class name counts when it does not follow `::` or `.`. A macro that expands to the keyword is not seen: such a file needs the type spelled. A file that only receives an `f128` value and never spells the type has no methods on it.
 
 ### Operators on builtin records
 

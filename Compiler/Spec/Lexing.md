@@ -8,6 +8,8 @@ What identifiers, literals and macros mean is defined by the language reference 
 
 A source file is UTF-8. A file is read once, when it is loaded, so a file that is rewritten on disk during a compile does not change what is compiled.
 
+Each maximal run of invalid bytes is reported once, as S072E. Lexing continues past it: an invalid byte reads as U+FFFD and counts as a name character, so a bad byte inside a name does not split the name and cause a second error. Each run of NUL bytes is reported once, as S011E; NUL is otherwise whitespace between tokens and content inside a string or a comment.
+
 A file larger than `--cmax-file-size-mb` (default 256) is S066E.
 
 Malformed input never stops lexing. A lexical error produces an error token, or a diagnostic on an otherwise normal token, and scanning resumes after it.
@@ -27,6 +29,8 @@ Every code point falls in one class, and the class of the first character of a t
 | illegal | `$`, `` ` ``, DEL, and `\` outside a literal | anything else |
 
 The Unicode properties are those of Unicode 17.0.0. Inside a name, a character outside ASCII continues the name when it is `XID_Continue`.
+
+A run of characters outside ASCII that are neither `XID_Continue` nor `White_Space` is reported once as S011E and stays in the name. An `XID_Continue` character that is not `XID_Start` at the start of a name is S011E "cannot start an identifier". A run of illegal ASCII characters is one token, reported once as S011E.
 
 ## Tokens
 
@@ -121,6 +125,8 @@ A prefix is an identifier of one or two letters written directly before the quot
 | `fr`, `rf`, in any case | raw format string |
 | `b`, `B` | byte string ([Byte strings](#byte-strings)) |
 
+No other prefix exists. `b` is a prefix only before `"`. `br`, `rb`, `bf` and `fb` are S097E, and the literal is still one token.
+
 | Escape | Rule |
 |---|---|
 | `\n \r \t \v \f \a \b \' \" \\` | accepted |
@@ -168,6 +174,25 @@ Some imports are added that no file wrote:
 | from each file that uses an allocation attribute to the library's allocation module | with the default prelude only |
 | from every file outside the builtin library to the builtin library | so that builtin macros are defined before any file expands one |
 
+### Walk
+
+A file is preprocessed after every file it imports. The files of an import cycle are lexed in full first, and their module-level macro definitions are registered, so every file of the cycle sees every module-level macro that the cycle defines.
+
+Each token of a file is handled by its kind:
+
+| Token | Action |
+|---|---|
+| `ffi` | records header imports, in source order, and passes `ffi` blocks on to the parser ([Interop.md](Interop.md)). The language string and what it applies to share a line: a line break after `ffi "lang"` is S064E, with a fix-it that joins the lines. |
+| `import` | records the import; its default visibility is `priv`. Imports do not reach the parser. |
+| `macro` | registers a token macro; its default visibility is `pub`. The definition does not reach the parser. |
+| `pub`, `priv`, `prot` | before `import` or `macro`, sets the visibility of that declaration and is consumed; otherwise it is passed on |
+| `name!` | a macro invocation, which is expanded ([Macros](#macros)) |
+| anything else | passed on |
+
+A file with more tokens than `--cmax-token-count` is S065E; the default is no limit.
+
+`-D NAME[=VALUE]` defines a token macro whose body is `VALUE`, or `1` when none is given. An empty name is U006E.
+
 ## Macros
 
 The language rules for token macros (parameters, defaults, variadics, pattern expansion, scoping) are in the language reference (macros, builtin macros).
@@ -176,5 +201,26 @@ The language rules for token macros (parameters, defaults, variadics, pattern ex
 
 The header of a macro is `name ! ( params )?`, where a parameter is `IDENT`, `IDENT = default`, `...IDENT` or `...`. The `!` is required (S037E), a variadic parameter is last and cannot follow a defaulted one (S042E), and a required parameter cannot follow a defaulted one. The body is a run of tokens with balanced braces. A definition whose body contains `import` or `macro` is R012E. The name of a builtin macro cannot be redefined.
 
+Visibility depends on order and on scope: a macro is visible after its definition, inside its scope, subject to `pub`, `priv` and `prot`. A macro defined in a branch of an `eval if` belongs to the enclosing scope. A macro defined in a block (a function body, a type body, a nested block) is dropped at the `}` of the block. A macro of a block may not reuse the name of a macro that an enclosing block, or the enclosing module scope of the file, defines, and a module scope may not define one name twice (S040E).
+
+Unqualified lookup of a macro searches the open blocks, innermost first, then the current module scope, named imports, wildcard imports, the prelude, and the global scope. An imported macro is visible once its file has been preprocessed.
+
 `import Foo::mac!`, `import Foo::{mac!}` and `import Foo::*` make a macro that `Foo` defines visible by its bare name, and a plain or aliased import of a module makes it visible as `Foo::mac!`. An `as` on a macro import is an error. The bare `import Foo::mac` names a declaration: when `Foo` defines only the macro, the import is R015E and a use `mac!` is R013E, each with a note and a fix-it that inserts the `!`.
 
+### Expansion
+
+1. An unqualified name is tried as a builtin before anything else: `file`, `line`, `column`, `module_path`, `count`, `first`, `last`, `rest`, `butlast`, `paste`, `stringify`, `unstringify`, `defined`, `todo`, `unreachable`, `unreachable_unchecked`, `unique_id`, `include`, `embed_str`, `embed`, `compile_error`, `compile_warn` and `compile_note`. The names `label`, `jump` and `unwrap` are reserved as well and are passed to the parser.
+2. Otherwise the name is looked up. An unknown macro is R013E. A macro with parameters that is written without arguments, or with fewer than its required parameters, is R006E, and the reverse is R007E.
+3. An expansion deeper than `--cmax-macro-depth` (default 128), more than `--cmax-macro-expansions` expansions in a file (default 65536), a macro that reaches itself, and a call with more arguments than the macro has parameters are each R008E. The depth error is reported once per outermost invocation.
+4. Arguments are expanded first, in the context of the caller, so `square!(square!(x))` is not a cycle. A user macro splits its arguments before any of them is expanded, so expansion never changes how many arguments it has. A value-position builtin (`count!`, `first!`, `last!`, `rest!`, `butlast!`, `paste!`, `unstringify!`) expands its arguments and then splits them at top-level commas, so `count!(rest!(a, b, c))` is 2.
+5. The expanded body is scanned again, so invocations inside it are expanded in turn.
+
+`defined!(NAME)` is `true` in the preprocessor for a Kairo macro or a `-D` name. For any other name it is undecided there, and is decided once the C headers are read ([Eval.md](Eval.md#defined)). A branch of an `eval if` whose condition is decided false, as `!defined!(M)` is for a Kairo macro `M`, is skipped without expansion, so macros used in it need not exist. After a condition that is decided true, the rest of the chain is dropped. A macro defined in a skipped branch is still defined. An unknown macro inside an undecided branch is reported only if the branch is kept ([Eval.md](Eval.md#folding)).
+
+A macro parameter that is written in a hole of a format string, as in `macro g!(x) { f"v={x}" }`, is substituted with the body, and an invocation inside a hole, `f"v={m!}"`, is expanded with the string, so holes see the same expansion as the code around them.
+
+A failed expansion is reported once: the parser reports no second error at the invocation. `--macro-debug`, with `--macro-debug-filter` and `--cmacro-trace-depth`, prints each expansion to standard error.
+
+### Origin tracking
+
+A token that an expansion produced is located at the outermost invocation, and it keeps the chain of expansions it came through: for each, the invocation, the definition and the name of the macro. Syntax diagnostics attach the expansion backtrace from that chain, limited by `--cmax-macro-backtrace` (default 8).

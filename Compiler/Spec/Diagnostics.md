@@ -90,6 +90,12 @@ For a fixed input and fixed flags, the compiler prints the same diagnostics in t
 
 `--error-format` selects the output:
 
+| Format | Output |
+|---|---|
+| `pretty` (the default) | a colored header, the location after `-->`, source context with line numbers, rows of labels, the children, and a fix-it rendered in place on the primary line, with removed text struck and inserted text marked |
+| `basic` | one line per diagnostic and per child: `file:line:col: severity [CODE]: message`, or `severity [CODE]: message` with no location; each fix-it that has a range follows on a line of its own ([Fix-its](#fix-its)) |
+| `json` | one JSON object per line, with `file`, `line`, `col`, `severity`, `code` and `message`; strings are escaped as RFC 8259 requires; no fix-it lines |
+
 Any other value is U021E. In the pretty format a primary label is drawn as `^^^`, a secondary label as `+++`, a highlighted region as `---` and a struck region as `~~~`.
 
 Color is off under `--no-color`, when `NO_COLOR` is set, and when the stream is not a terminal. `--diag-absolute-paths` prints absolute paths. `--diag-show-context` and `--cmax-diag-context-lines` control the source context of the pretty format. Codes are always printed; `--diag-show-ids` is accepted and changes nothing.
@@ -106,3 +112,17 @@ A diagnostic of the backend ([Codegen.md](Codegen.md#model)) is reported through
 
 An error inside the body of a C++ template that was instantiated for a use in Kairo code is reported at that use. It is CL002E at the outermost instantiation step that lies in a Kairo file outside the builtin and standard libraries. Its message names what is instantiated and gives the backend's message as the reason. A note is placed at the backend's location in the header, and several instantiation steps are folded into a single note with their count; `--diag-cxx-chain` prints the steps. A further error at the same use, reported right after the first, is folded into it as a note. A second use of the same failing template instance gets no error of its own until the first is fixed. An error whose instantiation steps never reach such a Kairo file is reported at the backend's location.
 
+When such an error is about building or copying a value of a Kairo record that copies only from a source that is not const ([Ownership.md](Ownership.md#copy-and-move)), it is SC302E, stated in Kairo's terms, with the backend's message as a note. A note points at the copy constructor, and where the source parameter is found the error carries a fix-it that inserts `const` before it.
+
+## Fix-its
+
+A fix-it is a range, a replacement text and a message. It replaces the range, removes it, or inserts text at a position; a fix-it with a message and no edit is a suggestion. All fix-its of one diagnostic are one edit: a tool applies them together or not at all. A fix-it on a note is an alternative and not the fix.
+
+In the `basic` format each fix-it that has a range is printed after its diagnostic. Lines and columns are counted from 1, the end is exclusive, and columns are bytes:
+
+```text
+d.k:3:15: warning [S022W]: '\{' and '\}' escapes are only valid inside format strings (f"..."); remove the backslash or use an f-string prefix
+fix-it:"d.k":{3:15-3:16}:""
+```
+
+A fix-it of a backend diagnostic is kept only when it removes or replaces exactly one token whose text is the Kairo text at that position, and never when it inserts. If one fix-it of a diagnostic fails that test, none is kept; the message is still reported.

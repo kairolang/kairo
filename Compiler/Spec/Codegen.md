@@ -44,6 +44,9 @@ Any other failure of code generation is an internal compiler error. One raised w
 
 `@assume(c)` tells the optimizer that `c` holds. What it does depends on the optimization level:
 
+- At `-O1` and above, `c` is not evaluated.
+- At `-O0`, `c` is evaluated, and a false one traps at the statement.
+
 From `-O1`, an `@assume(c)`, a direct call of `__builtin_assume` or a call of `__builtin_unreachable` outside `unsafe` is SC362W: the test that `-O0` makes is gone, so a false condition is undefined behavior, and the warning asks for `unsafe` to acknowledge that. At `-O0`, and inside `unsafe`, there is no warning. The statement form `unsafe { @assume(c) }` is the acknowledged spelling.
 
 ## `__builtin_unpredictable`
@@ -71,3 +74,12 @@ Kairo runs LLVM passes of its own at fixed points of LLVM's pipeline. `--print-k
 - the runtime heap's allocation and free functions;
 - `kairo_global_alloc`, `kairo_global_alloc_zeroed` and `kairo_global_free`, the symbols that a program provides when it sets its allocator with `@set_global_allocator(A)`. In the file that defines them they are `A`'s code, which LLVM reads and inlines as any function.
 
+Both families are annotated only where the functions are declarations. Reallocations and in-place resizes are not marked: the frees are sized, and folding a free of a reallocated block into a free of the original would send a block to the wrong free. Scoped, arena and user allocators reached through an allocator scope are left alone.
+
+The language rule this implements: above `-O0`, an allocation whose block nothing observes may be removed together with its free. A removed allocation cannot fail, so its null test folds to "not null", and a global allocator that counts or logs its calls sees fewer of them than at `-O0`.
+
+`alloc-split` runs at the peephole point, above `-O0` and not under `-Os` or `-Oz`. It skips generator bodies and functions optimized for size. It makes those facts reach a plain `@create` and `@destroy` and the rest of the family that uses the current allocator. Each of them takes the global heap when no allocator scope is open, so an allocation and its free in one function are two tests of the scope stack. The pass copies the path on which no scope is open, and on that copy the allocation and its free are one annotated pair, which LLVM can remove. The path with a scope open is unchanged.
+
+The pass relies on allocator entry points returning with the scope stack as they found it. That holds for the program's global allocator as a requirement: the `kairo_global_*` functions of a `@set_global_allocator` allocator must leave the stack as they found it. A call of unknown effect between the two tests ends the copy, because a callee may return with a scope open.
+
+The size of a split is limited, per split and per function. A copied path holds an annotated allocation and no loop, and a test inside a loop is split within one iteration. The pass does not reach an allocation whose size is not a compile-time constant, an allocation and a free in different functions (the containers), or any pair with an unknown call between the two.

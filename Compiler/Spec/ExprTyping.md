@@ -22,6 +22,8 @@ A use of a declaration whose type failed to infer is reported, not unknown: the 
 
 An expression that ends in none of these states is a compiler defect: I011W is reported at it, and then the internal error I003E.
 
+Where a value is required (an initializer, an argument, an operand, the operand of a cast, a converted, returned or expression-body value), an expression that denotes a type is SC094E "'P' is a type, not a value", with a `()` fix-it on the name of a record, and one that denotes a module or namespace is SC094E "'m' is a module, not a value". `typeof x` in such a place is SC271E. `cxx` alone is R053E.
+
 An expression is unknown only when its type cannot be named. A dependent type that can be named is a type: in a generic body `Cell<T>{ x: v, n: 0 }` has the type `Cell<T>`. Its fields are looked up on the declaration of `Cell`, each value is typed against the field read through the arguments of the head, and convertibility is left to the instance when either side is dependent. The call form is treated in the same way: `Box<T>(p)` in a generic body has the type `Box<T>`, and its constructor is chosen as [Deferred constructor calls](#deferred-constructor-calls) describes. Unknown is reserved for a head with no record behind it, such as `T::Inner` on an unbounded `T`.
 
 An expected type flows into an expression only where the expression uses it: a literal, `null`, an aggregate, named or anonymous initializer, and a closure.
@@ -83,6 +85,8 @@ The default parameters of a closure belong to the binding and not to its `fn` ty
 | a nested type or an alias | it denotes the type |
 | `.0` | the element of the tuple |
 
+A field, a tuple element or an array element reached through `.` or `[]` from a const object is const, at any depth (`c.inn.w`, `t.0`, `arr[0].w`). The object is const when it is a `const` or `eval` binding (a local, a parameter, a global, a `static const`, a `for const x` binder, a const capture of a closure), `self` in a `const self` method, or the pointee of a `*const T`. A write to such a place is SC071E. The message names the root: "cannot assign to a field of 'c': 'c' is const", with a fix-it to `var`; "an element of 'c'" for an element; "cannot update" for a compound assignment; "cannot increment or decrement" for `++` and `--`; and "'pc' points to const" through a pointer. A method that is not `const` called on such a field is SC063E. `&c.v` is a `*const`, and is SC028E where a `*T` is required. A `mutable var` field is not made const and may be written. A step through `->` reads the pointee's own constness, so constness does not pass through a pointer: what a pointer field of a const object points to stays writable.
+
 A field step through `.` on a temporary (the result of a by-value call, of a by-value `op []`, a brace initializer, or a field of one of those) yields a temporary as well. No write form binds to it: `=`, a compound assignment and `++` or `--` are SC071E ("not assignable"), and `&`, and so an `@inout` argument, is SC069E. A step through `->`, a static named through a type, and every step on an lvalue object are lvalues. Calling a method on the temporary itself is unaffected.
 
 `?.` looks through the nullable and wraps the result again ([Nullables.md](Nullables.md#safe-access)). A callable has no type, with two exceptions that are `fn` values: a unique function that is not a method, named as a value, and a generic one named with every type argument written, as in `pick<i32>`. Any other callable used as a value (a generic function short of its arguments, an overload set, a method) is SC094E. A chain whose base is such a callable is SC100E, "cannot access a member of a function".
@@ -98,6 +102,8 @@ Integer arithmetic wraps at the type of the expression, and operands are evaluat
 `byte` takes `<<`, `>>`, `<<=` and `>>=` with an integer count, and the result is a `byte`, shifted as an unsigned 8-bit value. A count that is not an integer is SC067E, a constant count of 8 or more is SC262E, and a run-time count from 8 to 31 gives 0. Every other arithmetic operator on `byte` is SC067E.
 
 A comparison is `bool`, and `<=>` is `Ordering`. A comparison on imported C++ operands is the declared result type of the C++ operator. In a body checked per instance (`: type`), a comparison whose operands are each a builtin value or a call bound to one member function declaring a builtin result is `bool` when those types unify; any other comparison with an operand typed only per instance has the instance's type, since an imported operator may return another type. `??` on a `T?` joins the inner type with the right operand ([Nullables.md](Nullables.md#coalesce)). `^^` on primitives needs an integer exponent. `*p` yields the pointee as an lvalue.
+
+`&x` needs an lvalue and yields a `*T`, or a `*const T` for a const place. `const &x` yields a `*const T` whatever the constness of `x`, and is never the `@inout` marker: an `@inout` parameter is not viable for it, and at the `@inout` position of a `fn` value it is SC097E, with a fix-it that deletes `const`. `unsafe const &x` is an `unsafe *const T`. `const &` of a type, a module or a function gets the error that a plain `&` gets (SC094E, SC069E). Where a plain `&x` of type `*T` is converted implicitly to a pointer to const, SC310W says to write `const &x`, with the fix-it. It is on by default, `-A SC310W` silences it, and it is not given for the `@inout` marker, for `unsafe &x`, for an `&` that a macro body wrote, for an `&` of a temporary, or in library code.
 
 On pointers, `p + n` and `p - n` with any integer `n` are builtin on both kinds of pointer. `p - q` is an `isize` and is for raw pointers only. `<`, `<=`, `>` and `>=` compare two pointers of one type. A `void` pointee is SC067E.
 
@@ -126,6 +132,33 @@ An operand that takes its type from context (an untyped scalar literal, `null` o
 
 `for x in c` asks the record's `op in (self) -> yield T` first. A containment `op in (self, x)` is not an iteration form. The form is resolved on the constness of the iterable: a const iterable (a const binding or parameter, a field through `const self`) takes `op in (const self)`, and with only `op in (self)` the loop is SC063E, whose note says "'op in' is not const; it cannot be called on a const object". Over a mutable object the form is picked by what the loop does: a loop with a mutable pointer binder (`*x`, `unsafe *x`, alone or in a binder list) takes `op in (self)`; every other loop takes `op in (const self)` when the type declares one, and `op in (self)` when it does not. A loop through `op in (const self)` only reads its iterable ([Ownership.md](Ownership.md#parameter-passing)).
 
+A type may declare both `op in (self)` and `op in (const self)`; the two must yield one form (SC299E). What the selected form declares that it yields decides the binders:
+
+| `op in` | Binders |
+|---|---|
+| `(self) -> yield T` | `for x` |
+| `(const self) -> yield T` | `for x`, `for const x` |
+| `(self) -> yield *T` | `for x` (a copy of the pointee), `for *x` (the yielded pointer) |
+| `(const self) -> yield *T` | `for x`, `for const x`, `for const *x` (a `*const T`) |
+| `(self) -> yield unsafe *T` | `for unsafe *x` |
+| `(const self) -> yield unsafe *T` | `for unsafe *x`, `for const unsafe *x` |
+| `-> yield (A, B, ...)` with a pointer element | a binder list, one binder per element, each by the table below |
+
+A `*const T` yield reads as the `const self` row through either form. A tuple whose elements are all values is a value yield. For a tuple with a pointer element, each element is read as declared:
+
+| Element | Through `op in (self)` | Through `op in (const self)` |
+|---|---|---|
+| `T` | `x` | `x`, `const x` |
+| `*T` | `x` (a copy of the pointee), `*x` (the yielded pointer) | `x`, `const x`, `const *x` |
+| `*const T` | `x`, `const x`, `const *x` | `x`, `const x`, `const *x` |
+| `unsafe *T` | `unsafe *x` | `unsafe *x`, `const unsafe *x` |
+
+`_` takes any element. A lone binder over a tuple with a pointer element is SC298E, since nothing says whether it would be the tuple of pointers or a copy of what they point at; a lone `_` is accepted. A list of another arity is SC042E. Every other binder that its row does not allow is SC298E, which names the spellings that the form takes, with a note at the `op in` and a fix-it to the nearest one. The rule does not apply to a loop that is not over the `op in` of a record: a generator value, an array, a slice, a range, or a C++ range.
+
+The builtin containers follow the same rule. `[T]` declares `op in (self) -> yield *T` and `op in (const self) -> yield *const T`. `{T}` declares only `op in (const self) -> yield *const T`, since its elements are keys. `{K: V}` declares `op in (self) -> yield (*const K, *V)` and `op in (const self) -> yield (*const K, *const V)`: a key is never writable through iteration.
+
+Over a C++ range, a `*x` binder points to const when the element is a const lvalue; an element that is a temporary is copied, and the binder points at the copy. Over a generator that is called directly as the iterable, `x` points to const unless every `yield` of the generator names a mutable lvalue. A generator declared below the loop, generic or not, an extension member included, is read the same way. In a generic body, a yield whose place only the instance knows reads as const.
+
 #### Fixed arrays in generic calls
 
 A by-value parameter whose declared type is generic, `fn <T> f(a: T)`, that a call binds to a fixed array is SC045E at the argument; `const a: T` and `@inout a: T` take the array in place. A call whose deduction binds a type parameter to a fixed array, where the body of the callee copies a value of exactly that parameter or returns it by value, is SC083E at the argument, with a note at the copy. A copy inside a callee of that body belongs to the check of that call.
@@ -146,6 +179,12 @@ A type that declares `op []=` has two subscript forms: `op []` is the read form 
 - every other use reads, a call argument included, so a range subscript of a mutable container passed to a `[T;]` parameter is `[const T;]` and is refused (SC063E); the candidate note suggests binding the place form first, `var s: [T;] = v[a..b]`. A read through a type that declares only `op []=` is SC279E.
 
 A type with no `op []=` has the single `op []`.
+
+#### Tuple literals
+
+A tuple literal converts element by element wherever it meets an expected tuple of its arity (an initialization, an assignment, a `return`, a `yield`, an argument): each element is checked against the expected element as its own initialization would be, and the literal then has the expected type. A tuple value that is not a literal converts to nothing (SC028E), and a tuple that is first held in a local is such a value. The elements of an argument are typed before resolution, without the element types of the parameter, so `f((1, 2))` into a `(u8, u8)` fails where `var t: (u8, u8) = (1, 2)` works. The element types of a tuple literal are unqualified.
+
+`x as T` between `f8e4m3` or `f8e5m2` and `f256` or `f512` is SC116E; the message names the route through `f32` or `f64`.
 
 ### Checked parameters
 
@@ -241,6 +280,8 @@ An implicit conversion from one type to another is tried in this order:
 | `fn` values | the same signature, parameter modes and calling convention, with the panic set of the source within that of the target ([Panic.md](Panic.md#the-fn-type)); a raw `unsafe fn` converts to a `fn` value and never the reverse |
 | user conversions | `[T;]` and `[T]` to `[const T;]`; `[T; N]` to `[T;]`; then `@implicit op as` ([User conversions](#user-conversions)) |
 
+The W pairs of floats are those where the target holds every value of the source exactly and is at most 64 bits wide: `f8e4m3` and `f8e5m2` into `f16`, `bf16`, `f32` and `f64`; `f16` and `bf16` into `f32` and `f64`; `f32` into `f64`.
+
 `char`, a 32-bit Unicode scalar, converts implicitly to an integer only when the target is unsigned and at least 32 bits, or signed and wider than 32 bits, and from an integer only when the source is unsigned and at most 32 bits. Every other pair, and `usize` and `isize` in either direction, is explicit. Since both directions are implicit, `char + u32` does not unify and needs a cast. The C character types (`c_char`, `c_wchar`, `c_char16`, `c_char8`) convert only explicitly, and none converts to another or to `char`. An untyped literal takes `c_char` in 0..=127, `c_wchar` and `c_char16` in 0..=0xFFFF, and `c_char8` in 0..=255: the values that fit on every target.
 
 No C++ converting constructor is an implicit conversion in this relation, and no enum converts implicitly to an integer, an imported unnamed C++ enum included: `as` is required.
@@ -271,17 +312,60 @@ Each is Converted. None applies inside a join, when operands are unified, or und
 - `[T; N]` to `[T;]`: a view, with nothing copied. A const array views only as a `[const T;]`. `a[i..j]` on an array is the same view.
 - `@implicit fn op as (self) -> T`: an `op as` with the attribute, a member or one of an extension the TU sees, whose result is exactly the target, read through the generic arguments of the receiver. Conversions do not chain. `@implicit` on anything but an `op as` in the body of a type or in an extension is SC115E. `[T]` to `[T;]` is such a conversion of the library.
 
+An `op as` of an extension is found for any source type. A member and an extension, or two extensions, that yield the same target are SC340E at the site that would accept the conversion, with a note at each declaration.
+
+### Properties of the relation
+
+The primitive relation keeps these properties over the full set of primitives:
+
+1. Reflexivity: every type converts to itself as class I.
+2. Antisymmetry: W in both directions implies equal types.
+3. Transitivity: W from A to B and from B to C implies W from A to C.
+4. Value preservation: every W pair preserves every value of its source.
+5. Target independence: the classes are the same on every supported 32-bit and 64-bit target, ABI widening included.
+6. Totality: every ordered pair has exactly one class.
+
 ## Overload resolution
 
 ### Viability
 
 A candidate is viable when:
 
+- every positional and named argument lands on exactly one parameter (positional, named, or the tail of a pack), after defaults;
+- every placed argument reaches its parameter at Exact or Converted;
+- the deduction of a generic candidate binds every parameter that is not a pack;
+- for an imported C `...` function, any number of trailing positional arguments is accepted, each Converted;
+- its `requires` clause holds for the arguments, where Sema can decide it, and the generic arguments written at the call fit its parameters.
+
+A pack forwarded whole, `f(args...)`, into a set is R051E or R025E at the call when every candidate bounds its type pack by an interface that the forwarded pack does not promise. A candidate that may take the expansion leaves the call to the instance.
+
 Defaults are looked up across all the redeclarations of the function. An imported C++ callee can omit only trailing defaults; a named argument that fills a parameter after an unfilled defaulted one is SC107E.
 
 A forward declaration and its definition are one candidate. Specializations are not candidates ([Generics.md](Generics.md#function-specializations)).
 
 A pack of one type ranks each argument against its element. A type pack deduces one element per argument, by value. The pattern of an imported pack through a reference deduces in the same way: `Args&&...` and `const Ts&...` take any argument, and `Ts&...` only an lvalue. An imported template parameter with a C++ default is not required of deduction: the backend fills it.
+
+### Ranking and tiebreaks
+
+The rank of a candidate is the worst of its argument ranks. Before ranking, hiding removes base methods ([MemberLookup.md](MemberLookup.md#merge-not-hide)). Among the candidates of the best rank, these tiebreaks apply in this order. A tie that remains is ambiguous (SC064E), even when one conversion looks narrower, with two exceptions in a generic body: a tie among imported templates whose substitution waits on a type parameter is decided per instance, and a tie among candidates whose `requires` clauses test a parameter that the bounds do not decide is SC320E.
+
+| Tiebreak | Rule |
+|---|---|
+| reference kind | where both bound a C++ reference at Exact, an rvalue prefers `T&&` to `const T&`, and a non-const lvalue prefers `T&` to `const T&` |
+| integer | where both bound a typed integer at Exact, the C type that the target uses for that width beats an alias of the same width: `i32` prefers `int` to a 32-bit `long`. For a string literal, a pointer to `const c_char` beats a pointer to `const u8`. |
+| pointee constness | where both bound a pointer, `*T` beats `*const T` for the same pointee |
+| float literal | where an untyped float literal bound Exact to a float that is not dependent, `f64` beats every other float; a lone `f32` parameter still takes the literal. At an imported callee an untyped integer literal prefers the C `int` in the same way. |
+| generic | a candidate that is not generic beats a generic one |
+| specialization | among generic candidates still tied, the one that is more specialized than every other |
+| `enable_if` | among imported functions still tied, those whose `enable_if` conditions are all constant and true beat those with none. A condition that names a parameter, or that cannot be evaluated here, is the backend's to decide at the call: such a candidate is neither preferred nor removed, and when one is among the tied candidates this tiebreak is skipped. |
+
+An imported function whose `enable_if` condition is constant and false is no candidate; its note in a no-viable error quotes the message of the attribute.
+
+A dependent `T&&` ranks by the category of the argument. An `if` expression whose arms are all lvalues of its type is ranked as an lvalue at an argument and as the object of a method call; a Kairo `@inout` still refuses it.
+
+The object of a method call ranks as an argument does. A const object never binds a method that is not const. With no reference qualifier any other object binds, and of two candidates where the qualification of one contains that of the other, the less qualified wins. With one, `&` takes an lvalue, or anything if const, and `&&` takes an rvalue; between two qualified methods an rvalue object prefers `&&`.
+
+The diagnostics of overload resolution are: no viable candidate, with a bounded number of candidate notes; an ambiguous call (SC064E, or SC320E in a generic body); and a name that is not callable.
 
 ### Receiver seeding
 
@@ -295,6 +379,10 @@ The parameters of a member can be bound from the receiver before any argument is
 
 Deduction is a structural unification of the type of the parameter against the type of the argument. Conflicting bindings fail, and there is no search for a common type. At the top level, for a parameter that is not dependent, unification may succeed through the implicit relation, as Converted; inside a structure it is exact or nothing. A defaulted type parameter of an imported function template that no argument deduced is bound to its default.
 
+### Deferred constructor calls
+
+A constructor call whose record is dependent, `Box<T>(p)` in a generic body, is resolved against the constructors of the generic record, each parameter read through the arguments of the call's record. A parameter that is still dependent, or a dependent argument, is viable for anything and is not ranked; a concrete pair ranks, and errors, as in any call. An Exact candidate that assumed nothing beats one that assumed something. Where the best candidates tie only through such an assumption, or the one winner assumed something and another candidate is viable, the constructor is left for the backend to pick per instance.
+
 ### Imported function templates
 
 An imported function template that Kairo found viable is deduced again by the backend, so substitution failure removes it as in C++: `enable_if` on a defaulted parameter, on the return type or on a parameter, `decltype` and `void_t` expressions, and requires-clauses.
@@ -305,3 +393,6 @@ An imported function template that Kairo found viable is deduced again by the ba
 - An argument that is still dependent defers the verdict.
 - An imported template is called with the generic arguments that the call wrote, and the backend deduces the rest.
 
+## The setter form of `op []=`
+
+An `op []=` with no return type is a setter. A subscript that is the whole left side of a plain `=` evaluated for effect only (an expression statement, the update of a `for`) calls a setter, on a container that is not const, when one is viable for the index and the value, or when the type has no place form: the assignment is then one call, and its type is `void`. Otherwise the use is a write through the place form ([Operators on builtin records](#operators-on-builtin-records)). Every other context selects among place forms only, and a write with none is SC355E.

@@ -112,3 +112,7 @@ The language reference is maintained on the website (https://www.kairolang.org/d
 | diagnostics | `diagnostics.mdx` |
 | macros | `macros.mdx`, `macros-builtin.mdx` |
 
+## Conventions
+
+- A page describes the compiler as released, under default flags.
+- Every fact has one home; other documents link to it.

@@ -161,6 +161,8 @@ The module of a file is the directory tree under the nearest `module.k` at or ab
 
 A name whose candidates are all modules is one module with several scopes. A `::` step on it searches all of them and unites what it finds; a true ambiguity among the results is still reported. The same holds in type position, so `cxx::std::vector<i32>` finds `vector` in whichever opening of the C++ `std` declares it.
 
+Within one TU, `module Util { }` written twice is one entity with several scopes ([NameResolution.md](NameResolution.md#declaration-validation)): a type declared in two blocks is judged as one name, and unqualified lookup that misses in one block tries every other block, with no rule of declaration order between them.
+
 Two files that each write `module Util` form two separate modules of that name.
 
 A C++ namespace is one module across headers, however many headers reopen it. Each header keeps its own names, and argument-dependent lookup searches all of them ([MemberLookup.md](MemberLookup.md#argument-dependent-lookup)).
@@ -168,6 +170,14 @@ A C++ namespace is one module across headers, however many headers reopen it. Ea
 ## Re-exports
 
 A `pub` or `prot` import is part of the surface of its file. There are three ways to reach a re-exported name:
+
+| The importer writes | What it gets |
+|---|---|
+| `import foo::*` | the re-exported targets of `foo` as well, each with its own kind and visibility |
+| `import foo::{...}` | no re-exports that it does not name: a selective import names exactly what it takes |
+| `import foo`, then `foo::name` in an expression or a type | the step finds a re-exported `name` when `foo` itself does not declare it |
+
+An import re-exports to an importer when it is `pub`, or when it is `prot` and the importer is a file of the module of the source. A wildcard import accepts a target only when the import that brought it into the source file re-exports to the importer. A re-export that is folded into an importer is surface there only if the importer's own import is `pub` or `prot` as well.
 
 A form re-exports what it bound. `pub import bar` re-exports the name `bar`, so an importer of `foo` writes `foo::bar::f()`. `pub import bar::*` re-exports the contents of `bar`, so the importer writes `foo::f()`.
 
@@ -181,6 +191,14 @@ A library is named by a declaration in its `module.k`, and not by its folder or 
 
 A `module.k` whose first declaration is the bare `module a::b`, a module path ended by a newline or `;`, makes its directory the root of the library `a::b`. `geometry/module.k` that says `module geo` is imported as `geo`, and `geometry/inner/x.k` is `geo::inner::x`. A name may have several segments, as `kairo::std` has.
 
+### Placement
+
+The bare form is parsed in any file. Where it may stand is checked afterwards, and each violation is R064E:
+
+- only a file named `module.k` may carry a pin; elsewhere the error points at the block form `module foo { ... }`;
+- the pin must be the first declaration of the file;
+- a file carries one pin.
+
 ### Finding a file's library
 
 The library of a file is found by walking up from its directory to the nearest directory that is a named root or whose `module.k` pins a name, past the current directory and past any `-I` dir that holds the file, and never downward. That name prefixes the path. So `cd geometry/inner && kairo x.k`, `-I geometry/inner`, an absolute path to `x.k` and an importer above the library all give `geo::inner::x`. Only a file with no library above it takes its path relative to the deepest search dir that holds it. The path of a file is therefore fixed by its root: `~/foo/b.k` that writes `import a`, under a `~/foo/module.k` that pins `foo`, resolves to `~/foo/a.k`, which is `foo::a` from every importer.
@@ -190,6 +208,8 @@ The library of a file is found by walking up from its directory to the nearest d
 Libraries are registered from each search dir itself (an `-I` dir whose own `module.k` pins a name is that library) and from its immediate subdirectories, and no deeper. A pinned library is reachable by its name only: `-I libfoo` over `module foo` does not make `libfoo/x.k` importable as `x` as well as `foo::x`.
 
 A pinned directory that is deeper than that, or above every root, is not registered and cannot be imported by name from outside it. Its own files resolve their imports against it, with the path as written and with its name as a leading segment, so `geometry/inner/x.k` that writes `import geo::shapes` or `import shapes` resolves however `x.k` was reached.
+
+The names `builtin` and `kairo::std` are the only ones given outside a pin. Each must agree with the pin of its directory; a disagreement is R059E. An `-I` that names the directory of std or builtin is the same root, at the search position of the `-I`.
 
 ### Inputs are modules
 
