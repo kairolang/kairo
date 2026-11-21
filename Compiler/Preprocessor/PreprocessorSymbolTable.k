@@ -25,7 +25,7 @@ pub class PreprocessorSymbolTable {
     /// intern concurrently, so a `vec::<string>` regrowing under a writer
     /// would move the string out from under a reader mid-copy.
     var symbols: [unsafe *string]
-    var _mu:     kairo::std::SharedMutex          ///< mutex for synchronizing access
+    var _mu:     kairo::std::SharedMutex ///< mutex for synchronizing access
 
     pub fn intern(self, name: string) -> SymbolID {
         {
@@ -45,7 +45,10 @@ pub class PreprocessorSymbolTable {
         }
 
         var id: SymbolID = (self.symbols.size() as u32)
-        self.symbols.push(kairo::std::create<string>(name.copy()))
+        self.symbols.push(
+            unsafe (@create string(name.copy()) as unsafe *string),
+        )
+
         self.table.try_emplace(kairo::sref(name), id)
 
         return id
@@ -89,7 +92,9 @@ pub class PreprocessorSymbolTable {
     fn clear(self) {
         self.table.clear()
         for var i: usize = 0; i < self.symbols.size(); ++i {
-            kairo::std::destroy(self.symbols[i])
+            if self.symbols[i] != &null {
+                @destroy unsafe (self.symbols[i] as *string)
+            }
         }
 
         self.symbols.clear()
