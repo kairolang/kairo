@@ -335,7 +335,7 @@ pub class DepScanner {
                 var c: u32 = 0
                 var n      = src.peek(0).range.size()
                 if n == 4 || n == 6 {
-                    c = DepScanner::wide_float_class(
+                    c = DepScanner::_wide_float_class(
                         TokenText::spelling(src.peek(0), self._tcm),
                     )
                 }
@@ -374,7 +374,7 @@ pub class DepScanner {
     /// 256 or 512 when `sp` is `F256` / `F512`, 8 when it is `F8E4M3` /
     /// `F8E5M2`, else 0. The caller spells out only a 4- or 6-byte
     /// identifier, so the common identifier costs one length test.
-    priv static fn wide_float_class(const sp: string) -> u32 {
+    priv static fn _wide_float_class(const sp: string) -> u32 {
         if sp == "F256" {
             return 256
         }
