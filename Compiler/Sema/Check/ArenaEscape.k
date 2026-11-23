@@ -1,0 +1,799 @@
+/// --- The Kairo Project --------------------- Sema/Check/ArenaEscape.k --- ///
+///
+/// A value that owns memory from an allocator scope or from an object's
+/// arena, leaving it by value: SC368E.
+///
+///   \detail
+///     A scope (`@set_scoped_allocator(A)` on a function or block, or a
+///     hand-written `AllocatorScope<A>`) serves every allocation made while
+///     it is open, and closing it frees them all. A method of a
+///     `@set_scoped_allocator(A)` class or struct allocates from the
+///     object's arena, which is freed with the object (Lib/builtin/base/
+///     alloc.k). A string, a container, or any value whose destructor frees
+///     memory, built in either and kept past it, is destroyed later with its
+///     blocks already gone, or frees and grows them with the arena closed,
+///     where the global allocator gets a block it never served. Each of these
+///     is an error:
+///
+///       an owning value returned, or raised with `panic`, while a scope or
+///         an arena is open: the value is built (copied or moved) before the
+///         scope closes;
+///       an owning value stored with `=` to a place that outlives the
+///         innermost open scope: a static or `thread` variable, a local
+///         declared before the scope opened, or a place reached through a
+///         parameter or one of those locals. In a method with the object's
+///         arena open, a place under `self` belongs to the object and is
+///         not reported;
+///       a field of an arena record whose type owns memory, reached other
+///         than through `self` of the record's own method (or the source of
+///         its `@move` constructor, whose arena that constructor took): a
+///         call of a method that is not `const` on it, an assignment to it
+///         (or to an owning part of it), or a move out of it. A const use,
+///         and a copy, which allocates where it is made, are fine.
+///
+///     "Owns memory" is the lifecycle fact: a destructor that is not trivial.
+///     An arena record itself does not count: its blocks live in its own
+///     arena, which moves with it. A type that depends on a generic
+///     parameter is not judged. Intraprocedural, by the shapes above only:
+///     a value passed into a call, captured by a closure or carried out by a
+///     panic raised in a callee is not followed, nor an outer container
+///     grown inside a scope (a container keeps the allocator of its block,
+///     but an empty one takes its first block from the scope). Pointers
+///     from a scope are ScopeEscapeCheck's (SC225W).
+///
+///   Phase: CHECK (after MoveCheck: reads SemaContext::move_sites and the
+///          lifecycle facts; before every lowering, so it sees only what the
+///          user wrote and the guards the attribute minted)
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   See: https://www.kairolang.org/LICENSE
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+import AST::DeclFacts::{
+    decl_is_instance,
+    is_global_storage,
+}
+import AST::ExprFacts::callee_decl
+import AST::Node::Base::{
+    Decl,
+    Expr,
+    Type,
+}
+import AST::Node::CanonicalNodes::{
+    RecordType,
+    canon_unqual,
+}
+import AST::Node::Casting::{
+    cast,
+    dyn_cast,
+    isa,
+}
+import AST::Node::Declarations::{
+    ExtensionDecl,
+    FieldDecl,
+    FunctionDecl,
+    ParamDecl,
+    StorageClass,
+    TransferKind,
+    VariableDecl,
+}
+import AST::Node::Expressions::{
+    AssignOperatorExpr,
+    CallExpr,
+    ClosureExpr,
+    SubscriptExpr,
+    UnaryOperatorExpr,
+}
+import AST::Node::PrimaryExpressions::{
+    ChainExpr,
+    NamedIdentExpr,
+}
+import AST::Node::Statements::{
+    CompoundStmt,
+    PanicStmt,
+    ReturnStmt,
+}
+import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
+import Diagnostic::Registry::DiagID
+import Location::SourceRange::SourceRange
+import Sema::Check::ClassLifecycle::{
+    LifecycleTri,
+    lifecycle_of,
+}
+import Sema::Check::ScopeEscape::{
+    ScopeGuardKind,
+    scope_guard_kind,
+}
+import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
+import Sema::SemaContext::{
+    SemaContext,
+    SemaPhase,
+}
+import Sema::Type::TypeUtil::TypeUtil
+import Token::TokenKind::TokenKind
+
+/// An open scope or arena: its guard, the index of the guard in the
+/// function's locals (every local before it outlives it), the depth of the
+/// block that closes it, and for an object's arena the record (pattern)
+/// that owns it.
+struct ArenaScopeOpen {
+    pub var guard:  unsafe *VariableDecl = &null
+    pub var at:     usize                = 0
+    pub var depth:  u32                  = 0
+    pub var record: unsafe *Decl         = &null
+}
+
+/// A local of the function being walked, and the block that declares it.
+struct ArenaScopeLocal {
+    pub var decl:  unsafe *Decl = &null
+    pub var depth: u32          = 0
+}
+
+/// A field of an arena record, reached where the record's arena is not
+/// open. `whole`: the place is the field itself, not a part of it.
+struct ArenaFieldUse {
+    pub var field:  unsafe *FieldDecl = &null
+    pub var record: unsafe *Decl      = &null
+    pub var at:     SourceRange       = SourceRange::invalid()
+    pub var whole:  bool              = false
+}
+
+pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
+    pub var  sc:  unsafe *SemaContext
+    priv var _tu: TypeUtil
+
+    /// Block nesting inside the current function body (the body is 1).
+    priv var _depth: u32 = 0
+    /// The open scopes and arenas, outermost first.
+    priv var _scopes: [ArenaScopeOpen]
+    /// The current function's live locals, in declaration order.
+    priv var _locals: [ArenaScopeLocal]
+    /// The function whose body is walked; null outside every body.
+    priv var _fn: unsafe *FunctionDecl = &null
+
+    fn ArenaEscapeCheck(self, sc: unsafe *SemaContext) {
+        self.sc  = sc
+        self._tu = TypeUtil(sc)
+    }
+
+    fn run(self) {
+        self.sc->require_phase(SemaPhase::TypesResolved)
+        var unsafe *tu = self.sc->tu
+        if tu == &null || tu->program == &null {
+            return
+        }
+
+        // Nothing opens a scope or an arena where alloc.k was never loaded.
+        if self.sc->g == &null || self.sc->well_known == &null {
+            return
+        }
+
+        self.run(tu)
+    }
+
+    /// # structure
+
+    /// Each function starts clean, and the enclosing one's state comes
+    /// back after it. An instance repeats its pattern's body: the pattern
+    /// is walked once, and a dependent type is not judged.
+    fn visit_function_decl(self, n: unsafe *FunctionDecl) -> bool {
+        if n == &null || n->is_poisoned() || decl_is_instance(unsafe (n as unsafe *Decl)) {
+            return false
+        }
+
+        var        s_depth  = self._depth
+        var        s_scopes = move(self._scopes)
+        var        s_locals = move(self._locals)
+        var unsafe *s_fn    = self._fn
+        self._depth  = 0
+        self._scopes = []
+        self._locals = []
+        self._fn     = n
+
+        if n->body_block != &null {
+            self.dyn()->traverse_block(n->body_block)
+        }
+
+        self._depth  = s_depth
+        self._scopes = s_scopes
+        self._locals = s_locals
+        self._fn     = s_fn
+        return false
+    }
+
+    /// A closure's body is its own function, and is not followed.
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
+        return false
+    }
+
+    fn traverse_compound_stmt(self, n: unsafe *CompoundStmt) -> unsafe *CompoundStmt {
+        if n == &null {
+            return n
+        }
+
+        self._depth += 1
+        var unsafe *out = RecursiveASTVisitor<ArenaEscapeCheck>::traverse_compound_stmt(
+            self,
+            n,
+        )
+
+        while self._locals.size() > 0
+            && self._locals[self._locals.size() - 1].depth >= self._depth {
+            self._locals.pop()
+        }
+
+        while self._scopes.size() > 0
+            && self._scopes[self._scopes.size() - 1].depth >= self._depth {
+            self._scopes.pop()
+        }
+
+        self._depth -= 1
+        return out
+    }
+
+    /// The initializer is walked first: it runs before the local exists.
+    fn traverse_variable_decl(self, n: unsafe *VariableDecl) -> unsafe *VariableDecl {
+        if n == &null {
+            return n
+        }
+
+        var unsafe *out = RecursiveASTVisitor<ArenaEscapeCheck>::traverse_variable_decl(
+            self,
+            n,
+        )
+
+        if self._depth == 0 {
+            return out
+        }
+
+        var unsafe *d = unsafe (n as unsafe *Decl)
+        if n->storage == StorageClass::Static || n->is_thread {
+            if self._scopes.size() > 0 && n->init != &null && self._owns(n->init->type_) {
+                self._report_scope(
+                    n->init,
+                    "initializes the static variable '" + self._tu.decl_name(d) + "'",
+                )
+            }
+
+            return out
+        }
+
+        var k = scope_guard_kind(self.sc, unsafe &self._tu, n)
+        if k != ScopeGuardKind::None {
+            var rec: unsafe *Decl = &null
+            if k == ScopeGuardKind::Arena {
+                rec = self._record_of(self._fn)
+            }
+
+            self._scopes.push(
+                ArenaScopeOpen {
+                    guard:  n,
+                    at:     self._locals.size(),
+                    depth:  self._depth,
+                    record: rec,
+                },
+            )
+        }
+
+        self._locals.push(ArenaScopeLocal { decl: d, depth: self._depth })
+        return out
+    }
+
+    /// # values leaving a scope
+
+    fn visit_return_stmt(self, n: unsafe *ReturnStmt) -> bool {
+        if n != &null
+            && n->value != &null
+            && self._scopes.size() > 0
+            && self._owns(n->value->type_) {
+            self._report_scope(n->value, "is returned from " + self._where())
+        }
+
+        return true
+    }
+
+    fn visit_panic_stmt(self, n: unsafe *PanicStmt) -> bool {
+        if n != &null
+            && n->payload != &null
+            && self._scopes.size() > 0
+            && self._owns(n->payload->type_) {
+            self._report_scope(n->payload, "is raised out of " + self._where())
+        }
+
+        return true
+    }
+
+    fn visit_assign_operator_expr(self, n: unsafe *AssignOperatorExpr) -> bool {
+        if n == &null || n->lhs == &null {
+            return true
+        }
+
+        // A field of an arena record assigned to from outside its arena.
+        var hit = self._outside_field(n->lhs)
+        if hit.field != &null && (hit.whole || self._owns(n->lhs->type_)) {
+            var how = "it is assigned to"
+            if !hit.whole {
+                how = "a part of it that owns memory is assigned to"
+            }
+
+            self._report_field(hit, how)
+            return true
+        }
+
+        if n->op_token.kind != TokenKind::OpEqual || self._scopes.size() == 0 {
+            return true
+        }
+
+        if n->rhs == &null || !self._owns(n->rhs->type_) {
+            return true
+        }
+
+        var why = self._outlives(n->lhs)
+        if why != "" {
+            self._report_scope(n->rhs, why)
+        }
+
+        return true
+    }
+
+    /// # fields of an arena record used from outside it
+
+    /// A method that is not `const`, called on such a field (or a part of
+    /// it): it may grow, replace or free the field's blocks.
+    fn visit_call_expr(self, n: unsafe *CallExpr) -> bool {
+        if n == &null {
+            return true
+        }
+
+        var unsafe *f = dyn_cast<FunctionDecl>(callee_decl(n))
+        if f == &null || !f->is_method() || f->is_const() {
+            return true
+        }
+
+        var unsafe *ch = dyn_cast<ChainExpr>(self._tu.strip_parens(n->callee))
+        if ch == &null || ch->steps.size() == 0 {
+            return true
+        }
+
+        var hit = self._field_in_chain(ch, ch->steps.size() - 1)
+        if hit.field == &null {
+            hit = self._outside_field(ch->base)
+        }
+
+        if hit.field != &null {
+            self._report_field(
+                hit,
+                "it is changed by '" + self._tu.decl_name(
+                    unsafe (f as unsafe *Decl),
+                ) + "', which is not 'const'",
+            )
+        }
+
+        return true
+    }
+
+    /// A move out of such a field takes its blocks out of the object.
+    fn visit_chain_expr(self, n: unsafe *ChainExpr) -> bool {
+        if n == &null || n->steps.size() == 0 {
+            return true
+        }
+
+        var unsafe *ne = unsafe (n as unsafe *Expr)
+        var        key = ne as usize as u64
+        if self.sc->move_sites.count(key) == 0 && self.sc->instance_move_sites.count(key) == 0 {
+            return true
+        }
+
+        var hit = self._field_in_chain(n, n->steps.size())
+        if hit.field != &null && hit.whole {
+            self._report_field(hit, "it is moved out")
+        }
+
+        return true
+    }
+
+    /// # queries
+
+    /// A value of `t` owns memory: its destructor is not trivial, and it
+    /// is not an arena record, whose blocks stay in its own arena.
+    priv fn _owns(self, t: unsafe *Type) -> bool {
+        if t == &null || t->canonical == &null || t->canonical->is_dependent() {
+            return false
+        }
+
+        var facts = lifecycle_of(self.sc)->facts_of_type(t->canonical)
+        if facts.trivial_dtor != LifecycleTri::No {
+            return false
+        }
+
+        var unsafe *u = canon_unqual(t->canonical)
+        if u != &null && isa<RecordType>(u) && self._is_arena_record(cast<RecordType>(u)->decl) {
+            return false
+        }
+
+        return true
+    }
+
+    /// `d` (or its pattern) carries `@set_scoped_allocator`: it has the
+    /// arena field the attribute adds.
+    priv fn _is_arena_record(self, d: unsafe *Decl) -> bool {
+        if d == &null {
+            return false
+        }
+
+        return ScopedAllocatorExpand::arena_field(
+            self.sc->well_known,
+            self._tu.pattern_of(d),
+            false,
+        ) != &null
+    }
+
+    /// The record (pattern) `f` is a member of, through an `extend` too;
+    /// null for a free function.
+    priv fn _record_of(self, f: unsafe *FunctionDecl) -> unsafe *Decl {
+        if f == &null || f->semantic_dc == &null {
+            return &null
+        }
+
+        var unsafe *o = f->semantic_dc->owner_decl()
+        if o == &null {
+            return &null
+        }
+
+        // A method of an `extend` belongs to the extended record.
+        var unsafe *ext = dyn_cast<ExtensionDecl>(o)
+        if ext != &null {
+            if ext->target == &null || ext->target->canonical == &null {
+                return &null
+            }
+
+            var unsafe *rt = dyn_cast<RecordType>(
+                canon_unqual(ext->target->canonical),
+            )
+
+            if rt == &null || rt->decl == &null {
+                return &null
+            }
+
+            o = rt->decl
+        }
+
+        return self._tu.pattern_of(o)
+    }
+
+    /// The arena record (pattern) that declares field `fd`, or null.
+    priv fn _arena_owner(self, fd: unsafe *FieldDecl) -> unsafe *Decl {
+        if fd->semantic_dc == &null {
+            return &null
+        }
+
+        var unsafe *o = fd->semantic_dc->owner_decl()
+        if o == &null || !self._is_arena_record(o) {
+            return &null
+        }
+
+        return self._tu.pattern_of(o)
+    }
+
+    /// The arena of record `rec` is open here: the walk is inside one of
+    /// its methods.
+    priv fn _arena_open(self, rec: unsafe *Decl) -> bool {
+        for var i: usize = 0; i < self._scopes.size(); ++i {
+            if self._scopes[i].record != &null && self._scopes[i].record == rec {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `base` reaches the object whose arena is open: `self` in a method
+    /// of `rec` with its arena open, or the source of a `@move`
+    /// constructor of `rec`, which took that object's arena first.
+    priv fn _inside(self, base_in: unsafe *Expr, rec: unsafe *Decl) -> bool {
+        var unsafe *b = self._tu.strip_parens(base_in)
+        if b == &null || !isa<NamedIdentExpr>(b) || self._fn == &null {
+            return false
+        }
+
+        var unsafe *p = dyn_cast<ParamDecl>(
+            cast<NamedIdentExpr>(b)->resolved_decl,
+        )
+
+        if p == &null || self._record_of(self._fn) != rec {
+            return false
+        }
+
+        if p->is_self {
+            return self._arena_open(rec)
+        }
+
+        return self._fn->transfer == TransferKind::Move
+            && self._fn->params.size() > 1
+            && self._fn->params[1] == p
+    }
+
+    /// The first step of `ch` below `upto` that names an owning field of
+    /// an arena record from outside that record's arena.
+    priv fn _field_in_chain(self, ch: unsafe *ChainExpr, upto: usize) -> ArenaFieldUse {
+        for var i: usize = 0; i < upto; ++i {
+            var unsafe *st = ch->steps.get(i)
+            var unsafe *fd = dyn_cast<FieldDecl>(st->resolved_decl)
+            if fd == &null || fd->is_implicit || fd->storage == StorageClass::Static {
+                continue
+            }
+
+            var unsafe *rec = self._arena_owner(fd)
+            if rec == &null {
+                continue
+            }
+
+            var unsafe *ft = st->resolved_type
+            if ft == &null {
+                ft = fd->type_
+            }
+
+            if !self._owns(ft) {
+                continue
+            }
+
+            if i == 0 && self._inside(ch->base, rec) {
+                continue
+            }
+
+            var at = st->range
+            if ch->base != &null {
+                at = ch->base->range | st->range
+            }
+
+            return ArenaFieldUse {
+                field:  fd,
+                record: rec,
+                at:     at,
+                whole:  i + 1 == ch->steps.size(),
+            }
+        }
+
+        return ArenaFieldUse {}
+    }
+
+    /// The first owning field of an arena record from outside its arena on
+    /// the way down to place `e`'s root: through member steps, indexing
+    /// and parentheses.
+    priv fn _outside_field(self, e_in: unsafe *Expr) -> ArenaFieldUse {
+        var unsafe *e = self._tu.strip_parens(e_in)
+        if e == &null {
+            return ArenaFieldUse {}
+        }
+
+        if isa<ChainExpr>(e) {
+            var unsafe *ch = cast<ChainExpr>(e)
+            var        hit = self._field_in_chain(ch, ch->steps.size())
+            if hit.field != &null {
+                return hit
+            }
+
+            hit       = self._outside_field(ch->base)
+            hit.whole = false
+            return hit
+        }
+
+        if isa<SubscriptExpr>(e) {
+            var hit = self._outside_field(cast<SubscriptExpr>(e)->base)
+            hit.whole = false
+            return hit
+        }
+
+        return ArenaFieldUse {}
+    }
+
+    /// Where a store to `target` lands, if that outlives the innermost
+    /// open scope: the phrase for the error, or "" when the target dies
+    /// with the scope, belongs to the object whose arena is open, or cannot
+    /// be told.
+    priv fn _outlives(self, target: unsafe *Expr) -> string {
+        var unsafe *e = self._tu.strip_parens(target)
+        if e == &null {
+            return ""
+        }
+
+        if isa<NamedIdentExpr>(e) {
+            var unsafe *d = cast<NamedIdentExpr>(e)->resolved_decl
+            if d == &null {
+                return ""
+            }
+
+            var nm = "'" + self._tu.decl_name(d) + "'"
+            if isa<ParamDecl>(d) {
+                return "is stored to the parameter " + nm + ", which outlives " + self._where()
+            }
+
+            if !isa<VariableDecl>(d) {
+                return ""
+            }
+
+            if is_global_storage(cast<VariableDecl>(d)) {
+                return "is stored to the static variable " + nm
+            }
+
+            if self._outer_local(d) {
+                return "is stored to " + nm + ", which is declared outside " + self._where()
+            }
+
+            return ""
+        }
+
+        if isa<ChainExpr>(e) {
+            var unsafe *ch = cast<ChainExpr>(e)
+            if ch->steps.size() > 0 {
+                var unsafe *sd = ch->steps.get(ch->steps.size() - 1)->resolved_decl
+                var unsafe *sv = dyn_cast<VariableDecl>(sd)
+                var unsafe *sf = dyn_cast<FieldDecl>(sd)
+                if (sv != &null && is_global_storage(sv))
+                    || (sf != &null && sf->storage == StorageClass::Static) {
+                    return "is stored to the static variable '" + self._tu.decl_name(
+                        sd,
+                    ) + "'"
+                }
+            }
+
+            return self._base_outlives(ch->base)
+        }
+
+        if isa<SubscriptExpr>(e) {
+            return self._base_outlives(cast<SubscriptExpr>(e)->base)
+        }
+
+        if isa<UnaryOperatorExpr>(e) {
+            var unsafe *u = cast<UnaryOperatorExpr>(e)
+            if u->op_token.kind == TokenKind::OpStar && u->fix == UnaryOperatorExpr::Fix::Prefix {
+                return self._base_outlives(u->operand)
+            }
+        }
+
+        return ""
+    }
+
+    /// A store through `base` outlives the innermost scope when `base`
+    /// does: a parameter (`self` too, unless the scope is that object's
+    /// own arena), a static, or a local declared before the scope opened.
+    priv fn _base_outlives(self, base_in: unsafe *Expr) -> string {
+        var unsafe *b = self._tu.strip_parens(base_in)
+        if b == &null {
+            return ""
+        }
+
+        if isa<ChainExpr>(b) || isa<SubscriptExpr>(b) {
+            return self._outlives(b)
+        }
+
+        if !isa<NamedIdentExpr>(b) {
+            return ""
+        }
+
+        var unsafe *d = cast<NamedIdentExpr>(b)->resolved_decl
+        if d == &null {
+            return ""
+        }
+
+        var nm = "'" + self._tu.decl_name(d) + "'"
+        if isa<ParamDecl>(d) {
+            if cast<ParamDecl>(d)->is_self && self._top().record != &null {
+                return ""
+            }
+
+            return "is stored through the parameter " + nm + ", which outlives " + self._where()
+        }
+
+        if !isa<VariableDecl>(d) {
+            return ""
+        }
+
+        if is_global_storage(cast<VariableDecl>(d)) {
+            return "is stored through the static variable " + nm
+        }
+
+        if self._outer_local(d) {
+            return "is stored through " + nm + ", which is declared outside " + self._where()
+        }
+
+        return ""
+    }
+
+    /// `d` is a live local declared before the innermost scope opened, so
+    /// it is destroyed after the scope closes.
+    priv fn _outer_local(self, d: unsafe *Decl) -> bool {
+        var top = self._top()
+        for var i: usize = 0; i < self._locals.size(); ++i {
+            if self._locals[i].decl == d {
+                return i < top.at
+            }
+        }
+
+        return false
+    }
+
+    priv fn _top(self) -> ArenaScopeOpen {
+        return self._scopes[self._scopes.size() - 1]
+    }
+
+    /// The innermost scope, as the error names it.
+    priv fn _where(self) -> string {
+        if self._top().record != &null {
+            return "the method"
+        }
+
+        return "the allocator scope"
+    }
+
+    /// # reporting
+
+    /// `what`: the rest of "this value of it <what>", against the innermost
+    /// open scope.
+    priv fn _report_scope(self, at_e: unsafe *Expr, const what: string) {
+        var top = self._top()
+        var tn  = self._tu.str(canon_unqual(at_e->type_->canonical))
+        var msg = f"'{tn}' owns memory, and this value of it " + what
+        if top.record != &null {
+            var rn = self._tu.decl_name(top.record)
+            msg = msg + f"; a method of '{rn}' allocates it in the object's arena, which nothing outside the object can grow or free"
+        } else {
+            msg = msg + "; the scope allocates it, and frees it when it closes"
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC368E,
+            at_e->range.start,
+            msg.copy(),
+        )
+
+        b.first(at_e->range)
+        if top.record != &null {
+            self._note_record(unsafe &b, top.record)
+        } else if top.guard != &null {
+            b.note(
+                DiagCode(DiagID::SC368N),
+                top.guard->range.start,
+                "the allocator scope opens here",
+            )->child_first(top.guard->range)
+        }
+
+        b.emit()
+    }
+
+    /// `how`: the rest of "... open only in the methods of R: here <how>".
+    priv fn _report_field(self, const hit: ArenaFieldUse, const how: string) {
+        var fname = self._tu.decl_name(unsafe (hit.field as unsafe *Decl))
+        var rn    = self._tu.decl_name(hit.record)
+        var b = self.sc->diag->report(
+            DiagID::SC368E,
+            hit.at.start,
+            f"the field '{fname}' of '{rn}' holds memory from the object's arena, which is open only in the methods of '{rn}': here " + how,
+        )
+
+        b.first(hit.at)
+        self._note_record(unsafe &b, hit.record)
+        b.emit()
+    }
+
+    priv fn _note_record(self, b: unsafe *DiagBuilder, rec: unsafe *Decl) {
+        var unsafe *attr = ScopedAllocatorExpand::record_attr(self.sc, rec)
+        if attr == &null {
+            return
+        }
+
+        var rn = self._tu.decl_name(rec)
+        b->note(
+            DiagCode(DiagID::SC368N),
+            attr->range.start,
+            f"each '{rn}' allocates in an arena of its own from here",
+        )->child_first(attr->range)
+    }
+}

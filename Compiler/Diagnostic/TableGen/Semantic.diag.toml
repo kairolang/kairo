@@ -7452,3 +7452,76 @@ group = "attributes"
 
     [SC370.N]
     explain = "Points at the function that already defines the symbol."
+
+[SC368]
+brief = "a value that owns memory leaves the allocator scope or the object's arena it was allocated in"
+group = "allocation"
+
+    [SC368.E]
+    explain = """
+    # a value that owns memory leaves the allocator scope or the object's arena it was allocated in
+
+    A string, a container, or any value whose destructor frees memory holds
+    blocks from the allocator in effect where it was built. Inside a
+    `@set_scoped_allocator(A)` function or block (or after a hand-written
+    `AllocatorScope<A>`) that is the scope, which frees every block when it
+    closes. Inside a method of a `@set_scoped_allocator(A)` class or struct it
+    is the object's arena, which is freed with the object and is open only
+    while one of the object's methods runs. A value that leaves either would
+    later be freed or grown with its blocks gone or by the wrong allocator, so
+    these are errors:
+
+    - returning such a value, or raising it with `panic`, while a scope or an
+      arena is open;
+    - storing it with `=` where it outlives the scope: a static, a variable
+      declared before the scope opened, or a place reached through a
+      parameter. In a method of an arena class, a field of `self` belongs to
+      the object and may take it;
+    - outside the methods of an arena class (another function, another
+      object's method, a derived class): calling a method that is not `const`
+      on a field that owns memory, assigning to it, or moving it out.
+
+    A value whose destructor is trivial is fine, and so is an object of an
+    arena class itself: its memory stays in its own arena, which moves with
+    it. A `const` use of a field, and a copy, which allocates where it is
+    made, are fine anywhere.
+
+    ```kairo
+    @set_scoped_allocator(Arena)
+    fn build() -> string {
+        var s = "built here".copy()
+        return s                     // error: freed when the scope closes
+    }
+
+    @set_scoped_allocator(Arena)
+    class Log {
+        pub var text: string
+        fn snapshot(const self) -> string {
+            return self.text.copy()  // error: copied into the arena
+        }
+        fn view(const self) -> *const string {
+            return &self.text        // fine: valid while the object lives
+        }
+    }
+
+    fn touch(l: *Log) {
+        var s = l->text.copy()       // fine: copied by the caller
+        l->text.push_str("more")     // error: grown with the arena closed
+    }
+    ```
+
+    The check follows these shapes within one function. A value passed into a
+    call, captured by a closure or raised by a callee is not followed, and
+    neither is an empty container declared outside a scope and grown inside
+    it, which takes its first block from the scope.
+
+    ## how to fix
+
+    build the value that leaves after the scope closes, from plain results
+    computed inside it; from an arena object, return a pointer to the field
+    (`*const T`) or let the caller read the field and copy it; change a field
+    of an arena object through a method of its class, which opens the arena.
+    """
+
+    [SC368.N]
+    explain = "Points at the scope the value was allocated in, or at the attribute that gives each object its arena."

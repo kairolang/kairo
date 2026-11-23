@@ -46,7 +46,11 @@ ffi "c++" import "vector"
 
 import AST::DeclFacts::is_global_storage
 import AST::ExprFacts::callee_decl
-import AST::LangItems::AllocNames
+import AST::LangItems::{
+    AllocFn,
+    AllocNames,
+    alloc_fn_name,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -92,6 +96,49 @@ import Sema::SemaContext::{
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
+
+/// What a local opens when it is declared: an AllocatorScope<A> (written,
+/// or minted for `@set_scoped_allocator` on a function or block), an
+/// ObjectArenaScope<A> (minted at the head of every method of a
+/// `@set_scoped_allocator` class or struct), or nothing. Told by the
+/// local's type, written or inferred, declared in the builtin library.
+pub enum ScopeGuardKind derives u8 {
+    None = 0,
+    Scope,
+    Arena,
+}
+
+pub fn scope_guard_kind(sc: unsafe *SemaContext,
+                        tu: unsafe *TypeUtil,
+                        v:  unsafe *VariableDecl) -> ScopeGuardKind {
+    var t: unsafe *Type = &null
+    if v->type_ != &null && v->type_->canonical != &null {
+        t = v->type_->canonical
+    } else if v->init != &null {
+        t = v->init->type_
+    }
+
+    var unsafe *u = canon_unqual(t)
+    if u == &null || !isa<RecordType>(u) {
+        return ScopeGuardKind::None
+    }
+
+    var unsafe *rd = cast<RecordType>(u)->decl
+    if rd == &null || sc->g == &null || !sc->g->is_builtin_fid(tu->fid_of(rd)) {
+        return ScopeGuardKind::None
+    }
+
+    var nm = tu->decl_name(tu->pattern_of(rd))
+    if nm == AllocNames::scope_guard() {
+        return ScopeGuardKind::Scope
+    }
+
+    if nm == alloc_fn_name(AllocFn::ObjectArenaScope) {
+        return ScopeGuardKind::Arena
+    }
+
+    return ScopeGuardKind::None
+}
 
 /// An open allocator scope: its guard, and the depth of the block that
 /// declares the guard and closes the scope when it ends.
@@ -487,26 +534,11 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
             || nm == AllocNames::alloc_raw_zeroed()
     }
 
-    /// `var s = AllocatorScope<A>()`: by its type, written or inferred.
-    priv fn _is_scope_guard(self, v: *VariableDecl) -> bool {
-        var t: unsafe *Type = &null
-        if v->type_ != &null && v->type_->canonical != &null {
-            t = v->type_->canonical
-        } else if v->init != &null {
-            t = unwrap!(v->init)->type_
-        }
-
-        var unsafe *u = canon_unqual(t)
-        if u == &null || !isa<RecordType>(u) {
-            return false
-        }
-
-        var *rd? = cast<RecordType>(u)->decl
-        if rd == &null || !self._from_builtin(rd) {
-            return false
-        }
-
-        return self._tu.decl_name(self._tu.pattern_of(rd)) == AllocNames::scope_guard()
+    /// `var s = AllocatorScope<A>()`: by its type, written or inferred. An
+    /// object's arena is not such a scope: closing it at the end of a
+    /// method frees nothing.
+    priv fn _is_scope_guard(self, v: unsafe *VariableDecl) -> bool {
+        return scope_guard_kind(self.sc, unsafe &self._tu, v) == ScopeGuardKind::Scope
     }
 
     priv fn _from_builtin(self, d: *Decl) -> bool {

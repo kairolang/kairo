@@ -50,6 +50,7 @@ import Optimize::EnumLayout::{
 import Optimize::FnPurity::FnPurityCheck
 import Optimize::ParamPassInference::ParamPassInference
 import Optimize::PatternCompilation::PatternCompilation
+import Sema::Check::ArenaEscape::ArenaEscapeCheck
 import Sema::Check::ArrayIndex::ArrayIndexCheck
 import Sema::Check::Attribute::AttributeCheck
 import Sema::Check::BaseInit::BaseInitCheck
@@ -919,6 +920,13 @@ pub class Sema {
         // capture is moved in).
         self._pass<ClosureCaptures>("ClosureCaptures")
         self._pass<MoveCheck>("MoveCheck")
+
+        // A value owning memory from an allocator scope or an object's
+        // arena that leaves it by value, and a field of an arena record
+        // changed or moved from outside its arena (SC368E). REQUIRES
+        // MoveCheck (move_sites) and ClassLifecycle (which types own
+        // memory); before every lowering, so it sees what the user wrote.
+        self._pass<ArenaEscapeCheck>("ArenaEscape")
 
         // Default member initializers read only fields built before them.
         // REQUIRES N's bindings (a bare sibling in a default is a field).
