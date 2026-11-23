@@ -148,7 +148,8 @@ pub class PreProcessor {
     priv var _prelude_scope: ModulePath
     priv var _prelude_fid:   u32                 = u32::MAX
     priv var _prelude_files: llvm::DenseSet<u64>
-    /// Per file that names `f256` / `f512`: the class files it imports
+    /// Per file that names a wide float type (its keyword, a literal
+    /// suffix or its class name): the class files it imports
     /// implicitly (_add_wide_floats). Written before the waves start and
     /// only read while they run (_walk_one).
     priv var _wide_imports: {u32: [u32]}
