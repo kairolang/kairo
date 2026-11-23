@@ -7488,8 +7488,8 @@ group = "allocation"
 
     ```kairo
     @set_scoped_allocator(Arena)
-    fn build() -> string {
-        var s = "built here".copy()
+    fn build(n: i32) -> string {
+        var s = f"{n} items"
         return s                     // error: freed when the scope closes
     }
 
@@ -7501,6 +7501,9 @@ group = "allocation"
         }
         fn view(const self) -> *const string {
             return &self.text        // fine: valid while the object lives
+        }
+        static fn text_of(l: *const Log) -> string {
+            return l->text.copy()    // fine: a static method opens no arena
         }
     }
 
@@ -7518,9 +7521,12 @@ group = "allocation"
     ## how to fix
 
     build the value that leaves after the scope closes, from plain results
-    computed inside it; from an arena object, return a pointer to the field
-    (`*const T`) or let the caller read the field and copy it; change a field
-    of an arena object through a method of its class, which opens the arena.
+    computed inside it. From an arena object, return a pointer to the field
+    (`*const T`), or copy the field outside the object's methods: in the
+    caller, or in a static method or free function that takes the object,
+    which opens no arena. A field moved out is given `.copy()` (the fix-it).
+    Change a field of an arena object through a method of its class, which
+    opens the arena.
     """
 
     [SC368.N]

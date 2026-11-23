@@ -31,7 +31,11 @@
 ///         (or to an owning part of it), or a move out of it. A const use,
 ///         and a copy, which allocates where it is made, are fine.
 ///
+///     A move out of a field whose type has `copy(const self)` is offered
+///     `.copy()`, a copy made with the allocator in effect there.
+///
 ///     "Owns memory" is the lifecycle fact: a destructor that is not trivial.
+///     A string literal owns none: its bytes are read-only data.
 ///     An arena record itself does not count: its blocks live in its own
 ///     arena, which moves with it. A type that depends on a generic
 ///     parameter is not judged. Intraprocedural, by the shapes above only:
@@ -92,6 +96,7 @@ import AST::Node::Expressions::{
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Statements::{
     CompoundStmt,
@@ -107,6 +112,7 @@ import Sema::Check::ClassLifecycle::{
     LifecycleTri,
     lifecycle_of,
 }
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ScopeEscape::{
     ScopeGuardKind,
     scope_guard_kind,
@@ -255,7 +261,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
         var unsafe *d = unsafe (n as unsafe *Decl)
         if n->storage == StorageClass::Static || n->is_thread {
-            if self._scopes.size() > 0 && n->init != &null && self._owns(n->init->type_) {
+            if self._scopes.size() > 0 && self._owned_value(n->init) {
                 self._report_scope(
                     n->init,
                     "initializes the static variable '" + self._tu.decl_name(d) + "'",
@@ -289,10 +295,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// # values leaving a scope
 
     fn visit_return_stmt(self, n: unsafe *ReturnStmt) -> bool {
-        if n != &null
-            && n->value != &null
-            && self._scopes.size() > 0
-            && self._owns(n->value->type_) {
+        if n != &null && self._scopes.size() > 0 && self._owned_value(n->value) {
             self._report_scope(n->value, "is returned from " + self._where())
         }
 
@@ -300,10 +303,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     }
 
     fn visit_panic_stmt(self, n: unsafe *PanicStmt) -> bool {
-        if n != &null
-            && n->payload != &null
-            && self._scopes.size() > 0
-            && self._owns(n->payload->type_) {
+        if n != &null && self._scopes.size() > 0 && self._owned_value(n->payload) {
             self._report_scope(n->payload, "is raised out of " + self._where())
         }
 
@@ -331,7 +331,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             return true
         }
 
-        if n->rhs == &null || !self._owns(n->rhs->type_) {
+        if !self._owned_value(n->rhs) {
             return true
         }
 
@@ -393,13 +393,36 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
         var hit = self._field_in_chain(n, n->steps.size())
         if hit.field != &null && hit.whole {
-            self._report_field(hit, "it is moved out")
+            self._report_field(
+                hit,
+                "it is moved out",
+                unsafe (n as unsafe *Expr),
+            )
         }
 
         return true
     }
 
     /// # queries
+
+    /// `e` is a value that owns memory. A plain string literal does not:
+    /// its bytes are read-only data, never allocated or freed. An f-string
+    /// builds its text, and a suffixed literal calls its operator, so
+    /// either may allocate.
+    priv fn _owned_value(self, e: unsafe *Expr) -> bool {
+        if e == &null {
+            return false
+        }
+
+        var unsafe *lit = dyn_cast<StringLiteralExpr>(self._tu.strip_parens(e))
+        if lit != &null
+            && !lit->string_kind.has(StringLiteralExpr::StringKind::Format)
+            && lit->udl_op == &null {
+            return false
+        }
+
+        return self._owns(e->type_)
+    }
 
     /// A value of `t` owns memory: its destructor is not trivial, and it
     /// is not an arena record, whose blocks stay in its own arena.
@@ -769,7 +792,13 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     }
 
     /// `how`: the rest of "... open only in the methods of R: here <how>".
-    priv fn _report_field(self, const hit: ArenaFieldUse, const how: string) {
+    /// `moved`: the place moved out, given an insert of `.copy()` when its
+    /// type copies itself; the copy is made with the allocator in effect
+    /// where the place is read.
+    priv fn _report_field(self,
+                          const hit: ArenaFieldUse,
+                          const how: string,
+                          moved:     unsafe *Expr = &null) {
         var fname = self._tu.decl_name(unsafe (hit.field as unsafe *Decl))
         var rn    = self._tu.decl_name(hit.record)
         var b = self.sc->diag->report(
@@ -780,6 +809,15 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
         b.first(hit.at)
         self._note_record(unsafe &b, hit.record)
+        if moved != &null && moved->type_ != &null {
+            var unsafe *vt = self._tu.as_value(moved->type_)
+            if vt != &null
+                && !vt->is_dependent()
+                && ConformanceChecking(self.sc).copy_method(vt) != &null {
+                b.insert(moved->range.end, ".copy()", "copy it instead")
+            }
+        }
+
         b.emit()
     }
 

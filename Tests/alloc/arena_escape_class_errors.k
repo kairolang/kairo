@@ -25,7 +25,7 @@ class Log {
     }
 
     fn into(self, other: *Log) {
-        var s = "into another object ...............................".copy()
+        var s = "into another object ...............................".to_owned()
         other->text = s
     }
 
@@ -88,6 +88,8 @@ fn main() -> i32 { return 0 }
 // CHECK: arena_escape_class_errors.k:56:5: error [SC368E]: the field 'names' of 'Log' holds memory from the object's arena, which is open only in the methods of 'Log': here a part of it that owns memory is assigned to
 // CHECK: arena_escape_class_errors.k:12:1: note [SC368N]: each 'Log' allocates in an arena of its own from here
 // CHECK: arena_escape_class_errors.k:61:13: error [SC368E]: the field 'items' of 'Log' holds memory from the object's arena, which is open only in the methods of 'Log': here it is moved out
+// CHECK: fix-it:"{{.*}}arena_escape_class_errors.k":{61:20-61:20}:".copy()"
 // CHECK: arena_escape_class_errors.k:12:1: note [SC368N]: each 'Log' allocates in an arena of its own from here
 // CHECK: arena_escape_class_errors.k:62:13: error [SC368E]: the field 'text' of 'Log' holds memory from the object's arena, which is open only in the methods of 'Log': here it is moved out
+// CHECK: fix-it:"{{.*}}arena_escape_class_errors.k":{62:19-62:19}:".copy()"
 // CHECK: arena_escape_class_errors.k:12:1: note [SC368N]: each 'Log' allocates in an arena of its own from here

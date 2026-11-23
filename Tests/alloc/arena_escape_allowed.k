@@ -1,11 +1,12 @@
 // The forms SC368E leaves alone compile and run, and no block leaves the
 // allocator that served it. From a scope: a plain result computed in it, a
 // value built after it closes, an arena object built in it, a string built
-// and dropped in it, and a generic function returning its parameter. From an
+// and dropped in it, a string literal, and a generic function returning its
+// parameter. From an
 // arena object: a field grown in its own methods, a value built in a method
 // and stored to a field of `self`, a global-heap string handed to a method
 // and kept in a field, a pointer to a field read and copied by the caller,
-// and outside reads: a const call on a field, a copy of a field, an element
+// a copy made by a static method and by a free function, and outside reads: a const call on a field, a copy of a field, an element
 // read, and a field that owns no memory assigned to.
 import builtin::base::alloc::*
 import inputs::counting_arenas::*
@@ -76,6 +77,19 @@ class Log {
     }
 
     fn size(const self) -> usize = self.items.size()
+
+    static fn text_of(l: *const Log) -> string {
+        return l->text.copy()
+    }
+}
+
+fn text_of(l: *const Log) -> string {
+    return l->text.copy()
+}
+
+@set_scoped_allocator(Bump)
+fn literal() -> string {
+    return "a literal is not allocated"
 }
 
 @set_scoped_allocator(Bump)
@@ -113,6 +127,8 @@ fn main() -> i32 {
     check(!in_bump(unsafe (b.data() as unsafe *const u8)), "a value built after the scope closed is not the scope's")
     check(b == "53 bytes", "the value built after the scope")
     check(same(7) == 7, "a generic function's parameter returned")
+    var lit = literal()
+    check(!in_bump(unsafe (lit.data() as unsafe *const u8)) && lit.size() == 26, "a literal returned from a scope")
     {
         var l = make_log()
         check(open_now() == 1, "an arena object built in a scope keeps its arena")
@@ -124,6 +140,10 @@ fn main() -> i32 {
         var copied = l.text.copy()
         var viewed = l.view()->copy()
         check(copied == viewed, "a copy and a copy through the view agree")
+        var by_static = Log::text_of(&l)
+        var by_free   = text_of(&l)
+        check(by_static == copied && by_free == copied, "copies made by a static method and a free function")
+        check(aof(unsafe (by_static.data() as unsafe *const u8)) == 8, "a static method's copy is not in the arena")
         check(l.items.size() == 3 && l.size() == 3, "const calls from outside")
         check(l.items[0] == 1, "an element read from outside")
         l.count = 5
