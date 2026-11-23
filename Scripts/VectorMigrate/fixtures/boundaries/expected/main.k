@@ -1,7 +1,8 @@
 // The uses that keep a vector as it is. A C++ function that takes it by
 // reference, and iterators handed to a C++ algorithm, keep the C++ type
-// (KEEP). An iterator held in Kairo code, and cxx::std::move, have no
-// certain translation (MANUAL). Only `plain` converts.
+// (KEEP). An iterator or the address of an element held in Kairo code,
+// and cxx::std::move, have no certain translation (MANUAL). Only `plain`
+// converts.
 
 ffi "c++" import "vector"
 ffi "c++" import "algorithm"
@@ -25,10 +26,20 @@ pub fn main() -> i32 {
     source.push_back(8)
     var taken = cxx::std::move(source)
 
+    var held = cxx::std::vector<u32>()
+    held.push_back(6)
+    var *slot = &held[0]
+
     var plain: [u32]
     plain.push(2)
 
-    if squares.size() == 4 && sorted[0] == 1 && *it == 5 && taken.size() == 1 && plain.size() == 1 {
+    var ok = squares.size() == 4
+        && sorted[0] == 1
+        && *it == 5
+        && taken.size() == 1
+        && *slot == 6
+        && plain.size() == 1
+    if ok {
         return 0
     }
 

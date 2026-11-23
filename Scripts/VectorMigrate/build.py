@@ -226,6 +226,7 @@ class Model:
         self.casts, self.copies, self.binders = defaultdict(list), defaultdict(list), defaultdict(list)
         self.record_copies, self.owners, self.holds = defaultdict(list), {}, defaultdict(set)
         self.unclaimed, self.files, self.unchecked, self.diags, self.forwarders = [], {}, [], [], []
+        self.fn_of, self.asked_fns, self.asked_names = {}, {}, {}
         for l in lines:
             f = l.split("\t")
             k = f[0]
@@ -258,6 +259,12 @@ class Model:
                 self.owners[self.rel_key(f[1])] = self.rel_key(f[2])
             elif k == "H":
                 self.holds[self.rel_key(f[2])].add(self.rel_key(f[1]))
+            elif k == "G":
+                self.fn_of[self.rel_key(f[1])] = (self.rel_key(f[2]), f[3])
+            elif k == "Q":
+                asked = self.asked_fns if f[1] == "fn" else self.asked_names
+                asked.setdefault(self.rel_key(f[2]) if f[1] == "fn" else f[2],
+                                 (f"{self.rel(f[3])}:{f[5]}:{f[6]}", f[7]))
             elif k == "W":
                 self.forwarders.append((self.rel(f[1]), int(f[3]), int(f[4]), f[5]))
             elif k == "U":
@@ -626,6 +633,25 @@ class Decider:
                     edits[file].append((end, end, f'\nffi "c++" import "{header}"'))
         return edits, bad
 
+    def untied(self, key: str, n: Node) -> list:
+        """The reasons the walk cannot tie node 'n' to all of its uses: its function is
+        called in a way that names no declaration (an operator, a function used as a
+        value), or a function or a member of its name is reached through a receiver the
+        front end resolves only per instance, or is virtual."""
+        m, out = self.m, []
+        fn_key, fn_name = None, None
+        if n.kind == "return":
+            fn_key, fn_name = key[:-len("#ret")], n.name
+        elif key in m.fn_of:
+            fn_key, fn_name = m.fn_of[key]
+        if fn_key in m.asked_fns:
+            out.append(m.asked_fns[fn_key])
+        if fn_name in m.asked_names:
+            out.append(m.asked_names[fn_name])
+        if n.kind in ("field", "global") and n.name in m.asked_names:
+            out.append(m.asked_names[n.name])
+        return out
+
     def view_elem(self, key: str):
         """The element type, as written, of the parameter 'key'."""
         for form, file, s, *_ in self.m.sites.get(key, []):
@@ -640,7 +666,7 @@ class Decider:
         'const' parameter, the vector by value, that is itself handed to an LLVM range and
         only read (no member that changes it, and nothing flows into it but arguments)."""
         m, out = self.m, set()
-        reads = {"size", "empty", "back", "front", "at", "data", "begin", "end"}
+        reads = {"size", "empty", "back", "front", "data", "begin", "end"}
         written = {x for x, _y, _f, _l, why, *_ in m.edges if not why.startswith("passed to")}
         sources = {y for _x, y, *_ in m.edges}
         for k, n in m.nodes.items():
@@ -670,6 +696,7 @@ class Decider:
                     keep.append((n.where(), self.out_of_scope_why(n.file)))
                 if "view" in n.flags:
                     llvm.append((n.where(), "its element is an LLVM view"))
+                manual += self.untied(k, n)
                 for kind, file, line, col, why in m.pins.get(k, []):
                     {"keep": keep, "manual": manual, "llvm": llvm}[kind].append((f"{file}:{line}:{col}", why))
             if keep:
@@ -710,10 +737,9 @@ class Decider:
             for r, i in sorted(moved.items()):
                 if self.verdict[i] != "CONVERT" or r not in m.record_copies:
                     continue
-                file, line = m.record_copies[r][0]
                 self.verdict[i] = "MANUAL"
                 self.why[i] = [(f"{f}:{l}:1", f"a record that would stop being copyable ({key_file(r)}) is copied here")
-                               for f, l in m.record_copies[r][:5]]
+                               for f, l in sorted(set(m.record_copies[r]))[:5]]
                 self.edits.pop(i, None)
                 hit = True
             if not hit:
@@ -760,6 +786,12 @@ class Decider:
 
 # --- report and apply ----------------------------------------------------------------------
 
+def place_key(where: str):
+    """'file:line:col' as a sort key: by file, then by number."""
+    f = where.split(":")
+    return (f[0], [int(x) for x in f[1:] if x.isdigit()])
+
+
 def top(file: str) -> str:
     p = file.split("/")
     if p[0] == "Compiler" and len(p) > 2:
@@ -782,11 +814,8 @@ def report(d: Decider) -> str:
             out.append(f"{v} {n.where()} {cid} {n.kind} '{n.name}': {ty}")
             counts[top(n.file)][v] += 1
             counts["TOTAL"][v] += 1
-        seen = set()
-        for where, why in d.why[i]:
-            if (where, why) not in seen:
-                seen.add((where, why))
-                out.append(f"{v} {where} {cid} because {why}")
+        for where, why in sorted(set(d.why[i]), key=lambda w: (place_key(w[0]), w[1])):
+            out.append(f"{v} {where} {cid} because {why}")
         for where, why in d.disagree.get(i, []):
             out.append(f"DISAGREE {where} {cid} {why}")
             counts[top(where.split(":")[0])]["DISAGREE"] += 1

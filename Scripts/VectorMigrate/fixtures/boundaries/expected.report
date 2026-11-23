@@ -1,17 +1,19 @@
-KEEP main.k:12:9 c0000 local 'squares': (inferred)
-KEEP main.k:13:18 c0000 because passed to C++ 'fill_squares'
-KEEP main.k:15:9 c0001 local 'sorted': (inferred)
-KEEP main.k:18:20 c0001 because its iterators or storage are handed to C++ 'sort'
-KEEP main.k:18:36 c0001 because its iterators or storage are handed to C++ 'sort'
-MANUAL main.k:20:9 c0002 local 'walked': (inferred)
-MANUAL main.k:22:21 c0002 because std::vector::begin has no certain Kairo spelling
-MANUAL main.k:24:9 c0003 local 'source': (inferred)
-MANUAL main.k:26:9 c0003 local 'taken': (inferred)
-MANUAL main.k:26:32 c0003 because cxx::std::move of the vector (Kairo: move(v))
-CONVERT main.k:28:9 c0004 local 'plain': (inferred)
+KEEP main.k:13:9 c0000 local 'squares': (inferred)
+KEEP main.k:14:18 c0000 because passed to C++ 'fill_squares'
+KEEP main.k:16:9 c0001 local 'sorted': (inferred)
+KEEP main.k:19:20 c0001 because its iterators or storage are handed to C++ 'sort'
+KEEP main.k:19:36 c0001 because its iterators or storage are handed to C++ 'sort'
+MANUAL main.k:21:9 c0002 local 'walked': (inferred)
+MANUAL main.k:23:21 c0002 because std::vector::begin has no certain Kairo spelling
+MANUAL main.k:25:9 c0003 local 'source': (inferred)
+MANUAL main.k:27:9 c0003 local 'taken': (inferred)
+MANUAL main.k:27:32 c0003 because cxx::std::move of the vector (Kairo: move(v))
+MANUAL main.k:29:9 c0004 local 'held': (inferred)
+MANUAL main.k:31:17 c0004 because the address of an element is kept (a growth of the vector invalidates it)
+CONVERT main.k:33:9 c0005 local 'plain': (inferred)
 
 TOTALS (declarations per verdict; DISAGREE lines; edits the CONVERT and LLVM classes need)
 directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE     edits
-main.k                                     1         0         2         3         0         3
-TOTAL                                      1         0         2         3         0         3
-classes: 1 CONVERT, 0 LLVM, 2 KEEP, 2 MANUAL
+main.k                                     1         0         2         4         0         3
+TOTAL                                      1         0         2         4         0         3
+classes: 1 CONVERT, 0 LLVM, 2 KEEP, 3 MANUAL

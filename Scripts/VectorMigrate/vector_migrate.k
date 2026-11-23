@@ -33,6 +33,11 @@
 ///     C  a place of a copyable Kairo record read by value; O, H  which
 ///        record owns a node and which holds another by value: a record
 ///        that gains a `[T]` field stops being copyable;
+///     Q  a function or a name the walk cannot tie to its uses: a member
+///        reached through a receiver the front end resolves per instance,
+///        a function used as a value, an operator, a virtual method; every
+///        node of that function, or of that name, is pinned `manual`;
+///     G  the function a parameter node belongs to;
 ///     U  a vector-typed expression or spelling no node accounts for;
 ///     W  a call of one of the library's deprecated std-named forwarders on
 ///        a Kairo vector (`push_back` on a `[T]`): what a conversion left
@@ -67,7 +72,9 @@ ffi "c++" import "cstring"
 import AST::Context::ASTContext::ASTContext
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
+    decl_is_ctor,
     decl_is_imported,
+    decl_is_requirement,
     decl_name,
     place_has_const_root,
 }
@@ -90,7 +97,9 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
+    AbiKind,
     FieldDecl,
+    FnBodyKind,
     FunctionDecl,
     ImportDecl,
     ParamDecl,
@@ -612,6 +621,10 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     var seen:    {u64}
     var stmts:   {u64}
     var claimed: {u64}
+    /// The expressions that are a call's callee, and the names already
+    /// reported unresolved.
+    var callees: {u64}
+    var asked:   {string}
 
     fn FileWalk(self, sc: unsafe *SemaContext) {
         self.sc   = sc
@@ -681,6 +694,75 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         self.rows.push(
             f"E\t{a}\t{b}\t{loc_row(self.wctx, at.start)}\t{why}\t{off(self.wctx, at.start)}\t{off(self.wctx, at.end)}",
         )
+    }
+
+    /// Every node named `name`, or of the function `key`, is pinned: the
+    /// walk cannot tie it to all of its uses.
+    priv fn ask_name(self, const name: string, at: SourceLocation, const why: string) {
+        if name.size() == 0 || self.asked.contains(name) {
+            return
+        }
+
+        self.asked.insert(name.copy())
+        self.rows.push(f"Q\tname\t{name}\t{loc_row(self.wctx, at)}\t{why}")
+    }
+
+    priv fn ask_fn(self, d: unsafe *Decl, at: SourceLocation, const why: string) {
+        var k = key_of(self.wctx, d)
+        if k.size() == 0 || is_foreign(self.wctx, d) {
+            return
+        }
+
+        self.rows.push(f"Q\tfn\t{k}\t{loc_row(self.wctx, at)}\t{why}")
+    }
+
+    /// The node an element's address is taken of by `e` (`&v[i]`,
+    /// `&v.back()`), or no node.
+    priv fn element_address(self, e: unsafe *Expr) -> Origin {
+        var unsafe *x = strip_wrap(e)
+        if x == &null {
+            return origin(O_NONE, "")
+        }
+
+        var unsafe *un = dyn_cast<UnaryOperatorExpr>(x)
+        if un == &null || un->op_token.kind != TokenKind::OpAmp {
+            return origin(O_NONE, "")
+        }
+
+        var unsafe *el = strip_wrap(un->operand)
+        if el == &null {
+            return origin(O_NONE, "")
+        }
+
+        var unsafe *sub = dyn_cast<SubscriptExpr>(el)
+        if sub != &null && sub->base != &null && vector_of(sub->base->type_, false) != &null {
+            return self.origin_of(sub->base)
+        }
+
+        var unsafe *c = dyn_cast<CallExpr>(el)
+        if c != &null && self.is_place(el) {
+            return self.call_origin(c)
+        }
+
+        return origin(O_NONE, "")
+    }
+
+    /// `e` is kept (bound, assigned or returned): the address of an
+    /// element kept past a growth of its vector is dangling.
+    priv fn keeps(self, e: unsafe *Expr) {
+        if e == &null {
+            return
+        }
+
+        var o = self.element_address(e)
+        if o.kind == O_NODE {
+            self.pin(
+                o.key,
+                "manual",
+                e->range.start,
+                "the address of an element is kept (a growth of the vector invalidates it)",
+            )
+        }
     }
 
     /// ## Origins
@@ -1315,6 +1397,31 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
     }
 
+    /// A `C` row for each Kairo record `t` holds by value as an argument
+    /// (the `Row` of a `[Row]`, of a `{u32: [Row]}`).
+    priv fn copied_records(self, t: unsafe *Type, at: SourceLocation, depth: u32) {
+        var unsafe *rt = record_of(t, depth == 0)
+        if rt == &null || rt->decl == &null || depth > 8 {
+            return
+        }
+
+        for var i: usize = 0; i < rt->args.size(); ++i {
+            var unsafe *a = record_of(*rt->args.get(i), false)
+            if a == &null || a->decl == &null {
+                continue
+            }
+
+            if a->args.size() > 0 {
+                self.copied_records(*rt->args.get(i), at, depth + 1)
+            } else if !decl_is_imported(a->decl) {
+                var rk = key_of(self.wctx, a->decl)
+                if rk.size() > 0 {
+                    self.rows.push(f"C\t{rk}\t{loc_row(self.wctx, at)}")
+                }
+            }
+        }
+    }
+
     /// ## Flows
 
     /// `e` flows into the node `dst` ("" when what takes it is no node).
@@ -1381,6 +1488,13 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         if o.kind == O_FRESH {
             self.ctor_site(dst, o.call, name_end)
+        } else if o.kind == O_NONE {
+            self.pin(
+                dst,
+                "manual",
+                x->range.start,
+                f"takes a value that is no vector the walk can see ({what})",
+            )
         } else if o.kind == O_CXX {
             self.pin(
                 dst,
@@ -1423,6 +1537,76 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             self.rows.push(
                 f"U\t{loc_row(self.wctx, e->range.start)}\texpression",
             )
+        }
+
+        return true
+    }
+
+    /// A member read through a receiver the front end resolves per
+    /// instance (`self.dyn()->sc->same_types`) names no declaration here,
+    /// and a function named without being called can be called from
+    /// anywhere.
+    fn visit_chain_expr(self, n: *ChainExpr) -> bool {
+        var unsafe *ch = unsafe (n as unsafe *ChainExpr)
+        for var i: usize = 0; i < ch->steps.size(); ++i {
+            var unsafe *st = ch->steps.get(i)
+            if st->name == &null
+                || (st->access_kind != ChainExpr::AccessKind::Dot
+                    && st->access_kind != ChainExpr::AccessKind::Arrow) {
+                continue
+            }
+
+            if st->resolved_decl == &null {
+                self.ask_name(
+                    st->name->ctx->get_spelling(st->name->name),
+                    st->range.start,
+                    "a member of this name is used through a receiver the front end resolves per instance",
+                )
+            }
+        }
+
+        if ch->steps.size() > 0 && !self.callees.contains(id_of(unsafe (ch as unsafe *Expr))) {
+            var unsafe *d = ch->steps.get(ch->steps.size() - 1)->resolved_decl
+            if d != &null && isa<FunctionDecl>(d) {
+                self.ask_fn(
+                    d,
+                    ch->range.start,
+                    "the function is used as a value",
+                )
+            }
+        }
+
+        return true
+    }
+
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
+        var unsafe *e = unsafe (n as unsafe *Expr)
+        if n->resolved_decl != &null
+            && isa<FunctionDecl>(n->resolved_decl)
+            && !self.callees.contains(id_of(e)) {
+            self.ask_fn(
+                n->resolved_decl,
+                n->range.start,
+                "the function is used as a value",
+            )
+        }
+
+        return true
+    }
+
+    /// A closure is called through a value: its parameters are tied to no
+    /// argument.
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var unsafe *p = *n->params.get(i)
+            if p->type_ != &null && mentions(p->type_, 0) {
+                self.pin(
+                    key_of(self.wctx, unsafe (p as unsafe *Decl)),
+                    "manual",
+                    p->range.start,
+                    "a closure's parameter: the calls of a closure are not followed",
+                )
+            }
         }
 
         return true
@@ -1489,6 +1673,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return true
         }
 
+        self.keeps(n->rhs)
         if !mentions(n->lhs->type_, 0) {
             self.by_value("", n->rhs)
             return true
@@ -1618,6 +1803,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
         var unsafe *d = unsafe (n as unsafe *Decl)
+        self.keeps(n->init)
         if n->type_ == &null || !mentions(n->type_, 0) {
             if n->init != &null && n->pointer_depth == 0 {
                 self.by_value("", n->init)
@@ -1774,7 +1960,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         var ret: string = ""
         if n->return_type != &null && mentions(n->return_type, 0) {
-            ret = k + "#ret"
+            ret = f"{k}#ret"
             self.node(
                 ret,
                 "return",
@@ -1782,6 +1968,49 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 "-",
                 n->name.range.start,
                 n->return_type,
+            )
+        }
+
+        var vectors = ret.size() > 0
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var unsafe *p = *n->params.get(i)
+            if p->is_self || p->type_ == &null || !mentions(p->type_, 0) {
+                continue
+            }
+
+            vectors = true
+            self.rows.push(
+                f"G\t{key_of(self.wctx, unsafe (p as unsafe *Decl))}\t{k}\t{decl_name(d)}",
+            )
+        }
+
+        // A call of an operator, or one dispatched at run time, does not
+        // name the function it reaches.
+        if vectors && n->is_operator {
+            self.ask_fn(d, n->range.start, "the function is an operator")
+        }
+
+        // `@create T(args)` and every other forwarding construction reach
+        // a constructor through a generic function's parameters.
+        if vectors && decl_is_ctor(unsafe (n as unsafe *FunctionDecl), self.wctx) {
+            self.ask_fn(
+                d,
+                n->range.start,
+                "a constructor is also reached through @create and other forwarding, which the walk does not follow",
+            )
+        }
+
+        if vectors
+            && (n->abi == AbiKind::Virtual
+                || n->abi == AbiKind::Override
+                || n->overrides_virtual
+                || n->overrides_cxx
+                || n->body_kind == FnBodyKind::Virtual
+                || decl_is_requirement(d)) {
+            self.ask_name(
+                decl_name(d),
+                n->range.start,
+                "a function of this name is virtual or an interface's requirement",
             )
         }
 
@@ -1797,11 +2026,12 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         for var i: usize = 0; i < rs.values.size(); ++i {
             var unsafe *v = rs.values[i]
             var unsafe *x = strip_wrap(v)
-            if v->type_ == &null || x == &null {
+            if x == &null || (v->type_ == &null && ret.size() == 0) {
                 continue
             }
 
-            if !mentions(v->type_, 0) {
+            self.keeps(v)
+            if !mentions(v->type_, 0) && ret.size() == 0 {
                 if !self.is_local(x) {
                     self.by_value("", v)
                 }
@@ -1916,10 +2146,16 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         self.rows.push(row)
 
+        // What the vector holds is a vector: an element stored is a flow
+        // into the node, whatever the walk can see of the argument.
+        var unsafe *held = vector_of(self.receiver_type(ch), true)
+        var nested = held != &null && held->args.size() > 0 && mentions(*held->args.get(0), 0)
         if is_element_store(name) {
             for var i: usize = 0; i < c->args.size(); ++i {
                 var unsafe *a = *c->args.get(i)
                 if a->type_ != &null && mentions(a->type_, 0) {
+                    self.sink(o.key, a, true, "stored as an element", 0)
+                } else if nested && index_class(a) == "o" {
                     self.sink(o.key, a, true, "stored as an element", 0)
                 } else {
                     self.by_value("", a)
@@ -1935,6 +2171,9 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         if callee == &null {
             return true
         }
+
+        self.callees.insert(id_of(c->callee))
+        self.callees.insert(id_of(callee))
 
         var unsafe *ch = dyn_cast<ChainExpr>(callee)
 
@@ -1964,6 +2203,32 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return true
         }
 
+        if ch != &null && self.receiver_type(ch) != &null {
+            var unsafe *rt = self.receiver_type(ch)
+
+            // A member of a Kairo container that holds the vector
+            // (`rows.push(v)` on a `[cxx::std::vector<T>]`): what goes in
+            // and comes out is not followed.
+            if mentions(rt, 0) {
+                var ro = self.chain_origin(ch, ch->steps.size() - 1)
+                if ro.kind == O_NODE {
+                    self.pin(
+                        ro.key,
+                        "manual",
+                        c->range.start,
+                        "a member of a container that holds the vector is called",
+                    )
+                }
+            }
+
+            // `xs.copy()` on a Kairo container copies each element: the
+            // element's record must stay copyable.
+            var unsafe *ls = ch->steps.get(ch->steps.size() - 1)
+            if c->args.size() == 0 && ls->name->ctx->get_spelling(ls->name->name) == "copy" {
+                self.copied_records(rt, c->range.start, 0)
+            }
+        }
+
         if self.is_vector_ctor(c) {
             return true
         }
@@ -1979,6 +2244,25 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             cname = decl_name(d)
         }
 
+        if d == &null {
+            var unsafe *cni           = dyn_cast<NamedIdentExpr>(callee)
+            var        called: string = ""
+            if cni != &null {
+                called = cni->ctx->get_spelling(cni->name)
+            } else if ch != &null
+                && ch->steps.size() > 0
+                && ch->steps.get(ch->steps.size() - 1)->name != &null {
+                var unsafe *ln = ch->steps.get(ch->steps.size() - 1)->name
+                called = ln->ctx->get_spelling(ln->name)
+            }
+
+            self.ask_name(
+                called,
+                c->range.start,
+                "a function of this name is called through a receiver the front end resolves per instance",
+            )
+        }
+
         var foreign = is_foreign(self.wctx, d)
         var is_move = foreign && cname == "move" && c->args.size() == 1
 
@@ -1992,7 +2276,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         for var i: usize = 0; i < c->args.size(); ++i {
             var unsafe *a = *c->args.get(i)
-            if a == &null || a->type_ == &null {
+            if a == &null {
                 continue
             }
 
@@ -2001,9 +2285,20 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 pd = self.param_of(c, fd, i)
             }
 
+            // A parameter that is a node takes its argument as a flow even
+            // when the argument's type is one the walk cannot read.
             var takes = pd == &null || (pd->mode == ParamMode::Value && !pd->is_const)
-            if !mentions(a->type_, 0) {
-                if takes {
+            var node = !foreign && pd != &null && pd->type_ != &null && mentions(pd->type_, 0)
+            if a->type_ == &null || !mentions(a->type_, 0) {
+                if node {
+                    self.sink(
+                        key_of(self.wctx, unsafe (pd as unsafe *Decl)),
+                        a,
+                        takes,
+                        f"passed to '{cname}'",
+                        0,
+                    )
+                } else if takes && a->type_ != &null {
                     self.by_value("", a)
                 }
 
