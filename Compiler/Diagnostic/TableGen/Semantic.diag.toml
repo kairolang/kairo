@@ -4842,7 +4842,7 @@ group = "eval"
     explain = """
     # 'eval if' branch declares something it cannot
 
-    in a module or class body an 'eval if' holds declarations; when its condition reads a type fact, only functions, constants and fields.
+    in a module or class body an 'eval if' holds declarations; when its condition reads a type fact, only functions, constants and fields. In an interface or extension body it holds functions and types, never variables.
 
     ## how to fix
 
