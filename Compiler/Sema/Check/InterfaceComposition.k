@@ -68,6 +68,7 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
+    EvalBlockDecl,
     FunctionDecl,
     InterfaceDecl,
     ModuleDecl,
@@ -102,7 +103,7 @@ struct SelfAssocUse {
 
 /// Every `Self::N` a declaration's written types name, in source order.
 pub class _SelfAssocUses derives RecursiveASTVisitor<_SelfAssocUses> {
-    pub var ctx:  unsafe *ASTContext             = &null
+    pub var ctx:  unsafe *ASTContext = &null
     pub var uses: [SelfAssocUse]
     fn _SelfAssocUses(self) { }
 
@@ -190,7 +191,7 @@ pub class InterfaceComposition {
 
         id->compose_state = 1
         var out: [Requirement]
-        var ok  = true
+        var ok                 = true
         if id->derives_expr != &null {
             var leaf: usize = 0
             ok = self._eval(id, id->derives_expr, unsafe &leaf, &out)
@@ -202,7 +203,7 @@ pub class InterfaceComposition {
             ok = self._union(id, unsafe &out, &own, id->derives_end)
         }
 
-        if ok && out.size() == 0 {
+        if ok && out.size() == 0 && !self._has_undecided_eval_if(id) {
             var b = self.sc->diag->report(
                 DiagID::SC165E,
                 id->range.start,
@@ -497,6 +498,20 @@ pub class InterfaceComposition {
         }
 
         a->bounds = kept
+    }
+
+    /// An `eval if` the fold could not decide (reported there) stays in
+    /// the body: what it would have required is unknown, so the interface
+    /// is not known to require nothing.
+    priv fn _has_undecided_eval_if(self, id: unsafe *InterfaceDecl) -> bool {
+        var unsafe *dc = unsafe (id as unsafe *DeclContext)
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            if isa<EvalBlockDecl>(*dc->dc_decls.get(i)) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `id`'s own members, each its own requirement.

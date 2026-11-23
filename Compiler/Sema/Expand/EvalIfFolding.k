@@ -32,6 +32,10 @@
 ///       class body    likewise, and each `var` (statement grammar parsed
 ///                     it, so it is a VariableDecl) becomes a FieldDecl of
 ///                     the class, each `fn` one of its methods.
+///       interface     likewise, each `fn` one of its requirements (an
+///                     associated type stays in dc_decls, where
+///                     InterfaceComposition reads it); a `var` is SC231E.
+///       extension     likewise, each `fn` one of its methods.
 ///       function body the taken statements are spliced into the enclosing
 ///                     block: a fold has no scope of its own, as `#if` has
 ///                     none. An untaken branch's local fn / class leaves the
@@ -561,6 +565,24 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return out
     }
 
+    fn transform_interface_decl(self,
+                                n: unsafe *Declarations::InterfaceDecl) -> cxx::std::vector<unsafe *Decl> {
+        self._dcs.push(unsafe (n as unsafe *DeclContext))
+        var out = ASTWriter<EvalIfFolding>::transform_interface_decl(self, n)
+        self._dcs.pop()
+        self._methods_from_branches(n, &n->methods, "an interface")
+        return out
+    }
+
+    fn transform_extension_decl(self,
+                                n: unsafe *Declarations::ExtensionDecl) -> cxx::std::vector<unsafe *Decl> {
+        self._dcs.push(unsafe (n as unsafe *DeclContext))
+        var out = ASTWriter<EvalIfFolding>::transform_extension_decl(self, n)
+        self._dcs.pop()
+        self._methods_from_branches(n, &n->methods, "an extension")
+        return out
+    }
+
     fn transform_function_decl(self,
                                n: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
         // A body's `eval if` was folded by E, or is one E deferred on a type
@@ -966,7 +988,18 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         b.first(at->range)
         var unsafe *owner = self._generic_owner()
-        if owner != &null {
+        // An interface has no partial specializations to select a member
+        // set with, so it gets no note.
+        if owner != &null && isa<Declarations::ExtensionDecl>(owner) {
+            var unsafe *ed = cast<Declarations::ExtensionDecl>(owner)
+            var        at  = if (ed->target != &null) => (ed->target->range) else => owner->range
+            var        ps  = self._param_list(owner)
+            b.note(
+                DiagCode(DiagID::SC132N),
+                at.start,
+                f"declare 'extend <{ps}> ... requires <condition>' once per member set: each an extension whose body holds that set",
+            )->child_first(at)
+        } else if owner != &null && !isa<Declarations::InterfaceDecl>(owner) {
             var nt = decl_name_tok(owner)
             var nm = self.ctx->get_spelling(nt)
             var ps = self._param_list(owner)
@@ -1487,7 +1520,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         // the importer's; an extension is where members come and go.
         var unsafe *dc = self._dcs[self._dcs.size() - 1]
         if self._body_depth == 0
-            && (dc->dc_kind == DeclContextKind::Class || dc->dc_kind == DeclContextKind::Struct) {
+            && (dc->dc_kind == DeclContextKind::Class
+                || dc->dc_kind == DeclContextKind::Struct
+                || dc->dc_kind == DeclContextKind::Interface) {
             self._dq.refuse(
                 e,
                 "the members of a type are the same in every file, so they cannot depend on what a file declares; put them in an extension",
@@ -2325,6 +2360,83 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         fields.from_list(&fb, unsafe &self.ctx->ast_alloc)
         methods.from_list(&mb, unsafe &self.ctx->ast_alloc)
         dc->dc_decls = rest
+    }
+
+    /// An interface's or extension's branch statements were spliced into
+    /// its dc_decls: a `fn` joins `methods`, which is all that
+    /// InterfaceComposition reads as an interface's own requirements and
+    /// all that the extension's lowering emits; associated and nested types
+    /// stay in dc_decls, where the parser keeps them. Neither holds fields,
+    /// so a branch's `var` is SC231E: kept, it would be a declaration
+    /// nothing reads.
+    priv fn _methods_from_branches(self,
+                                   owner:          unsafe *Decl,
+                                   @inout methods: FrozenList<unsafe *Declarations::FunctionDecl>,
+                                   const what:     string) {
+        var unsafe *dc = NameLookup::context_of(owner)
+        if dc == &null {
+            return
+        }
+
+        var moved = false
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            var unsafe *d = *dc->dc_decls.get(i)
+            if d != &null
+                && (isa<Declarations::VariableDecl>(d)
+                    || isa<Declarations::FunctionDecl>(d)
+                    || isa<Declarations::FieldDecl>(d)) {
+                moved = true
+                break
+            }
+        }
+
+        if !moved {
+            return
+        }
+
+        var mb = ArenaList<unsafe *Declarations::FunctionDecl>()
+        mb.set_allocator(unsafe &self.ctx->ast_alloc)
+        for var i: usize = 0; i < methods.size(); ++i {
+            mb.push((methods)[i])
+        }
+
+        var rest = ArenaList<unsafe *Decl>()
+        rest.set_allocator(unsafe &self.ctx->ast_alloc)
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            var unsafe *d = *dc->dc_decls.get(i)
+            if d == &null {
+                continue
+            }
+
+            if isa<Declarations::FunctionDecl>(d) {
+                mb.push(cast<Declarations::FunctionDecl>(d))
+                continue
+            }
+
+            if isa<Declarations::VariableDecl>(d) || isa<Declarations::FieldDecl>(d) {
+                self._no_field(d, what)
+                continue
+            }
+
+            rest.push(d)
+        }
+
+        methods.from_list(&mb, unsafe &self.ctx->ast_alloc)
+        dc->dc_decls = rest
+    }
+
+    priv fn _no_field(self, d: unsafe *Decl, const what: string) {
+        var tok = decl_name_tok(d)
+        var at  = if (tok.range.is_valid()) => (tok.range) else => d->range
+        var nm = if (tok.range.is_valid()) => (self.ctx->get_spelling(tok)) else => "this variable"
+        var b = self.sc->diag->report(
+            DiagID::SC231E,
+            at.start,
+            f"'{nm}' is a variable in an 'eval if' of {what} body, which declares functions and types only",
+        )
+
+        b.first(at)
+        b.emit()
     }
 
     /// The branch fields (`fb` past its first `kept` entries, which are
