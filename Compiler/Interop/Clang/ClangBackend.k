@@ -1294,8 +1294,21 @@ pub class ClangBackend {
         // byte-relocating container breaks) nor -fstrict-enums (a C enum
         // from a header may hold flag combinations). Above -O0 only, and
         // ahead of extra_cc1 so the user's -fno-... still wins.
+        // --disable-kairo-pass=spec-devirt drops the speculative flag as
+        // well: the Kairo pass versions sites with several targets, and
+        // clang's own pass (this flag) the sites with one.
         if !is_c && (self._cfg.opt_level > 0 || self._cfg.opt_size > 0) {
-            self._arg(&*argv, "-fdevirtualize-speculatively")
+            var spec_off = false
+            for *n in self._cfg.kairo_pass_off {
+                if *n == "spec-devirt" {
+                    spec_off = true
+                }
+            }
+
+            if !spec_off {
+                self._arg(&*argv, "-fdevirtualize-speculatively")
+            }
+
             self._arg(&*argv, "-fforce-emit-vtables")
         }
 
