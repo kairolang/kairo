@@ -1,21 +1,16 @@
-CONVERT main.k:36:9 c0000 local 'plain': (inferred)
-KEEP main.k:13:9 c0001 local 'squares': (inferred)
-KEEP main.k:14:18 c0001 because passed to C++ 'fill_squares'
-KEEP main.k:16:9 c0002 local 'sorted': (inferred)
-KEEP main.k:19:20 c0002 because its iterators or storage are handed to C++ 'sort'
-KEEP main.k:19:36 c0002 because its iterators or storage are handed to C++ 'sort'
-MANUAL main.k:21:9 c0003 local 'walked': (inferred)
-MANUAL main.k:23:21 c0003 because std::vector::begin has no certain Kairo spelling
-MANUAL main.k:25:9 c0004 local 'source': (inferred)
-MANUAL main.k:27:9 c0004 local 'taken': (inferred)
-MANUAL main.k:27:32 c0004 because cxx::std::move of the vector (Kairo: move(v))
-KEEP main.k:29:9 c0005 local 'counters': (inferred)
-KEEP main.k:29:9 c0005 because its element cannot be moved (an atomic, or a record whose transfers are deleted)
-MANUAL main.k:32:9 c0006 local 'held': (inferred)
-MANUAL main.k:34:17 c0006 because the address of an element is kept (a growth of the vector invalidates it)
+KEEP main.k:11:9 c0000 local 'squares': (inferred)
+KEEP main.k:12:18 c0000 because passed to C++ 'fill_squares'
+KEEP main.k:14:9 c0001 local 'sorted': (inferred)
+KEEP main.k:17:20 c0001 because its iterators or storage are handed to C++ 'sort'
+KEEP main.k:17:36 c0001 because its iterators or storage are handed to C++ 'sort'
+MANUAL main.k:19:9 c0002 local 'walked': (inferred)
+MANUAL main.k:21:21 c0002 because std::vector::begin has no certain Kairo spelling
+KEEP main.k:23:9 c0003 local 'counters': (inferred)
+KEEP main.k:23:9 c0003 because its element cannot be moved (an atomic, or a record whose transfers are deleted)
+CONVERT main.k:26:9 c0004 local 'plain': (inferred)
 
-TOTALS (declarations per verdict; DISAGREE lines; edits the CONVERT and LLVM classes need)
-directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE     edits
-main.k                                     1         0         3         4         0         3
-TOTAL                                      1         0         3         4         0         3
-classes: 1 CONVERT, 0 LLVM, 3 KEEP, 3 MANUAL
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     1         0         3         1         0         0         3
+TOTAL                                      1         0         3         1         0         0         3
+classes: 1 CONVERT, 0 LLVM, 3 KEEP, 1 MANUAL

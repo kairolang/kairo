@@ -6,8 +6,8 @@ LLVM main.k:20:9 c0000 because its element is an LLVM view
 LLVM main.k:26:9 c0001 local 'ids': (inferred)
 LLVM main.k:29:36 c0001 because passed to 'ArrayRef' as an LLVM range
 
-TOTALS (declarations per verdict; DISAGREE lines; edits the CONVERT and LLVM classes need)
-directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE     edits
-main.k                                     0         3         0         0         0         9
-TOTAL                                      0         3         0         0         0         9
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     0         3         0         0         0         0         9
+TOTAL                                      0         3         0         0         0         0         9
 classes: 0 CONVERT, 2 LLVM, 0 KEEP, 0 MANUAL

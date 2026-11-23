@@ -1,0 +1,24 @@
+CONVERT main.k:20:4 c0000 return 'echo': cxx::std::vector<u32>
+CONVERT main.k:20:15 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:24:4 c0000 return 'twice': cxx::std::vector<u32>
+CONVERT main.k:24:16 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:25:11 c0000 local 'held': (inferred)
+CONVERT main.k:29:10 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:39:9 c0000 local 'l': (inferred)
+CONVERT main.k:41:9 c0000 local 'e': (inferred)
+CONVERT main.k:42:9 c0000 local 'd': (inferred)
+MANUAL main.k:45:9 c0001 local 'r': (inferred)
+MANUAL main.k:47:9 c0001 local 'grid': (inferred)
+MANUAL main.k:49:13 c0001 local 'row': (inferred)
+MANUAL main.k:49:13 c0001 because a by-value loop binder copies each vector it visits, and a Kairo vector's binder borrows it read-only
+CONVERT main.k:10:13 c0002 field 'items': cxx::std::vector<u32>
+CONVERT main.k:14:12 c0002 return 'take': cxx::std::vector<u32>
+CONVERT main.k:15:13 c0002 local 'x': (inferred)
+CONVERT main.k:36:9 c0002 local 't': (inferred)
+CONVERT main.k:37:9 c0002 local 'u': (inferred)
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                    14         0         0         3         0         0        23
+TOTAL                                     14         0         0         3         0         0        23
+classes: 2 CONVERT, 0 LLVM, 0 KEEP, 1 MANUAL
