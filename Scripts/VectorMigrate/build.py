@@ -11,8 +11,9 @@ This script builds the walker, runs it once per tool with that tool's own compil
 merges the facts, and decides. Declarations whose values flow into each other form a class,
 and a class changes type all together or not at all:
 
-    KEEP      C++ takes or gives a value of the class, its element cannot be moved, it is
-              declared or used outside the files in scope (--roots), or the audit says keep;
+    KEEP      C++ takes or gives a value of the class, its element cannot be moved, the
+              audit says keep, or the class leaves the files in scope (--roots): one of its
+              declarations is outside them, or a use outside them would need an edit;
     MANUAL    a use the walker does not model, or a member with no certain translation;
     LLVM      an LLVM range is taken of it, or its element is an LLVM view: the spelling
               becomes llvm::SmallVector<T, N> and the members stay;
@@ -28,9 +29,19 @@ and a class changes type all together or not at all:
 <class> <text>", then the totals per directory. --audit and --deferred name the survey files
 whose verdicts the report is compared with (a difference is a DISAGREE line, and the class
 takes the more cautious of the two). A FORWARDER line is a std-named member called on a
-Kairo vector, which compiles through a deprecated forwarder: a conversion must add none. --apply writes the edits of the CONVERT and LLVM
-classes by byte offset, after checking the bytes at each offset are the ones the walker saw,
-and runs kfmt on the files it touched. It needs --tree and writes nowhere else.
+Kairo vector, which compiles through a deprecated forwarder: a conversion must add none. A
+MANUAL line with "-" for its class is a vector no declaration accounts for; the last of
+them come from reading the text of each walked file for 'cxx::std::vector', which checks
+that the walk missed nothing and decides nothing. --apply writes the edits of the CONVERT
+and LLVM classes by byte offset, after checking the bytes at each offset are the ones the
+walker saw, and runs kfmt on the files it touched. It needs --tree and writes nowhere else.
+
+--roots limits what is edited, never what is walked. A use outside the roots that reads the
+same on both types (a subscript by a usize, a loop over the elements) does not hold a class
+back; a member call, a cast, a copy or a declaration there does.
+
+A directory under fixtures/ may hold a file 'args' with the --roots, --audit and --deferred
+of its run, each path relative to the directory.
 """
 import argparse
 import hashlib
@@ -55,6 +66,9 @@ SMALL_N = 8  # inline elements of an llvm::SmallVector the tool writes
 # the tool is certain of (iterators, insert and erase by iterator, data(), swap, resize(n),
 # which needs a Default element) and keeps its whole class MANUAL.
 RENAME = {"push_back": "push", "emplace_back": "push", "empty": "is_empty", "pop_back": "pop"}
+# The members after which the address of an element is no longer valid.
+GROWS = {"push_back", "emplace_back", "insert", "resize", "reserve", "assign", "erase", "clear",
+         "pop_back", "shrink_to_fit", "swap"}
 SAME = {"size": 0, "clear": 0, "capacity": 0, "shrink_to_fit": 0, "reserve": 1, "resize": 2}
 ARITY = {"push_back": 1, "emplace_back": 1, "empty": 0, "pop_back": 0, "back": 0, "front": 0, "at": 1}
 
@@ -227,6 +241,10 @@ class Model:
         self.record_copies, self.owners, self.holds = defaultdict(list), {}, defaultdict(set)
         self.unclaimed, self.files, self.unchecked, self.diags, self.forwarders = [], {}, [], [], []
         self.fn_of, self.asked_fns, self.asked_names = {}, {}, {}
+        self.borrows, self.moves, self.refers = defaultdict(list), defaultdict(list), set()
+        # What the walk reported per file, as byte ranges and offsets: a vector spelled
+        # outside all of them is one the walk missed.
+        self.ranges, self.marks = defaultdict(list), defaultdict(list)
         for l in lines:
             f = l.split("\t")
             k = f[0]
@@ -236,11 +254,26 @@ class Model:
                 self.nodes.setdefault(n.key, n)
             elif k == "S":
                 self.sites[self.rel_key(f[1])].append((f[2], self.rel(f[3])) + tuple(int(x) for x in f[4:9]))
+                self.ranges[self.rel(f[3])].append((int(f[4]), int(f[7])))
+            elif k == "T":
+                self.ranges[self.rel(f[2])].append((int(f[3]), int(f[4])))
+            elif k == "R":
+                self.refers.add(self.rel_key(f[1]))
+            elif k == "A":
+                self.borrows[self.rel_key(f[1])].append((self.rel(f[2]), int(f[3]), int(f[4]), int(f[5]), int(f[6]),
+                                                         self.rel_key(f[7]) if len(f) > 7 else ""))
+                self.marks[self.rel(f[2])].append(int(f[3]))
+            elif k == "V":
+                self.moves[self.rel_key(f[1])].append(dict(
+                    file=self.rel(f[2]), line=int(f[4]), col=int(f[5]), cs=int(f[6]), as_=int(f[7]),
+                    ae=int(f[8]), ce=int(f[9]), used=int(f[10]), why=f[11] if len(f) > 11 else ""))
+                self.marks[self.rel(f[2])].append(int(f[3]))
             elif k == "E":
                 self.edges.append((self.rel_key(f[1]), self.rel_key(f[2]), self.rel(f[3]), int(f[5]), f[7],
                                    int(f[8]), int(f[9])))
             elif k == "P":
                 self.pins[self.rel_key(f[1])].append((f[2], self.rel(f[3]), int(f[5]), int(f[6]), f[7]))
+                self.marks[self.rel(f[3])].append(int(f[4]))
             elif k == "M":
                 args = [(int(f[i]), int(f[i + 1]), f[i + 2]) for i in range(17, len(f) - 2, 3)]
                 self.members[self.rel_key(f[1])].append(dict(
@@ -269,6 +302,7 @@ class Model:
                 self.forwarders.append((self.rel(f[1]), int(f[3]), int(f[4]), f[5]))
             elif k == "U":
                 self.unclaimed.append((self.rel(f[1]), int(f[3]), int(f[4]), f[5]))
+                self.marks[self.rel(f[1])].append(int(f[2]))
             elif k == "F":
                 self.files[self.rel(f[1])] = (int(f[2]), f[3] if len(f) > 3 else "")
             elif k == "UNCHECKED":
@@ -332,12 +366,18 @@ def vector_part(text: str) -> str:
 
 
 def shown_type(text: str) -> str:
-    """A written type for a report line: up to the end of its vector."""
+    """A written type for a report line: up to the end of its vector, and the brackets
+    that close what holds the vector."""
     b = text.encode()
     at = b.find(b"cxx::std::vector")
     lt = opener_end(b, at) if at >= 0 else -1
     gt = closer(b, lt) if lt > 0 else -1
-    return b[:gt + 1].decode() if gt > 0 else text.strip()
+    if gt < 0:
+        return text.strip()
+    end = gt + 1
+    while b[end:end + 1] in (b"]", b">", b"?"):
+        end += 1
+    return b[:end].decode()
 
 
 def after_call(text: bytes, at: int) -> int:
@@ -515,6 +555,19 @@ class Decider:
             self.texts[file] = p.read_bytes() if p.is_file() else b""
         return self.texts[file]
 
+    def line_col(self, file: str, at: int) -> tuple:
+        """The line and column of byte offset 'at' in 'file'."""
+        text = self.text(file)
+        return text.count(b"\n", 0, at) + 1, at - text.rfind(b"\n", 0, at)
+
+    def place_of(self, key: str) -> str:
+        """'file:line:col' of a declaration the walk gave no row for, from its key."""
+        file, at = key_file(key), key.rsplit(":", 1)[1].replace("#ret", "")
+        if not at.isdigit() or not self.text(file):
+            return file
+        line, col = self.line_col(file, int(at))
+        return f"{file}:{line}:{col}"
+
     def walked_file(self, file: str) -> bool:
         if os.path.isabs(file):
             return False
@@ -611,6 +664,14 @@ class Decider:
                     edits[file] += [(s, s, "("), (e, e, ").copy()")]
                 else:
                     edits[file] += [(e, e, ".copy()")]
+            for mv in m.moves.get(k, []):
+                # cxx::std::move(v)  ->  v: a transfer of a Kairo vector moves it.
+                file, where = mv["file"], f"{mv['file']}:{mv['line']}:{mv['col']}"
+                if not self.in_scope(file):
+                    bad.append((where, self.out_of_scope_why(file)))
+                elif check(file, mv["cs"], mv["as_"], ("cxx::std::move(",), where) and \
+                        check(file, mv["ae"], mv["ce"], (")", ",)"), where):
+                    edits[file] += [(mv["cs"], mv["as_"], ""), (mv["ae"], mv["ce"], "")]
         if target == "LLVM":
             # An argument bound to a parameter that becomes an llvm::ArrayRef<T> is
             # wrapped in one: a SmallVector does not convert at a Kairo call.
@@ -688,10 +749,17 @@ class Decider:
                 if n is None:
                     f = key_file(k)
                     if self.in_scope(f):
-                        manual.append((f, "a declaration the walk did not visit (a binder, or a file whose checks did not run)"))
+                        manual.append((self.place_of(k), "a declaration other files use, which the walk of its own file gave no row for"))
                     else:
                         keep.append((f, self.out_of_scope_why(f)))
                     continue
+                if "unres" in n.flags:
+                    manual.append((n.where(), "its type is not resolved when its file is walked (nothing there completes "
+                                   "the vector), so neither its element nor its uses can be read"))
+                for mv in m.moves.get(k, []):
+                    if mv["why"]:
+                        at = f" (line {self.line_col(mv['file'], mv['used'])[0]})" if mv["used"] else ""
+                        manual.append((f"{mv['file']}:{mv['line']}:{mv['col']}", f"cxx::std::move: {mv['why']}{at}"))
                 if not self.in_scope(n.file):
                     keep.append((n.where(), self.out_of_scope_why(n.file)))
                 if "fixed" in n.flags:
@@ -701,6 +769,7 @@ class Decider:
                 manual += self.untied(k, n)
                 for kind, file, line, col, why in m.pins.get(k, []):
                     {"keep": keep, "manual": manual, "llvm": llvm}[kind].append((f"{file}:{line}:{col}", why))
+            manual += self.held_borrows(c)
             if keep:
                 v, why = "KEEP", keep
             elif manual:
@@ -716,6 +785,43 @@ class Decider:
             self.verdict[i], self.why[i] = v, why
         self.owner_copies()
         self.compare()
+
+    def held_borrows(self, c: list) -> list:
+        """The locals that borrow an element of a vector of class 'c' while that vector can
+        grow: between the borrow and the end of the local's block, a member that grows or
+        empties it is called, it is assigned, or it is handed to a function that may change
+        it. A node that names another's vector (a pointer, an @inout parameter, a 'var *v'
+        local) counts as every vector of the class, except the borrowing local itself. A
+        growth inside a function the block calls is not followed: it leaves the local
+        dangling on either vector type."""
+        m, out = self.m, []
+        if not any(k in m.borrows for k in c):
+            return out
+
+        def names_another(k):
+            n = m.nodes.get(k)
+            return k in m.refers or n is None or "ptr" in n.flags or n.mode == "inout"
+
+        inside, events = set(c), []  # (the node changed, file, offset, line)
+        for k in c:
+            events += [(k, mem["file"], mem["ns"], mem["line"]) for mem in m.members.get(k, [])
+                       if mem["name"] in GROWS]
+        for x, y, file, line, why, s, _e in m.edges:
+            if x not in inside:
+                continue
+            if why == "assigned":
+                events.append((x, file, s, line))
+            elif why.startswith("passed to") and names_another(x):
+                events.append((y, file, s, line))
+        for k in c:
+            for file, at, line, col, end, own in m.borrows.get(k, []):
+                # What grows through the borrowing local is the element it points at.
+                hit = sorted(l for who, f, o, l in events
+                             if f == file and at < o < end and who != own and (who == k or names_another(who)))
+                if hit:
+                    out.append((f"{file}:{line}:{col}", f"the address of an element is held while the vector "
+                                f"can grow (line {hit[0]})"))
+        return out
 
     def owner_copies(self):
         """A record that gains a [T] field stops being copyable, and so does every record
@@ -747,6 +853,19 @@ class Decider:
             if not hit:
                 return
 
+    def spelled(self, key: str, n: Node):
+        """The vector type of 'n' as a survey row names it: its written type, or the
+        construction that initialises it. None when 'n' spells neither."""
+        if n.written:
+            return vector_part(n.text)
+        for form, file, s, *_ in self.m.sites.get(key, []):
+            text = self.text(file)
+            b = opener_end(text, s)
+            gt = closer(text, b) if b > 0 else -1
+            if form == "ctor" and gt > 0:
+                return squeeze(text[s:gt + 1].decode())
+        return None
+
     def compare(self):
         """The audit's and the deferred list's verdicts next to the tool's."""
         m = self.m
@@ -754,9 +873,9 @@ class Decider:
             said = {}
             for k in c:
                 n = m.nodes.get(k)
-                if n is None or not n.written:
+                if n is None:
                     continue
-                t = self.audit.get((n.file, vector_part(n.text)))
+                t = self.audit.get((n.file, self.spelled(k, n)))
                 if t:
                     said.setdefault(t, n)
                 d = deferred_for(n, self.deferred)
@@ -769,6 +888,8 @@ class Decider:
                 keep = t.startswith("keep") or (t.startswith("deferred") and v == "CONVERT")
                 small = "SmallVector" in t
                 kairo = t.startswith("kairo-vector")
+                # A container this tool does not write: a set, a map, a string, a fixed array.
+                other = not (keep or small or kairo or t.startswith(("unsure", "deferred")))
                 if keep and v in ("CONVERT", "LLVM"):
                     self.disagree[i].append((n.where(), f"tool={v} audit says: {t}; kept"))
                     self.verdict[i], self.why[i] = "KEEP", [(n.where(), f"the audit says: {t}")]
@@ -781,7 +902,12 @@ class Decider:
                         self.edits.pop(i, None)
                     else:
                         self.verdict[i], self.why[i], self.edits[i] = "LLVM", [(n.where(), f"the audit says: {t}")], edits
-                elif (kairo and v != "CONVERT") or (small and v in ("KEEP", "MANUAL")):
+                elif other and v in ("CONVERT", "LLVM"):
+                    self.disagree[i].append((n.where(), f"tool={v} audit says: {t}; left as it is"))
+                    self.verdict[i] = "MANUAL"
+                    self.why[i] = [(n.where(), f"the audit wants {t}, which this tool does not write")]
+                    self.edits.pop(i, None)
+                elif (kairo and v != "CONVERT") or (small and v in ("KEEP", "MANUAL")) or other:
                     self.disagree[i].append((n.where(), f"tool={v} audit says: {t}"))
                 v = self.verdict[i]
 
@@ -816,6 +942,12 @@ def report(d: Decider) -> str:
             out.append(f"{v} {n.where()} {cid} {n.kind} '{n.name}': {ty}")
             counts[top(n.file)][v] += 1
             counts["TOTAL"][v] += 1
+        for k in c:
+            # A declaration known only through its uses in other files.
+            if k not in m.nodes and shown(key_file(k)):
+                out.append(f"{v} {d.place_of(k)} {cid} declaration (no row of its own)")
+                counts[top(key_file(k))][v] += 1
+                counts["TOTAL"][v] += 1
         for where, why in sorted(set(d.why[i]), key=lambda w: (place_key(w[0]), w[1])):
             out.append(f"{v} {where} {cid} because {why}")
         for where, why in d.disagree.get(i, []):
@@ -829,6 +961,12 @@ def report(d: Decider) -> str:
     for file, line, col, what in sorted(set(m.unclaimed)):
         if shown(file):
             out.append(f"MANUAL {file}:{line}:{col} - a vector {what} no declaration accounts for")
+            counts[top(file)]["unowned"] += 1
+            counts["TOTAL"]["unowned"] += 1
+    for file, line, col in unseen(d):
+        out.append(f"MANUAL {file}:{line}:{col} - 'cxx::std::vector' is written here and the walk reports nothing for it")
+        counts[top(file)]["unowned"] += 1
+        counts["TOTAL"]["unowned"] += 1
     for file, line, col, name in sorted(set(m.forwarders)):
         if shown(file):
             out.append(f"FORWARDER {file}:{line}:{col} - '{name}' is a std name on a Kairo vector (a deprecated forwarder)")
@@ -836,7 +974,7 @@ def report(d: Decider) -> str:
         out.append(f"UNCHECKED {f}")
     for g in sorted(set(m.diags)):
         out.append(f"DIAG {g}")
-    cols = ["CONVERT", "LLVM", "KEEP", "MANUAL", "DISAGREE", "edits"]
+    cols = ["CONVERT", "LLVM", "KEEP", "MANUAL", "DISAGREE", "unowned", "edits"]
     # The same counts per top-level directory, when there is more than one level.
     tops = defaultdict(lambda: defaultdict(int))
     for k, row in counts.items():
@@ -845,7 +983,8 @@ def report(d: Decider) -> str:
                 tops[k.split("/")[0] + "/ (all)"][c] += row[c]
     counts.update(tops)
     out.append("")
-    out.append("TOTALS (declarations per verdict; DISAGREE lines; edits the CONVERT and LLVM classes need)")
+    out.append("TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; "
+               "edits the CONVERT and LLVM classes need)")
     out.append(f"{'directory':34}" + "".join(f"{c:>10}" for c in cols))
     for k in sorted(counts, key=lambda k: (k == "TOTAL", k)):
         out.append(f"{k:34}" + "".join(f"{counts[k][c]:>10}" for c in cols))
@@ -854,6 +993,30 @@ def report(d: Decider) -> str:
         sizes[d.verdict[i]] += 1
     out.append("classes: " + ", ".join(f"{sizes[v]} {v}" for v in ("CONVERT", "LLVM", "KEEP", "MANUAL")))
     return "\n".join(out) + "\n"
+
+
+SPELLED = re.compile(rb"cxx::std::vector\b")
+
+
+def unseen(d: Decider) -> list:
+    """Each 'cxx::std::vector' in the text of a walked file in scope, outside comments and
+    string literals, that no fact of the walk covers: [(file, line, col)]. A check of the
+    walk against the text; no verdict is read from it."""
+    m, out = d.m, []
+    for file in sorted(m.files):
+        if not d.in_scope(file):
+            continue
+        text = d.text(file)
+        ranges, marks = m.ranges.get(file, []), m.marks.get(file, [])
+        for hit in SPELLED.finditer(text):
+            at = hit.start()
+            before = text[text.rfind(b"\n", 0, at) + 1:at]
+            if b"//" in before or before.count(b'"') % 2:
+                continue
+            if any(s <= at <= e for s, e in ranges) or any(at <= o <= hit.end() for o in marks):
+                continue
+            out.append((file,) + d.line_col(file, at))
+    return out
 
 
 def splice(data: bytes, edits: list) -> bytes:
@@ -910,6 +1073,9 @@ def check(a, exe: Path) -> int:
     for i, x in enumerate(cmd):
         if x in ("--cxx-include", "-L", "--rpath"):
             flags += cmd[i:i + 2]
+        elif x.startswith("-f"):
+            # The language switches the tree is built with.
+            flags.append(x)
     failed = 0
     for fx in sorted(p for p in (HERE / "fixtures").iterdir() if p.is_dir()):
         work = a.out / "fixtures" / fx.name
@@ -918,6 +1084,15 @@ def check(a, exe: Path) -> int:
         shutil.copytree(fx, work, ignore=shutil.ignore_patterns("expected", "expected.report"))
         args = argparse.Namespace(**vars(a))
         args.roots, args.audit, args.deferred = None, None, None
+        if (work / "args").is_file():
+            own = argparse.ArgumentParser()
+            own.add_argument("--roots", nargs="*")
+            own.add_argument("--audit")
+            own.add_argument("--deferred")
+            got = own.parse_args(shlex.split((work / "args").read_text()))
+            args.roots = got.roots
+            args.audit = str(work / got.audit) if got.audit else None
+            args.deferred = str(work / got.deferred) if got.deferred else None
         lines = walk(exe, [str(work / "main.k"), "-I", str(work)] + flags, work, [str(work) + "/"],
                      a.out / f"fixture-{fx.name}.txt")
         d = Decider(args, Model([l for l in lines if "\t" in l], work), work, walked=None)
@@ -925,7 +1100,7 @@ def check(a, exe: Path) -> int:
         problems = []
         if a.accept:
             (fx / "expected.report").write_text(got)
-        elif got != (fx / "expected.report").read_text():
+        elif not (fx / "expected.report").is_file() or got != (fx / "expected.report").read_text():
             problems.append("the report differs from expected.report")
             (a.out / f"fixture-{fx.name}.report").write_text(got)
         runs = {}

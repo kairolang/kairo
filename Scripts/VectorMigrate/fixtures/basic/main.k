@@ -58,6 +58,19 @@ fn widest(const grid: cxx::std::vector<cxx::std::vector<u32>>) -> usize {
     return best
 }
 
+/// The binder of a loop over a const vector points at const rows, and so
+/// does the binder of a loop over one of those rows.
+fn cells(const grid: cxx::std::vector<cxx::std::vector<u32>>) -> u32 {
+    var sum: u32 = 0
+    for *row in grid {
+        for *cell in *row {
+            sum += *cell
+        }
+    }
+
+    return sum
+}
+
 pub fn main() -> i32 {
     var local = cxx::std::vector<u32>()
     local.reserve(4)
@@ -107,6 +120,7 @@ pub fn main() -> i32 {
         && b.cell(1, 2) == 3
         && seen.size() == 3
         && widest(grid) == 2
+        && cells(grid) == 17
         && bags[0]->last() == 3
     if ok {
         return 0

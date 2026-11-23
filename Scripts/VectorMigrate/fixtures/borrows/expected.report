@@ -1,0 +1,30 @@
+CONVERT main.k:38:13 c0000 field 'ids': cxx::std::vector<u32>
+MANUAL main.k:48:13 c0001 param 'xs': *cxx::std::vector<u32>
+MANUAL main.k:79:9 c0001 local 'owned': (inferred)
+MANUAL main.k:49:12 c0001 because the address of an element is returned (a growth of the vector invalidates it)
+CONVERT main.k:52:4 c0002 return 'build': cxx::std::vector<u32>
+CONVERT main.k:53:9 c0002 local 'out': (inferred)
+CONVERT main.k:108:9 c0002 local 'made': (inferred)
+CONVERT main.k:59:9 c0003 local 'calm': (inferred)
+MANUAL main.k:68:9 c0004 local 'busy': (inferred)
+MANUAL main.k:71:17 c0004 because the address of an element is held while the vector can grow (line 72)
+CONVERT main.k:83:9 c0005 local 'src': (inferred)
+CONVERT main.k:85:9 c0005 local 'dst': (inferred)
+MANUAL main.k:87:9 c0006 local 'again': (inferred)
+MANUAL main.k:89:9 c0006 local 'got': (inferred)
+MANUAL main.k:89:15 c0006 because cxx::std::move: its source is read again after the move: C++ leaves a moved-from vector empty and usable, a Kairo vector stays moved-from until it is assigned again (line 90)
+MANUAL main.k:92:9 c0007 local 'chunk': (inferred)
+MANUAL main.k:96:13 c0007 local 'part': (inferred)
+MANUAL main.k:96:20 c0007 because cxx::std::move: its source is moved inside a loop it outlives
+MANUAL main.k:28:13 c0008 field 'pending': cxx::std::vector<u32>
+MANUAL main.k:32:12 c0008 return 'drain': cxx::std::vector<u32>
+MANUAL main.k:102:9 c0008 local 'drained': (inferred)
+MANUAL main.k:33:16 c0008 because cxx::std::move: it moves out of a member of self: C++ leaves the member empty and usable, a Kairo vector stays moved-from until it is assigned again
+MANUAL main.k:17:13 c0009 field 'rows': cxx::std::vector<u32>
+MANUAL main.k:23:21 c0009 because the address of an element is stored (a growth of the vector invalidates it)
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     7         0         0        11         0         0        21
+TOTAL                                      7         0         0        11         0         0        21
+classes: 4 CONVERT, 0 LLVM, 0 KEEP, 6 MANUAL

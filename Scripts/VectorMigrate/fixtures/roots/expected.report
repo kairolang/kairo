@@ -1,0 +1,9 @@
+CONVERT inner/Store.k:4:13 c0000 field 'ids': cxx::std::vector<u32>
+KEEP inner/Store.k:5:13 c0001 field 'names': cxx::std::vector<u32>
+KEEP main.k:16:25 c0001 because declared or used outside the roots (main.k)
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+inner                                      1         0         1         0         0         0         3
+TOTAL                                      1         0         1         0         0         0         3
+classes: 1 CONVERT, 0 LLVM, 2 KEEP, 0 MANUAL

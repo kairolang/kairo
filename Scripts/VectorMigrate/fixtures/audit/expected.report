@@ -1,0 +1,23 @@
+CONVERT main.k:34:9 c0000 local 'agreed': (inferred)
+CONVERT main.k:37:9 c0001 local 'open': (inferred)
+KEEP main.k:40:9 c0002 local 'late': (inferred)
+KEEP main.k:40:9 c0002 because the audit says: deferred: an out-parameter of a clang API
+DISAGREE main.k:40:9 c0002 tool=CONVERT audit says: deferred: an out-parameter of a clang API; kept
+MANUAL main.k:15:13 c0003 field 'seen': cxx::std::vector<u64>
+MANUAL main.k:15:13 c0003 because the audit wants kairo-set, which this tool does not write
+DISAGREE main.k:15:13 c0003 tool=CONVERT audit says: kairo-set; left as it is
+KEEP main.k:24:9 c0004 local 'kept': (inferred)
+KEEP main.k:24:9 c0004 because the audit says: keep-c++
+DISAGREE main.k:24:9 c0004 tool=CONVERT audit says: keep-c++; kept
+LLVM main.k:27:9 c0005 local 'small': (inferred)
+LLVM main.k:27:9 c0005 because the audit says: llvm::SmallVector
+DISAGREE main.k:27:9 c0005 tool=CONVERT audit says: llvm::SmallVector; taken
+MANUAL main.k:30:9 c0006 local 'walked': (inferred)
+MANUAL main.k:32:21 c0006 because std::vector::begin has no certain Kairo spelling
+DISAGREE main.k:30:9 c0006 tool=MANUAL audit says: kairo-vector [T]
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     2         1         2         2         5         0         9
+TOTAL                                      2         1         2         2         5         0         9
+classes: 2 CONVERT, 1 LLVM, 2 KEEP, 2 MANUAL

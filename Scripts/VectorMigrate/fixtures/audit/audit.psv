@@ -1,0 +1,7 @@
+file|type|count|role|apis|boundary|hazards|target
+main.k|cxx::std::vector<u64>|1|field|push_back,size|none|membership only|kairo-set
+main.k|cxx::std::vector<u32>|1|local|push_back|none|none|keep-c++
+main.k|cxx::std::vector<u16>|1|local|push_back|none|none|llvm::SmallVector
+main.k|cxx::std::vector<u8>|1|local|begin|none|iterators|kairo-vector [T]
+main.k|cxx::std::vector<i32>|1|local|push_back|none|none|kairo-vector [T]
+main.k|cxx::std::vector<i64>|1|local|push_back|none|none|unsure

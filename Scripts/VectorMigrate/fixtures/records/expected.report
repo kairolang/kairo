@@ -1,0 +1,21 @@
+MANUAL main.k:49:9 c0000 local 'by_id': cxx::std::map<u32, cxx::std::vector<u32>>
+MANUAL main.k:49:35 c0000 because the vector is an argument of map
+MANUAL main.k:50:5 c0000 because a use the walk does not model
+MANUAL main.k:61:12 c0000 because a use the walk does not model
+MANUAL main.k:52:9 c0001 local 'lists': [cxx::std::vector<u32>]
+MANUAL main.k:55:5 c0001 because a member of a container that holds the vector is called
+MANUAL main.k:55:5 c0001 because a use the walk does not model
+MANUAL main.k:62:12 c0001 because a use the walk does not model
+MANUAL main.k:53:9 c0002 local 'one': (inferred)
+MANUAL main.k:55:16 c0002 because passed to 'push' through a parameter that does not name the vector
+MANUAL main.k:13:13 c0003 field 'cells': cxx::std::vector<u32>
+MANUAL main.k:39:1 c0003 because a record that would stop being copyable (main.k) is copied here
+CONVERT main.k:19:13 c0004 field 'widths': cxx::std::vector<u32>
+MANUAL main.k:25:13 c0005 field 'tags': cxx::std::vector<u32>
+MANUAL main.k:47:1 c0005 because a record that would stop being copyable (main.k) is copied here
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     1         0         0         5         0         0         3
+TOTAL                                      1         0         0         5         0         0         3
+classes: 1 CONVERT, 0 LLVM, 0 KEEP, 5 MANUAL
