@@ -30,6 +30,11 @@ fn count(xs: [u32]) -> usize {
     return xs.size()
 }
 
+/// A by-value parameter is the function's own: returning it moves it.
+fn pass(xs: [u32]) -> [u32] {
+    return xs
+}
+
 pub fn main() -> i32 {
     var b = Bag()
     b.items.push(1)
@@ -41,6 +46,7 @@ pub fn main() -> i32 {
     var e = echo(l)
     var d = twice(l)
     var k = count(l.copy())
+    var p = pass(l.copy())
 
     var r = cxx::std::vector<u32>()
     r.push_back(2)
@@ -55,6 +61,7 @@ pub fn main() -> i32 {
         && e.size() == 1
         && d.size() == 1
         && k == 1
+        && p.size() == 1
         && l.size() == 1
         && grid[0].size() == 1
     if ok {
