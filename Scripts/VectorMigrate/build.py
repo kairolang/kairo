@@ -11,8 +11,8 @@ This script builds the walker, runs it once per tool with that tool's own compil
 merges the facts, and decides. Declarations whose values flow into each other form a class,
 and a class changes type all together or not at all:
 
-    KEEP      C++ takes or gives a value of the class, or it is declared or used outside the
-              files in scope (--roots), or the audit says keep;
+    KEEP      C++ takes or gives a value of the class, its element cannot be moved, it is
+              declared or used outside the files in scope (--roots), or the audit says keep;
     MANUAL    a use the walker does not model, or a member with no certain translation;
     LLVM      an LLVM range is taken of it, or its element is an LLVM view: the spelling
               becomes llvm::SmallVector<T, N> and the members stay;
@@ -694,6 +694,8 @@ class Decider:
                     continue
                 if not self.in_scope(n.file):
                     keep.append((n.where(), self.out_of_scope_why(n.file)))
+                if "fixed" in n.flags:
+                    keep.append((n.where(), "its element cannot be moved (an atomic, or a record whose transfers are deleted)"))
                 if "view" in n.flags:
                     llvm.append((n.where(), "its element is an LLVM view"))
                 manual += self.untied(k, n)

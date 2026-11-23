@@ -150,7 +150,10 @@ import Driver::Runtime::init_runtime
 import Driver::TUStage::TUStage
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
-import Sema::Check::ClassLifecycle::moves_on_pass
+import Sema::Check::ClassLifecycle::{
+    cannot_copy,
+    moves_on_pass,
+}
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -1172,6 +1175,43 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
     }
 
+    /// True when a value of `t` can be neither copied nor moved: an
+    /// atomic, a mutex, a record whose transfer constructors are deleted,
+    /// or a C++ type that holds one by value. A Kairo vector moves its
+    /// elements when it grows; a `std::vector` of such an element is sized
+    /// once and never grows.
+    priv fn fixed_element(self, t: unsafe *Type, depth: u32) -> bool {
+        var unsafe *rt = record_of(t, false)
+        if rt == &null || rt->decl == &null || depth > 8 {
+            return false
+        }
+
+        if rt->is_dependent() || rt->is_instantiation_dependent() {
+            return false
+        }
+
+        if cannot_copy(self.sc, t) && !moves_on_pass(self.sc, t) {
+            return true
+        }
+
+        if !decl_is_imported(rt->decl) {
+            return false
+        }
+
+        var n = decl_name(rt->decl)
+        if n == "atomic" || n == "atomic_flag" || n == "mutex" || n == "shared_mutex" {
+            return true
+        }
+
+        for var i: usize = 0; i < rt->args.size(); ++i {
+            if self.fixed_element(*rt->args.get(i), depth + 1) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// A node: `d`'s row, and the spellings of its written type `t`.
     priv fn node(self,
                  const key:  string,
@@ -1194,6 +1234,10 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         var unsafe *rt = vector_of(t, true)
         if rt != &null && rt->args.size() > 0 && holds_view(*rt->args.get(0), 0) {
             flags += "view,"
+        }
+
+        if rt != &null && rt->args.size() > 0 && self.fixed_element(*rt->args.get(0), 0) {
+            flags += "fixed,"
         }
 
         var unsafe *p = peel(t, true)
