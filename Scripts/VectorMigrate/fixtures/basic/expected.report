@@ -1,0 +1,23 @@
+CONVERT Chain.k:4:8 c0000 return 'evens': cxx::std::vector<u32>
+CONVERT Chain.k:5:9 c0000 local 'out': (inferred)
+CONVERT Chain.k:13:20 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT Chain.k:22:22 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT Chain.k:27:21 c0000 param 'xs': *cxx::std::vector<u32>
+CONVERT main.k:77:9 c0000 local 'ids': (inferred)
+CONVERT main.k:50:17 c0001 param 'grid': cxx::std::vector<cxx::std::vector<u32>>
+CONVERT main.k:52:9 c0001 local 'row': (inferred)
+CONVERT main.k:62:9 c0001 local 'local': (inferred)
+CONVERT main.k:70:9 c0001 local 'dup': (inferred)
+CONVERT main.k:90:9 c0001 local 'grid': (inferred)
+CONVERT main.k:16:13 c0002 field 'items': cxx::std::vector<u32>
+CONVERT main.k:17:13 c0002 field 'rows': cxx::std::vector<cxx::std::vector<u32>>
+CONVERT main.k:45:12 c0002 return 'all': cxx::std::vector<u32>
+CONVERT main.k:88:9 c0002 local 'seen': (inferred)
+CONVERT main.k:96:9 c0003 local 'bags': (inferred)
+
+TOTALS (declarations per verdict; DISAGREE lines; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE     edits
+Chain.k                                    5         0         0         0         0        15
+main.k                                    11         0         0         0         0        46
+TOTAL                                     16         0         0         0         0        61
+classes: 4 CONVERT, 0 LLVM, 0 KEEP, 0 MANUAL

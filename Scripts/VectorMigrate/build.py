@@ -1,0 +1,993 @@
+#!/usr/bin/env python3
+"""Convert the toolchain's cxx::std::vector uses to Kairo vectors ([T]) or LLVM vectors.
+
+vector_migrate.k beside this file is the walker: it runs the compiler's front end to Sema
+on one tool's entry file and prints facts (the declarations whose type mentions the vector,
+where each is spelled, which flow into each other, how each is used). It is built exactly
+like a tool of the tree: the command comes from the repository's build.py (--print-command
+for kparse, the smallest target over the same roots), with the entry and the output swapped.
+
+This script builds the walker, runs it once per tool with that tool's own compile command,
+merges the facts, and decides. Declarations whose values flow into each other form a class,
+and a class changes type all together or not at all:
+
+    KEEP      C++ takes or gives a value of the class, or it is declared or used outside the
+              files in scope (--roots), or the audit says keep;
+    MANUAL    a use the walker does not model, or a member with no certain translation;
+    LLVM      an LLVM range is taken of it, or its element is an LLVM view: the spelling
+              becomes llvm::SmallVector<T, N> and the members stay;
+    CONVERT   everything else: the spelling becomes [T] and each member call its Kairo name.
+
+    python3 Scripts/VectorMigrate/build.py                    # build the walker
+    python3 Scripts/VectorMigrate/build.py --check            # build, then check fixtures/
+    python3 Scripts/VectorMigrate/build.py --report           # dry run over every tool
+    python3 Scripts/VectorMigrate/build.py --report --roots Compiler/Sema/Check
+    python3 Scripts/VectorMigrate/build.py --apply --tree <checkout> --roots <dir>...
+
+--report prints one line per declaration and per reason, each "<VERDICT> <file>:<line>:<col>
+<class> <text>", then the totals per directory. --audit and --deferred name the survey files
+whose verdicts the report is compared with (a difference is a DISAGREE line, and the class
+takes the more cautious of the two). A FORWARDER line is a std-named member called on a
+Kairo vector, which compiles through a deprecated forwarder: a conversion must add none. --apply writes the edits of the CONVERT and LLVM
+classes by byte offset, after checking the bytes at each offset are the ones the walker saw,
+and runs kfmt on the files it touched. It needs --tree and writes nowhere else.
+"""
+import argparse
+import hashlib
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+ENTRY = HERE / "vector_migrate.k"
+TOOLS = ["kairo", "kcc", "kld", "ksys", "kfmt", "kals", "kunit"]
+WALKED = ["Compiler", "Analyzer", "Linker", "Extras"]
+SMALL_N = 8  # inline elements of an llvm::SmallVector the tool writes
+
+# std::vector member -> what a Kairo vector calls it. Each spelling is a declaration in
+# Lib/builtin/containers/vector.k or slice.k; a member not listed here has no translation
+# the tool is certain of (iterators, insert and erase by iterator, data(), swap, resize(n),
+# which needs a Default element) and keeps its whole class MANUAL.
+RENAME = {"push_back": "push", "emplace_back": "push", "empty": "is_empty", "pop_back": "pop"}
+SAME = {"size": 0, "clear": 0, "capacity": 0, "shrink_to_fit": 0, "reserve": 1, "resize": 2}
+ARITY = {"push_back": 1, "emplace_back": 1, "empty": 0, "pop_back": 0, "back": 0, "front": 0, "at": 1}
+
+
+# --- building and running the walker -------------------------------------------------------
+
+def print_commands(a, tree: Path, targets: list) -> dict:
+    """Each target's compile command, as the build.py of 'tree' would run it."""
+    argv = [sys.executable, str(tree / "build.py"), "--single", "--no-prebuild", "--print-command",
+            "--debug" if a.debug else "--release", "--out", str(a.out / "tree")]
+    if a.kairo:
+        argv += ["--kairo", a.kairo]
+    r = subprocess.run(argv + targets, cwd=tree, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"build.py --print-command failed ({r.returncode}):\n{r.stdout}{r.stderr}")
+    out = {}
+    lines = r.stdout.splitlines()
+    for i, l in enumerate(lines):
+        if l.startswith("# ") and "(cwd" in l and i + 1 < len(lines):
+            out[l.split()[1]] = shlex.split(lines[i + 1])
+    missing = [t for t in targets if t not in out]
+    if missing:
+        sys.exit(f"build.py printed no command for {', '.join(missing)}")
+    return out
+
+
+def build(a) -> Path:
+    cmd = print_commands(a, ROOT, ["kparse"])["kparse"]
+    exe = a.out / "bin" / "vector_migrate"
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    argv = []
+    i = 0
+    while i < len(cmd):
+        x = cmd[i]
+        if x.endswith("ParseOnceTest.k"):
+            x = str(ENTRY)
+        elif x == "-o":
+            argv += ["-o", str(exe)]
+            i += 2
+            continue
+        elif x == "--cache-dir":
+            argv += ["--cache-dir", str(a.out / "cache")]
+            i += 2
+            continue
+        argv.append(x)
+        i += 1
+    print("vector_migrate: " + shlex.join(argv), flush=True)
+    r = subprocess.run(argv, cwd=ROOT)
+    if r.returncode != 0:
+        sys.exit(f"vector_migrate did not build ({r.returncode})")
+    link_libs(Path(cmd[0]), a.out / "lib")
+    return exe
+
+
+def link_libs(kairo: Path, lib: Path) -> None:
+    """The shared libraries the binary loads through its $ORIGIN/../lib rpath, which a
+    tree build gets from stage_tree.py: libLLVM and libclang-cpp from the LLVM build it
+    linked against, and the libc++ they need from a staged tree of this checkout (a
+    worktree's main checkout counts). Without them the loader takes the host's."""
+    lib.mkdir(parents=True, exist_ok=True)
+    want = list((ROOT / "build" / "llvm" / "lib").glob("libLLVM.so.*"))
+    want += list((ROOT / "build" / "llvm" / "lib").glob("libclang-cpp.so.*"))
+    roots = [ROOT]
+    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    if common:
+        roots.append(Path(common).parent)
+    for r in roots:
+        # A host tree (<triple>/release, <triple>/debug) before any other staged one.
+        staged = sorted((r / "build").glob("*/*/lib/libc++.so.1"),
+                        key=lambda p: (p.parent.parent.name not in ("release", "debug"), str(p)))
+        if staged:
+            want += [staged[0], staged[0].with_name("libc++abi.so.1")]
+            break
+    for so in want:
+        if not so.is_file():
+            continue
+        dst = lib / so.name
+        if dst.is_symlink() or dst.exists():
+            dst.unlink()
+        dst.symlink_to(so.resolve())
+    # The rest of a staged tree, which the front end finds beside its binary: the clang
+    # resource dir and the sysroot from the compiler's own tree, and this checkout's
+    # library (Lib/builtin, Lib/std, Lib/rt), which the tree's tools are checked against.
+    seed = kairo.resolve().parent.parent
+    links = {lib / "clang": seed / "lib" / "clang", lib.parent / "sysroot": seed / "sysroot"}
+    for d in ("builtin", "std", "rt"):
+        links[lib / d] = ROOT / "Lib" / d
+    for dst, src in links.items():
+        if not src.exists():
+            continue
+        if dst.is_symlink() or dst.exists():
+            dst.unlink()
+        dst.symlink_to(src.resolve())
+
+
+def front_end_args(cmd: list) -> list:
+    """A tool's compile command as the walker's arguments: its .k entry and flags, without
+    the other inputs and the outputs (only the front end runs)."""
+    drop_with_arg = {"-o", "--cache-dir"}
+    out = []
+    i = 1
+    while i < len(cmd):
+        x = cmd[i]
+        if x in drop_with_arg:
+            i += 2
+            continue
+        if x.endswith((".o", ".cpp", ".cc", ".c")) or x == "--sema-agreement-summary":
+            i += 1
+            continue
+        out.append(x)
+        i += 1
+    return out
+
+
+def walk(exe: Path, argv: list, cwd: Path, roots: list, log: Path) -> list:
+    """One run of the walker: its fact lines. Exits when the front end did not run."""
+    env = dict(os.environ)
+    env["VECTOR_MIGRATE_ROOTS"] = ":".join(roots)
+    with log.open("w") as f:
+        r = subprocess.run([str(exe)] + argv, cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT)
+    lines = log.read_text(errors="replace").splitlines()
+    if r.returncode != 0:
+        tail = "\n".join(l for l in lines if l.startswith(("DIAG", "vector_migrate:")))[-4000:]
+        sys.exit(f"the walker failed ({r.returncode}) on {argv[0]}; see {log}\n{tail}")
+    return lines
+
+
+def collect(a, exe: Path, tree: Path) -> list:
+    """The merged facts of every tool's run over 'tree'."""
+    tools = a.tools or TOOLS
+    cmds = print_commands(a, tree, tools)
+    roots = [str(tree / d) + "/" for d in WALKED]
+    seen = {}
+    # One directory of facts per tree walked: --reuse must not read another tree's.
+    facts = a.out / "facts" / f"{tree.name}-{hashlib.sha1(str(tree).encode()).hexdigest()[:8]}"
+    facts.mkdir(parents=True, exist_ok=True)
+    for t in tools:
+        log = facts / f"{t}.txt"
+        if not (a.reuse and log.is_file()):
+            walk(exe, front_end_args(cmds[t]), tree, roots, log)
+        n = 0
+        for l in log.read_text(errors="replace").splitlines():
+            if "\t" in l and l not in seen:
+                seen[l] = t
+                n += 1
+        print(f"{t}: {n} new facts", file=sys.stderr, flush=True)
+    return list(seen)
+
+
+# --- the model -----------------------------------------------------------------------------
+
+class Node:
+    def __init__(self, f):
+        (self.key, self.kind, self.name, self.file, off, line, col, self.mode, written,
+         self.flags, self.text) = (f + [""] * 11)[:11]
+        self.off, self.line, self.col, self.written = int(off), int(line), int(col), written == "1"
+        self.flags = set(x for x in self.flags.split(",") if x)
+
+    def where(self):
+        return f"{self.file}:{self.line}:{self.col}"
+
+
+class Model:
+    def __init__(self, lines: list, tree: Path):
+        self.tree = str(tree.resolve()) + "/"
+        self.nodes, self.sites, self.members = {}, defaultdict(list), defaultdict(list)
+        self.edges, self.pins = [], defaultdict(list)
+        self.casts, self.copies, self.binders = defaultdict(list), defaultdict(list), defaultdict(list)
+        self.record_copies, self.owners, self.holds = defaultdict(list), {}, defaultdict(set)
+        self.unclaimed, self.files, self.unchecked, self.diags, self.forwarders = [], {}, [], [], []
+        for l in lines:
+            f = l.split("\t")
+            k = f[0]
+            if k == "N":
+                f[1], f[4] = self.rel_key(f[1]), self.rel(f[4])
+                n = Node(f[1:])
+                self.nodes.setdefault(n.key, n)
+            elif k == "S":
+                self.sites[self.rel_key(f[1])].append((f[2], self.rel(f[3])) + tuple(int(x) for x in f[4:9]))
+            elif k == "E":
+                self.edges.append((self.rel_key(f[1]), self.rel_key(f[2]), self.rel(f[3]), int(f[5]), f[7],
+                                   int(f[8]), int(f[9])))
+            elif k == "P":
+                self.pins[self.rel_key(f[1])].append((f[2], self.rel(f[3]), int(f[5]), int(f[6]), f[7]))
+            elif k == "M":
+                args = [(int(f[i]), int(f[i + 1]), f[i + 2]) for i in range(17, len(f) - 2, 3)]
+                self.members[self.rel_key(f[1])].append(dict(
+                    name=f[2], file=self.rel(f[3]), line=int(f[5]), col=int(f[6]), sep=f[7],
+                    rs=int(f[8]), re=int(f[9]), ss=int(f[10]), ns=int(f[11]), ne=int(f[12]),
+                    ce=int(f[13]), stmt=f[14] == "1", simple=f[15] == "1", args=args))
+            elif k == "X":
+                self.casts[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), int(f[6]), int(f[7]), f[8] == "1", f[9]))
+            elif k == "B":
+                self.binders[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), int(f[6]), f[7] == "1"))
+            elif k == "Y":
+                self.copies[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), int(f[6]), int(f[7]), f[8] == "1"))
+            elif k == "C":
+                self.record_copies[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4])))
+            elif k == "O":
+                self.owners[self.rel_key(f[1])] = self.rel_key(f[2])
+            elif k == "H":
+                self.holds[self.rel_key(f[2])].add(self.rel_key(f[1]))
+            elif k == "W":
+                self.forwarders.append((self.rel(f[1]), int(f[3]), int(f[4]), f[5]))
+            elif k == "U":
+                self.unclaimed.append((self.rel(f[1]), int(f[3]), int(f[4]), f[5]))
+            elif k == "F":
+                self.files[self.rel(f[1])] = (int(f[2]), f[3] if len(f) > 3 else "")
+            elif k == "UNCHECKED":
+                self.unchecked.append(self.rel(f[1]))
+            elif k == "DIAG":
+                self.diags.append(f[1].replace(self.tree, ""))
+
+    def rel(self, p: str) -> str:
+        return p[len(self.tree):] if p.startswith(self.tree) else p
+
+    def rel_key(self, k: str) -> str:
+        return self.rel(k)
+
+
+def key_file(key: str) -> str:
+    return key.rsplit(":", 1)[0]
+
+
+def squeeze(s: str) -> str:
+    return "".join(s.split())
+
+
+def closer(text: bytes, at: int) -> int:
+    """The offset of the '>' that closes the generic argument list whose first argument
+    starts at 'at', or -1. A type's own end offset is not used for this: the range of a
+    type that ends in '>>' runs on to the next token."""
+    depth = 1
+    for i in range(at, len(text)):
+        c = text[i:i + 1]
+        if c == b"<":
+            depth += 1
+        elif c == b">" and text[i - 1:i] != b"-":
+            depth -= 1
+            if depth == 0:
+                return i
+        elif c in b"{};":
+            return -1
+    return -1
+
+
+def opener_end(text: bytes, at: int) -> int:
+    """The offset after the '<' of the vector spelled at 'at' ('cxx::std::vector<'), or -1
+    when the bytes there are not that spelling. An argument's own start offset is not
+    used: the range of 'unsafe *T' starts at the star."""
+    lt = text.find(b"<", at, at + 40)
+    if lt < 0 or squeeze(text[at:lt + 1].decode(errors="replace")) not in ("cxx::std::vector<", "std::vector<"):
+        return -1
+    return lt + 1
+
+
+def vector_part(text: str) -> str:
+    """The vector in a written type, without what surrounds it and without spaces:
+    'unsafe *cxx::std::vector<u32>  // x' gives 'cxx::std::vector<u32>'."""
+    b = text.encode()
+    at = b.find(b"cxx::std::vector")
+    if at < 0:
+        return squeeze(text)
+    lt = opener_end(b, at)
+    gt = closer(b, lt) if lt > 0 else -1
+    return squeeze(b[at:gt + 1].decode()) if gt > 0 else squeeze(text)
+
+
+def shown_type(text: str) -> str:
+    """A written type for a report line: up to the end of its vector."""
+    b = text.encode()
+    at = b.find(b"cxx::std::vector")
+    lt = opener_end(b, at) if at >= 0 else -1
+    gt = closer(b, lt) if lt > 0 else -1
+    return b[:gt + 1].decode() if gt > 0 else text.strip()
+
+
+def after_call(text: bytes, at: int) -> int:
+    """The offset after the empty argument list '()' that starts at or after 'at', or -1."""
+    i = at
+    for want in (b"(", b")"):
+        while text[i:i + 1].isspace():
+            i += 1
+        if text[i:i + 1] != want:
+            return -1
+        i += 1
+    return i
+
+
+class Sets:
+    """Union-find over node keys."""
+
+    def __init__(self):
+        self.p = {}
+
+    def find(self, x):
+        self.p.setdefault(x, x)
+        while self.p[x] != x:
+            self.p[x] = self.p[self.p[x]]
+            x = self.p[x]
+        return x
+
+    def join(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.p[max(ra, rb)] = min(ra, rb)
+
+
+# --- the audit -----------------------------------------------------------------------------
+
+def load_audit(path) -> dict:
+    """(file, type spelling without spaces) -> the survey's target for it."""
+    out = {}
+    if not path:
+        return out
+    for l in Path(path).read_text().splitlines()[1:]:
+        f = l.split("|")
+        if len(f) >= 8 and "cxx::std::vector" in f[1]:
+            out[(f[0], vector_part(f[1]))] = f[7].strip()
+    return out
+
+
+HARD = ("clang", "llvm", "lld", "atomic", "copyable", "movable", "begin()")
+
+
+def load_deferred(path) -> dict:
+    """file -> [(lines, names, reason)] for each use the earlier pass left as C++ and whose
+    stated reason is one a flow class does not answer: an LLVM, clang or lld API, an atomic
+    or non-copyable element, iterators. An entry that only says other files call the
+    signature is not read: following those calls is what a class does. Each entry is
+    '- `<file>:<lines or names>` — <type> — <reason>'."""
+    out = defaultdict(list)
+    if not path:
+        return out
+    for l in Path(path).read_text().splitlines():
+        m = re.match(r"- `([\w/.]+\.k)[: ]?([^`]*)` — (.*)", l)
+        if not m:
+            continue
+        reason = m.group(3).split(" — ")[-1]
+        if not any(h in reason.lower() for h in HARD):
+            continue
+        where = m.group(2)
+        lines = []
+        for a, b in re.findall(r"(\d+)(?:-(\d+))?", where):
+            lines.append((int(a), int(b) if b else int(a)))
+        names = set(w for w in re.findall(r"[A-Za-z_]\w{2,}", where))
+        out[m.group(1)].append((lines, names, reason[:120]))
+    return out
+
+
+def deferred_for(node: Node, deferred: dict):
+    """The reason of the deferred entry that names 'node': the same file (the list gives
+    some by base name), and the node's line (within three of a listed one) or its name."""
+    for f, rows in deferred.items():
+        if not (node.file == f or node.file.endswith("/" + f)):
+            continue
+        for lines, names, reason in rows:
+            if node.name in names or any(a - 3 <= node.line <= b + 3 for a, b in lines):
+                return reason
+    return None
+
+
+# --- deciding ------------------------------------------------------------------------------
+
+ORDER = {"KEEP": 0, "MANUAL": 1, "LLVM": 2, "CONVERT": 3}
+
+
+def member_edit(m: dict, text: bytes):
+    """The edits that give 'm' its Kairo spelling, or the reason there is none. 'text' is
+    the file's bytes."""
+    name, args = m["name"], m["args"]
+
+    def cast(arg):
+        s, e, cls = arg
+        if cls == "u":
+            return []
+        if cls != "i":
+            return None
+        inner = text[s:e]
+        plain = re.fullmatch(rb"[\w.:>\-]+(\(\))?", inner) is not None
+        return [(e, e, " as usize")] if plain else [(s, s, "("), (e, e, ") as usize")]
+
+    if text[m["ns"]:m["ne"]].decode() != name:
+        return f"the bytes at '{name}' are not the member's name"
+    if name in SAME:
+        if name == "resize" and len(args) != 2:
+            return "resize(n) needs an element with a default value"
+        if name != "resize" and len(args) != SAME[name]:
+            return f"'{name}' called with {len(args)} arguments"
+        if args:
+            c = cast(args[0])
+            if c is None:
+                return f"the size passed to '{name}' is not an integer"
+            return c
+        return []
+    if name not in ARITY:
+        return f"std::vector::{name} has no certain Kairo spelling"
+    if len(args) != ARITY[name]:
+        return f"'{name}' called with {len(args)} arguments"
+    if name in RENAME:
+        if name == "pop_back" and not m["stmt"]:
+            return "the result of pop_back is used"
+        return [(m["ns"], m["ne"], RENAME[name])]
+    recv = text[m["rs"]:m["re"]].decode()
+    if name in ("back", "front"):
+        if m["sep"] != "." or not m["simple"]:
+            return f"'{name}' on a receiver that is not a plain path"
+        index = "0" if name == "front" else f"{recv}.size() - 1"
+        return [(m["ss"], m["ce"], f"[{index}]")]
+    # at(i)
+    c = cast(args[0])
+    if c is None:
+        return "the index passed to 'at' is not an integer"
+    close = [(args[0][1], m["ce"], "]")]
+    if m["sep"] == ".":
+        return [(m["ss"], args[0][0], "[")] + c + close
+    if not m["simple"]:
+        return "'at' through a pointer that is not a plain path"
+    return [(m["rs"], args[0][0], f"(*{recv})[")] + c + close
+
+
+class Decider:
+    def __init__(self, a, model: Model, tree: Path, walked=WALKED):
+        self.a, self.m, self.tree, self.walked = a, model, tree, walked
+        self.audit = load_audit(a.audit)
+        self.deferred = load_deferred(a.deferred)
+        self.roots = [r.rstrip("/") + "/" if not r.endswith(".k") else r for r in (a.roots or [])]
+        self.texts = {}
+        self.sets = Sets()
+        for k in model.nodes:
+            self.sets.find(k)
+        for x, y, *_ in model.edges:
+            self.sets.join(x, y)
+        for k in list(model.pins) + list(model.sites) + list(model.members):
+            self.sets.find(k)
+        groups = defaultdict(list)
+        for k in self.sets.p:
+            groups[self.sets.find(k)].append(k)
+        self.classes = [sorted(v) for _, v in sorted(groups.items())]
+        self.ids = {}
+        for i, c in enumerate(self.classes):
+            for k in c:
+                self.ids[k] = i
+        self.verdict, self.why, self.edits, self.disagree = {}, {}, {}, defaultdict(list)
+        self.decide()
+
+    def text(self, file: str) -> bytes:
+        if file not in self.texts:
+            p = Path(file) if os.path.isabs(file) else self.tree / file
+            self.texts[file] = p.read_bytes() if p.is_file() else b""
+        return self.texts[file]
+
+    def walked_file(self, file: str) -> bool:
+        if os.path.isabs(file):
+            return False
+        return self.walked is None or any(file.startswith(d + "/") for d in self.walked)
+
+    def in_scope(self, file: str) -> bool:
+        if not self.walked_file(file):
+            return False
+        return not self.roots or any(file.startswith(r) or file == r for r in self.roots)
+
+    def out_of_scope_why(self, file: str) -> str:
+        if not self.walked_file(file):
+            return f"declared or used outside the toolchain source ({file})"
+        return f"declared or used outside the roots ({file})"
+
+    def class_edits(self, c: list, target: str):
+        """The edits that convert class 'c' to 'target', as {file: [(start, end, text)]},
+        and the reasons (where, text) it cannot be converted."""
+        m, edits, bad = self.m, defaultdict(list), []
+
+        def check(file, s, e, want, where):
+            got = squeeze(self.text(file)[s:e].decode(errors="replace"))
+            if got not in want:
+                bad.append((where, f"the bytes at offset {s} are '{got}', not '{want[0]}'"))
+                return False
+            return True
+
+        for k in c:
+            n = m.nodes.get(k)
+            where = n.where() if n else key_file(k)
+            for form, file, s, _b, _e, _end, name_end in m.sites.get(k, []):
+                if not self.in_scope(file):
+                    bad.append((where, self.out_of_scope_why(file)))
+                    continue
+                text = self.text(file)
+                b = opener_end(text, s)
+                gt = closer(text, b) if b > 0 else -1
+                if gt < 0:
+                    bad.append((where, f"the bytes at offset {s} do not spell a vector type"))
+                    continue
+                if form == "type":
+                    if target == "CONVERT":
+                        edits[file] += [(s, b, "["), (gt, gt + 1, "]")]
+                    elif k in self.views:
+                        edits[file] += [(s, b, "llvm::ArrayRef<")]
+                    else:
+                        edits[file] += [(s, b, "llvm::SmallVector<"), (gt, gt + 1, f", {SMALL_N}>")]
+                    continue
+                end = after_call(text, gt + 1)
+                if end < 0:
+                    bad.append((where, f"the vector constructed at offset {s} is not followed by '()'"))
+                    continue
+                if target == "LLVM":
+                    edits[file] += [(s, b, "llvm::SmallVector<"), (gt, gt + 1, f", {SMALL_N}>")]
+                elif name_end:
+                    # var v = cxx::std::vector<T>()  ->  var v: [T]
+                    if check(file, name_end, s, ("=",), where):
+                        edits[file] += [(name_end, b, ": ["), (gt, end, "]")]
+                else:
+                    edits[file] += [(s, b, "Vector<")]
+            if target != "CONVERT":
+                continue
+            for mem in m.members.get(k, []):
+                if not self.in_scope(mem["file"]):
+                    bad.append((f"{mem['file']}:{mem['line']}:{mem['col']}", self.out_of_scope_why(mem["file"])))
+                    continue
+                r = member_edit(mem, self.text(mem["file"]))
+                if isinstance(r, str):
+                    bad.append((f"{mem['file']}:{mem['line']}:{mem['col']}", r))
+                else:
+                    edits[mem["file"]] += r
+            for file, line, s, e, plain, cls in m.casts.get(k, []):
+                if cls != "i":
+                    bad.append((f"{file}:{line}:1", "a subscript whose index is not an integer"))
+                elif not self.in_scope(file):
+                    bad.append((f"{file}:{line}:1", self.out_of_scope_why(file)))
+                elif plain:
+                    edits[file] += [(e, e, " as usize")]
+                else:
+                    edits[file] += [(s, s, "("), (e, e, ") as usize")]
+            for file, line, at, const in m.binders.get(k, []):
+                if not const:
+                    continue
+                if not self.in_scope(file):
+                    bad.append((f"{file}:{line}:1", self.out_of_scope_why(file)))
+                elif self.text(file)[at:at + 1] != b"*":
+                    bad.append((f"{file}:{line}:1", "a pointer binder over a const vector that does not start with '*'"))
+                else:
+                    edits[file] += [(at, at, "const ")]
+            for file, line, s, e, paren in m.copies.get(k, []):
+                if not self.in_scope(file):
+                    bad.append((f"{file}:{line}:1", self.out_of_scope_why(file)))
+                elif paren:
+                    edits[file] += [(s, s, "("), (e, e, ").copy()")]
+                else:
+                    edits[file] += [(e, e, ".copy()")]
+        if target == "LLVM":
+            # An argument bound to a parameter that becomes an llvm::ArrayRef<T> is
+            # wrapped in one: a SmallVector does not convert at a Kairo call.
+            for x, y, file, line, why, s, e in m.edges:
+                if x not in self.views or x not in c or not why.startswith("passed to"):
+                    continue
+                elem = self.view_elem(x)
+                if elem is None or not self.in_scope(file):
+                    bad.append((f"{file}:{line}:1", "an argument of a parameter that becomes an llvm::ArrayRef cannot be wrapped"))
+                    continue
+                edits[file] += [(s, s, f"llvm::ArrayRef<{elem}>("), (e, e, ")")]
+            for file in list(edits):
+                end, headers = m.files.get(file, (0, ""))
+                for ty, header in (("llvm::SmallVector<", "llvm/ADT/SmallVector.h"), ("llvm::ArrayRef<", "llvm/ADT/ArrayRef.h")):
+                    if header in headers or not any(ty in t for _s, _e, t in edits[file]):
+                        continue
+                    if not end:
+                        bad.append((file, f"the file has no ffi import to add {header} after"))
+                        continue
+                    edits[file].append((end, end, f'\nffi "c++" import "{header}"'))
+        return edits, bad
+
+    def view_elem(self, key: str):
+        """The element type, as written, of the parameter 'key'."""
+        for form, file, s, *_ in self.m.sites.get(key, []):
+            b = opener_end(self.text(file), s)
+            gt = closer(self.text(file), b) if b > 0 else -1
+            if form == "type" and gt > 0:
+                return self.text(file)[b:gt].decode().strip()
+        return None
+
+    def find_views(self):
+        """The parameters that become llvm::ArrayRef<T> when their class goes to LLVM: a
+        'const' parameter, the vector by value, that is itself handed to an LLVM range and
+        only read (no member that changes it, and nothing flows into it but arguments)."""
+        m, out = self.m, set()
+        reads = {"size", "empty", "back", "front", "at", "data", "begin", "end"}
+        written = {x for x, _y, _f, _l, why, *_ in m.edges if not why.startswith("passed to")}
+        sources = {y for _x, y, *_ in m.edges}
+        for k, n in m.nodes.items():
+            if n.kind != "param" or n.mode != "const" or "ptr" in n.flags or k in written or k in sources:
+                continue
+            if not any(kind == "llvm" for kind, *_ in m.pins.get(k, [])):
+                continue
+            if all(mem["name"] in reads for mem in m.members.get(k, [])) and len(m.sites.get(k, [])) == 1:
+                out.add(k)
+        return out
+
+    def decide(self):
+        m = self.m
+        self.views = self.find_views()
+        for i, c in enumerate(self.classes):
+            keep, manual, llvm = [], [], []
+            for k in c:
+                n = m.nodes.get(k)
+                if n is None:
+                    f = key_file(k)
+                    if self.in_scope(f):
+                        manual.append((f, "a declaration the walk did not visit (a binder, or a file whose checks did not run)"))
+                    else:
+                        keep.append((f, self.out_of_scope_why(f)))
+                    continue
+                if not self.in_scope(n.file):
+                    keep.append((n.where(), self.out_of_scope_why(n.file)))
+                if "view" in n.flags:
+                    llvm.append((n.where(), "its element is an LLVM view"))
+                for kind, file, line, col, why in m.pins.get(k, []):
+                    {"keep": keep, "manual": manual, "llvm": llvm}[kind].append((f"{file}:{line}:{col}", why))
+            if keep:
+                v, why = "KEEP", keep
+            elif manual:
+                v, why = "MANUAL", manual
+            else:
+                v = "LLVM" if llvm else "CONVERT"
+                edits, bad = self.class_edits(c, v)
+                if bad:
+                    out = [w for w in bad if "outside the" in w[1]]
+                    v, why = ("KEEP", out) if out else ("MANUAL", bad)
+                else:
+                    why, self.edits[i] = llvm, edits
+            self.verdict[i], self.why[i] = v, why
+        self.owner_copies()
+        self.compare()
+
+    def owner_copies(self):
+        """A record that gains a [T] field stops being copyable, and so does every record
+        that holds it by value. A class whose conversion would do that to a record some
+        code copies stays as it is. Repeated until nothing changes: a class that drops out
+        frees the records only it would have changed."""
+        m = self.m
+        while True:
+            moved = {}
+            for i, c in enumerate(self.classes):
+                if self.verdict[i] != "CONVERT":
+                    continue
+                work = [m.owners[k] for k in c if k in m.owners]
+                while work:
+                    r = work.pop()
+                    if r in moved:
+                        continue
+                    moved[r] = i
+                    work += list(m.holds.get(r, ()))
+            hit = False
+            for r, i in sorted(moved.items()):
+                if self.verdict[i] != "CONVERT" or r not in m.record_copies:
+                    continue
+                file, line = m.record_copies[r][0]
+                self.verdict[i] = "MANUAL"
+                self.why[i] = [(f"{f}:{l}:1", f"a record that would stop being copyable ({key_file(r)}) is copied here")
+                               for f, l in m.record_copies[r][:5]]
+                self.edits.pop(i, None)
+                hit = True
+            if not hit:
+                return
+
+    def compare(self):
+        """The audit's and the deferred list's verdicts next to the tool's."""
+        m = self.m
+        for i, c in enumerate(self.classes):
+            said = {}
+            for k in c:
+                n = m.nodes.get(k)
+                if n is None or not n.written:
+                    continue
+                t = self.audit.get((n.file, vector_part(n.text)))
+                if t:
+                    said.setdefault(t, n)
+                d = deferred_for(n, self.deferred)
+                if d:
+                    said.setdefault("deferred: " + d, n)
+            v = self.verdict[i]
+            for t, n in sorted(said.items()):
+                # A deferred use left as C++ because LLVM takes it agrees with an LLVM
+                # vector; it disagrees with a Kairo one.
+                keep = t.startswith("keep") or (t.startswith("deferred") and v == "CONVERT")
+                small = "SmallVector" in t
+                kairo = t.startswith("kairo-vector")
+                if keep and v in ("CONVERT", "LLVM"):
+                    self.disagree[i].append((n.where(), f"tool={v} audit says: {t}; kept"))
+                    self.verdict[i], self.why[i] = "KEEP", [(n.where(), f"the audit says: {t}")]
+                    self.edits.pop(i, None)
+                elif small and v == "CONVERT":
+                    edits, bad = self.class_edits(c, "LLVM")
+                    self.disagree[i].append((n.where(), f"tool=CONVERT audit says: {t}; " + ("left as it is" if bad else "taken")))
+                    if bad:
+                        self.verdict[i], self.why[i] = "MANUAL", bad
+                        self.edits.pop(i, None)
+                    else:
+                        self.verdict[i], self.why[i], self.edits[i] = "LLVM", [(n.where(), f"the audit says: {t}")], edits
+                elif (kairo and v != "CONVERT") or (small and v in ("KEEP", "MANUAL")):
+                    self.disagree[i].append((n.where(), f"tool={v} audit says: {t}"))
+                v = self.verdict[i]
+
+
+# --- report and apply ----------------------------------------------------------------------
+
+def top(file: str) -> str:
+    p = file.split("/")
+    if p[0] == "Compiler" and len(p) > 2:
+        return "/".join(p[:3] if p[1] == "Sema" and len(p) > 3 else p[:2])
+    return "/".join(p[:2]) if len(p) > 2 else p[0]
+
+
+def report(d: Decider) -> str:
+    m, out = d.m, []
+    counts = defaultdict(lambda: defaultdict(int))
+    shown = lambda f: d.in_scope(f)
+    for i, c in enumerate(d.classes):
+        v, cid = d.verdict[i], f"c{i:04d}"
+        decls = [m.nodes[k] for k in c if k in m.nodes and shown(m.nodes[k].file)]
+        if not decls:
+            continue
+        nedits = sum(len(e) for e in d.edits.get(i, {}).values())
+        for n in sorted(decls, key=lambda n: (n.file, n.line, n.col)):
+            ty = shown_type(n.text) if n.text else "(inferred)"
+            out.append(f"{v} {n.where()} {cid} {n.kind} '{n.name}': {ty}")
+            counts[top(n.file)][v] += 1
+            counts["TOTAL"][v] += 1
+        seen = set()
+        for where, why in d.why[i]:
+            if (where, why) not in seen:
+                seen.add((where, why))
+                out.append(f"{v} {where} {cid} because {why}")
+        for where, why in d.disagree.get(i, []):
+            out.append(f"DISAGREE {where} {cid} {why}")
+            counts[top(where.split(":")[0])]["DISAGREE"] += 1
+            counts["TOTAL"]["DISAGREE"] += 1
+        if nedits:
+            for f, e in sorted(d.edits[i].items()):
+                counts[top(f)]["edits"] += len(e)
+                counts["TOTAL"]["edits"] += len(e)
+    for file, line, col, what in sorted(set(m.unclaimed)):
+        if shown(file):
+            out.append(f"MANUAL {file}:{line}:{col} - a vector {what} no declaration accounts for")
+    for file, line, col, name in sorted(set(m.forwarders)):
+        if shown(file):
+            out.append(f"FORWARDER {file}:{line}:{col} - '{name}' is a std name on a Kairo vector (a deprecated forwarder)")
+    for f in sorted(set(m.unchecked)):
+        out.append(f"UNCHECKED {f}")
+    for g in sorted(set(m.diags)):
+        out.append(f"DIAG {g}")
+    cols = ["CONVERT", "LLVM", "KEEP", "MANUAL", "DISAGREE", "edits"]
+    # The same counts per top-level directory, when there is more than one level.
+    tops = defaultdict(lambda: defaultdict(int))
+    for k, row in counts.items():
+        if k != "TOTAL" and "/" in k:
+            for c in cols:
+                tops[k.split("/")[0] + "/ (all)"][c] += row[c]
+    counts.update(tops)
+    out.append("")
+    out.append("TOTALS (declarations per verdict; DISAGREE lines; edits the CONVERT and LLVM classes need)")
+    out.append(f"{'directory':34}" + "".join(f"{c:>10}" for c in cols))
+    for k in sorted(counts, key=lambda k: (k == "TOTAL", k)):
+        out.append(f"{k:34}" + "".join(f"{counts[k][c]:>10}" for c in cols))
+    sizes = defaultdict(int)
+    for i, c in enumerate(d.classes):
+        sizes[d.verdict[i]] += 1
+    out.append("classes: " + ", ".join(f"{sizes[v]} {v}" for v in ("CONVERT", "LLVM", "KEEP", "MANUAL")))
+    return "\n".join(out) + "\n"
+
+
+def splice(data: bytes, edits: list) -> bytes:
+    """'data' with 'edits' ((start, end, text)) applied. An insertion at an offset goes
+    before a replacement that starts there. Overlapping edits are an error."""
+    order = sorted(set(edits), key=lambda e: (e[0], e[1] != e[0], e[1]))
+    out, at = [], 0
+    for s, e, t in order:
+        if s < at:
+            raise ValueError(f"overlapping edits at offset {s}")
+        out.append(data[at:s])
+        out.append(t.encode())
+        at = e
+    out.append(data[at:])
+    return b"".join(out)
+
+
+def apply(a, d: Decider, tree: Path) -> list:
+    per_file = defaultdict(list)
+    for i, edits in d.edits.items():
+        for f, e in edits.items():
+            per_file[f] += e
+    root = tree.resolve()
+    touched = []
+    for f, edits in sorted(per_file.items()):
+        p = (tree / f).resolve()
+        if root not in p.parents:
+            sys.exit(f"refusing to write {p}: it is outside {root}")
+        p.write_bytes(splice(d.text(f), edits))
+        touched.append(p)
+    kfmt = a.kfmt or shutil.which("kfmt")
+    if kfmt and touched:
+        for i in range(0, len(touched), 50):
+            r = subprocess.run([kfmt, "--write"] + [str(p) for p in touched[i:i + 50]], cwd=tree,
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                print(f"kfmt failed ({r.returncode}):\n{r.stdout}{r.stderr}", file=sys.stderr)
+    elif touched:
+        print("no kfmt found (--kfmt): the files are written unformatted", file=sys.stderr)
+    return touched
+
+
+# --- fixtures ------------------------------------------------------------------------------
+
+def check(a, exe: Path) -> int:
+    """Each directory under fixtures/ is one program: main.k and what it imports. Its
+    report must equal expected.report, and the files --apply writes must equal the ones
+    under expected/. Both programs, before and after, must compile, link and exit 0."""
+    cmd = print_commands(a, ROOT, ["kparse"])["kparse"]
+    kairo = a.kairo or cmd[0]
+    # What a program that includes LLVM headers needs of the tool's own command: the
+    # header roots, libLLVM, and the libc++ libLLVM was built against.
+    flags = ["-l", "LLVM", "--native", "-l", "c++", "-l", "c++abi"]
+    for i, x in enumerate(cmd):
+        if x in ("--cxx-include", "-L", "--rpath"):
+            flags += cmd[i:i + 2]
+    failed = 0
+    for fx in sorted(p for p in (HERE / "fixtures").iterdir() if p.is_dir()):
+        work = a.out / "fixtures" / fx.name
+        if work.exists():
+            shutil.rmtree(work)
+        shutil.copytree(fx, work, ignore=shutil.ignore_patterns("expected", "expected.report"))
+        args = argparse.Namespace(**vars(a))
+        args.roots, args.audit, args.deferred = None, None, None
+        lines = walk(exe, [str(work / "main.k"), "-I", str(work)] + flags, work, [str(work) + "/"],
+                     a.out / f"fixture-{fx.name}.txt")
+        d = Decider(args, Model([l for l in lines if "\t" in l], work), work, walked=None)
+        got = report(d)
+        problems = []
+        if a.accept:
+            (fx / "expected.report").write_text(got)
+        elif got != (fx / "expected.report").read_text():
+            problems.append("the report differs from expected.report")
+            (a.out / f"fixture-{fx.name}.report").write_text(got)
+        runs = {}
+        runs["before"] = run_program(kairo, work, flags, a.out / "bin" / f"fixture-{fx.name}-before")
+        apply(a, d, work)
+        runs["after"] = run_program(kairo, work, flags, a.out / "bin" / f"fixture-{fx.name}-after")
+        for when, (rc, log) in runs.items():
+            if rc != 0:
+                problems.append(f"the program {when} the conversion fails ({rc}): {log}")
+        for src in sorted(work.rglob("*.k")):
+            relp = src.relative_to(work)
+            want = fx / "expected" / relp
+            if a.accept:
+                want.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, want)
+            elif not want.is_file() or want.read_bytes() != src.read_bytes():
+                problems.append(f"{relp} differs from expected/{relp} (see {src})")
+        # A converted program must leave nothing for a second run to convert.
+        again = Decider(args, Model([l for l in walk(exe, [str(work / "main.k"), "-I", str(work)] + flags, work,
+                                                     [str(work) + "/"], a.out / f"fixture-{fx.name}-again.txt")
+                                     if "\t" in l], work), work, walked=None)
+        if again.edits:
+            problems.append("a second run still finds classes to convert")
+        if again.m.forwarders:
+            problems.append("the converted program calls a std-named forwarder on a Kairo vector")
+        print(f"fixture {fx.name}: " + ("ok" if not problems else "FAILED\n  " + "\n  ".join(problems)), flush=True)
+        failed += bool(problems)
+    return 1 if failed else 0
+
+
+def run_program(kairo: str, work: Path, flags: list, base: Path):
+    """Compiles work/main.k with 'flags', links it and runs it: (exit code, log path). The
+    executable goes beside the walker, where its rpath finds the libraries."""
+    exe = Path(str(base) + ".exe")
+    log = Path(str(base) + ".log")
+    if exe.exists():
+        exe.unlink()
+    with log.open("w") as f:
+        r = subprocess.run([kairo, str(work / "main.k"), "-I", str(work), "-o", str(exe),
+                            "--cache-dir", str(base) + "-cache"] + flags,
+                           cwd=work, stdout=f, stderr=subprocess.STDOUT)
+        if r.returncode != 0:
+            return r.returncode, log
+        r = subprocess.run([str(exe)], cwd=work, stdout=f, stderr=subprocess.STDOUT)
+    return r.returncode, log
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--kairo", help="compiler to build with (default: build.py's seed, the installed release)")
+    ap.add_argument("--kfmt", help="formatter --apply runs on the files it writes (default: kfmt on PATH)")
+    ap.add_argument("--out", type=Path, default=ROOT / "build" / "vector-migrate")
+    ap.add_argument("--debug", action="store_true", help="debug profile (default release: a run takes "
+                    "the whole front end over the tree)")
+    ap.add_argument("--no-build", action="store_true", help="use the walker already built in --out")
+    ap.add_argument("--reuse", action="store_true", help="use the facts of the last run in --out, without walking")
+    ap.add_argument("--check", action="store_true", help="check the fixtures")
+    ap.add_argument("--accept", action="store_true", help="with --check: write the expectations from this run")
+    ap.add_argument("--report", action="store_true", help="print the verdicts and totals")
+    ap.add_argument("--apply", action="store_true", help="write the edits into --tree, then run kfmt")
+    ap.add_argument("--tree", type=Path, help="the checkout to walk (default: this one); required by --apply")
+    ap.add_argument("--tools", nargs="*", metavar="TOOL", help=f"the tools whose graphs are walked "
+                    f"({', '.join(TOOLS)}; default all)")
+    ap.add_argument("--roots", nargs="*", metavar="PATH", help="directories or files, relative to the tree, "
+                    "a class must stay inside to be converted (default: the whole toolchain source)")
+    ap.add_argument("--audit", help="the container survey (file|type|count|role|apis|boundary|hazards|target)")
+    ap.add_argument("--deferred", help="the list of uses an earlier pass left as C++, one '- ' line each")
+    ap.add_argument("--save", type=Path, help="also write the report to this file")
+    a = ap.parse_args()
+    a.out = a.out.resolve()
+    a.out.mkdir(parents=True, exist_ok=True)
+    exe = a.out / "bin" / "vector_migrate"
+    if not a.no_build and not (a.reuse and exe.is_file()):
+        exe = build(a)
+    elif not exe.is_file():
+        sys.exit(f"{exe} is not built; run without --no-build first")
+    if a.check:
+        return check(a, exe)
+    if not (a.report or a.apply):
+        return 0
+    if a.apply and not a.tree:
+        sys.exit("--apply needs --tree: the checkout to convert")
+    tree = (a.tree or ROOT).resolve()
+    d = Decider(a, Model(collect(a, exe, tree), tree), tree)
+    text = report(d)
+    if a.save:
+        a.save.write_text(text)
+    sys.stdout.write(text)
+    if a.apply:
+        touched = apply(a, d, tree)
+        print(f"applied: {len(touched)} files written under {tree}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

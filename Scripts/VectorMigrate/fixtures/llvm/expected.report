@@ -1,0 +1,13 @@
+LLVM main.k:6:17 c0000 param 'names': cxx::std::vector<llvm::StringRef>
+LLVM main.k:20:9 c0000 local 'names': (inferred)
+LLVM main.k:6:17 c0000 because its element is an LLVM view
+LLVM main.k:7:57 c0000 because passed to 'ArrayRef' as an LLVM range
+LLVM main.k:20:9 c0000 because its element is an LLVM view
+LLVM main.k:26:9 c0001 local 'ids': (inferred)
+LLVM main.k:29:36 c0001 because passed to 'ArrayRef' as an LLVM range
+
+TOTALS (declarations per verdict; DISAGREE lines; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE     edits
+main.k                                     0         3         0         0         0         9
+TOTAL                                      0         3         0         0         0         9
+classes: 0 CONVERT, 2 LLVM, 0 KEEP, 0 MANUAL
