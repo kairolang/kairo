@@ -307,3 +307,46 @@ group = "target"
 
     [P011.N]
     explain = "Names the target to use instead."
+
+[P012]
+brief = "a header came from the host's system directories instead of a named include root"
+group = "target"
+
+    [P012.W]
+    explain = """
+    # a header came from the host instead of a named include root
+
+    the default build on Linux (no `--target`, `--sysroot` or `--native`) searches the host's
+    system directories (`/usr/local/include`, `/usr/include/<multiarch>`, `/usr/include`, and
+    the dirs `NIX_CFLAGS_COMPILE` names) after every root of the bundled sysroot, so a header no
+    root provides, such as `zlib.h`, still resolves. It is reported when a root you named was
+    meant to supply the header and did not, so the host's copy, possibly of another version, was
+    used:
+
+    - a header an `ffi import` names, when `--cxx-include` or `--ffi-include` named a root and
+      none holds it;
+    - any header, when an include root named with `-I`, `--ffi-include` or `--cxx-include` does
+      not exist, or holds the header's first directory (`llvm/` for `llvm/ADT/StringRef.h`) but
+      not the header.
+
+    Roots that `--pkg-config` added do not count, and an include written inside a host header is
+    not reported.
+
+    ## example
+
+    ```
+    ffi "c++" import "llvm/ADT/StringRef.h"
+    ```
+
+    ```
+    kairo main.k --cxx-include /opt/llvm/include   # /opt/llvm/include is missing
+    ```
+
+    ## how to fix
+
+    pass the root that holds the header. `--target` and `--sysroot` builds never search the host,
+    so the same mistake there is an ordinary "file not found".
+    """
+
+    [P012.N]
+    explain = "Names the include roots searched before the host's system directories and what to pass instead."

@@ -106,6 +106,9 @@ pub class TargetOptions {
     /// --pkg-config names, in order. Run by the driver (_apply_host_system),
     /// whose output lands in the ordinary -I/-D/-L/-l lists.
     pub var pkg_config: cxx::std::vector<string>
+    /// The -I dirs --pkg-config added to Invocation::ffi_includes, so the
+    /// roots the user named can be told apart from them.
+    pub var pkg_config_includes: cxx::std::vector<string>
 
     /// How much of the host system a build may see. DERIVED by
     /// CompilerInstance::_apply_host_system, once, from --target and

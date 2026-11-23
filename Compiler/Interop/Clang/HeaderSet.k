@@ -171,6 +171,29 @@ pub struct IncludeEdge {
     pub var c_linkage: bool   = false ///< a direct import written `ffi "c"`: phase B re-wraps it in extern "C".
 }
 
+/// Where an `#include` line sits, for a report (HeaderSet::_include_site).
+pub struct IncludeSite {
+    /// The header whose line it is, "" when the set's own buffer holds it
+    /// (the import names the file itself).
+    pub var header:    string
+    pub var offset:    u32         = 0 ///< the file name's byte offset in `header`.
+    pub var length:    u32         = 1
+    pub var nested:    bool        = false ///< `header` is not the one the import names, but reached from it.
+    pub var import_at: SourceRange ///< the `ffi import` string that reached it; invalid when unknown.
+}
+
+/// One `#include` that clang resolved through a host system directory
+/// (ClangBackendConfig::after_dirs) where an include root the user named
+/// was meant to supply it (HeaderSet::record_host_include). The set
+/// reports it at drain as P012W.
+pub struct HostHeaderHit {
+    pub var spelled: string ///< as written in the include: "llvm/ADT/StringRef.h".
+    pub var dir:     string ///< the host directory clang found it in.
+    pub var missing: cxx::std::vector<string> ///< named roots that are not directories.
+    pub var holding: cxx::std::vector<string> ///< named roots that hold the first path component.
+    pub var site:    IncludeSite
+}
+
 /// One `#include` of a Kairo source file that the set's first build met
 /// (HeaderSet::record_kairo_include). Clang never reads the file (the
 /// action's hook stands it down), and the set reports it at drain as R070,
@@ -179,14 +202,10 @@ pub struct KairoIncludeHit {
     pub var spelled: string ///< as written in the include: "buf.k".
     pub var path:    string ///< clang's name for the .k (FileEntry name).
     pub var real:    string ///< its real path, for identity checks.
-    /// The header whose line it is, "" when the import itself names the .k
-    /// (the set's main buffer includes it): then there is no header line,
-    /// and the error is at the import.
-    pub var header:    string
-    pub var offset:    u32         = 0 ///< the file name's byte offset in `header`.
-    pub var length:    u32         = 1
-    pub var nested:    bool        = false ///< `header` is not the one the import names, but reached from it.
-    pub var import_at: SourceRange ///< the `ffi import` string that reached it; invalid when unknown.
+    /// Where the include line is. `site.header` is "" when the import
+    /// itself names the .k (the set's main buffer includes it): then there
+    /// is no header line, and the error is at the import.
+    pub var site: IncludeSite
 }
 
 /// Records what clang touched. Fires on the parse thread; writes only into
@@ -314,6 +333,15 @@ pub class HeaderSet {
     /// emptied by drain_diags. Written by the first build only (pool thread,
     /// before the build group joins), so it needs no lock.
     pub var kairo_includes: cxx::std::vector<KairoIncludeHit>
+    /// The includes the first build found only in a host system directory
+    /// (record_host_include); reported and emptied by drain_diags, written
+    /// as kairo_includes is.
+    pub var host_includes: cxx::std::vector<HostHeaderHit>
+    /// The backend's host system dirs and the include roots the user named,
+    /// taken before the first build's parse; read on its thread only.
+    priv var _host_dirs:   cxx::std::vector<string>
+    priv var _named_roots: cxx::std::vector<string>
+    priv var _clang_roots: cxx::std::vector<string>
     /// clang::Sema is single-threaded. Recursive because a foreign fill can
     /// nest: importing one instance's members resolves a type path into
     /// another instance of the same set, and the outer fill still holds this.
@@ -988,6 +1016,12 @@ pub class HeaderSet {
             return false
         }
 
+        if self.state() == HeaderSetState::Building {
+            self._host_dirs   = be->host_after_dirs()
+            self._named_roots = be->named_include_roots()
+            self._clang_roots = be->clang_include_roots()
+        }
+
         // Own invocation: a COPY of the backend's, so LangOpts/target/header
         // search are byte-identical (the PCH reader validates them) and this
         // instance's Inputs/OutputFile edits touch nothing shared.
@@ -1173,6 +1207,7 @@ pub class HeaderSet {
     /// thread, after the build joined. Idempotent: the buffer drains empty.
     pub fn drain_diags(self, engine: unsafe *DiagEngine, sm: unsafe *SourceManager) {
         self._report_kairo_includes(engine, sm)
+        self._report_host_includes(engine, sm)
         self.diag_buf.drain_into(engine, sm)
     }
 
@@ -1181,6 +1216,7 @@ pub class HeaderSet {
     pub fn discard_diags(self) {
         self.diag_buf.discard()
         self.kairo_includes.clear()
+        self.host_includes.clear()
     }
 
     /// records the `#include` of the Kairo file `file`, written at
@@ -1216,6 +1252,30 @@ pub class HeaderSet {
 
         hit.real = Path::real_path_of(hit.path.copy())
 
+        hit.site = self._include_site(csm, hash_loc, filename_range)
+
+        // One report per include line: a header with no guard, included
+        // twice, meets the same line twice.
+        for *k in self.kairo_includes {
+            if k->site.header == hit.site.header
+                && k->site.offset == hit.site.offset
+                && k->spelled == hit.spelled {
+                return
+            }
+        }
+
+        self.kairo_includes.push_back(hit)
+    }
+
+    /// where the include at `hash_loc` sits: the header holding the
+    /// line and the file name's span in it, and the `ffi import` it
+    /// was reached from (_main_locs). Clang facts that die with the
+    /// instance, so taken when the include is met.
+    priv fn _include_site(self,
+                          csm:            unsafe *clang::SourceManager,
+                          hash_loc:       clang::SourceLocation,
+                          filename_range: clang::CharSourceRange) -> IncludeSite {
+        var site = IncludeSite{}
         // Up the include stack to the set's main buffer, whose line names
         // the import (_main_locs). Each step is one level out, so it ends.
         var main  = csm->getMainFileID()
@@ -1233,12 +1293,12 @@ pub class HeaderSet {
             ++depth
         }
 
-        hit.import_at = SourceRange::invalid()
+        site.import_at = SourceRange::invalid()
         if cur == main {
             var dec  = csm->getDecomposedExpansionLoc(at)
             var line = (csm->getLineNumber(dec.first, dec.second) as usize)
             if line > 0 && line <= self._main_locs.size() {
-                hit.import_at = self._main_locs[line - 1]
+                site.import_at = self._main_locs[line - 1]
             }
         }
 
@@ -1246,30 +1306,226 @@ pub class HeaderSet {
             var fe = csm->getFileEntryRefForID(from)
             if fe.has_value() {
                 var hn = fe->getName()
-                hit.header = string(
+                site.header = string(
                     unsafe ((hn.data() as unsafe *const u8) as *const u8),
                     hn.size(),
                 )
             }
 
-            hit.nested = depth > 1
+            site.nested = depth > 1
             var b = csm->getDecomposedExpansionLoc(filename_range.getBegin())
             var e = csm->getDecomposedExpansionLoc(filename_range.getEnd())
-            hit.offset = b.second
+            site.offset = b.second
             if e.first == b.first && e.second > b.second {
-                hit.length = e.second - b.second
+                site.length = e.second - b.second
             }
         }
 
-        // One report per include line: a header with no guard, included
-        // twice, meets the same line twice.
-        for *k in self.kairo_includes {
-            if k->header == hit.header && k->offset == hit.offset && k->spelled == hit.spelled {
+        return site
+    }
+
+    /// the include line `site` names, in the Kairo SourceManager;
+    /// invalid when its header cannot be loaded.
+    priv static fn _site_range(sm: unsafe *SourceManager, const site: IncludeSite) -> SourceRange {
+        var none: u32 = u32::MAX
+        var kf        = sm->load_file(Path(site.header))
+        if kf == none {
+            return SourceRange::invalid()
+        }
+
+        // load_file builds the line index on the pool: a diagnostic
+        // rendered before it is done reads line 0, column 0.
+        sm->wait_for_line_index(kf)
+        return sm->get_range(kf, site.offset as usize, site.length as usize)
+    }
+
+    /// records an `#include` that clang resolved through one of the
+    /// host's system directories (`_host_dirs`, searched after every
+    /// sysroot root in the default Linux build) when
+    ///
+    ///   - an include root the user named is not a directory, or holds
+    ///     the include's first path component but not the include: the
+    ///     root meant to supply the header did not; or
+    ///   - the include is the `ffi import` line itself and the user
+    ///     named a clang-only root (--cxx-include, --ffi-include) that
+    ///     does not hold it.
+    ///
+    /// Either way the host's copy, possibly of another version, stood
+    /// in. A header the host alone provides with no clang-only root
+    /// named (zlib.h) is the floor working as documented and is not
+    /// recorded, nor is an include written in a host header. First
+    /// build only, as record_kairo_include.
+    pub fn record_host_include(self,
+                               csm:            unsafe *clang::SourceManager,
+                               hash_loc:       clang::SourceLocation,
+                               filename_range: clang::CharSourceRange,
+                               file_name:      llvm::StringRef,
+                               search_path:    llvm::StringRef) {
+        if self._host_dirs.empty() || self._named_roots.empty() {
+            return
+        }
+
+        if self.state() != HeaderSetState::Building {
+            return
+        }
+
+        var dir = HeaderSet::_trim_slash(
+            string(
+                unsafe ((search_path.data() as unsafe *const u8) as *const u8),
+                search_path.size(),
+            ),
+        )
+
+        var in_host = false
+        for *d in self._host_dirs {
+            if HeaderSet::_trim_slash(d->copy()) == dir {
+                in_host = true
+                break
+            }
+        }
+
+        if !in_host {
+            return
+        }
+
+        var from_fid = csm->getFileID(hash_loc)
+        var direct   = from_fid == csm->getMainFileID()
+        var fe       = csm->getFileEntryRefForID(from_fid)
+        if fe.has_value() {
+            var fnm = fe->getName()
+            var from = string(
+                unsafe ((fnm.data() as unsafe *const u8) as *const u8),
+                fnm.size(),
+            )
+
+            for *d in self._host_dirs {
+                if from.starts_with(HeaderSet::_trim_slash(d->copy()) + "/") {
+                    return
+                }
+            }
+        }
+
+        var hit = HostHeaderHit{}
+        hit.spelled = string(
+            unsafe ((file_name.data() as unsafe *const u8) as *const u8),
+            file_name.size(),
+        )
+
+        var first = HeaderSet::_first_component(hit.spelled)
+        for *r in self._named_roots {
+            if !llvm::sys::fs::is_directory(llvm::Twine(kairo::sref(*r))) {
+                hit.missing.push_back(r->copy())
+            } else if llvm::sys::fs::exists(
+                llvm::Twine(kairo::sref(r->copy() + "/" + first)),
+            ) {
+                hit.holding.push_back(r->copy())
+            }
+        }
+
+        if hit.missing.empty() && hit.holding.empty() && !(direct && !self._clang_roots.empty()) {
+            return
+        }
+
+        hit.dir  = dir.copy()
+        hit.site = self._include_site(csm, hash_loc, filename_range)
+        for *k in self.host_includes {
+            if k->site.header == hit.site.header
+                && k->site.offset == hit.site.offset
+                && k->spelled == hit.spelled {
                 return
             }
         }
 
-        self.kairo_includes.push_back(hit)
+        self.host_includes.push_back(hit)
+    }
+
+    priv static fn _trim_slash(s: string) -> string {
+        if s.size() > 1 && s.ends_with("/") {
+            return s.subslice(0, s.size() - 1)
+        }
+
+        return s
+    }
+
+    /// "llvm" for "llvm/ADT/StringRef.h"; a name with no directory is
+    /// its own first component.
+    priv static fn _first_component(const s: string) -> string {
+        for var i: usize = 0; i < s.size(); ++i {
+            if s.data()[i] == ('/' as u8) {
+                return s.subslice(0, i)
+            }
+        }
+
+        return s.copy()
+    }
+
+    /// P012W for each host_includes entry, then the list emptied.
+    priv fn _report_host_includes(self, engine: unsafe *DiagEngine, sm: unsafe *SourceManager) {
+        for *hit in self.host_includes {
+            var imported = ""
+            if hit->site.import_at.is_valid() {
+                imported = HeaderSet::unquote(sm->get_text(hit->site.import_at))
+            }
+
+            var at = hit->site.import_at
+            if !hit->site.header.is_empty() {
+                at = HeaderSet::_site_range(sm, hit->site)
+            }
+
+            var b = engine->report(
+                DiagCode(DiagID::P012W),
+                at.start,
+                f"'{hit->spelled}' was found only in the host's system directory '{hit->dir}', not in an include root",
+            )
+
+            if at.is_valid() {
+                b.first(at)
+            }
+
+            if !hit->site.header.is_empty() && hit->site.import_at.is_valid() {
+                var msg = f"'{imported}' is imported here"
+                if hit->site.nested {
+                    msg = f"'{imported}' is imported here, and its includes reach '{Path::filename_of(hit->site.header)}'"
+                }
+
+                b.note(hit->site.import_at.start, msg)
+            }
+
+            var first = HeaderSet::_first_component(hit->spelled)
+            for *r in hit->missing {
+                b.note(f"the include root '{(*r)}' does not exist")
+            }
+
+            for *r in hit->holding {
+                b.note(
+                    f"the include root '{(*r)}' has '{first}' but not '{hit->spelled}'",
+                )
+            }
+
+            if hit->missing.empty() && hit->holding.empty() {
+                b.note(
+                    "no root named with --cxx-include or --ffi-include holds it",
+                )
+            }
+
+            var roots = ""
+            for *r in self._named_roots {
+                if !roots.is_empty() {
+                    roots += ", "
+                }
+
+                roots += r->copy()
+            }
+
+            b.note(
+                DiagCode(DiagID::P012N),
+                f"searched the include roots {roots} and the sysroot before the host's system directories, which come last in the default Linux build; pass the root that holds this header, or build with --target or --sysroot, which never search the host",
+            )
+
+            b.emit()
+        }
+
+        self.host_includes.clear()
     }
 
     /// R070 for each kairo_includes entry, then the list emptied. Driver
@@ -1280,24 +1536,26 @@ pub class HeaderSet {
         for *hit in self.kairo_includes {
             var imported = ""
             var importer = ""
-            if hit->import_at.is_valid() {
-                imported = HeaderSet::unquote(sm->get_text(hit->import_at))
-                importer = Path::real_path_of(sm->get_filename(hit->import_at))
+            if hit->site.import_at.is_valid() {
+                imported = HeaderSet::unquote(sm->get_text(hit->site.import_at))
+                importer = Path::real_path_of(
+                    sm->get_filename(hit->site.import_at),
+                )
             }
 
-            if hit->header.is_empty() {
+            if hit->site.header.is_empty() {
                 // The import names the .k itself. Quoted as the import
                 // spells it: the set's buffer includes the resolved path.
                 var named = if (imported.is_empty()) => (hit->spelled.copy())
                             else => imported.copy()
                 var b = engine->report(
                     DiagCode(DiagID::R070E),
-                    hit->import_at.start,
+                    hit->site.import_at.start,
                     f"'{named}' is a Kairo source file, which `ffi import` cannot read as a C or C++ header",
                 )
 
-                if hit->import_at.is_valid() {
-                    b.first(hit->import_at)
+                if hit->site.import_at.is_valid() {
+                    b.first(hit->site.import_at)
                 }
 
                 // `self::stem` is only right for a file beside the importer.
@@ -1320,18 +1578,7 @@ pub class HeaderSet {
                 why = " (it is already part of this compilation)"
             }
 
-            var at_line = SourceRange::invalid()
-            var kf      = sm->load_file(Path(hit->header))
-            if kf != none {
-                // load_file builds the line index on the pool: a diagnostic
-                // rendered before it is done reads line 0, column 0.
-                sm->wait_for_line_index(kf)
-                at_line = sm->get_range(
-                    kf,
-                    hit->offset as usize,
-                    hit->length as usize,
-                )
-            }
+            var at_line = HeaderSet::_site_range(sm, hit->site)
 
             var b = engine->report(
                 DiagCode(DiagID::R070E),
@@ -1346,13 +1593,13 @@ pub class HeaderSet {
                 )
             }
 
-            if hit->import_at.is_valid() {
+            if hit->site.import_at.is_valid() {
                 var msg = f"'{imported}' is imported here"
-                if hit->nested {
-                    msg = f"'{imported}' is imported here, and its includes reach '{Path::filename_of(hit->header)}'"
+                if hit->site.nested {
+                    msg = f"'{imported}' is imported here, and its includes reach '{Path::filename_of(hit->site.header)}'"
                 }
 
-                b.note(hit->import_at.start, msg)
+                b.note(hit->site.import_at.start, msg)
             }
 
             b.note(
@@ -1506,6 +1753,14 @@ override fn HeaderSetPPCallbacks::InclusionDirective(
 
         return
     }
+
+    self._set->record_host_include(
+        self.csm,
+        hash_loc,
+        filename_range,
+        file_name,
+        search_path,
+    )
 
     var e = IncludeEdge{}
     e.to_path = string(
