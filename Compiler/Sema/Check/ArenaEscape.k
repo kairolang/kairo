@@ -28,8 +28,14 @@
 ///         than through `self` of the record's own method (or the source of
 ///         its `@move` constructor, whose arena that constructor took): a
 ///         call of a method that is not `const` on it, an assignment to it
-///         (or to an owning part of it), or a move out of it. A const use,
-///         and a copy, which allocates where it is made, are fine.
+///         (or to an owning part of it, or to an element through an
+///         operator that is not `const`, such as a map's `op []=`, which
+///         inserts), or a move out of it. A const use, and a copy, which
+///         allocates where it is made, are fine.
+///
+///     A pointer local stands for what its initializer points at
+///     (`var p = &l.items`, `var p = out`); one assigned after it is
+///     declared is not followed.
 ///
 ///     A move out of a field whose type has `copy(const self)` is offered
 ///     `.copy()`, a copy made with the allocator in effect there.
@@ -39,8 +45,9 @@
 ///     An arena record itself does not count: its blocks live in its own
 ///     arena, which moves with it. A type that depends on a generic
 ///     parameter is not judged. Intraprocedural, by the shapes above only:
-///     a value passed into a call, captured by a closure or carried out by a
-///     panic raised in a callee is not followed, nor an outer container
+///     a value passed into a call, captured by a closure (a closure's body is
+///     not walked) or carried out by a panic raised in a callee is not
+///     followed, nor an outer container
 ///     grown inside a scope (a container keeps the allocator of its block,
 ///     but an empty one takes its first block from the scope). Pointers
 ///     from a scope are ScopeEscapeCheck's (SC225W).
@@ -327,6 +334,20 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             return true
         }
 
+        // An element written through an operator that is not const: a map
+        // inserts the key, which may grow the field.
+        if hit.field != &null {
+            var unsafe *sop = self._mutating_subscript(n->lhs)
+            if sop != &null {
+                self._report_field(
+                    hit,
+                    "it is changed by '" + self._tu.decl_name(sop) + "', which is not 'const'",
+                )
+
+                return true
+            }
+        }
+
         if n->op_token.kind != TokenKind::OpEqual || self._scopes.size() == 0 {
             return true
         }
@@ -587,6 +608,56 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         return ArenaFieldUse {}
     }
 
+    /// The operator of subscript place `e` when it is a method that is not
+    /// `const` (`op []=`), or null.
+    priv fn _mutating_subscript(self, e_in: unsafe *Expr) -> unsafe *Decl {
+        var unsafe *sub = dyn_cast<SubscriptExpr>(self._tu.strip_parens(e_in))
+        if sub == &null {
+            return &null
+        }
+
+        var unsafe *f = dyn_cast<FunctionDecl>(sub->resolved_op)
+        if f == &null || !f->is_method() || f->is_const() {
+            return &null
+        }
+
+        return sub->resolved_op
+    }
+
+    /// What pointer local `d` was initialized to point at: for
+    /// `var p = &x` the place `x` (`place` set), for `var p = q` the
+    /// pointer expression `q`; null for anything else. Only the
+    /// initializer is followed: a pointer local assigned later is not.
+    priv fn _pointer_target(self, d: unsafe *Decl, place: *bool) -> unsafe *Expr {
+        *place = false
+        var unsafe *v = dyn_cast<VariableDecl>(d)
+        if v == &null || v->init == &null || is_global_storage(v) {
+            return &null
+        }
+
+        var t: unsafe *Type = &null
+        if v->type_ != &null && v->type_->canonical != &null {
+            t = v->type_->canonical
+        } else {
+            t = v->init->type_
+        }
+
+        if t == &null || self._tu.pointee(t) == &null {
+            return &null
+        }
+
+        var unsafe *init = self._tu.strip_parens(v->init)
+        var unsafe *u    = dyn_cast<UnaryOperatorExpr>(init)
+        if u != &null
+            && u->op_token.kind == TokenKind::OpAmp
+            && u->fix == UnaryOperatorExpr::Fix::Prefix {
+            *place = true
+            return u->operand
+        }
+
+        return init
+    }
+
     /// The first owning field of an arena record from outside its arena on
     /// the way down to place `e`'s root: through member steps, indexing
     /// and parentheses.
@@ -611,6 +682,40 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         if isa<SubscriptExpr>(e) {
             var hit = self._outside_field(cast<SubscriptExpr>(e)->base)
             hit.whole = false
+            return hit
+        }
+
+        if isa<UnaryOperatorExpr>(e) {
+            var unsafe *u = cast<UnaryOperatorExpr>(e)
+            if u->op_token.kind == TokenKind::OpStar && u->fix == UnaryOperatorExpr::Fix::Prefix {
+                return self._outside_field(u->operand)
+            }
+
+            return ArenaFieldUse {}
+        }
+
+        // A pointer local stands for what its initializer points at; the
+        // error lands on the use.
+        if isa<NamedIdentExpr>(e) {
+            var place = false
+            var unsafe *to = self._pointer_target(
+                cast<NamedIdentExpr>(e)->resolved_decl,
+                &place,
+            )
+
+            if to == &null {
+                return ArenaFieldUse {}
+            }
+
+            var hit = self._outside_field(to)
+            if !place {
+                hit.whole = false
+            }
+
+            if hit.field != &null {
+                hit.at = e->range
+            }
+
             return hit
         }
 
@@ -727,7 +832,19 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             return "is stored through " + nm + ", which is declared outside " + self._where()
         }
 
-        return ""
+        // A pointer local declared in the scope: the store lands where its
+        // initializer points.
+        var        place = false
+        var unsafe *to   = self._pointer_target(d, &place)
+        if to == &null {
+            return ""
+        }
+
+        if place {
+            return self._outlives(to)
+        }
+
+        return self._base_outlives(to)
     }
 
     /// `d` is a live local declared before the innermost scope opened, so

@@ -7479,7 +7479,10 @@ group = "allocation"
       the object and may take it;
     - outside the methods of an arena class (another function, another
       object's method, a derived class): calling a method that is not `const`
-      on a field that owns memory, assigning to it, or moving it out.
+      on a field that owns memory, assigning to it, writing an element of it
+      through an operator that is not `const` (a map's `op []=` inserts the
+      key; a vector element store is rejected the same way), or moving it
+      out.
 
     A value whose destructor is trivial is fine, and so is an object of an
     arena class itself: its memory stays in its own arena, which moves with
@@ -7513,10 +7516,15 @@ group = "allocation"
     }
     ```
 
-    The check follows these shapes within one function. A value passed into a
-    call, captured by a closure or raised by a callee is not followed, and
-    neither is an empty container declared outside a scope and grown inside
-    it, which takes its first block from the scope.
+    The check follows these shapes within one function, and a pointer local
+    to what its initializer points at. A value passed into a call, used or
+    captured in a closure, raised by a callee, or reached through a pointer
+    local assigned after its declaration is not followed, and neither is an
+    empty container declared outside a scope and grown inside it, which
+    takes its first block from the scope. The rule goes by type, so a value
+    that was not built in the scope is reported too when it leaves: a
+    by-value parameter, or a local declared before the scope, returned from
+    inside it.
 
     ## how to fix
 
