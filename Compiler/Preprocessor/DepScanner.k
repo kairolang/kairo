@@ -82,20 +82,21 @@ pub class DepGraph {
     /// preprocessor adds alloc.k to the graph for each of them: the scan
     /// is the one place every token of every file is seen before the walk.
     pub var alloc_sugar: {u32}
-    /// Files that name `f256` / `f512` (the type keyword, or a literal with
-    /// the suffix), one set each. Their classes (num/f256_t.k, f512_t.k)
-    /// and the engine under them are four large builtin files, so the root
-    /// does not re-export them: the preprocessor adds them to the graph
-    /// only for a program that has one of these, as alloc.k for
-    /// `@create`.
+    /// Files that name `f256` / `f512` (the type keyword, a literal with
+    /// the suffix, or the class name `F256` / `F512`), one set each. Their
+    /// classes (num/f256_t.k, f512_t.k) and the engine under them are four
+    /// large builtin files, so the root does not re-export them: the
+    /// preprocessor adds them to the graph only for a program that has one
+    /// of these, as alloc.k for `@create`.
     pub var f256_users: {u32}
     pub var f512_users: {u32}
     /// Files that name `f128`: num/f128_ext.k (f128's methods, whose sqrt
     /// and fma run the same engine) is added for them the same way.
     pub var f128_users: {u32}
-    /// Files that name `f8e4m3` or `f8e5m2` (the keyword; neither has a
-    /// literal suffix): std/rt/Float8.k, the two classes C++ spells them as,
-    /// is added for them the same way.
+    /// Files that name `f8e4m3` or `f8e5m2` (the keyword, or the class
+    /// name `F8E4M3` / `F8E5M2`; neither has a literal suffix):
+    /// std/rt/Float8.k, the two classes C++ spells them as, is added for
+    /// them the same way.
     pub var f8_users: {u32}
 
     fn add_node(self, fid: u32, const path: ModulePath) {
@@ -258,8 +259,9 @@ pub class DepScanner {
             self._tcm->close_scan_stream(&stream)
         }
 
-        var src = TokenSource(stream.lexer)
-        var cur = StreamCursor(&src, &null) // scan-only: silent
+        var src  = TokenSource(stream.lexer)
+        var cur  = StreamCursor(&src, &null) // scan-only: silent
+        var prev = TokenKind::TkUnknown
 
         while !src.at_eof() {
             var k = src.peek(0).kind
@@ -303,7 +305,10 @@ pub class DepScanner {
             // `f128` / `f256` / `f512`: the keyword, or a literal's suffix
             // (`1.5f256`). A hex literal whose last digits spell one
             // (`0xf256`) is a false positive, which only costs the load.
-            // Like the sugar, a macro that expands to one is not seen.
+            // The class names (`F256`, `F8E4M3`, ...) count too, unless
+            // they follow `::` or `.` (`Kind::F256` is some other
+            // declaration's member). Like the sugar, a macro that expands
+            // to one is not seen.
             if k == TokenKind::AtF256 {
                 graph->f256_users.insert(fid)
             } else if k == TokenKind::AtF512 {
@@ -324,8 +329,27 @@ pub class DepScanner {
                 } else if w == 128 {
                     graph->f128_users.insert(fid)
                 }
+            } else if k == TokenKind::LitIdentifier
+                && prev != TokenKind::OpColonColon
+                && prev != TokenKind::OpDot {
+                var c: u32 = 0
+                var n      = src.peek(0).range.size()
+                if n == 4 || n == 6 {
+                    c = DepScanner::wide_float_class(
+                        TokenText::spelling(src.peek(0), self._tcm),
+                    )
+                }
+
+                if c == 256 {
+                    graph->f256_users.insert(fid)
+                } else if c == 512 {
+                    graph->f512_users.insert(fid)
+                } else if c == 8 {
+                    graph->f8_users.insert(fid)
+                }
             }
 
+            prev = k
             src.next() // everything else: skip
         }
 
@@ -345,6 +369,25 @@ pub class DepScanner {
         //      read from it instead of re-lexing. Needs the walk's macro
         //      expansion to write into a separate output buffer rather than
         //      assuming it owns the input stream.
+    }
+
+    /// 256 or 512 when `sp` is `F256` / `F512`, 8 when it is `F8E4M3` /
+    /// `F8E5M2`, else 0. The caller spells out only a 4- or 6-byte
+    /// identifier, so the common identifier costs one length test.
+    priv static fn wide_float_class(const sp: string) -> u32 {
+        if sp == "F256" {
+            return 256
+        }
+
+        if sp == "F512" {
+            return 512
+        }
+
+        if sp == "F8E4M3" || sp == "F8E5M2" {
+            return 8
+        }
+
+        return 0
     }
 
     /// 128, 256 or 512 when `sp` ends in `f128` / `f256` / `f512` (either
