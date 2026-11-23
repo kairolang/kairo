@@ -80,6 +80,26 @@ fn inner_alias() -> usize {
     return s.size()
 }
 
+// A move out of a part of an owning arena field takes its blocks out too.
+struct Pair {
+    pub var a: string
+    pub var n: i32
+}
+
+@set_scoped_allocator(Arenas)
+class Holder {
+    pub var p: Pair
+    pub var t: (string, i32)
+}
+
+fn part_moves() -> usize {
+    var h = Holder()
+    var x = h.p.a
+    var y = h.t.0
+    var n = h.p.n
+    return x.size() + y.size() + n as usize
+}
+
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
@@ -98,3 +118,9 @@ fn main() -> i32 { return 0 }
 // CHECK: arena_escape_alias_errors.k:62:5: note [SC368N]: the allocator scope opens here
 // CHECK: arena_escape_alias_errors.k:72:10: error [SC368E]: 'string' owns memory, and this value of it is stored through the parameter 'out', which outlives the allocator scope; the scope allocates it, and frees it when it closes
 // CHECK: arena_escape_alias_errors.k:69:1: note [SC368N]: the allocator scope opens here
+// CHECK: arena_escape_alias_errors.k:97:13: error [SC368E]: the field 'p' of 'Holder' holds memory from the object's arena, which is open only in the methods of 'Holder': here a part of it is moved out
+// CHECK: fix-it:"{{.*}}arena_escape_alias_errors.k":{97:18-97:18}:".copy()"
+// CHECK: arena_escape_alias_errors.k:89:1: note [SC368N]: each 'Holder' allocates in an arena of its own from here
+// CHECK: arena_escape_alias_errors.k:98:13: error [SC368E]: the field 't' of 'Holder' holds memory from the object's arena, which is open only in the methods of 'Holder': here a part of it is moved out
+// CHECK: fix-it:"{{.*}}arena_escape_alias_errors.k":{98:18-98:18}:".copy()"
+// CHECK: arena_escape_alias_errors.k:89:1: note [SC368N]: each 'Holder' allocates in an arena of its own from here

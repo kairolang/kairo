@@ -30,8 +30,8 @@
 ///         call of a method that is not `const` on it, an assignment to it
 ///         (or to an owning part of it, or to an element through an
 ///         operator that is not `const`, such as a map's `op []=`, which
-///         inserts), or a move out of it. A const use, and a copy, which
-///         allocates where it is made, are fine.
+///         inserts), or a move out of it or of a part of it. A const use,
+///         and a copy, which allocates where it is made, are fine.
 ///
 ///     A pointer local stands for what its initializer points at
 ///     (`var p = &l.items`, `var p = out`); one assigned after it is
@@ -400,7 +400,8 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         return true
     }
 
-    /// A move out of such a field takes its blocks out of the object.
+    /// A move out of such a field, or of a part of it, takes its blocks out
+    /// of the object.
     fn visit_chain_expr(self, n: unsafe *ChainExpr) -> bool {
         if n == &null || n->steps.size() == 0 {
             return true
@@ -413,12 +414,13 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         }
 
         var hit = self._field_in_chain(n, n->steps.size())
-        if hit.field != &null && hit.whole {
-            self._report_field(
-                hit,
-                "it is moved out",
-                unsafe (n as unsafe *Expr),
-            )
+        if hit.field != &null {
+            var how = "it is moved out"
+            if !hit.whole {
+                how = "a part of it is moved out"
+            }
+
+            self._report_field(hit, how, unsafe (n as unsafe *Expr))
         }
 
         return true
