@@ -115,7 +115,7 @@ pub fn is_cxx_source(const path: string) -> bool {
 }
 
 /// The quoted `#include "x.k"` names of a C or C++ text, as written.
-pub fn k_includes(const text: string) -> [string] {
+pub fn kairo_file_includes(const text: string) -> [string] {
     var out: [string]
     var all           = quoted_includes(text)
     for var i: usize = 0; i < all.size(); ++i {

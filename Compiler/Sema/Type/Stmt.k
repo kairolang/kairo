@@ -1195,22 +1195,27 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var k_no = self.dyn()->sc->imm_table()->find_ident(
+        var no_unwind_id = self.dyn()->sc->imm_table()->find_ident(
             LangAttrs::no_unwind(),
         )
 
-        var k_un = self.dyn()->sc->imm_table()->find_ident(LangAttrs::unwind())
+        var unwind_id = self.dyn()->sc->imm_table()->find_ident(
+            LangAttrs::unwind(),
+        )
+
         var no_at: unsafe *FunctionDecl = &null
         var un_at: unsafe *FunctionDecl = &null
         var ring                        = cxx::std::vector<unsafe *Decl>()
         NameLookup::collect_chain(unsafe (n as unsafe *Decl), &ring)
         for var i: usize = 0; i < ring.size(); ++i {
             var unsafe *cur = cast<FunctionDecl>(ring[i])
-            if k_no != u32::MAX && cur->has_attribute_named(k_no) && no_at == &null {
+            if no_unwind_id != u32::MAX
+                && cur->has_attribute_named(no_unwind_id)
+                && no_at == &null {
                 no_at = cur
             }
 
-            if k_un != u32::MAX && cur->has_attribute_named(k_un) && un_at == &null {
+            if unwind_id != u32::MAX && cur->has_attribute_named(unwind_id) && un_at == &null {
                 un_at = cur
             }
         }

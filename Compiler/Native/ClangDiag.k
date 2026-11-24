@@ -34,8 +34,8 @@ module detail {
     /// How far the search follows bases and fields of a record, and how far
     /// it follows template arguments of a type. A record nested deeper than
     /// this is not explained; nothing else depends on the limits.
-    eval kMutableCopyRecordDepth: u32 = 8
-    eval kMutableCopyTypeDepth:   u32 = 6
+    eval MUTABLE_COPY_RECORD_DEPTH: u32 = 8
+    eval MUTABLE_COPY_TYPE_DEPTH:   u32 = 6
 
     /// The mutable copy constructor of the record `t` holds by value
     /// (through arrays), for mutable_copy_ctor's walk of bases and fields.
@@ -63,7 +63,7 @@ module detail {
     pub fn mutable_copy_ctor(rd_in: unsafe *const clang::CXXRecordDecl,
                              via:   unsafe *unsafe *const clang::FieldDecl,
                              depth: u32) -> unsafe *const clang::CXXConstructorDecl {
-        if rd_in == &null || depth > kMutableCopyRecordDepth {
+        if rd_in == &null || depth > MUTABLE_COPY_RECORD_DEPTH {
             return &null
         }
 
@@ -167,7 +167,7 @@ module detail {
     /// specialization is searched through its type arguments
     /// (`allocator<X>`).
     pub fn mutable_copy_in_type(t_in: clang::QualType, @inout out: MutableCopyCause, depth: u32) {
-        if t_in.isNull() || out.ctor != &null || depth > kMutableCopyTypeDepth {
+        if t_in.isNull() || out.ctor != &null || depth > MUTABLE_COPY_TYPE_DEPTH {
             return
         }
 

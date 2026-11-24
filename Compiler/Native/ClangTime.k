@@ -320,7 +320,7 @@ pub struct KClangTimeCapture {
 }
 
 /// Below this a clang scope keeps only its "Total" (see GRANULARITY above).
-pub eval kClangTraceGranularityUs: u32 = 50
+pub eval CLANG_TRACE_GRANULARITY_US: u32 = 50
 
 /// Arms LLVM's profiler on this thread. Call immediately before
 /// ExecuteAction, while the region the spans belong under is open.
@@ -333,7 +333,7 @@ pub fn ktime_clang_begin() -> KClangTimeCapture {
     }
 
     llvm::timeTraceProfilerInitialize(
-        kClangTraceGranularityUs,
+        CLANG_TRACE_GRANULARITY_US,
         kairo::sref("kairo"),
     )
 
@@ -478,14 +478,14 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
         }
     }
 
-    var fe        = cxx::std::vector<Span>()
-    var fns       = cxx::std::vector<Span>()
-    var opt       = cxx::std::vector<Span>()
-    var mc        = cxx::std::vector<Span>()
-    var rd        = cxx::std::vector<Span>()
-    var last_end: u64                    = 0 // us: end of the last span clang kept
-    var tot_opt:  u64                    = 0 // us: "Total <name>", every scope of the name
-    var tot_mc:   u64                    = 0
+    var fe            = cxx::std::vector<Span>()
+    var fns           = cxx::std::vector<Span>()
+    var opt           = cxx::std::vector<Span>()
+    var mc            = cxx::std::vector<Span>()
+    var rd            = cxx::std::vector<Span>()
+    var last_end: u64 = 0                        // us: end of the last span clang kept
+    var tot_opt:  u64 = 0                        // us: "Total <name>", every scope of the name
+    var tot_mc:   u64 = 0
 
     // Exact names only: the profiler also writes a "Total <name>" summary per
     // name at ts 0, read here for what the granularity dropped.

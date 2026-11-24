@@ -3566,10 +3566,10 @@ pub class ASTParse
     priv fn _quiet_parse_warnings(self,
                                   decl:  unsafe *Decl,
                                   annot: unsafe *Self::PendingAnnotations) {
-        var k_nw = self.ctx->hoisted->intern(LangAttrs::no_warn())
+        var no_warn_id = self.ctx->hoisted->intern(LangAttrs::no_warn())
         for var i: usize = 0; i < annot->entries.size(); ++i {
             var *e = &annot->entries[i]
-            if e->kind != AnnotationKind::Attribute || e->name != k_nw {
+            if e->kind != AnnotationKind::Attribute || e->name != no_warn_id {
                 continue
             }
 
@@ -3635,19 +3635,19 @@ pub class ASTParse
         // transfer ctor is an ordinary method and the lifecycle rules are blind.
         if isa<FunctionDecl>(decl) {
             var unsafe *fd = cast<FunctionDecl>(decl)
-            var k_copy = self.ctx->hoisted->intern(LangAttrs::transfer_copy())
-            var k_move = self.ctx->hoisted->intern(LangAttrs::transfer_move())
+            var copy_id = self.ctx->hoisted->intern(LangAttrs::transfer_copy())
+            var move_id = self.ctx->hoisted->intern(LangAttrs::transfer_move())
             for var i: usize = 0; i < annot->entries.size(); ++i {
                 var *e = &annot->entries[i]
                 if e->kind != AnnotationKind::Attribute {
                     continue
                 }
 
-                if e->name == k_copy {
+                if e->name == copy_id {
                     fd->transfer = TransferKind::Copy
                 }
 
-                if e->name == k_move {
+                if e->name == move_id {
                     fd->transfer = TransferKind::Move
                 }
             }
@@ -3657,10 +3657,10 @@ pub class ASTParse
         // checked `as` and match lowering read. Anywhere else the attribute
         // means nothing, and silently ignoring it would let a reader believe
         // an ADT or a struct had been opened.
-        var k_open = self.ctx->hoisted->intern(LangAttrs::open_enum())
+        var open_enum_id = self.ctx->hoisted->intern(LangAttrs::open_enum())
         for var i: usize = 0; i < annot->entries.size(); ++i {
             var *e = &annot->entries[i]
-            if e->kind != AnnotationKind::Attribute || e->name != k_open {
+            if e->kind != AnnotationKind::Attribute || e->name != open_enum_id {
                 continue
             }
 
@@ -3694,10 +3694,10 @@ pub class ASTParse
         // attribute list). On anything else the attribute means nothing, and
         // ignoring it silently would let a reader believe a variable or a
         // type had been given a hint.
-        var        k_hot     = self.ctx->hoisted->intern(LangAttrs::hot_path())
-        var        k_cold    = self.ctx->hoisted->intern(LangAttrs::cold_path())
-        var        k_pure    = self.ctx->hoisted->intern(LangAttrs::pure_fn())
-        var        k_noin    = self.ctx->hoisted->intern(LangAttrs::no_inline())
+        var hot_id = self.ctx->hoisted->intern(LangAttrs::hot_path())
+        var cold_id = self.ctx->hoisted->intern(LangAttrs::cold_path())
+        var pure_id = self.ctx->hoisted->intern(LangAttrs::pure_fn())
+        var no_inline_id = self.ctx->hoisted->intern(LangAttrs::no_inline())
         var unsafe *fnd      = dyn_cast<FunctionDecl>(decl)
         var        hot_seen  = false
         var        cold_at   = SourceRange()
@@ -3709,13 +3709,13 @@ pub class ASTParse
             }
 
             var fa = ""
-            if e->name == k_hot {
+            if e->name == hot_id {
                 fa = LangAttrs::hot_path()
-            } else if e->name == k_cold {
+            } else if e->name == cold_id {
                 fa = LangAttrs::cold_path()
-            } else if e->name == k_pure {
+            } else if e->name == pure_id {
                 fa = LangAttrs::pure_fn()
-            } else if e->name == k_noin {
+            } else if e->name == no_inline_id {
                 fa = LangAttrs::no_inline()
             }
 
@@ -3724,14 +3724,14 @@ pub class ASTParse
             }
 
             if fnd != &null {
-                if e->name == k_hot {
+                if e->name == hot_id {
                     fnd->hot_path = true
                     hot_seen      = true
-                } else if e->name == k_cold {
+                } else if e->name == cold_id {
                     fnd->cold_path = true
                     cold_seen      = true
                     cold_at        = e->range
-                } else if e->name == k_noin {
+                } else if e->name == no_inline_id {
                     fnd->no_inline = true
                 } else {
                     fnd->is_pure   = true
@@ -3763,9 +3763,18 @@ pub class ASTParse
         // convention, so a second, different one is an error naming both;
         // where a convention may stand at all is CallConvCheck's (it needs
         // types: a generator is known only once its return is resolved).
-        var k_pm = self.ctx->hoisted->intern(LangAttrs::preserve_most())
-        var k_pa = self.ctx->hoisted->intern(LangAttrs::preserve_all())
-        var k_pn = self.ctx->hoisted->intern(LangAttrs::preserve_none())
+        var preserve_most_id = self.ctx->hoisted->intern(
+            LangAttrs::preserve_most(),
+        )
+
+        var preserve_all_id = self.ctx->hoisted->intern(
+            LangAttrs::preserve_all(),
+        )
+
+        var preserve_none_id = self.ctx->hoisted->intern(
+            LangAttrs::preserve_none(),
+        )
+
         for var i: usize = 0; i < annot->entries.size(); ++i {
             var *e = &annot->entries[i]
             if e->kind != AnnotationKind::Attribute {
@@ -3773,11 +3782,11 @@ pub class ASTParse
             }
 
             var cc: u8 = 0 // the default convention
-            if e->name == k_pm {
+            if e->name == preserve_most_id {
                 cc = CALL_CONV_PRESERVE_MOST
-            } else if e->name == k_pa {
+            } else if e->name == preserve_all_id {
                 cc = CALL_CONV_PRESERVE_ALL
-            } else if e->name == k_pn {
+            } else if e->name == preserve_none_id {
                 cc = CALL_CONV_PRESERVE_NONE
             }
 
@@ -3895,9 +3904,9 @@ pub class ASTParse
 
         self._reject_global_alloc_attr(annot)
         self._diag_vis_on_non_decl(annot, "a statement")
-        var k_hot  = self.ctx->hoisted->intern(LangAttrs::hot_path())
-        var k_cold = self.ctx->hoisted->intern(LangAttrs::cold_path())
-        var k_pure = self.ctx->hoisted->intern(LangAttrs::pure_fn())
+        var hot_id  = self.ctx->hoisted->intern(LangAttrs::hot_path())
+        var cold_id = self.ctx->hoisted->intern(LangAttrs::cold_path())
+        var pure_id = self.ctx->hoisted->intern(LangAttrs::pure_fn())
         for var i: usize = 0; i < annot->entries.size(); ++i {
             var *e = &annot->entries[i]
             node->add_annotation(e->kind, e->name, e->range, e->args)
@@ -3907,11 +3916,11 @@ pub class ASTParse
             }
 
             var fa = ""
-            if e->name == k_hot {
+            if e->name == hot_id {
                 fa = LangAttrs::hot_path()
-            } else if e->name == k_cold {
+            } else if e->name == cold_id {
                 fa = LangAttrs::cold_path()
-            } else if e->name == k_pure {
+            } else if e->name == pure_id {
                 fa = LangAttrs::pure_fn()
             } else if e->name == self.ctx->hoisted->intern(
                 LangAttrs::no_inline(),

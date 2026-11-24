@@ -310,15 +310,17 @@ fn live_snapshot(st:    *LiveState,
     var files:  string = ""
     var nfiles: usize  = 0
     for var pass: usize = 0; pass < 2; ++pass {
-        for var i: usize = 0; i < obs->k_paths.size(); ++i {
-            var named = live_has(names, obs->k_paths[i])
+        for var i: usize = 0; i < obs->kept_paths.size(); ++i {
+            var named = live_has(names, obs->kept_paths[i])
             // Buffers first, as a run's observer writes them.
             if (pass == 0) != named {
                 continue
             }
 
             if (!named)
-                && ((!narrow) || st->root.is_empty() || (!obs->k_paths[i].starts_with(st->root))) {
+                && ((!narrow)
+                    || st->root.is_empty()
+                    || (!obs->kept_paths[i].starts_with(st->root))) {
                 continue
             }
 
@@ -326,7 +328,7 @@ fn live_snapshot(st:    *LiveState,
                 files += ","
             }
 
-            files += obs->k_blocks[i]
+            files += obs->kept_blocks[i]
             nfiles += 1
         }
     }
@@ -609,7 +611,7 @@ fn live_step(st:   *LiveState,
         // again to be walked.
         for var k: usize = 0; k < r->open_paths.size(); ++k {
             if live_has(const &st->deps, r->open_paths[k])
-                && (!live_has(const &obs->k_paths, r->open_paths[k]))
+                && (!live_has(const &obs->kept_paths, r->open_paths[k]))
                 && (!live_has(const &changed, r->open_paths[k])) {
                 changed.push(r->open_paths[k].copy())
             }
@@ -775,13 +777,13 @@ fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: unsafe *IndexObserver,
             continue
         }
 
-        for var i: usize = 0; i < obs->k_paths.size(); ++i {
-            if obs->k_paths[i] == r->aside_paths[k] {
+        for var i: usize = 0; i < obs->kept_paths.size(); ++i {
+            if obs->kept_paths[i] == r->aside_paths[k] {
                 if !files.is_empty() {
                     files += ","
                 }
 
-                files += obs->k_blocks[i]
+                files += obs->kept_blocks[i]
             }
         }
     }
@@ -862,15 +864,15 @@ fn live_finish(st:         *LiveState,
         // Rows of a file the graph does not hold.
         var kp: [string]
         var kb: [string]
-        for var i: usize = 0; i < obs->k_paths.size(); ++i {
-            if live_has(const &st->deps, obs->k_paths[i]) {
-                kp.push(obs->k_paths[i].copy())
-                kb.push(obs->k_blocks[i].copy())
+        for var i: usize = 0; i < obs->kept_paths.size(); ++i {
+            if live_has(const &st->deps, obs->kept_paths[i]) {
+                kp.push(obs->kept_paths[i].copy())
+                kb.push(obs->kept_blocks[i].copy())
             }
         }
 
-        obs->k_paths  = kp.copy()
-        obs->k_blocks = kb.copy()
+        obs->kept_paths  = kp.copy()
+        obs->kept_blocks = kb.copy()
         var tp: [string]
         var tb: [string]
         var ts: [u64]
@@ -922,15 +924,15 @@ fn live_finish(st:         *LiveState,
     if !st->unchecked.is_empty() {
         var kp: [string]
         var kb: [string]
-        for var i: usize = 0; i < obs->k_paths.size(); ++i {
-            if !live_has(const &st->unchecked, obs->k_paths[i]) {
-                kp.push(obs->k_paths[i].copy())
-                kb.push(obs->k_blocks[i].copy())
+        for var i: usize = 0; i < obs->kept_paths.size(); ++i {
+            if !live_has(const &st->unchecked, obs->kept_paths[i]) {
+                kp.push(obs->kept_paths[i].copy())
+                kb.push(obs->kept_blocks[i].copy())
             }
         }
 
-        obs->k_paths  = kp.copy()
-        obs->k_blocks = kb.copy()
+        obs->kept_paths  = kp.copy()
+        obs->kept_blocks = kb.copy()
     }
 
     var diags_moved = live_render(st, live, full, rechecked)
