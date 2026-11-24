@@ -2278,7 +2278,7 @@ pub class TypeCastExpr derives Expr {
 
     /// The local whose destructor this move disarms: a cast CopyMoveLowering
     /// made at a move site a provider disarmed (SemaContext::disarm_sites,
-    /// Sema/Check/LocalDisposition.k). EmitIR ends the local's lifetime
+    /// Optimize/LocalDisposition.k). EmitIR ends the local's lifetime
     /// here without running its destructor. Null on every other cast.
     pub var disarms: unsafe *Decl = &null
     /// The by-value parameter (a ParamDecl) this value is the argument of,

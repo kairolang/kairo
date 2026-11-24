@@ -1,8 +1,8 @@
-/// --- The Kairo Project ------------------- Optimize/LLVM/SpecDevirt.k --- ///
+/// --- The Kairo Project ------------------------ Optimize/SpecDevirt.k --- ///
 ///
 ///   Speculative devirtualization of a virtual call with a few possible
 ///   targets, run on each Kairo TU's IR at the start of the optimisation
-///   pipeline (Optimize/LLVM/PassBridge.hh puts it there).
+///   pipeline (Optimize/PassBridge.hh puts it there).
 ///
 ///   A virtual call clang emits for a Kairo class loads the vptr, tests it
 ///   against the static class's type id (llvm.public.type.test, from

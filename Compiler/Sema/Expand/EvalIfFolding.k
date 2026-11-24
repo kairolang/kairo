@@ -173,13 +173,13 @@ import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceRange::SourceRange
 import Memory::ArenaList::ArenaList
+import Optimize::EnumLayout::EnumLayoutQuery
 import Sema::Check::ClassLifecycle::{
     LifecycleTri,
     lifecycle_of,
 }
 import Sema::Check::ConstEval::ConstEval
 import Sema::Expand::DeclaredQuery::DeclaredQuery
-import Sema::Lower::EnumLayout::EnumLayoutQuery
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
@@ -240,9 +240,7 @@ pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
     pub var  sc:       unsafe *SemaContext
     priv var _dropped: unsafe *[unsafe *Decl] = &null
 
-    fn LateFoldRebind(self,
-                      sc:      unsafe *SemaContext,
-                      dropped: unsafe *[unsafe *Decl]) {
+    fn LateFoldRebind(self, sc: unsafe *SemaContext, dropped: unsafe *[unsafe *Decl]) {
         self.sc       = sc
         self._dropped = dropped
     }
@@ -1498,8 +1496,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._bool(false)
         }
 
-        var segs: [string]
-        var primitive = false
+        var segs:     [string]
+        var primitive          = false
         if !self._dq.path_of(c, unsafe &segs, &primitive) {
             return self._bool(false)
         }
@@ -2345,7 +2343,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         // slot[j]: the own field branch field kept + j goes before (kept: after all).
-        var all: [unsafe *Declarations::FieldDecl]
+        var all:  [unsafe *Declarations::FieldDecl]
         var slot: [usize]
         for var i: usize = 0; i < n; ++i {
             all.push(*(fb->at(i)))

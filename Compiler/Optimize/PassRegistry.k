@@ -4,11 +4,11 @@
 ///   (each a KairoPass, Optimize/KairoPass.k). The passes are compiled into
 ///   the compiler with the list; no plugin is loaded. CodegenBackend::run
 ///   hands each entry that runs at the TU's level to
-///   Optimize/LLVM/PassBridge.hh, which registers it with clang's
+///   Optimize/PassBridge.hh, which registers it with clang's
 ///   PassBuilder; --print-kairo-passes lists them and --disable-kairo-pass
 ///   turns one off by name.
 ///
-///   A new pass is a class meeting KairoPass under Optimize/LLVM/ and one
+///   A new pass is a class meeting KairoPass under Optimize/ and one
 ///   info_of<P>() entry in kairo_passes().
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
@@ -25,13 +25,13 @@ ffi "c++" import "llvm/IR/Module.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import Optimize::AllocModel::AllocModel
+import Optimize::AllocSplit::AllocSplit
 import Optimize::KairoPass::{
     KairoPass,
     PassPoint,
 }
-import Optimize::LLVM::AllocModel::AllocModel
-import Optimize::LLVM::AllocSplit::AllocSplit
-import Optimize::LLVM::SpecDevirt::SpecDevirt
+import Optimize::SpecDevirt::SpecDevirt
 
 /// One pass as the registry lists it: a KairoPass's static answers, and
 /// the plain function PassBridge.hh calls to run it.

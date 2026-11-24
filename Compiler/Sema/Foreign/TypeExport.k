@@ -208,10 +208,10 @@ pub class TypeExport {
     /// extent is such a parameter (FixedArrayType::extent_param) reads it here.
     priv var _sub_vals: unsafe *[unsafe *Type] = &null
 
-    fn TypeExport(self,
-                  cctx: unsafe *clang::ASTContext,
-                  sema: unsafe *clang::Sema,
-                  set:  unsafe *void) {
+    pub fn TypeExport(self,
+                      cctx: unsafe *clang::ASTContext,
+                      sema: unsafe *clang::Sema,
+                      set:  unsafe *void) {
         self.cctx = cctx
         self.sema = sema
         self.set  = set

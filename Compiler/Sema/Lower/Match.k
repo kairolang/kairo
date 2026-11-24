@@ -196,17 +196,8 @@ import AST::Visitor::ASTWriter::{
 }
 import Config::CodeGen::UnmatchedPolicy
 import Location::SourceRange::SourceRange
-import Sema::Check::PatternSpace::{
-    CtorKind,
-    Domain,
-    DomainKind,
-    PatternSpace,
-}
-import Sema::Lower::EnumLayout::EnumLayoutQuery
-import Sema::Lower::LowerStep::LowerStep
-import Sema::Lower::LowerSynth::LowerSynth
-import Sema::Lower::Operator::OperatorLowering
-import Sema::Lower::PatternCompilation::{
+import Optimize::EnumLayout::EnumLayoutQuery
+import Optimize::PatternCompilation::{
     DEdge,
     DKind,
     DNode,
@@ -214,6 +205,15 @@ import Sema::Lower::PatternCompilation::{
     OccKind,
     pattern_string_bytes,
 }
+import Sema::Check::PatternSpace::{
+    CtorKind,
+    Domain,
+    DomainKind,
+    PatternSpace,
+}
+import Sema::Lower::LowerStep::LowerStep
+import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Lower::Operator::OperatorLowering
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,

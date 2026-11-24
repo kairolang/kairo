@@ -1,4 +1,4 @@
-/// --- The Kairo Project -------------- Sema/Lower/PatternCompilation.k --- ///
+/// --- The Kairo Project ---------------- Optimize/PatternCompilation.k --- ///
 ///
 /// Every match's rows become a decision DAG: which occurrence of
 /// the scrutinee to test, in what order, and which arm each
@@ -168,11 +168,11 @@ pub enum OccKind derives u8 {
 }
 
 pub struct DOcc {
-    var parent: i32               = -1
-    var kind:   OccKind           = OccKind::Root
-    var index:  u32               = 0
-    var field:  unsafe *FieldDecl = &null
-    var type_:  unsafe *Type      = &null ///< the values at this path; from a pattern when one is typed.
+    pub var parent: i32               = -1
+    pub var kind:   OccKind           = OccKind::Root
+    pub var index:  u32               = 0
+    pub var field:  unsafe *FieldDecl = &null
+    pub var type_:  unsafe *Type      = &null ///< the values at this path; from a pattern when one is typed.
 }
 
 pub enum DKind derives u8 {
@@ -187,30 +187,30 @@ pub enum DKind derives u8 {
 /// that tests it, for the kinds whose value lives in a pattern (Opaque,
 /// string keys) and for the dump.
 pub struct DEdge {
-    var kind:  CtorKind           = CtorKind::Wild
-    var index: u32                = 0              ///< Variant: position in the enum.
-    var lo:    u64                = 0              ///< Bool: 0/1. Int: keys, inclusive.
-    var hi:    u64                = 0
-    var pat:   unsafe *AstPattern = &null
-    var child: u32                = 0
+    pub var kind:  CtorKind           = CtorKind::Wild
+    pub var index: u32                = 0              ///< Variant: position in the enum.
+    pub var lo:    u64                = 0              ///< Bool: 0/1. Int: keys, inclusive.
+    pub var hi:    u64                = 0
+    pub var pat:   unsafe *AstPattern = &null
+    pub var child: u32                = 0
 }
 
 pub struct DBind {
-    var pat: unsafe *BindingPattern = &null
-    var occ: u32                    = 0
+    pub var pat: unsafe *BindingPattern = &null
+    pub var occ: u32                    = 0
 }
 
 pub struct DNode {
-    var kind:    DKind = DKind::Fail
-    var occ:     u32   = 0
-    var edge0:   u32   = 0
-    var nedge:   u32   = 0
-    var other:   i32   = -1          ///< Switch: default (-1: complete). Test / Guard: failure.
-    var strings: bool  = false       ///< Switch: keyed by string bytes.
-    var arm:     u32   = 0
-    var row:     u32   = 0           ///< Leaf / Guard: the expanded row's id.
-    var bind0:   u32   = 0
-    var nbind:   u32   = 0
+    pub var kind:    DKind = DKind::Fail
+    pub var occ:     u32   = 0
+    pub var edge0:   u32   = 0
+    pub var nedge:   u32   = 0
+    pub var other:   i32   = -1          ///< Switch: default (-1: complete). Test / Guard: failure.
+    pub var strings: bool  = false       ///< Switch: keyed by string bytes.
+    pub var arm:     u32   = 0
+    var     row:     u32   = 0           ///< Leaf / Guard: the expanded row's id.
+    pub var bind0:   u32   = 0
+    pub var nbind:   u32   = 0
 }
 
 /// The compiled match. Arena memory, never freed on its own: it lives as

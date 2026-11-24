@@ -76,7 +76,7 @@ pub class LangOptions {
     pub var infer_purity: i32 = -1
     /// -fdestructive-moves (hidden): a real transfer out of a local of a
     /// destructive type skips the moved-from object's destructor
-    /// (Sema/Check/LocalDisposition.k). On unless 0 (-fno-destructive-moves).
+    /// (Optimize/LocalDisposition.k). On unless 0 (-fno-destructive-moves).
     pub var destructive_moves: i32 = -1
     /// -fstrict-cxx-moves: MoveCheck takes a C++ call it cannot inspect at
     /// its worst, as it takes a Kairo function with no body (Compiler/Spec/

@@ -1,4 +1,4 @@
-/// --- The Kairo Project --------------- Sema/Check/LocalDisposition.k --- ///
+/// --- The Kairo Project ----------------- Optimize/LocalDisposition.k --- ///
 ///
 /// How each automatic local's destructor runs (LocalDtor), and the
 /// one place that writes it.
@@ -543,12 +543,12 @@ pub class LocalEndRow {
 /// body (saved and restored around a nested one).
 pub class LocalEnds {
     pub var rows: [LocalEndRow]
-    fn LocalEnds(self) { }
+    pub fn LocalEnds(self) { }
 
     /// `d` is a local this body declares (a DeclStmt of one of its blocks);
     /// `refusal` as LocalEndRow::refusal, `cand` as LocalEndRow::cand.
     /// `pcand` as LocalEndRow::pcand.
-    fn declare(self, d: unsafe *VariableDecl, const refusal: string, cand: bool, pcand: bool) {
+    pub fn declare(self, d: unsafe *VariableDecl, const refusal: string, cand: bool, pcand: bool) {
         if self.index_of(d) != usize::MAX {
             return
         }
@@ -566,7 +566,7 @@ pub class LocalEnds {
     /// C++ passes as `T&&` (or may, at an instance: `dep`). Its real
     /// transfers are followed as a local's are; `guard_ok` as
     /// LocalEndRow::guard_ok.
-    fn declare_param(self, p: unsafe *ParamDecl, dep: bool, guard_ok: bool) {
+    pub fn declare_param(self, p: unsafe *ParamDecl, dep: bool, guard_ok: bool) {
         if self.index_of(unsafe (p as unsafe *Decl)) != usize::MAX {
             return
         }
@@ -581,19 +581,19 @@ pub class LocalEnds {
     }
 
     /// `d` is a parameter's row.
-    fn is_param(self, d: unsafe *Decl) -> bool {
+    pub fn is_param(self, d: unsafe *Decl) -> bool {
         var i = self.index_of(d)
         return i != usize::MAX && self.rows[i].p != &null
     }
 
     /// `d` is a parameter's row whose type an instance decides.
-    fn is_dep_param(self, d: unsafe *Decl) -> bool {
+    pub fn is_dep_param(self, d: unsafe *Decl) -> bool {
         var i = self.index_of(d)
         return i != usize::MAX && self.rows[i].p != &null && self.rows[i].dep
     }
 
     /// The parameter rows, in declaration order.
-    fn params(self) -> [unsafe *Decl] {
+    pub fn params(self) -> [unsafe *Decl] {
         var out: [unsafe *Decl]
         for var i: usize = 0; i < self.rows.size(); ++i {
             if self.rows[i].p != &null {
@@ -606,7 +606,7 @@ pub class LocalEnds {
 
     /// `e` is one of the real transfers the row of `d` counts (a site or a
     /// `return`).
-    fn is_site(self, d: unsafe *Decl, e: unsafe *Expr) -> bool {
+    pub fn is_site(self, d: unsafe *Decl, e: unsafe *Expr) -> bool {
         var i = self.index_of(d)
         if i == usize::MAX || e == &null {
             return false
@@ -629,7 +629,7 @@ pub class LocalEnds {
 
     /// The parameter `d` may be moved some other way than by one of its
     /// row's real transfers (LocalEndRow::dirty).
-    fn dirty_at_exit(self, d: unsafe *Decl) {
+    pub fn dirty_at_exit(self, d: unsafe *Decl) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].dirty = true
@@ -638,18 +638,18 @@ pub class LocalEnds {
 
     /// `d` is a row whose part moves may be left out of its destruction
     /// (LocalEndRow::pcand).
-    fn is_pcand(self, d: unsafe *Decl) -> bool {
+    pub fn is_pcand(self, d: unsafe *Decl) -> bool {
         var i = self.index_of(d)
         return i != usize::MAX && self.rows[i].pcand
     }
 
     /// A real transfer moves the part `path` (fields `segs`) out of `d`;
     /// `ok` false when this one cannot be left out, which rules out all.
-    fn part_moved_at(self,
-                     d:          unsafe *Decl,
-                     const path: string,
-                     const segs: [unsafe *Decl],
-                     ok:         bool) {
+    pub fn part_moved_at(self,
+                         d:          unsafe *Decl,
+                         const path: string,
+                         const segs: [unsafe *Decl],
+                         ok:         bool) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].pcand {
             return
@@ -675,7 +675,7 @@ pub class LocalEnds {
 
     /// An exit of `d`'s scope is reached with the parts `may` moved out on
     /// some path and `must` on every path (`""`: the whole of it).
-    fn part_exit(self, d: unsafe *Decl, const may: [string], const must: [string]) {
+    pub fn part_exit(self, d: unsafe *Decl, const may: [string], const must: [string]) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].pcand {
             return
@@ -696,7 +696,7 @@ pub class LocalEnds {
     }
 
     /// No part move of `d` may be left out of its destruction.
-    fn spoil_parts(self, d: unsafe *Decl) {
+    pub fn spoil_parts(self, d: unsafe *Decl) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].pbad = true
@@ -704,7 +704,7 @@ pub class LocalEnds {
     }
 
     /// LocalEndRow::refusal of `d` ("" when it is not a row).
-    fn refusal_of(self, d: unsafe *Decl) -> string {
+    pub fn refusal_of(self, d: unsafe *Decl) -> string {
         var i = self.index_of(d)
         return if (i != usize::MAX) => (self.rows[i].refusal.copy()) else => ""
     }
@@ -719,18 +719,18 @@ pub class LocalEnds {
         return usize::MAX
     }
 
-    fn has(self, d: unsafe *Decl) -> bool {
+    pub fn has(self, d: unsafe *Decl) -> bool {
         return self.index_of(d) != usize::MAX
     }
 
     /// `d` is a row whose real transfers may disarm (LocalEndRow::cand).
-    fn is_cand(self, d: unsafe *Decl) -> bool {
+    pub fn is_cand(self, d: unsafe *Decl) -> bool {
         var i = self.index_of(d)
         return i != usize::MAX && self.rows[i].cand
     }
 
     /// A site ends `d` here.
-    fn ended_at_site(self, d: unsafe *Decl) {
+    pub fn ended_at_site(self, d: unsafe *Decl) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].ends += 1
@@ -739,7 +739,7 @@ pub class LocalEnds {
 
     /// `site` is a real transfer of the whole local `d`; `ok` false when
     /// this one cannot disarm, which rules out all of them.
-    fn moved_at(self, d: unsafe *Decl, site: unsafe *Expr, ok: bool) {
+    pub fn moved_at(self, d: unsafe *Decl, site: unsafe *Expr, ok: bool) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].cand {
             return
@@ -761,7 +761,11 @@ pub class LocalEnds {
 
     /// Capture row `k` of closure `c` moves the whole local `d` in; `ok`
     /// as for moved_at.
-    fn captured_at(self, d: unsafe *Decl, c: unsafe *Expressions::ClosureExpr, k: usize, ok: bool) {
+    pub fn captured_at(self,
+                       d:  unsafe *Decl,
+                       c:  unsafe *Expressions::ClosureExpr,
+                       k:  usize,
+                       ok: bool) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].cand {
             return
@@ -783,7 +787,7 @@ pub class LocalEnds {
     }
 
     /// `v` is a `return d` of the whole local `d`.
-    fn returned_at(self, d: unsafe *Decl, v: unsafe *Expr, ok: bool) {
+    pub fn returned_at(self, d: unsafe *Decl, v: unsafe *Expr, ok: bool) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].cand {
             return
@@ -803,13 +807,13 @@ pub class LocalEnds {
     }
 
     /// LocalEndRow::visits of `d` (0 when it is not a row).
-    fn visits_of(self, d: unsafe *Decl) -> usize {
+    pub fn visits_of(self, d: unsafe *Decl) -> usize {
         var i = self.index_of(d)
         return if (i != usize::MAX) => (self.rows[i].visits) else => 0
     }
 
     /// None of `d`'s real transfers may disarm.
-    fn spoil(self, d: unsafe *Decl) {
+    pub fn spoil(self, d: unsafe *Decl) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].bad = true
@@ -817,7 +821,7 @@ pub class LocalEnds {
     }
 
     /// `asn` constructs `d` again after a `finally()`.
-    fn remade_at(self, d: unsafe *Decl, asn: unsafe *Expressions::AssignOperatorExpr) {
+    pub fn remade_at(self, d: unsafe *Decl, asn: unsafe *Expressions::AssignOperatorExpr) {
         var i = self.index_of(d)
         if i == usize::MAX {
             return
@@ -835,10 +839,10 @@ pub class LocalEnds {
     /// `asn` assigns the whole of `d` reached after a move of it, in the
     /// state `bit` (REMAKE_DEAD: moved by a real transfer on every path;
     /// REMAKE_MAYBE: on some, or by another kind of move).
-    fn move_remade_at(self,
-                      d:   unsafe *Decl,
-                      asn: unsafe *Expressions::AssignOperatorExpr,
-                      bit: u8) {
+    pub fn move_remade_at(self,
+                          d:   unsafe *Decl,
+                          asn: unsafe *Expressions::AssignOperatorExpr,
+                          bit: u8) {
         var i = self.index_of(d)
         if i == usize::MAX {
             return
@@ -856,7 +860,7 @@ pub class LocalEnds {
     }
 
     /// An exit of `d`'s scope is reached with `d` not ended on every path.
-    fn alive_at_exit(self, d: unsafe *Decl) {
+    pub fn alive_at_exit(self, d: unsafe *Decl) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].alive = true
@@ -864,7 +868,7 @@ pub class LocalEnds {
     }
 
     /// ...and with `d` not moved by a real transfer on every path either.
-    fn alive_unmoved_at_exit(self, d: unsafe *Decl) {
+    pub fn alive_unmoved_at_exit(self, d: unsafe *Decl) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].alive_unmoved = true
@@ -885,7 +889,7 @@ pub class LocalEnds {
     /// maybe-dead construction. Each `return x` of a disarmed local is a
     /// move site of its own, so CopyMoveLowering casts it and EmitIR
     /// clears the flag there.
-    fn settle(self, sc: unsafe *SemaContext, may_unwind: bool) {
+    pub fn settle(self, sc: unsafe *SemaContext, may_unwind: bool) {
         for var i: usize = 0; i < self.rows.size(); ++i {
             var *r = &self.rows[i]
             if r->p != &null {

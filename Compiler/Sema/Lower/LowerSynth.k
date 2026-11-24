@@ -124,12 +124,12 @@ pub class LowerSynth {
         self.sc = &null
     }
 
-    fn LowerSynth(self, sc: unsafe *SemaContext) {
+    pub fn LowerSynth(self, sc: unsafe *SemaContext) {
         self.sc = sc
     }
 
     /// An identifier token for a name this pass invented.
-    fn ident(self, range: SourceRange, const spelling: string) -> Token {
+    pub fn ident(self, range: SourceRange, const spelling: string) -> Token {
         var t = Token()
         t.kind  = TokenKind::LitIdentifier
         t.range = range
@@ -150,7 +150,7 @@ pub class LowerSynth {
 
     /// A punctuator token with no source bytes behind it (the `=` of a minted
     /// assignment). TokenSink creates it from the kind alone.
-    fn punct(self, range: SourceRange, kind: TokenKind) -> Token {
+    pub fn punct(self, range: SourceRange, kind: TokenKind) -> Token {
         var t = Token()
         t.kind  = kind
         t.range = range
@@ -159,7 +159,7 @@ pub class LowerSynth {
 
     /// An integer literal typed `kind`, its IntData slot minted and written
     /// straight in: no source text, so EmitIR spells it from the value.
-    fn int_literal(self, range: SourceRange, value: u64, kind: BuiltinKind) -> unsafe *Expr {
+    pub fn int_literal(self, range: SourceRange, value: u64, kind: BuiltinKind) -> unsafe *Expr {
         var unsafe *tbl = self.sc->imm_table()
         var        idx  = tbl->create<Immediate::IntData>()
         var unsafe *d   = tbl->get<Immediate::IntData>(idx)
@@ -181,7 +181,7 @@ pub class LowerSynth {
     }
 
     /// `true` / `false`, typed bool.
-    fn bool_literal(self, range: SourceRange, value: bool) -> unsafe *Expr {
+    pub fn bool_literal(self, range: SourceRange, value: bool) -> unsafe *Expr {
         var unsafe *b = BooleanLiteralExpr::create(self.sc->ctx, range, value)
         b->type_          = self.sc->builtin(BuiltinKind::Bool)
         b->value_category = Expr::ValueCategory::RValue
@@ -268,11 +268,11 @@ pub class LowerSynth {
     /// An explicit cast to the canonical `to`. Default renders `static_cast`,
     /// Unsafe `reinterpret_cast`. Not `cast`: a member by that name hides
     /// Casting.k's `cast::<T>` for every method of this class.
-    fn cast_to(self,
-               range:   SourceRange,
-               operand: unsafe *Expr,
-               to:      unsafe *Type,
-               mode:    CastMode) -> unsafe *Expr {
+    pub fn cast_to(self,
+                   range:   SourceRange,
+                   operand: unsafe *Expr,
+                   to:      unsafe *Type,
+                   mode:    CastMode) -> unsafe *Expr {
         var unsafe *c = TypeCastExpr::create(
             self.sc->ctx,
             range,
@@ -541,11 +541,11 @@ pub class LowerSynth {
 
     /// `base.<field>`, an lvalue of `ty`. The step names the FieldDecl; the
     /// token spells it in this file.
-    fn field_of(self,
-                range: SourceRange,
-                base:  unsafe *Expr,
-                field: unsafe *Decl,
-                ty:    unsafe *Type) -> unsafe *Expr {
+    pub fn field_of(self,
+                    range: SourceRange,
+                    base:  unsafe *Expr,
+                    field: unsafe *Decl,
+                    ty:    unsafe *Type) -> unsafe *Expr {
         var        tu     = TypeUtil(self.sc)
         var unsafe *chain = ChainExpr::create(self.sc->ctx, range, base)
         var        steps  = ListBuilder<ChainExpr::Step>(self.sc->ctx)
@@ -575,13 +575,13 @@ pub class LowerSynth {
     ///
     /// `ordered`: the caller knows the order of the operands is
     /// unobservable (see _mint_check); only read once SequenceLowering ran.
-    fn member_call(self,
-                   range:       SourceRange,
-                   recv:        unsafe *Expr,
-                   method:      unsafe *Decl,
-                   @inout args: ListBuilder<unsafe *Expr>,
-                   ty:          unsafe *Type,
-                   ordered:     bool = false) -> unsafe *Expr {
+    pub fn member_call(self,
+                       range:       SourceRange,
+                       recv:        unsafe *Expr,
+                       method:      unsafe *Decl,
+                       @inout args: ListBuilder<unsafe *Expr>,
+                       ty:          unsafe *Type,
+                       ordered:     bool = false) -> unsafe *Expr {
         var        tu = TypeUtil(self.sc)
         var unsafe *f = dyn_cast<FunctionDecl>(method)
         if f == &null {

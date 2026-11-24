@@ -505,10 +505,10 @@ pub class MemberLookup {
     /// true if anything was found. A const vector has vector's
     /// members; which of them may be called on a const object is decided
     /// where the call is typed, by the receiver's conversion.
-    fn lookup(self,
-              c_in: unsafe *Type,
-              name: DeclName,
-              out:  unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
+    pub fn lookup(self,
+                  c_in: unsafe *Type,
+                  name: DeclName,
+                  out:  unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
         var unsafe *c = canon_unqual(c_in)
         if c == &null {
             return false

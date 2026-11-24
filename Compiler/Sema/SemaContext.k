@@ -68,7 +68,13 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
-    AdtRole, EnumDecl, FunctionDecl, GenericParamDecl, ImportDecl, SpecKind, StructDecl,
+    AdtRole,
+    EnumDecl,
+    FunctionDecl,
+    GenericParamDecl,
+    ImportDecl,
+    SpecKind,
+    StructDecl,
 }
 import AST::Node::Expressions::ConstraintExpr
 import AST::VisibilityFacts::{
@@ -185,7 +191,7 @@ pub class SemaOptions {
     pub var strict_cxx_moves: bool = true
     /// -funion-locals=all: every block-scope local with a non-trivial
     /// destructor gets union storage, not only those a site ends early
-    /// (Sema/Check/LocalDisposition.k).
+    /// (Optimize/LocalDisposition.k).
     pub var union_locals_all: bool = false
     pub var print_stats:      bool = false ///< --print-stats: Sema also reports its per-stage arena growth.
     pub var log_import_uses:  bool = false ///< --dump-import-uses: I gives each overlay an ImportUseLog.
@@ -223,7 +229,7 @@ pub class SemaOptions {
     pub var test_fold_lie: bool = false
     /// -fdestructive-moves (on; -fno-destructive-moves turns it off): a
     /// real transfer out of a local of a destructive type skips the
-    /// moved-from object's destructor (Sema/Check/LocalDisposition.k).
+    /// moved-from object's destructor (Optimize/LocalDisposition.k).
     pub var destructive_moves: bool = true
     /// The build produces a library (--shared): the `pub` inferred-panic-set
     /// lint is on (Compiler/Spec/Panic.md#declared-sets). Off for an executable.
@@ -485,7 +491,7 @@ pub class SemaContext {
     /// site -> the VariableDecl, both as u64. One writer, MoveCheck
     /// (record_real_transfer), which clears it at the start of each run;
     /// read by a provider through is_real_transfer
-    /// (Sema/Check/LocalDisposition.k).
+    /// (Optimize/LocalDisposition.k).
     pub var real_moves: llvm::DenseMap<u64, u64>
     /// Of real_moves, those a provider disarmed (disarm_local_at): the
     /// moved-from local is not destroyed. CopyMoveLowering moves each onto
@@ -815,7 +821,7 @@ pub class SemaContext {
         }
     }
 
-    fn require_phase(self, min: SemaPhase) {
+    pub fn require_phase(self, min: SemaPhase) {
         eval if defined!(DEBUG) {
             if !((self.phase as u8) >= (min as u8)) {
                 kairo::std::ice_fail(
@@ -828,7 +834,7 @@ pub class SemaContext {
     /// A lowering's first act (its `run()`): `step` must be the one right
     /// after the last that started, so the order in LowerStep is the order
     /// the passes run in, and each header's "after" / "before" holds.
-    fn begin_lower(self, step: LowerStep) {
+    pub fn begin_lower(self, step: LowerStep) {
         eval if defined!(DEBUG) {
             if (step as u8) != (self._lower as u8) + 1 {
                 kairo::std::ice_fail(
@@ -931,12 +937,12 @@ pub class SemaContext {
 
     /// ## Conveniences (the every-node-hot ones only)
 
-    fn imm_table(self) -> unsafe *ImmediateTable {
+    pub fn imm_table(self) -> unsafe *ImmediateTable {
         return self.ctx->get_imm_table()
     }
 
     /// Shorthand for the single most-requested canonical.
-    fn builtin(self, b: BuiltinKind) -> unsafe *Type {
+    pub fn builtin(self, b: BuiltinKind) -> unsafe *Type {
         if self.types == &null {
             return &null
         }

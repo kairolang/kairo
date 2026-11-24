@@ -43,6 +43,13 @@ import Native::Shims::{
     purity_unproven_call,
     purity_unproven_loop,
 }
+import Optimize::EnumLayout::{
+    EnumLayoutLowering,
+    EnumLayoutQuery,
+}
+import Optimize::FnPurity::FnPurityCheck
+import Optimize::ParamPassInference::ParamPassInference
+import Optimize::PatternCompilation::PatternCompilation
 import Sema::Check::ArrayIndex::ArrayIndexCheck
 import Sema::Check::Attribute::AttributeCheck
 import Sema::Check::BaseInit::BaseInitCheck
@@ -60,7 +67,6 @@ import Sema::Check::EvalUsage::EvalUsageChecking
 import Sema::Check::FeatureGate::FeatureGateCheck
 import Sema::Check::FfiRefReturn::FfiRefReturnCheck
 import Sema::Check::FlagGates::FlagGates
-import Sema::Check::FnPurity::FnPurityCheck
 import Sema::Check::ForCopyLint::ForCopyLint
 import Sema::Check::Init::InitCheck
 import Sema::Check::InterfaceComposition::InterfaceComposition
@@ -68,7 +74,6 @@ import Sema::Check::Move::MoveCheck
 import Sema::Check::OperatorSignature::OperatorSignatureCheck
 import Sema::Check::Pack::PackChecking
 import Sema::Check::PanicEffect::PanicEffectChecking
-import Sema::Check::ParamPassInference::ParamPassInference
 import Sema::Check::Pattern::PatternChecking
 import Sema::Check::RangeBindingLint::RangeBindingLint
 import Sema::Check::ReturnPath::ReturnPathCheck
@@ -89,10 +94,6 @@ import Sema::Lower::Call::CallLowering
 import Sema::Lower::Coalesce::CoalesceLowering
 import Sema::Lower::CopyMove::CopyMoveLowering
 import Sema::Lower::CtorInit::CtorInitLowering
-import Sema::Lower::EnumLayout::{
-    EnumLayoutLowering,
-    EnumLayoutQuery,
-}
 import Sema::Lower::ExprBodyDesugar::ExprBodyDesugar
 import Sema::Lower::Extension::ExtensionLowering
 import Sema::Lower::FString::FStringLowering
@@ -112,7 +113,6 @@ import Sema::Lower::Panic::{
     PanicInstances,
     PanicLowering,
 }
-import Sema::Lower::PatternCompilation::PatternCompilation
 import Sema::Lower::Range::RangeLowering
 import Sema::Lower::Script::ScriptLowering
 import Sema::Lower::Sequence::{

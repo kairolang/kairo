@@ -92,8 +92,16 @@ import AST::Node::Declarations::{
     FunctionDecl,
 }
 import AST::Node::Expressions::{
-    AssignOperatorExpr, BinaryOperatorExpr, CallExpr,     ImplicitBoundaryCastExpr, OpRewrite,
-    ParenExpr,          REMAKE_DEAD,        REMAKE_MAYBE, SubscriptExpr,            TypeCastExpr,
+    AssignOperatorExpr,
+    BinaryOperatorExpr,
+    CallExpr,
+    ImplicitBoundaryCastExpr,
+    OpRewrite,
+    ParenExpr,
+    REMAKE_DEAD,
+    REMAKE_MAYBE,
+    SubscriptExpr,
+    TypeCastExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -113,7 +121,7 @@ import AST::Node::Types::{
 import AST::OperatorFacts::OperatorFacts
 import AST::Visitor::ASTWriter::ASTWriter
 import Location::SourceRange::SourceRange
-import Sema::Lower::EnumLayout::EnumLayoutQuery
+import Optimize::EnumLayout::EnumLayoutQuery
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup

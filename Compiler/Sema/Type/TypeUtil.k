@@ -186,7 +186,7 @@ pub class TypeUtil {
     }
 
     /// COUNT when `t` is not a builtin.
-    fn kind_of(self, t: unsafe *Type) -> BuiltinKind {
+    pub fn kind_of(self, t: unsafe *Type) -> BuiltinKind {
         var unsafe *u = canon_unqual(t)
         if u == &null || !isa<BuiltinType>(u) {
             return BuiltinKind::COUNT
@@ -199,7 +199,7 @@ pub class TypeUtil {
         return self.kind_of(t) == b
     }
 
-    fn is_void(self, t: unsafe *Type) -> bool {
+    pub fn is_void(self, t: unsafe *Type) -> bool {
         return self.is_builtin(t, BuiltinKind::Void)
     }
 
@@ -220,7 +220,7 @@ pub class TypeUtil {
         return builtin_info(k)->is_integer()
     }
 
-    fn is_float(self, t: unsafe *Type) -> bool {
+    pub fn is_float(self, t: unsafe *Type) -> bool {
         var k = self.kind_of(t)
         if k == BuiltinKind::COUNT {
             return false
@@ -256,7 +256,7 @@ pub class TypeUtil {
     /// Cv is not shape. Every query here answers for the unqualified type; a
     /// caller that wants the qualifier asks quals().
 
-    fn pointee(self, t: unsafe *Type) -> unsafe *Type {
+    pub fn pointee(self, t: unsafe *Type) -> unsafe *Type {
         var unsafe *u = canon_unqual(t)
         if u == &null || !isa<Types::PointerType>(u) {
             return &null
@@ -277,7 +277,7 @@ pub class TypeUtil {
     }
 
     /// Requires PointerType::is_unsafe on canonical nodes (see spec).
-    fn is_unsafe_ptr(self, t: unsafe *Type) -> bool {
+    pub fn is_unsafe_ptr(self, t: unsafe *Type) -> bool {
         var unsafe *u = canon_unqual(t)
         if u == &null || !isa<Types::PointerType>(u) {
             return false
@@ -527,7 +527,7 @@ pub class TypeUtil {
         return args[0]
     }
 
-    fn nullable_inner(self, t: unsafe *Type) -> unsafe *Type {
+    pub fn nullable_inner(self, t: unsafe *Type) -> unsafe *Type {
         var unsafe *u = canon_unqual(t)
         if u == &null || !isa<Types::NullableType>(u) {
             return &null
@@ -537,7 +537,7 @@ pub class TypeUtil {
     }
 
     /// `T?` -> `T`, `T` -> `T`.
-    fn strip_nullable(self, t: unsafe *Type) -> unsafe *Type {
+    pub fn strip_nullable(self, t: unsafe *Type) -> unsafe *Type {
         var unsafe *i = self.nullable_inner(t)
         return if (i != &null) => (i) else => t
     }
@@ -580,11 +580,11 @@ pub class TypeUtil {
     /// the lvalue-to-rvalue read), and top-level cv is gone. What every
     /// operator classification wants; Conversion::implicit already does the
     /// same on its own path.
-    fn as_value(self, t: unsafe *Type) -> unsafe *Type {
+    pub fn as_value(self, t: unsafe *Type) -> unsafe *Type {
         return canon_unqual(peel_ref(t))
     }
 
-    fn record_decl(self, t: unsafe *Type) -> unsafe *Decl {
+    pub fn record_decl(self, t: unsafe *Type) -> unsafe *Decl {
         var unsafe *u = canon_unqual(t)
         if u == &null || !isa<RecordType>(u) {
             return &null
@@ -1239,7 +1239,7 @@ pub class TypeUtil {
         return usize::MAX
     }
 
-    fn record_args(self, t: unsafe *Type) -> FrozenList<unsafe *Type> {
+    pub fn record_args(self, t: unsafe *Type) -> FrozenList<unsafe *Type> {
         var unsafe *u = canon_unqual(t)
         if u == &null || !isa<RecordType>(u) {
             return create_empty_frozen_list<unsafe *Type>()
@@ -1318,7 +1318,7 @@ pub class TypeUtil {
     }
 
     /// The pattern a record decl is an instance of, or the decl itself.
-    fn pattern_of(self, d: unsafe *Decl) -> unsafe *Decl {
+    pub fn pattern_of(self, d: unsafe *Decl) -> unsafe *Decl {
         return decl_pattern(d)
     }
 
@@ -1328,7 +1328,7 @@ pub class TypeUtil {
     }
 
     /// Spelled with the decl's OWN context (hard invariant #2).
-    fn decl_name(self, d: unsafe *Decl) -> string {
+    pub fn decl_name(self, d: unsafe *Decl) -> string {
         if d == &null {
             return "<null>"
         }
@@ -1416,7 +1416,7 @@ pub class TypeUtil {
         return ctx->get_spelling(p->name)
     }
 
-    fn fid_of(self, d: unsafe *Decl) -> u32 {
+    pub fn fid_of(self, d: unsafe *Decl) -> u32 {
         var unsafe *c = NameLookup::ctx_of(d)
         if c == &null {
             return self.sc->ctx->fid
@@ -1786,7 +1786,7 @@ pub class TypeUtil {
         return self.is_lang(t, WellKnownType::Slice)
     }
 
-    fn is_string(self, t: unsafe *Type) -> bool {
+    pub fn is_string(self, t: unsafe *Type) -> bool {
         return self.is_lang(t, WellKnownType::String)
     }
 
@@ -1860,7 +1860,7 @@ pub class TypeUtil {
     /// `tuple_arity`, by identity: a user's own `Tuple2` is not one.
 
     /// The tuple record decl `d` is (its pattern has an arity), else false.
-    fn is_tuple_decl(self, d: unsafe *Decl) -> bool {
+    pub fn is_tuple_decl(self, d: unsafe *Decl) -> bool {
         if d == &null {
             return false
         }
@@ -1873,7 +1873,7 @@ pub class TypeUtil {
     }
 
     /// The arity of a tuple canonical, 0 for anything else.
-    fn tuple_arity(self, t: unsafe *Type) -> usize {
+    pub fn tuple_arity(self, t: unsafe *Type) -> usize {
         var unsafe *d = self.record_decl(t)
         if d == &null {
             return 0
@@ -1890,14 +1890,14 @@ pub class TypeUtil {
         return s->tuple_arity as usize
     }
 
-    fn is_tuple(self, t: unsafe *Type) -> bool {
+    pub fn is_tuple(self, t: unsafe *Type) -> bool {
         return self.tuple_arity(t) > 0
     }
 
     /// The element types of a tuple canonical: the record's arguments, in
     /// element order (the pattern's field `_i` is typed `Ti`, which is
     /// args[i] in the instance, by construction, no substitution needed).
-    fn tuple_elems(self, t: unsafe *Type) -> FrozenList<unsafe *Type> {
+    pub fn tuple_elems(self, t: unsafe *Type) -> FrozenList<unsafe *Type> {
         return self.record_args(t)
     }
 
@@ -2781,7 +2781,7 @@ pub class TypeUtil {
 
     /// # expr helpers
 
-    fn strip_parens(self, e: unsafe *Expr) -> unsafe *Expr {
+    pub fn strip_parens(self, e: unsafe *Expr) -> unsafe *Expr {
         return ExprFacts::strip_parens(e)
     }
 
