@@ -75,15 +75,20 @@ Compiler/
 │   │               that give it its meaning. KairoPass.k: the interface a
 │   │               pass meets and the pipeline points it can run at;
 │   │               PassRegistry.k: the one list of every pass, linked in
-│   │               (--print-kairo-passes, --disable-kairo-pass)
-│   └── LLVM/       passes over a TU's IR inside LLVM's pipeline, written in
-│                   Kairo: SpecDevirt (speculative devirtualization of a
-│                   virtual call with a few targets), AllocModel (the runtime
-│                   heap's entry points as allocation functions), AllocSplit
-│                   (a path of its own for the global heap through a
-│                   function that allocates and frees with the allocator
-│                   in effect); and PassBridge.hh, the C++ that registers a
-│                   pass at its point with clang's PassBuilder
+│   │               (--print-kairo-passes, --disable-kairo-pass). Passes over
+│   │               a TU's IR inside LLVM's pipeline, written in Kairo:
+│   │               SpecDevirt (speculative devirtualization of a virtual
+│   │               call with a few targets), AllocModel (the runtime heap's
+│   │               entry points as allocation functions), AllocSplit (a path
+│   │               of its own for the global heap through a function that
+│   │               allocates and frees with the allocator in effect); and
+│   │               PassBridge.hh, the C++ that registers a pass at its point
+│   │               with clang's PassBuilder. Passes over the Kairo tree:
+│   │               FnPurity (const fn / @pure rules and purity inference),
+│   │               ParamPassInference (by-value parameters passed as const
+│   │               T&), LocalDisposition (how each local's destructor runs),
+│   │               PatternCompilation (match decision trees), EnumLayout
+│   │               (the record C++ sees for an ADT enum)
 ├── AST/
 │   ├── Node/       node defs + RTTI casting (isa/cast/dyn_cast via kind
 │   │               field); CanonicalNodes: BuiltinType and RecordType, the

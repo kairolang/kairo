@@ -41,7 +41,13 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
-    ClassDecl, EnumDecl, FunctionDecl, InterfaceDecl, ModuleDecl, StructDecl, UnionDecl,
+    ClassDecl,
+    EnumDecl,
+    FunctionDecl,
+    InterfaceDecl,
+    ModuleDecl,
+    StructDecl,
+    UnionDecl,
 }
 import AST::OperatorFacts::op_decl_name
 import Lexer::Immediate::ImmediateTable
@@ -571,7 +577,7 @@ pub class NameLookup {
     /// The decl that REPRESENTS the entity `d` belongs to: the chain's
     /// canonical (the definition once N(a) retargeted it), else `d` itself.
     /// THE identity every canonical type keys on. Use nothing else.
-    static fn representative(d: unsafe *Decl) -> unsafe *Decl {
+    pub static fn representative(d: unsafe *Decl) -> unsafe *Decl {
         return DeclFacts::representative(d)
     }
 

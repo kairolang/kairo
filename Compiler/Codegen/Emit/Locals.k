@@ -109,7 +109,7 @@ extend EmitIR {
     /// The body that declared the union-stored locals from row `mark` on
     /// is written. An Elided or Flagged local no written site ended would
     /// never be destroyed: its mode and its sites came from one provider
-    /// (Sema/Check/LocalDisposition.k), so a mismatch is an ICE, never a
+    /// (Optimize/LocalDisposition.k), so a mismatch is an ICE, never a
     /// silent leak.
     prot fn _ul_leave(self, mark: usize) {
         for var i: usize = mark; i < self._ul_decl.size(); ++i {

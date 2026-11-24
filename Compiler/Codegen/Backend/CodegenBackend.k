@@ -54,7 +54,7 @@ ffi "c++" import "llvm/Support/VirtualFileSystem.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
-ffi "c++" import "Optimize/LLVM/PassBridge.hh"
+ffi "c++" import "Optimize/PassBridge.hh"
 ffi "c++" import "vector"
 ffi "c++" import "memory"
 

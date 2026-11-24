@@ -63,7 +63,7 @@ pub class VariadicEnum {
         self.sc = &null
     }
 
-    fn VariadicEnum(self, sc: unsafe *SemaContext) {
+    pub fn VariadicEnum(self, sc: unsafe *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
     }
@@ -145,7 +145,7 @@ pub class VariadicEnum {
     /// Payload field `f`'s type at element `k` of instance `rec` (any
     /// field of a variadic ADT: one that is not the pack reads through the
     /// instance's other arguments).
-    fn field_at(self, rec: unsafe *Type, f: unsafe *FieldDecl, k: usize) -> unsafe *Type {
+    pub fn field_at(self, rec: unsafe *Type, f: unsafe *FieldDecl, k: usize) -> unsafe *Type {
         if f == &null || f->type_ == &null || f->type_->canonical == &null {
             return &null
         }

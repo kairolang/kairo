@@ -1,4 +1,4 @@
-/// --- The Kairo Project ------------------- Optimize/LLVM/AllocModel.k --- ///
+/// --- The Kairo Project ------------------------ Optimize/AllocModel.k --- ///
 ///
 ///   Tells LLVM which functions allocate and free blocks of the runtime's
 ///   heap, so the optimiser treats them as it treats malloc and free: a
@@ -49,7 +49,7 @@
 ///       they choose the allocator at run time, from the thread's scope
 ///       stack, so a block may be an arena's. Their Global arm reaches the
 ///       entry points above, which are annotated there; AllocSplit
-///       (Optimize/LLVM/AllocSplit.k) gives that arm a path of its own
+///       (Optimize/AllocSplit.k) gives that arm a path of its own
 ///       where it can, and the facts here then apply on it.
 ///     - The scope frames' functions, called through a pointer: arena,
 ///       `@set_scoped_allocator` and user allocators, whose blocks may be

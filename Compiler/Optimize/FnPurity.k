@@ -1,4 +1,4 @@
-/// --- The Kairo Project ------------------------ Sema/Check/FnPurity.k --- ///
+/// --- The Kairo Project -------------------------- Optimize/FnPurity.k --- ///
 ///
 /// Enforces `const fn` and `@pure`: what a function that promises to
 /// be a function of its inputs may touch. With -finfer-purity (on
@@ -150,8 +150,14 @@ ffi "c++" import "vector"
 import AST::AttrFacts::AttrFacts
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
-    decl_extension_of, decl_generic_params,  decl_is_requirement,     fn_keeps_value_params,
-    is_global_storage, param_is_plain_value, type_may_be_destructive, value_param_rule,
+    decl_extension_of,
+    decl_generic_params,
+    decl_is_requirement,
+    fn_keeps_value_params,
+    is_global_storage,
+    param_is_plain_value,
+    type_may_be_destructive,
+    value_param_rule,
 }
 import AST::ExprFacts::callee_decl
 import AST::Kind::ExprKind::ExprKind
@@ -180,8 +186,19 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
-    AbiKind,   AdtRole,    ClassDecl,   ExtensionDecl, FieldDecl,    FnBodyKind,   FunctionDecl,
-    ParamDecl, ParamOwner, PurityLevel, PurityProof,   TransferKind, VariableDecl,
+    AbiKind,
+    AdtRole,
+    ClassDecl,
+    ExtensionDecl,
+    FieldDecl,
+    FnBodyKind,
+    FunctionDecl,
+    ParamDecl,
+    ParamOwner,
+    PurityLevel,
+    PurityProof,
+    TransferKind,
+    VariableDecl,
 }
 import AST::Node::Expressions
 import AST::Node::Patterns::{
@@ -266,7 +283,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     pub var n_lost_loop: usize = 0
     pub var n_lost_call: usize = 0
 
-    fn FnPurityCheck(self, sc: unsafe *SemaContext) {
+    pub fn FnPurityCheck(self, sc: unsafe *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
         self._ml = MemberLookup(sc)
@@ -353,7 +370,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// `infer`, then the termination proof of every function with a level,
     /// written or inferred. PRE: every lowering ran, ParamPassInference has
     /// not.
-    fn settle(self, infer: bool) {
+    pub fn settle(self, infer: bool) {
         self._walk = PurityWalk::Collect
         self._walk_items()
         self._walk = PurityWalk::Check

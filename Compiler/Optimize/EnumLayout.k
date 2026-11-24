@@ -1,4 +1,4 @@
-/// --- The Kairo Project ---------------------- Sema/Lower/EnumLayout.k --- ///
+/// --- The Kairo Project ------------------------ Optimize/EnumLayout.k --- ///
 ///
 /// An ADT enum gets the record C++ sees: a tag, its payloads in an
 /// anonymous union, a constructor per variant, and the special
@@ -430,7 +430,7 @@ pub class EnumLayoutQuery {
 
     /// EnumLayoutLowering built `en`'s record: every query below has an
     /// answer.
-    fn has_layout(self, en: unsafe *Declarations::EnumDecl) -> bool {
+    pub fn has_layout(self, en: unsafe *Declarations::EnumDecl) -> bool {
         return en != &null && en->is_adt && en->adt_layout != &null
     }
 
@@ -438,7 +438,7 @@ pub class EnumLayoutQuery {
     /// below is EXPANDED (adt_variant_at): a variant's position, or for
     /// element k of the pack-expanded variant at position p, p + k: its
     /// tag. Without a pack-expanded variant the two are the same.
-    fn has_payload(self, en: unsafe *Declarations::EnumDecl, index: u32) -> bool {
+    pub fn has_payload(self, en: unsafe *Declarations::EnumDecl, index: u32) -> bool {
         var unsafe *v = adt_variant_at(en, index as usize)
         return v != &null && v->adt_member != &null
     }
@@ -2066,7 +2066,7 @@ pub class EnumLayoutQuery {
     /// InterfaceEmitter pins with static_asserts. Run once, after the last
     /// lowering: an instance minted late (a `T?` NullableTypeLowering gives
     /// its record) is in the registry by then.
-    fn sweep(self) {
+    pub fn sweep(self) {
         if self.sc->instances == &null {
             return
         }
@@ -2259,10 +2259,10 @@ pub class EnumLayoutQuery {
     /// The tag as a `u32`, which is what a switch dispatches on and a case
     /// label is written in (tag_case). Null when the layout has no tag: a
     /// match then tests each variant in turn (variant_test).
-    fn tag_word(self,
-                at: SourceRange,
-                x:  unsafe *Expr,
-                en: unsafe *Declarations::EnumDecl) -> unsafe *Expr {
+    pub fn tag_word(self,
+                    at: SourceRange,
+                    x:  unsafe *Expr,
+                    en: unsafe *Declarations::EnumDecl) -> unsafe *Expr {
         var unsafe *t = self.tag_read(at, x, en)
         if t == &null {
             return &null
@@ -2278,11 +2278,11 @@ pub class EnumLayoutQuery {
 
     /// Variant `index`'s discriminant in a value of type `t`, as a case
     /// label of tag_word.
-    fn tag_case(self,
-                at:    SourceRange,
-                t:     unsafe *Type,
-                en:    unsafe *Declarations::EnumDecl,
-                index: u32) -> unsafe *Expr {
+    pub fn tag_case(self,
+                    at:    SourceRange,
+                    t:     unsafe *Type,
+                    en:    unsafe *Declarations::EnumDecl,
+                    index: u32) -> unsafe *Expr {
         return self.synth.int_literal(
             at,
             self.tag_value(t, en, index),
@@ -2293,11 +2293,11 @@ pub class EnumLayoutQuery {
     /// `x` holds variant `index`. Niche-filled: a dataless variant is its
     /// pattern in the field (`x.__kairo_Value.v == nullptr`), the payload
     /// variant every pattern's absence.
-    fn variant_test(self,
-                    at:    SourceRange,
-                    x:     unsafe *Expr,
-                    en:    unsafe *Declarations::EnumDecl,
-                    index: u32) -> unsafe *Expr {
+    pub fn variant_test(self,
+                        at:    SourceRange,
+                        x:     unsafe *Expr,
+                        en:    unsafe *Declarations::EnumDecl,
+                        index: u32) -> unsafe *Expr {
         var unsafe *w = self.tag_word(at, x, en)
         if w != &null {
             return self._bin(
@@ -2370,13 +2370,13 @@ pub class EnumLayoutQuery {
 
     /// `x.__kairo_<V>.<field>`, typed `ty` (the occurrence's type: an
     /// instance's field type, not the pattern's).
-    fn field_ref(self,
-                 at:    SourceRange,
-                 x:     unsafe *Expr,
-                 en:    unsafe *Declarations::EnumDecl,
-                 index: u32,
-                 field: unsafe *Declarations::FieldDecl,
-                 ty:    unsafe *Type) -> unsafe *Expr {
+    pub fn field_ref(self,
+                     at:    SourceRange,
+                     x:     unsafe *Expr,
+                     en:    unsafe *Declarations::EnumDecl,
+                     index: u32,
+                     field: unsafe *Declarations::FieldDecl,
+                     ty:    unsafe *Type) -> unsafe *Expr {
         return self.synth.field_of(
             at,
             self.payload_ref(at, x, en, index),
@@ -2388,12 +2388,12 @@ pub class EnumLayoutQuery {
     /// An ADT's built-in `==` / `!=`: the variants compared, under the
     /// written token. Each operand appears once, so each runs once. Without
     /// a tag, each side's variant is asked of it (`__kairo_which()`).
-    fn same_variant(self,
-                    at:  SourceRange,
-                    a:   unsafe *Expr,
-                    b:   unsafe *Expr,
-                    en:  unsafe *Declarations::EnumDecl,
-                    tok: Token) -> unsafe *Expr {
+    pub fn same_variant(self,
+                        at:  SourceRange,
+                        a:   unsafe *Expr,
+                        b:   unsafe *Expr,
+                        en:  unsafe *Declarations::EnumDecl,
+                        tok: Token) -> unsafe *Expr {
         var unsafe *l = self.tag_read(a->range, a, en)
         var unsafe *r = self.tag_read(b->range, b, en)
         if l == &null {
@@ -2525,7 +2525,7 @@ pub class EnumLayoutQuery {
     /// # the Panic lang item (Compiler/Spec/Panic.md#layout; PanicLowering)
 
     /// The Panic lang item a result type `t` is an instance of, or null.
-    fn panic_adt(self, t: unsafe *Type) -> unsafe *Declarations::EnumDecl {
+    pub fn panic_adt(self, t: unsafe *Type) -> unsafe *Declarations::EnumDecl {
         var unsafe *en = self.adt_of(t)
         if en == &null || !PanicSets(self.sc).is_panic(en) {
             return &null
@@ -2571,7 +2571,7 @@ pub class EnumLayoutQuery {
     }
 
     /// `x` is Ok: its tag is 0 (§1.1a).
-    fn panic_is_ok(self, at: SourceRange, x: unsafe *Expr) -> unsafe *Expr {
+    pub fn panic_is_ok(self, at: SourceRange, x: unsafe *Expr) -> unsafe *Expr {
         var unsafe *en = self.panic_adt(x->type_)
         if en == &null {
             kairo::std::ice_fail(
@@ -2589,7 +2589,7 @@ pub class EnumLayoutQuery {
 
     /// `x` holds error `e`: the tag compared with e's type id, the one
     /// compare a `catch e: E` is in every set that holds E.
-    fn panic_holds(self, at: SourceRange, x: unsafe *Expr, e: unsafe *Type) -> unsafe *Expr {
+    pub fn panic_holds(self, at: SourceRange, x: unsafe *Expr, e: unsafe *Type) -> unsafe *Expr {
         var unsafe *en = self.panic_adt(x->type_)
         if en == &null {
             kairo::std::ice_fail(
@@ -2643,7 +2643,10 @@ pub class EnumLayoutQuery {
     }
 
     /// The Ok value of `x`, an lvalue of `ty` (the result's T).
-    fn panic_value_ref(self, at: SourceRange, x: unsafe *Expr, ty: unsafe *Type) -> unsafe *Expr {
+    pub fn panic_value_ref(self,
+                           at: SourceRange,
+                           x:  unsafe *Expr,
+                           ty: unsafe *Type) -> unsafe *Expr {
         var unsafe *en = self.panic_adt(x->type_)
         if en == &null {
             kairo::std::ice_fail(
@@ -2664,7 +2667,10 @@ pub class EnumLayoutQuery {
 
     /// Error `e` held by `x`, an lvalue of `e`: the union's element at
     /// e's place in the set.
-    fn panic_error_ref(self, at: SourceRange, x: unsafe *Expr, e: unsafe *Type) -> unsafe *Expr {
+    pub fn panic_error_ref(self,
+                           at: SourceRange,
+                           x:  unsafe *Expr,
+                           e:  unsafe *Type) -> unsafe *Expr {
         var unsafe *en = self.panic_adt(x->type_)
         if en == &null {
             kairo::std::ice_fail(
@@ -2709,7 +2715,7 @@ pub class EnumLayoutQuery {
 
     /// `Ok { value: v }` as the panic result `t`; `v` null for a `void`
     /// T, whose unit payload is built empty (§1.6).
-    fn panic_ok(self, at: SourceRange, t: unsafe *Type, v: unsafe *Expr) -> unsafe *Expr {
+    pub fn panic_ok(self, at: SourceRange, t: unsafe *Type, v: unsafe *Expr) -> unsafe *Expr {
         var unsafe *en = self.panic_adt(t)
         if en == &null {
             kairo::std::ice_fail(
@@ -2741,12 +2747,12 @@ pub class EnumLayoutQuery {
 
     /// `Err { error: v }` holding error type `e`, as the panic result `t`,
     /// with site id `site` in its word 0 (§1.4; 0 for none).
-    fn panic_err(self,
-                 at:   SourceRange,
-                 t:    unsafe *Type,
-                 e:    unsafe *Type,
-                 site: u32,
-                 v:    unsafe *Expr) -> unsafe *Expr {
+    pub fn panic_err(self,
+                     at:   SourceRange,
+                     t:    unsafe *Type,
+                     e:    unsafe *Type,
+                     site: u32,
+                     v:    unsafe *Expr) -> unsafe *Expr {
         var unsafe *en = self.panic_adt(t)
         if en == &null {
             kairo::std::ice_fail(

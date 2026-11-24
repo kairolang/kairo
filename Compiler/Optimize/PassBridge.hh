@@ -1,4 +1,4 @@
-/* --- The Kairo Project ----------- Compiler/Optimize/LLVM/PassBridge.hh --- */
+/* --- The Kairo Project ---------------- Compiler/Optimize/PassBridge.hh --- */
 /*
  *   Puts a Kairo-written LLVM pass into the optimisation pipeline of a
  *   clang codegen run. clang takes extra passes as PassBuilder callbacks

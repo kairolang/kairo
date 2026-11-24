@@ -87,8 +87,8 @@ import Lexer::Lexer::Lexer
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
+import Optimize::EnumLayout::EnumLayoutQuery
 import Resolution::ModulePath::path_separator
-import Sema::Lower::EnumLayout::EnumLayoutQuery
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,

@@ -177,6 +177,7 @@ import AST::Visitor::ASTWriter::{
     ListBuilder,
 }
 import Location::SourceRange::SourceRange
+import Optimize::EnumLayout::EnumLayoutQuery
 import Sema::Check::EffectPropagation::{
     PanicKnown,
     PanicWalk,
@@ -191,7 +192,6 @@ import Sema::Check::EffectPropagation::{
     panic_set_of_fn,
     pset_has,
 }
-import Sema::Lower::EnumLayout::EnumLayoutQuery
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Lower::Operator::OperatorLowering

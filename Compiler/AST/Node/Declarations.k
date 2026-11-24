@@ -220,7 +220,7 @@ pub const MOVE_ON_RETURN: u8 = 31
 /// Compiler/Spec/Lowering.md#union-storage-locals). Everything but `Scope`
 /// stores the object as the member of a union whose own destructor does
 /// nothing, so C++ runs no destructor for it on its own; what runs it is
-/// the mode's. Written by the providers in Sema/Check/LocalDisposition.k
+/// the mode's. Written by the providers in Optimize/LocalDisposition.k
 /// (MoveCheck: `x.finally()`, and a disarmed move); EmitIR reads the mode
 /// and nothing else.
 pub enum LocalDtor derives u8 {
@@ -1218,12 +1218,12 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl> {
     pub var fold_pin_neg: bool = false
     pub var fold_pin_mag: u64  = 0
     /// How the destructor of this automatic local runs (LocalDtor). Sema
-    /// only: written by Sema/Check/LocalDisposition.k on every check of the
+    /// only: written by Optimize/LocalDisposition.k on every check of the
     /// body, read by EmitIR. `Scope` for anything that is not a block-scope
     /// local with a non-trivial destructor.
     pub var dtor_mode: LocalDtor = LocalDtor::Scope
     /// The parts a Cleanup local's value has lost on every path to every
-    /// exit of its scope (written by Sema/Check/LocalDisposition.k with
+    /// exit of its scope (written by Optimize/LocalDisposition.k with
     /// `dtor_mode`, read by EmitIR): each a path of by-value fields from
     /// the local's class, ended by a null. The hook then destroys the
     /// object field by field without them, since a moved-out field's

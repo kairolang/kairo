@@ -246,9 +246,23 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
-    AbiKind,      AdtRole,    AssignForm,   ClassDecl,        DestructiveFact, EnumDecl,
-    FieldDecl,    FnBodyKind, FunctionDecl, ImplicitTransfer, InterfaceDecl,   ParamDecl,
-    StorageClass, StructDecl, TransferKind, TypeAliasDecl,    UnionDecl,
+    AbiKind,
+    AdtRole,
+    AssignForm,
+    ClassDecl,
+    DestructiveFact,
+    EnumDecl,
+    FieldDecl,
+    FnBodyKind,
+    FunctionDecl,
+    ImplicitTransfer,
+    InterfaceDecl,
+    ParamDecl,
+    StorageClass,
+    StructDecl,
+    TransferKind,
+    TypeAliasDecl,
+    UnionDecl,
 }
 import AST::Node::Expressions::{
     AssignOperatorExpr,
@@ -622,7 +636,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// facts); a concrete Kairo instance has its own, its pattern's members
     /// over its arguments (file header, Instances). Anything else unfilled
     /// reads its pattern.
-    fn facts_of(self, d_in: unsafe *Decl) -> unsafe *LifecycleFacts {
+    pub fn facts_of(self, d_in: unsafe *Decl) -> unsafe *LifecycleFacts {
         var unsafe *d = NameLookup::representative(d_in)
         MemberLookup::ensure_filled(self.sc, d)
         var        inst: unsafe *InstanceEntry = &null
@@ -899,7 +913,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// else is trivially everything, except the library containers, which
     /// are movable, copyable and non-trivially destroyed, and a by-value
     /// type that depends on a generic parameter, which is Unknown throughout.
-    fn facts_of_type(self, t_in: unsafe *Type) -> LifecycleFacts {
+    pub fn facts_of_type(self, t_in: unsafe *Type) -> LifecycleFacts {
         var out = LifecycleFacts()
         // No type is no answer (file header, Asked too early): Yes here would
         // make a question asked before T a silent "trivially everything".
@@ -1164,7 +1178,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// A dependent type, and a record inside a generic owner (a non-generic
     /// ADT nested in a generic class), are open legitimately and come back
     /// as they are.
-    fn facts_of_type_concrete(self, t: unsafe *Type, const caller: string) -> LifecycleFacts {
+    pub fn facts_of_type_concrete(self, t: unsafe *Type, const caller: string) -> LifecycleFacts {
         var f = self.facts_of_type(t)
         if !lifecycle_open(unsafe &f) {
             return f

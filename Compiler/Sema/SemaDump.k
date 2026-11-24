@@ -127,16 +127,16 @@ import AST::Printer::PrintCore::{
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Config::ResourceLayout::ResourceLayout
 import Location::SourceLocation::SourceLocation
+import Optimize::PatternCompilation::{
+    DecisionTree,
+    decision_rows,
+}
 import Sema::Check::ClassLifecycle::{
     LifecycleCategory,
     LifecycleTri,
     lifecycle_of,
 }
 import Sema::Check::InterfaceComposition::InterfaceComposition
-import Sema::Lower::PatternCompilation::{
-    DecisionTree,
-    decision_rows,
-}
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::ResolutionTrace::{

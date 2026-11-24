@@ -137,17 +137,17 @@ pub enum DomainKind derives u8 {
 }
 
 pub struct Domain {
-    var kind:    DomainKind       = DomainKind::Unknown
-    var en:      unsafe *EnumDecl = &null ///< ClosedEnum / OpenEnum: the pattern decl.
-    var rec:     unsafe *Decl     = &null ///< Record: the pattern decl.
-    var bits:    u32              = 0 ///< Int.
-    var signed_: bool             = false ///< Int.
-    var max_key: u64              = 0 ///< Int: the largest key (2^bits - 1).
-    var arity:   u32              = 0 ///< Record.
+    pub var kind:    DomainKind       = DomainKind::Unknown
+    pub var en:      unsafe *EnumDecl = &null ///< ClosedEnum / OpenEnum: the pattern decl.
+    pub var rec:     unsafe *Decl     = &null ///< Record: the pattern decl.
+    var     bits:    u32              = 0 ///< Int.
+    var     signed_: bool             = false ///< Int.
+    pub var max_key: u64              = 0 ///< Int: the largest key (2^bits - 1).
+    pub var arity:   u32              = 0 ///< Record.
     /// ClosedEnum: its constructors at this type, in EXPANDED index order
     /// (adt_variant_at): the variants, a pack-expanded one once per element.
-    var nctors: u32          = 0
-    var ty:     unsafe *Type = &null ///< ClosedEnum: the column's type, which a pack's elements are read off.
+    pub var nctors: u32          = 0
+    pub var ty:     unsafe *Type = &null ///< ClosedEnum: the column's type, which a pack's elements are read off.
 }
 
 /// What a pattern's head tests. `Wild` matches every value of the column.
@@ -161,12 +161,12 @@ pub enum CtorKind derives u8 {
 }
 
 pub struct Ctor {
-    var kind:  CtorKind = CtorKind::Wild
-    var index: u32      = 0
-    var lo:    u64      = 0
-    var hi:    u64      = 0
-    var key:   string
-    var arity: u32      = 0              ///< sub-columns this constructor opens.
+    pub var kind:  CtorKind = CtorKind::Wild
+    pub var index: u32      = 0
+    pub var lo:    u64      = 0
+    pub var hi:    u64      = 0
+    pub var key:   string
+    pub var arity: u32      = 0              ///< sub-columns this constructor opens.
 }
 
 /// One row of a pattern matrix. A null column is a wildcard; so is a
@@ -193,7 +193,7 @@ pub class PatternSpace {
         self.sc = &null
     }
 
-    fn PatternSpace(self, sc: unsafe *SemaContext) {
+    pub fn PatternSpace(self, sc: unsafe *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
         self.ce = ConstEval(sc)
@@ -202,7 +202,7 @@ pub class PatternSpace {
     /// # domains
 
     /// The domain of a column whose values have type `t`.
-    fn domain_of(self, t: unsafe *Type) -> Domain {
+    pub fn domain_of(self, t: unsafe *Type) -> Domain {
         if t == &null {
             return Domain{}
         }
@@ -344,7 +344,7 @@ pub class PatternSpace {
     }
 
     /// Fields a record pattern destructures: the non-static ones, in order.
-    fn instance_fields(self, rd: unsafe *Decl) -> cxx::std::vector<unsafe *FieldDecl> {
+    pub fn instance_fields(self, rd: unsafe *Decl) -> cxx::std::vector<unsafe *FieldDecl> {
         var out    = cxx::std::vector<unsafe *FieldDecl>()
         var fields = create_empty_frozen_list<unsafe *FieldDecl>()
         if isa<StructDecl>(rd) {
@@ -464,7 +464,7 @@ pub class PatternSpace {
         return f"-{bias - k}"
     }
 
-    fn range_str(self, d: Domain, lo: u64, hi: u64) -> string {
+    pub fn range_str(self, d: Domain, lo: u64, hi: u64) -> string {
         if lo == hi {
             return self.key_str(d, lo)
         }
@@ -475,7 +475,7 @@ pub class PatternSpace {
     /// # heads
 
     /// A pattern that matches every value of its column.
-    fn is_wild(self, p: unsafe *AstPattern) -> bool {
+    pub fn is_wild(self, p: unsafe *AstPattern) -> bool {
         if p == &null {
             return true
         }
@@ -485,7 +485,7 @@ pub class PatternSpace {
 
     /// The constructor `p` tests. Never called on an AlternationPattern
     /// (rows are expanded first) or a wildcard.
-    fn ctor_of(self, p: unsafe *AstPattern) -> Ctor {
+    pub fn ctor_of(self, p: unsafe *AstPattern) -> Ctor {
         var c = Ctor{}
         if self.is_wild(p) {
             return c
@@ -645,7 +645,7 @@ pub class PatternSpace {
 
     /// Does a row whose head is `h` survive specialization by `c`? Integer
     /// segments are cut so that containment is all-or-nothing.
-    fn covers(self, const h: Ctor, const c: Ctor) -> bool {
+    pub fn covers(self, const h: Ctor, const c: Ctor) -> bool {
         if h.kind == CtorKind::Wild {
             return true
         }
@@ -675,9 +675,9 @@ pub class PatternSpace {
 
     /// The `arity` sub-columns of `p` under its own constructor. A field the
     /// pattern does not name is a wildcard (null).
-    fn sub_columns(self,
-                   p:     unsafe *AstPattern,
-                   arity: u32) -> cxx::std::vector<unsafe *AstPattern> {
+    pub fn sub_columns(self,
+                       p:     unsafe *AstPattern,
+                       arity: u32) -> cxx::std::vector<unsafe *AstPattern> {
         var out = cxx::std::vector<unsafe *AstPattern>()
         for var i: u32 = 0; i < arity; ++i {
             out.push_back(&null)
@@ -890,7 +890,10 @@ pub class PatternSpace {
     /// # rendering
 
     /// A witness for constructor `c` of domain `d` with sub-witnesses `subs`.
-    fn render(self, d: Domain, const c: Ctor, subs: unsafe *cxx::std::vector<string>) -> string {
+    pub fn render(self,
+                  d:       Domain,
+                  const c: Ctor,
+                  subs:    unsafe *cxx::std::vector<string>) -> string {
         match c.kind {
             case CtorKind::Wild {
                 return "_"

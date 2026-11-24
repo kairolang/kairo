@@ -450,7 +450,7 @@ pub class PanicTypeIds derives PackSetOrder {
             return
         }
 
-        var els = cxx::std::vector<unsafe *Type>()
+        var els        = cxx::std::vector<unsafe *Type>()
         var ids: [u32]
         var kys: [u64]
         var tis: [u32]
@@ -502,7 +502,7 @@ pub class PanicSets {
         self.sc = &null
     }
 
-    fn PanicSets(self, sc: unsafe *SemaContext) {
+    pub fn PanicSets(self, sc: unsafe *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
         var ps: unsafe *PreprocessorSymbolTable = &null
@@ -521,11 +521,11 @@ pub class PanicSets {
         }
     }
 
-    fn panic_enum(self) -> unsafe *EnumDecl {
+    pub fn panic_enum(self) -> unsafe *EnumDecl {
         return self.ids.panic_enum()
     }
 
-    fn is_panic(self, d: unsafe *Decl) -> bool {
+    pub fn is_panic(self, d: unsafe *Decl) -> bool {
         return self.ids.is_panic(d)
     }
 
@@ -533,11 +533,11 @@ pub class PanicSets {
         return self.ids.spelling(t)
     }
 
-    fn type_id(self, t: unsafe *Type) -> u32 {
+    pub fn type_id(self, t: unsafe *Type) -> u32 {
         return self.ids.type_id(t)
     }
 
-    fn type_key(self, t: unsafe *Type) -> u64 {
+    pub fn type_key(self, t: unsafe *Type) -> u64 {
         return self.ids.type_key(t)
     }
 
@@ -688,7 +688,7 @@ pub class PanicSets {
     /// this TU: a site whose id another site of the TU already has is
     /// rehashed (one more 0xFF byte) until it is free. The same location
     /// asked twice is the same site. Registered in the TU's table.
-    fn site_id(self, loc: SourceLocation) -> u32 {
+    pub fn site_id(self, loc: SourceLocation) -> u32 {
         var unsafe *t = self.sc->tu
         if t == &null || self.sc->ctx == &null || self.sc->ctx->sm == &null {
             return 0

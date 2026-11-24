@@ -3,8 +3,10 @@
 ///   Marks Optimize/ as a module: the optimisation passes, kept apart from
 ///   the passes that give a program its meaning. A pass here only makes a
 ///   program faster or smaller; the program means the same without it.
-///   LLVM/ holds the passes that run on a TU's IR inside LLVM's pipeline,
-///   and the C++ bridge that puts them there.
+///   Holds the passes that run on a TU's IR inside LLVM's pipeline, the C++
+///   bridge that puts them there (PassBridge.hh), and the passes over the
+///   Kairo tree (purity, parameter passing, local disposition, pattern
+///   compilation, enum layout), which Sema runs at their points.
 ///   Every file under it (nested directories included) shares a `prot`;
 ///   what other modules use is marked `pub`.
 ///

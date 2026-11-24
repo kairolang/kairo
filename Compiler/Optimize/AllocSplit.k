@@ -1,4 +1,4 @@
-/// --- The Kairo Project ------------------- Optimize/LLVM/AllocSplit.k --- ///
+/// --- The Kairo Project ------------------------ Optimize/AllocSplit.k --- ///
 ///
 ///   Gives the global heap a path of its own through a function that
 ///   allocates and frees with the allocator in effect: `@create` and

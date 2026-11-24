@@ -1242,7 +1242,7 @@ pub class ForeignInstantiate {
     /// read a half-written link and called through null. Only the
     /// set lock, not `_mu`: nothing here allocates on the Kairo side, and
     /// taking the set lock alone keeps the `_mu`-then-set order intact.
-    static fn decl_purity(f: unsafe *Decl) -> u8 {
+    pub static fn decl_purity(f: unsafe *Decl) -> u8 {
         var unsafe *cd = decl_clang(f)
         if cd == &null {
             return 0

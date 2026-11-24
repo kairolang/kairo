@@ -267,6 +267,30 @@ import Diagnostic::NoteText::type_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Optimize::LocalDisposition::{
+    LocalEnds,
+    destructive_type,
+    disarm_refusal,
+    disarm_storage_refusal,
+    local_has_dtor,
+    names_cxx_member_type,
+    part_moved_refusal,
+    part_record_refusal,
+    record_real_transfer,
+    union_storage_refusal,
+}
+import Optimize::LocalDisposition::{
+    LocalEnds,
+    destructive_type,
+    disarm_refusal,
+    disarm_storage_refusal,
+    local_has_dtor,
+    names_cxx_member_type,
+    part_moved_refusal,
+    part_record_refusal,
+    record_real_transfer,
+    union_storage_refusal,
+}
 import Sema::Check::ClassLifecycle::{
     ClassLifecycle,
     LifecycleCategory,
@@ -286,18 +310,6 @@ import Sema::Check::EffectPropagation::{
     panic_set_of_fn_type,
     pset_add,
     pset_has,
-}
-import Sema::Check::LocalDisposition::{
-    LocalEnds,
-    destructive_type,
-    disarm_refusal,
-    disarm_storage_refusal,
-    local_has_dtor,
-    names_cxx_member_type,
-    part_moved_refusal,
-    part_record_refusal,
-    record_real_transfer,
-    union_storage_refusal,
 }
 import Sema::Foreign::ForeignInstantiate::{
     CXX_MOVE_DEPTH,
@@ -322,7 +334,7 @@ import Token::TokenKind::TokenKind
 /// What made a MovedPart. Every kind is moved-from for use-after-move;
 /// only a REAL transfer moved the object out, so only after one may a
 /// provider skip the moved-from object's destructor (disarm_local_at,
-/// Sema/Check/LocalDisposition.k). Every other kind may leave the object
+/// Optimize/LocalDisposition.k). Every other kind may leave the object
 /// owning its resource, and skipping its destructor would leak it.
 pub enum MoveKind derives u8 {
     /// Real: a Kairo move construction (a variable, a field, a by-value
@@ -1119,7 +1131,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Parallel to _blocks: the locals each open block has declared so far,
     /// whose scope an exit of the block leaves (_exit_check). Per body.
     priv var _block_locals: [[unsafe *Decl]]
-    /// The body's locals and what ends them (Sema/Check/LocalDisposition.k).
+    /// The body's locals and what ends them (Optimize/LocalDisposition.k).
     /// Per body; settled when its walk ends (_settle_locals).
     priv var _ends: LocalEnds
     /// The DeclStmt being dispatched is a C-style `for`'s init.

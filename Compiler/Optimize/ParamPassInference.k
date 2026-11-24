@@ -1,4 +1,4 @@
-/// --- The Kairo Project -------------- Sema/Check/ParamPassInference.k --- ///
+/// --- The Kairo Project ---------------- Optimize/ParamPassInference.k --- ///
 ///
 /// A by-value parameter its function never mutates is warned to say
 /// `const`, and passed as `const T&` when the function stays in its TU.
