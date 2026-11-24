@@ -69,12 +69,12 @@ import Optimize::KairoPass::{
 /// The most targets one call site is versioned for. Each one is a compare
 /// on the path to every later arm and to the indirect fallback, so past a
 /// few the chain costs more than the indirect call it avoids.
-eval kSpecDevirtMaxTargets: usize = 4
+eval SPEC_DEVIRT_MAX_TARGETS: usize = 4
 
 /// The largest target worth a direct arm, in IR instructions before any
 /// optimisation. An arm pays for itself by being inlined; a larger body
 /// gains little from a direct call and adds a copy per call site.
-eval kSpecDevirtMaxInstrs: u32 = 64
+eval SPEC_DEVIRT_MAX_INSTRS: u32 = 64
 
 /// One vtable that carries a type id: the offset of that type's address
 /// point within it, and how many type ids the vtable carries in all (a
@@ -275,7 +275,7 @@ pub class SpecDevirt impl KairoPass {
         }
     }
 
-    /// Versions one site when its targets are 2 to kSpecDevirtMaxTargets
+    /// Versions one site when its targets are 2 to SPEC_DEVIRT_MAX_TARGETS
     /// small functions defined here, each callable directly with the call's
     /// own signature. The targets of the most derived vtables are compared
     /// first: a base class's own body is the one most often overridden.
@@ -329,7 +329,7 @@ pub class SpecDevirt impl KairoPass {
             }
 
             if f->isDeclaration()
-                || f->getInstructionCount() > kSpecDevirtMaxInstrs
+                || f->getInstructionCount() > SPEC_DEVIRT_MAX_INSTRS
                 || f->getFunctionType() != s.cb->getFunctionType()
                 || !llvm::isLegalToPromote(*s.cb, f, &null) {
                 return false
@@ -338,7 +338,7 @@ pub class SpecDevirt impl KairoPass {
             targets.push(f)
             points.push([(*mem)])
             rank.push((*mem).ids)
-            if targets.size() > kSpecDevirtMaxTargets {
+            if targets.size() > SPEC_DEVIRT_MAX_TARGETS {
                 return false
             }
         }
@@ -353,7 +353,7 @@ pub class SpecDevirt impl KairoPass {
         }
 
         var unsafe *vptr    = llvm::dyn_cast<llvm::Instruction>(s.vptr)
-        var        by_vptr  = vptr != &null && npoints <= kSpecDevirtMaxTargets
+        var        by_vptr  = vptr != &null && npoints <= SPEC_DEVIRT_MAX_TARGETS
         var unsafe *byte_ty = llvm::Type::getInt8Ty(&m->getContext())
         var unsafe *word_ty = llvm::Type::getInt64Ty(&m->getContext())
 

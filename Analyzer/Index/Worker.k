@@ -138,9 +138,9 @@ pub class IndexObserver derives SemaObserver {
     /// KEPT, by path, and replaced when the file is walked again, instead
     /// of joined into `out` / `rest`. The process outlives a check, and a
     /// re-check walks only the files it re-checked.
-    pub var keep:     bool     = false
-    pub var k_paths:  [string]
-    pub var k_blocks: [string]
+    pub var keep:        bool     = false
+    pub var kept_paths:  [string]
+    pub var kept_blocks: [string]
 
     /// The declaration tables (Tables.k), one per Kairo file of the graph,
     /// the library's too: comma-joined for a run; for the live worker kept
@@ -330,15 +330,15 @@ pub class IndexObserver derives SemaObserver {
         self.write_us += t2 - t1
         self.keep_table_(wpath, table)
         if self.keep {
-            for var i: usize = 0; i < self.k_paths.size(); ++i {
-                if self.k_paths[i] == wpath {
-                    self.k_blocks[i] = w.out.copy()
+            for var i: usize = 0; i < self.kept_paths.size(); ++i {
+                if self.kept_paths[i] == wpath {
+                    self.kept_blocks[i] = w.out.copy()
                     return
                 }
             }
 
-            self.k_paths.push(wpath.copy())
-            self.k_blocks.push(w.out.copy())
+            self.kept_paths.push(wpath.copy())
+            self.kept_blocks.push(w.out.copy())
             return
         }
 

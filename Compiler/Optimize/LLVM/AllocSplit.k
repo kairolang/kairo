@@ -53,8 +53,8 @@
 ///   call into unknown code may open a scope and return with it open
 ///   (AllocatorScope is movable), so it ends the copy.
 ///
-///   Limits. A split copies at most kAllocSplitMaxInstrs instructions, and
-///   a function's splits kAllocSplitFnInstrs in one run. The copied path
+///   Limits. A split copies at most ALLOC_SPLIT_MAX_INSTRS instructions, and
+///   a function's splits ALLOC_SPLIT_FN_INSTRS in one run. The copied path
 ///   holds an annotated allocation, so the pass does nothing when
 ///   AllocModel is off, and it holds no loop: a loop between an allocation
 ///   and its free would be copied whole for one test. A first test inside
@@ -108,13 +108,13 @@ import Optimize::KairoPass::{
 /// The most instructions one split copies. A copy pays for itself when the
 /// allocation on it is removed, or by the scope tests it drops; a long path
 /// between an allocation and its free gains little of either.
-eval kAllocSplitMaxInstrs: u32 = 64
+eval ALLOC_SPLIT_MAX_INSTRS: u32 = 64
 
 /// The most instructions all of one function's splits copy in one run.
-eval kAllocSplitFnInstrs: u32 = 256
+eval ALLOC_SPLIT_FN_INSTRS: u32 = 256
 
 /// The most blocks one split looks through for a later scope test.
-eval kAllocSplitMaxBlocks: usize = 48
+eval ALLOC_SPLIT_MAX_BLOCKS: usize = 48
 
 /// What the pass reads off one block of the function.
 struct SplitBlock {
@@ -155,7 +155,7 @@ pub class AllocSplit impl KairoPass {
     pub fn AllocSplit(self) {
         self._nloads = 0
         self._mark   = 0
-        self._budget = kAllocSplitFnInstrs
+        self._budget = ALLOC_SPLIT_FN_INSTRS
     }
 
     pub static fn pass_name() -> string {
@@ -446,7 +446,7 @@ pub class AllocSplit impl KairoPass {
         reached[a] = true
         order.push(a)
         for var head: usize = 0; head < order.size(); ++head {
-            if order.size() > kAllocSplitMaxBlocks {
+            if order.size() > ALLOC_SPLIT_MAX_BLOCKS {
                 return false
             }
 
@@ -538,7 +538,7 @@ pub class AllocSplit impl KairoPass {
             }
         }
 
-        if !allocates || count > kAllocSplitMaxInstrs || count > self._budget {
+        if !allocates || count > ALLOC_SPLIT_MAX_INSTRS || count > self._budget {
             return false
         }
 
