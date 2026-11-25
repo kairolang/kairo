@@ -1284,6 +1284,15 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
+        if !self.dyn()->check_record_bounds(unsafe (n as unsafe *Expr), rec) {
+            for var i: usize = 0; i < n->fields.size(); ++i {
+                self.dyn()->type_of(n->fields.get(i)->value, &null)
+            }
+
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
         return self._init_fields(n, rec, n->fields)
     }
 
