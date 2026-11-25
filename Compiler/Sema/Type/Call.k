@@ -155,8 +155,10 @@ import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::script_top_var
 import Sema::Check::ClassLifecycle::moves_on_pass
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
+import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::BindingWriteScan::BindingWriteScan
 import Sema::Type::Conversion::ImplicitRank
 import Sema::Type::GenericArrayCopy::GenericArrayCopyScan
@@ -1411,9 +1413,78 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        var ks = self._impl_bounds_of(f)
-        for var i: usize = 0; i < ks.size(); ++i {
-            var k  = ks[i]
+        var unsafe *fd  = unsafe (f as unsafe *Decl)
+        var unsafe *req = f->requires_clause
+        if req == &null {
+            req = decl_requires_clause(NameLookup::representative(fd))
+        }
+
+        return self._forwarded_clause_ok(
+            unsafe (n as unsafe *Expr),
+            fd,
+            req,
+            unsafe &r->ded,
+        )
+    }
+
+    /// The bounds of the generic record `rec` a generic body constructs
+    /// (`Box<U>(u)`, `Box<U>{ .. }`, `@create Box<U>(u)` inside `fn <U>`),
+    /// held to the caller's bounds as a generic callee's are
+    /// (check_forwarded_bounds): an argument that is a bounds-checked
+    /// parameter of the caller needs its bounds to grant the record's. A
+    /// concrete argument is ConformanceChecking's, at the instance. False on
+    /// the first bound not granted, reported at `at`.
+    fn check_record_bounds(self, at: unsafe *Expr, rec: unsafe *Type) -> bool {
+        if rec == &null || !rec->is_dependent() {
+            return true
+        }
+
+        var unsafe *d = self.dyn()->tu.record_decl(rec)
+        if d == &null {
+            return true
+        }
+
+        var unsafe *pat = NameLookup::representative(
+            self.dyn()->tu.pattern_of(d),
+        )
+
+        if pat == &null || self.dyn()->tu.generic_params_of(pat).size() == 0 {
+            return true
+        }
+
+        var ded = Deduction(self.dyn()->sc, &null)
+        ded.bind_own(rec)
+        return self._forwarded_clause_ok(
+            at,
+            pat,
+            decl_requires_clause(pat),
+            unsafe &ded,
+        )
+    }
+
+    /// The shared rule of check_forwarded_bounds and check_record_bounds:
+    /// each `impl` conjunct of `owner`'s clause `req` whose parameter
+    /// `ded` binds to a bounds-checked parameter of the caller (keyed by
+    /// `owner`), then any other conjunct ConformanceChecking finds no
+    /// bound grants (a disjunction of conformances). Reported at `at`
+    /// unless it is null.
+    priv fn _forwarded_clause_ok(self,
+                                 at:    unsafe *Expr,
+                                 owner: unsafe *Decl,
+                                 req:   unsafe *Expr,
+                                 ded:   unsafe *Deduction) -> bool {
+        if req == &null {
+            return true
+        }
+
+        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        constraint_conjuncts(req, unsafe &cs)
+        for var i: usize = 0; i < cs.size(); ++i {
+            var k = cs[i]
+            if k->is_derives() {
+                continue
+            }
+
             var id = dyn_cast<NamedIdentExpr>(k->lhs)
             if id == &null || k->rhs == &null || k->rhs->canonical == &null {
                 continue
@@ -1426,11 +1497,11 @@ pub class <T: type> CallTyping {
 
             var xs = cxx::std::vector<unsafe *Type>()
             if gp->is_pack {
-                if !r->ded.pack_elems(f, gp->index, unsafe &xs) {
+                if !ded->pack_elems(owner, gp->index, unsafe &xs) {
                     continue
                 }
             } else {
-                var b = r->ded.lookup(f, gp->index)
+                var b = ded->lookup(owner, gp->index)
                 if b != &null {
                     xs.push_back(b)
                 }
@@ -1438,7 +1509,7 @@ pub class <T: type> CallTyping {
 
             var iface = canon_unqual(k->rhs->canonical)
             if iface->is_dependent() {
-                var s = r->ded.substitute(iface)
+                var s = ded->substitute(iface)
                 if s != &null {
                     iface = canon_unqual(s)
                 }
@@ -1463,16 +1534,46 @@ pub class <T: type> CallTyping {
                     continue
                 }
 
-                if n != &null {
+                if at != &null {
                     var none = cxx::std::vector<unsafe *ConstraintExpr>()
-                    self._report_forwarded(n, f, k, cgp, x, iface, none, true)
+                    self._report_forwarded(
+                        at,
+                        owner,
+                        k,
+                        cgp,
+                        x,
+                        iface,
+                        none,
+                        true,
+                    )
                 }
 
                 return false
             }
         }
 
-        return true
+        var open: unsafe *GenericParamType = &null
+        var unsafe *part = ConformanceChecking(self.dyn()->sc).ungranted_conjunct(
+            req,
+            ded,
+            unsafe &open,
+        )
+
+        if part == &null {
+            return true
+        }
+
+        var unsafe *ot = unsafe (open as unsafe *Type)
+        var        cgp = self.dyn()->tu.op_checked_param(ot)
+        if cgp == &null {
+            return true
+        }
+
+        if at != &null {
+            self._report_ungranted(at, owner, part, cgp, ot)
+        }
+
+        return false
     }
 
     /// True when `fd`, a representative, is alloc.k's function `k`.
@@ -1497,15 +1598,16 @@ pub class <T: type> CallTyping {
     /// convert wrongly, and `create<T>()` of a class declaring only a
     /// transfer constructor is accepted today (Tests/sema/check/
     /// class_allocator_errors.k) where a direct `T()` is not.
+    ///
+    /// A dependent T's own bounds are still held to the caller's
+    /// (check_record_bounds), with arguments or none, as `T(args)` holds
+    /// them.
     priv fn _check_created_ctor(self,
                                 n: *CallExpr,
                                 f: unsafe *FunctionDecl,
                                 r: *OvlResult) -> bool {
         var sc = self.dyn()->sc
-        if f == &null
-            || sc->well_known == &null
-            || f->generic_params.size() == 0
-            || n->args.size() == 0 {
+        if f == &null || sc->well_known == &null || f->generic_params.size() == 0 {
             return true
         }
 
@@ -1529,7 +1631,11 @@ pub class <T: type> CallTyping {
         }
 
         var unsafe *rec = r->ded.lookup(f, 0)
-        if rec == &null || rec->is_dependent() {
+        if rec != &null && rec->is_dependent() {
+            return self.check_record_bounds(unsafe (n as unsafe *Expr), rec)
+        }
+
+        if rec == &null || n->args.size() == 0 {
             return true
         }
 
@@ -1702,7 +1808,16 @@ pub class <T: type> CallTyping {
             }
         }
 
-        self._report_forwarded(n, fs[0], unmet[0], cgp, x, iface, more, same)
+        self._report_forwarded(
+            unsafe (n as unsafe *Expr),
+            unsafe (fs[0] as unsafe *Decl),
+            unmet[0],
+            cgp,
+            x,
+            iface,
+            more,
+            same,
+        )
     }
 
     /// The first `impl` bound on `f`'s type pack that the forwarded pack
@@ -1800,8 +1915,8 @@ pub class <T: type> CallTyping {
     /// `more` are the unmet bounds of the set's other candidates, one note
     /// each.
     priv fn _report_forwarded(self,
-                              n:          unsafe *CallExpr,
-                              f:          unsafe *FunctionDecl,
+                              at:         unsafe *Expr,
+                              owner:      unsafe *Decl,
                               k:          unsafe *ConstraintExpr,
                               cgp:        unsafe *GenericParamDecl,
                               xt:         unsafe *Type,
@@ -1809,7 +1924,7 @@ pub class <T: type> CallTyping {
                               const more: cxx::std::vector<unsafe *ConstraintExpr>,
                               fixit:      bool) {
         var pname   = self.dyn()->tu.decl_name(cgp)
-        var fname   = self.dyn()->tu.decl_name(f)
+        var fname   = self.dyn()->tu.decl_name(owner)
         var is      = self.dyn()->tu.str(iface)
         var x       = cgp->range
         var bounded = self.dyn()->tu.bound_ifaces(xt).size() > 0
@@ -1817,11 +1932,11 @@ pub class <T: type> CallTyping {
         if bounded {
             var b = self.dyn()->sc->diag->report(
                 DiagID::R025E,
-                n->range.start,
+                at->range.start,
                 f"{msg}; none of the bounds of '{pname}' does",
             )
 
-            b.first(n->range)
+            b.first(at->range)
             b.note(k->range.start, "required by this bound")->child_first(
                 k->range,
             )
@@ -1840,11 +1955,11 @@ pub class <T: type> CallTyping {
         } else {
             var b = self.dyn()->sc->diag->report(
                 DiagID::R051E,
-                n->range.start,
+                at->range.start,
                 msg.copy(),
             )
 
-            b.first(n->range)
+            b.first(at->range)
             b.note(k->range.start, "required by this bound")->child_first(
                 k->range,
             )
@@ -1865,6 +1980,60 @@ pub class <T: type> CallTyping {
                 b.insert(x.end, f" impl {is}", f"bound '{pname}' by '{is}'")
             }
 
+            b.emit()
+        }
+    }
+
+    /// A conjunct of `owner`'s clause that the bounds of `cgp`, the
+    /// caller's parameter, do not grant (ConformanceChecking::
+    /// ungranted_conjunct): R051E when `cgp` is unbounded, R025E when its
+    /// bounds grant none of the conjunct's operands. No fix-it: which bound
+    /// to add is the author's choice.
+    priv fn _report_ungranted(self,
+                              at:    unsafe *Expr,
+                              owner: unsafe *Decl,
+                              part:  unsafe *Expr,
+                              cgp:   unsafe *GenericParamDecl,
+                              xt:    unsafe *Type) {
+        var pname   = self.dyn()->tu.decl_name(cgp)
+        var name    = self.dyn()->tu.decl_name(owner)
+        var x       = cgp->range
+        var bounded = self.dyn()->tu.bound_ifaces(xt).size() > 0
+        var msg     = f"'{name}' needs '{pname}' to meet this part of its 'requires' clause"
+        if bounded {
+            var b = self.dyn()->sc->diag->report(
+                DiagID::R025E,
+                at->range.start,
+                f"{msg}; none of the bounds of '{pname}' grants it",
+            )
+
+            b.first(at->range)
+            b.note(part->range.start, "required by this part of the clause")->child_first(
+                part->range,
+            )
+
+            b.note(
+                x.start,
+                f"'{pname}' is declared here; bound it by an interface the clause accepts",
+            )->child_first(x)
+            b.emit()
+        } else {
+            var b = self.dyn()->sc->diag->report(
+                DiagID::R051E,
+                at->range.start,
+                msg.copy(),
+            )
+
+            b.first(at->range)
+            b.note(part->range.start, "required by this part of the clause")->child_first(
+                part->range,
+            )
+
+            b.note(
+                DiagCode(DiagID::R051N),
+                x.start,
+                f"'{pname}' is declared with no bound",
+            )->child_first(x)
             b.emit()
         }
     }
@@ -3383,6 +3552,15 @@ pub class <T: type> CallTyping {
 
         if !dep && self.reject_abstract(n, d, rec) {
             self._type_args_blind(n)
+            return &null
+        }
+
+        // Before the constructor is chosen: a dependent argument may leave
+        // that choice to the instance, and an implicit constructor has
+        // none to choose.
+        if dep && !self.check_record_bounds(unsafe (n as unsafe *Expr), rec) {
+            self._type_args_blind(n)
+            self.dyn()->poison_only(n)
             return &null
         }
 

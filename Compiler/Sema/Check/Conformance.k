@@ -717,7 +717,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                           f:   unsafe *Declarations::FunctionDecl,
                           rec: unsafe *Type,
                           d:   unsafe *Deduction) -> ImplBlocker {
-        var out    = ImplBlocker{}
+        var out                              = ImplBlocker{}
         var bounds: [unsafe *ConstraintExpr]
         self._impl_bounds(f->requires_clause, unsafe &bounds)
         var unsafe *rd = self.tu.record_decl(rec)
@@ -4533,6 +4533,102 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
     }
 
+    /// The first top-level conjunct of clause `req` under `d` that a
+    /// generic body's bounds cannot grant, other than a single conformance
+    /// (CallTyping reports that one by its bound, with a fix-it): a
+    /// disjunction or a parenthesized test (`T impl A || T impl B`) every
+    /// operand of which tests an open parameter its bounds do not grant
+    /// (_open_bound_holds) or is known false. A generic body is checked
+    /// against its bounds (generics.mdx), so such a clause is an error at
+    /// the definition, as a single bound is. A negation, a `derives` test
+    /// and a value predicate are left to each instance: no bound can
+    /// promise them. `open` receives the first open parameter the conjunct
+    /// tests; null when no conjunct qualifies.
+    pub fn ungranted_conjunct(self,
+                              req:  unsafe *Expr,
+                              d:    unsafe *Deduction,
+                              open: unsafe *(unsafe *GenericParamType)) -> unsafe *Expr {
+        var cs = cxx::std::vector<unsafe *Expr>()
+        conjuncts(req, unsafe &cs)
+        for var i: usize = 0; i < cs.size(); ++i {
+            if cs[i] == &null || isa<ConstraintExpr>(cs[i]) {
+                continue
+            }
+
+            var g: unsafe *GenericParamType = &null
+            if self._ungranted(cs[i], d, unsafe &g, 0) && g != &null {
+                *open = g
+                return cs[i]
+            }
+        }
+
+        return &null
+    }
+
+    /// `e` is not granted by the bounds in force (ungranted_conjunct): a
+    /// conformance of an open, bounds-checked parameter with no `derives`
+    /// bound that no bound grants, a
+    /// test known false, a disjunction of such, or a conjunction with one
+    /// such operand. `open` receives the first open parameter met.
+    priv fn _ungranted(self,
+                       e0:    unsafe *Expr,
+                       d:     unsafe *Deduction,
+                       open:  unsafe *(unsafe *GenericParamType),
+                       depth: u32) -> bool {
+        var unsafe *e = self.tu.strip_parens(e0)
+        if e == &null || depth > 16 {
+            return false
+        }
+
+        var unsafe *c = dyn_cast<ConstraintExpr>(e)
+        if c != &null {
+            if c->is_derives() {
+                return false
+            }
+
+            var unsafe *g = self._open_param(c, d)
+            if g == &null {
+                var v = self._constraint_vp(c, d)
+                return v.known && v.v == 0
+            }
+
+            // A `derives`-bounded parameter is taken on trust, as
+            // CallTyping::_param_meets takes it for a single bound.
+            var unsafe *gt = unsafe (g as unsafe *Type)
+            if self.tu.op_checked_param(gt) == &null || self.tu.bound_bases(gt).size() > 0 {
+                return false
+            }
+
+            if self._open_bound_holds(c, d) {
+                return false
+            }
+
+            if *open == &null {
+                *open = g
+            }
+
+            return true
+        }
+
+        var unsafe *b = dyn_cast<BinaryOperatorExpr>(e)
+        if b == &null {
+            return false
+        }
+
+        var k = b->op_token.kind
+        if k == TokenKind::OpPipePipe || k == TokenKind::KwOr {
+            return self._ungranted(b->lhs, d, open, depth + 1)
+                && self._ungranted(b->rhs, d, open, depth + 1)
+        }
+
+        if k == TokenKind::OpAmpAmp || k == TokenKind::KwAnd {
+            return self._ungranted(b->lhs, d, open, depth + 1)
+                || self._ungranted(b->rhs, d, open, depth + 1)
+        }
+
+        return false
+    }
+
     /// Every top-level conjunct of `f`'s clause is known true under `d`
     /// (no clause holds). OverloadResolution orders candidates by their
     /// constraints only then: one it cannot decide here (an open parameter,
@@ -5823,7 +5919,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 )
 
                 if wf != &null {
-                    self._extension_bound_rows(wf, x, unsafe &row.bound_rows, &null)
+                    self._extension_bound_rows(
+                        wf,
+                        x,
+                        unsafe &row.bound_rows,
+                        &null,
+                    )
                 }
             }
         }
@@ -7868,8 +7969,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // A `copy` the instance does not have (_dropped_from, or a member
         // of an extension whose bound it does not meet) is no declaration
         // of the wrong shape: the type is merely not copyable.
-        var own:   unsafe *Decl = &null
-        var gated = ImplBlocker{}
+        var own:  unsafe *Decl = &null
+        var gated              = ImplBlocker{}
         for var i: usize = 0; i < cands.size() && own == &null; ++i {
             var unsafe *cf = dyn_cast<Declarations::FunctionDecl>(cands[i])
             if cf == &null {
