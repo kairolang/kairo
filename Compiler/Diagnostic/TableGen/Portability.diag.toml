@@ -329,8 +329,9 @@ group = "target"
       not exist, or holds the header's first directory (`llvm/` for `llvm/ADT/StringRef.h`) but
       not the header.
 
-    Roots that `--pkg-config` added do not count, and an include written inside a host header is
-    not reported.
+    Roots that `--pkg-config` added and a named root that is itself a host system directory
+    (`-I /usr/include`) do not count, and an include written inside a host header is not
+    reported.
 
     ## example
 
