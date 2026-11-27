@@ -81,6 +81,7 @@ def print_commands(a, tree: Path, targets: list) -> dict:
             "--debug" if a.debug else "--release", "--out", str(a.out / "tree")]
     if a.kairo:
         argv += ["--kairo", a.kairo]
+    argv += a.build_arg
     r = subprocess.run(argv + targets, cwd=tree, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"build.py --print-command failed ({r.returncode}):\n{r.stdout}{r.stderr}")
@@ -1151,6 +1152,11 @@ def run_program(kairo: str, work: Path, flags: list, base: Path):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--kairo", help="compiler to build with (default: build.py's seed, the installed release)")
+    ap.add_argument("--build-arg", action="append", default=[], metavar="ARG",
+                    help="an argument added to build.py's command, repeatable: the walker must be built "
+                         "against the LLVM the compiler bundles (--build-arg=--target "
+                         "--build-arg=x86_64-linux-musl --build-arg=--stale-llvm=use where the host "
+                         "LLVM build is another major)")
     ap.add_argument("--kfmt", help="formatter --apply runs on the files it writes (default: kfmt on PATH)")
     ap.add_argument("--out", type=Path, default=ROOT / "build" / "vector-migrate")
     ap.add_argument("--debug", action="store_true", help="debug profile (default release: a run takes "
