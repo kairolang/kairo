@@ -61,7 +61,7 @@ fn main() -> i32 {
 //                  number_'s copy.
 //   k_f64          the sign is read in a register (no bits64_ call) and the
 //                  FmtBuf constructor is inline.
-// REQUIRES: clang, llvm-objdump, sysroot-x86_64-linux-musl
+// REQUIRES: clang, llvm-objdump, sysroot-x86_64-linux-musl, run-x86_64-linux-musl
 // RUN: rm -rf %t.d
 // RUN: %kairo %s --target=x86_64-linux-musl -O2 -o %t.exe --cache-dir %t.d
 // RUN: %t.exe

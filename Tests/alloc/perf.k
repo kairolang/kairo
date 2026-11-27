@@ -40,7 +40,7 @@ fn main() -> i32 {
 // read in a k_* function is one `%fs:<off>` operand -- no `__tls_get_addr`,
 // and no `mov $off,%rax` first as initial-exec costs even once relaxed. The
 // builtin's own TU stays initial-exec (its objects serve --shared links too).
-// REQUIRES: clang, llvm-objdump, sysroot-x86_64-linux-musl
+// REQUIRES: clang, llvm-objdump, sysroot-x86_64-linux-musl, run-x86_64-linux-musl
 // RUN: rm -rf %t.d
 // RUN: %kairo %s --target=x86_64-linux-musl -O2 -o %t.exe --cache-dir %t.d
 // RUN: %t.exe

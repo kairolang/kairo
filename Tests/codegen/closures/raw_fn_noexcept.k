@@ -29,7 +29,7 @@ fn main() -> i32 { return through_raw(twice, 21) as i32 - 42 }
 // CXX: through_raw( ::__kairo_raw_fn<decltype(sizeof(0))(decltype(sizeof(0))) noexcept> f
 // CXX: void never_raw(signed int code) noexcept {
 // CXX: ( ::{{.*}}::halt(code), __builtin_unreachable());
-// REQUIRES: clang, llvm-objdump
+// REQUIRES: clang, llvm-objdump, run-x86_64-linux-musl
 // RUN: rm -rf %t.d
 // RUN: %kairo %s --target=x86_64-linux-musl -O2 -o %t.exe --cache-dir %t.d
 // RUN: %t.exe

@@ -131,3 +131,4 @@ fn main() -> i32 {
 // ASM-NOT:     call
 // ASM-NOT:     j{{[a-z]+}} 
 // ASM:         retq
+// REQUIRES: run-x86_64-linux-gnu

@@ -14,7 +14,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: clang, sysroot-i686-linux-musl
+// REQUIRES: clang, sysroot-i686-linux-musl, run-i686-linux-musl
 // RUN: rm -rf %t.d
 // RUN: %kairo %s --target=i686-linux-musl -O2 -o %t.exe --cache-dir %t.d
 // RUN: %t.exe

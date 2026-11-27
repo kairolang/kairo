@@ -559,6 +559,35 @@ _host_arch = _dt_arch or _platform.machine()
 _host_arch = _ARCH_NAMES.get(_host_arch, _host_arch)
 config.available_features.add("host-" + _host_arch)
 
+# --- run-<triple>: this host can execute a Linux program built for <triple> ---
+# A sysroot-<triple> feature says a program for <triple> can be BUILT here; a
+# test that also runs it needs run-<triple>. True natively for the host's own
+# architecture (and i686 on an x86_64 kernel, which runs 32-bit x86 binaries),
+# and through a registered qemu-user binfmt handler for static musl programs.
+# A glibc program under qemu needs the target's loader and libraries, so the
+# linux-gnu triples count natively only.
+_QEMU_ARCH = {"x86_64": "x86_64", "i686": "i386", "aarch64": "aarch64",
+              "armv7": "arm", "riscv64": "riscv64"}
+
+def _qemu_binfmt(arch, binfmt_dir="/proc/sys/fs/binfmt_misc"):
+    try:
+        with open(os.path.join(binfmt_dir, "qemu-" + _QEMU_ARCH[arch])) as f:
+            return f.readline().strip() == "enabled"
+    except (KeyError, OSError):
+        return False
+
+def _can_run(triple, host_os, host_arch, binfmt=_qemu_binfmt):
+    arch = triple.split("-", 1)[0]
+    if host_os != "linux" or "-linux-" not in triple:
+        return False
+    if arch == host_arch or (host_arch == "x86_64" and arch == "i686"):
+        return True
+    return "-linux-musl" in triple and binfmt(arch)
+
+for _n in _SYSROOT_NAMES:
+    if _can_run(_n, _host_os, _host_arch):
+        config.available_features.add("run-" + _n)
+
 # --- `timeout` on hosts without coreutils -------------------------------------
 # Tests guard a parser that could hang with `timeout 10 %kairo ...; test $? -ne
 # 124`. macOS ships no `timeout` (Homebrew coreutils has `gtimeout`), and a

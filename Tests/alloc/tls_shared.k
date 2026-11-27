@@ -8,7 +8,7 @@ thread counter: i64 = 0
 ffi "c" fn tls_bump() -> i64 { counter += 1; return counter }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: clang, sysroot-x86_64-linux-gnu
+// REQUIRES: clang, sysroot-x86_64-linux-gnu, run-x86_64-linux-gnu
 // RUN: { %kairo %s --target=x86_64-linux-gnu --shared --print-ir -o %t.so 2>&1 || true; } | %FileCheck %s --check-prefix=SHARED
 // SHARED: constinit thread_local signed long counter = 0;
 // SHARED-NOT: counter __attribute
