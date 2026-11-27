@@ -1376,15 +1376,7 @@ pub class HeaderSet {
             ),
         )
 
-        var in_host = false
-        for *d in self._host_dirs {
-            if HeaderSet::_trim_slash(d->copy()) == dir {
-                in_host = true
-                break
-            }
-        }
-
-        if !in_host {
+        if !self._is_host_dir(dir) {
             return
         }
 
@@ -1411,18 +1403,40 @@ pub class HeaderSet {
             file_name.size(),
         )
 
-        var first = HeaderSet::_first_component(hit.spelled)
+        // A named root that is itself a host dir is searched as one (clang
+        // drops an -I that duplicates a system dir), and a root that holds
+        // the whole path supplied it: neither is a root that lacks the
+        // header. "." and ".." are in every directory, so they claim
+        // nothing.
+        var first       = HeaderSet::_first_component(hit.spelled)
+        var claims      = first != "." && first != ".."
+        var clang_named = false
         for *r in self._named_roots {
+            if self._is_host_dir(*r) {
+                continue
+            }
+
             if !llvm::sys::fs::is_directory(llvm::Twine(kairo::sref(*r))) {
                 hit.missing.push_back(r->copy())
             } else if llvm::sys::fs::exists(
-                llvm::Twine(kairo::sref(r->copy() + "/" + first)),
+                llvm::Twine(kairo::sref(r->copy() + "/" + hit.spelled)),
             ) {
+                return
+            } else if claims
+                && llvm::sys::fs::exists(
+                    llvm::Twine(kairo::sref(r->copy() + "/" + first)),
+                ) {
                 hit.holding.push_back(r->copy())
             }
         }
 
-        if hit.missing.empty() && hit.holding.empty() && !(direct && !self._clang_roots.empty()) {
+        for *r in self._clang_roots {
+            if !self._is_host_dir(*r) {
+                clang_named = true
+            }
+        }
+
+        if hit.missing.empty() && hit.holding.empty() && !(direct && clang_named) {
             return
         }
 
@@ -1437,6 +1451,18 @@ pub class HeaderSet {
         }
 
         self.host_includes.push_back(hit)
+    }
+
+    /// `root` names one of the host's system dirs (`_host_dirs`).
+    priv fn _is_host_dir(self, const root: string) -> bool {
+        var r = HeaderSet::_trim_slash(root.copy())
+        for *d in self._host_dirs {
+            if HeaderSet::_trim_slash(d->copy()) == r {
+                return true
+            }
+        }
+
+        return false
     }
 
     priv static fn _trim_slash(s: string) -> string {
