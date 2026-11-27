@@ -1405,9 +1405,9 @@ pub class HeaderSet {
 
         // A named root that is itself a host dir is searched as one (clang
         // drops an -I that duplicates a system dir), and a root that holds
-        // the whole path supplied it: neither is a root that lacks the
-        // header. "." and ".." are in every directory, so they claim
-        // nothing.
+        // the whole path (a wrapper that #include_next's the host's copy)
+        // supplied it: neither is a root that lacks the header. "." and
+        // ".." are in every directory, so they claim nothing.
         var first       = HeaderSet::_first_component(hit.spelled)
         var claims      = first != "." && first != ".."
         var clang_named = false
@@ -1418,11 +1418,10 @@ pub class HeaderSet {
 
             if !llvm::sys::fs::is_directory(llvm::Twine(kairo::sref(*r))) {
                 hit.missing.push_back(r->copy())
-            } else if llvm::sys::fs::exists(
-                llvm::Twine(kairo::sref(r->copy() + "/" + hit.spelled)),
-            ) {
-                return
             } else if claims
+                && !llvm::sys::fs::exists(
+                    llvm::Twine(kairo::sref(r->copy() + "/" + hit.spelled)),
+                )
                 && llvm::sys::fs::exists(
                     llvm::Twine(kairo::sref(r->copy() + "/" + first)),
                 ) {
