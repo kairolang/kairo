@@ -39,7 +39,7 @@ fn main() -> i32 {
 //            identity (copies of one literal), then one bcmp; the
 //            unequal-length path's memcmp is gone.
 //   k_drop   a copy of a borrowed string, then its destructor: no call.
-// REQUIRES: clang, llvm-objdump, sysroot-x86_64-linux-musl
+// REQUIRES: clang, llvm-objdump, sysroot-x86_64-linux-musl, run-x86_64-linux-musl
 // RUN: rm -rf %t.d
 // RUN: %kairo %s --target=x86_64-linux-musl -O2 -o %t.exe --cache-dir %t.d
 // RUN: %t.exe; test $? -eq 9

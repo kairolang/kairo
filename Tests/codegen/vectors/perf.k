@@ -30,7 +30,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: clang, llvm-objdump, sysroot-x86_64-linux-musl
+// REQUIRES: clang, llvm-objdump, sysroot-x86_64-linux-musl, run-x86_64-linux-musl
 // RUN: rm -rf %t.d
 // --no-icf: the checks name callees, and safe ICF (on above -O0) folds
 // vector_out_of_range into any other function with the same code.

@@ -5,7 +5,7 @@
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: clang, sysroot-i686-linux-musl
+// REQUIRES: clang, sysroot-i686-linux-musl, run-i686-linux-musl
 // RUN: rm -rf %t.d
 // RUN: %kairo %S/keys.k --target=i686-linux-musl -o %t.keys --cache-dir %t.d/k
 // RUN: %t.keys; test $? -eq 100

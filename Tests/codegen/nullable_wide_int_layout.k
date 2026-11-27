@@ -67,7 +67,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: clang, sysroot-x86_64-linux-musl
+// REQUIRES: clang, sysroot-x86_64-linux-musl, run-x86_64-linux-musl
 // RUN: rm -rf %t.d %t.e
 // RUN: rm -f %t.exe %t.o2.exe
 // RUN: %kairo %s --target=x86_64-linux-musl -o %t.exe --cache-dir %t.d

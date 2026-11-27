@@ -198,6 +198,18 @@ jobs:
           python3 Scripts/ci/lit_sysroots.py --repo "$DEPS_REPO" --tag "$LIT_SYSROOTS_TAG" \
             --archive lit-sysroots-v2-llvm22.tar.zst --sums "$LIT_SYSROOTS_SUMS" --into rel/sysroot
 
+      # Tests that run a program built for x86_64 or i686 Linux require
+      # run-<triple> (Tests/lit.cfg.py), which a non-x86 Linux host has through
+      # a qemu-user binfmt handler for static programs.
+      - name: Register qemu-user for x86 Linux programs
+        if: runner.os == 'Linux' && runner.arch != 'X64'
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-user-static
+          sudo systemctl restart systemd-binfmt
+          for a in x86_64 i386; do
+            head -2 "/proc/sys/fs/binfmt_misc/qemu-$a"
+          done
+
       # --timeout (needs psutil) turns a hung test into TIMEOUT; --max-time
       # stops the shard before the job limit, so its results are written.
       # A shard cut by --max-time lists only the tests it ran; lit's "Skipped: N"
