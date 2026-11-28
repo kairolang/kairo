@@ -326,20 +326,20 @@ pub class Formatter {
     pub var file_dir: string                   = "" ///< for the 5.1 module-collision test
     pub var roots:    [string]                      ///< search roots, likewise
 
-    pub var toks:          [RawTok] ///< every token, comments and newlines included
-    pub var imps:          [ImportInfo]
-    var     cm_lo:         [u32] ///< comment starts, ascending
-    var     ms_lo:         [u32] ///< macro invocation sites, ascending, disjoint
-    var     ms_hi:         [u32]
-    var     cb_lo:         [u32] ///< closure block bodies `{`..`}`, ascending by start; may nest
-    var     cb_hi:         [u32]
-    var     lstart:        [u32] ///< line start offsets, line 1 first
-    var     src:           string       = "" ///< the file's bytes
-    var     _depth:        i32          = 0 ///< block nesting, for alignment fits
-    var     _calls:        usize        = 0 ///< calls built so far (Entry::capped)
-    var     _ungroup_next: bool         = false ///< the next _block leaves its one-line group to its chain
-    var     _blk_broken:   bool         = false ///< the last _block ended in a `}` line of its own
-    var     _braced_empty: bool         = false ///< the last _braced was `{ }`
+    pub var  toks:          [RawTok] ///< every token, comments and newlines included
+    pub var  imps:          [ImportInfo]
+    var      cm_lo:         [u32] ///< comment starts, ascending
+    var      ms_lo:         [u32] ///< macro invocation sites, ascending, disjoint
+    var      ms_hi:         [u32]
+    var      cb_lo:         [u32] ///< closure block bodies `{`..`}`, ascending by start; may nest
+    var      cb_hi:         [u32]
+    var      lstart:        [u32] ///< line start offsets, line 1 first
+    var      src:           string       = "" ///< the file's bytes
+    priv var _depth:        i32          = 0 ///< block nesting, for alignment fits
+    priv var _calls:        usize        = 0 ///< calls built so far (Entry::capped)
+    priv var _ungroup_next: bool         = false ///< the next _block leaves its one-line group to its chain
+    priv var _blk_broken:   bool         = false ///< the last _block ended in a `}` line of its own
+    priv var _braced_empty: bool         = false ///< the last _braced was `{ }`
 
     fn Formatter(self,
                  ctx: unsafe *ASTContext,
@@ -638,7 +638,7 @@ pub class Formatter {
     //  Source text and lines
     // ----------------------------------------------------------------------
 
-    fn _text(self, a: u32, b: u32) -> string {
+    priv fn _text(self, a: u32, b: u32) -> string {
         if b <= a || a < self.base {
             return ""
         }
@@ -646,7 +646,7 @@ pub class Formatter {
         return self.src.subslice((a - self.base) as usize, (b - a) as usize)
     }
 
-    fn _tok(self, t: Token) -> string {
+    priv fn _tok(self, t: Token) -> string {
         return self._text(t.range.start.raw(), t.range.end.raw())
     }
 
@@ -786,7 +786,7 @@ pub class Formatter {
     }
 
     /// Last code token ending at or before `b`; toks.size() if none.
-    fn _sig_before(self, b: u32) -> usize {
+    priv fn _sig_before(self, b: u32) -> usize {
         var i = self._lb(b)
         while i > 0 {
             i -= 1
@@ -798,7 +798,7 @@ pub class Formatter {
         return self.toks.size()
     }
 
-    fn _comment_in(self, a: u32, b: u32) -> bool {
+    priv fn _comment_in(self, a: u32, b: u32) -> bool {
         var lo: usize = 0
         var hi        = self.cm_lo.size()
         while lo < hi {
@@ -859,7 +859,7 @@ pub class Formatter {
     /// operand's parens (`(a * b) + c` starts at `a`); where the grammar puts
     /// nothing but the expression after a keyword or `=`, those parens are
     /// the expression's own.
-    fn _lead_start(self, a: u32) -> u32 {
+    priv fn _lead_start(self, a: u32) -> u32 {
         var s = a
         var p = self._sig_before(s)
         while self._kind_at(p) == TokenKind::OpLParen {
@@ -944,7 +944,7 @@ pub class Formatter {
     /// to the first line's and follow the output indent. A multi-line string
     /// or char literal in the range pins every line to column 0 instead:
     /// re-indenting it would change its value.
-    fn _v(self, a: u32, b: u32) -> Doc {
+    priv fn _v(self, a: u32, b: u32) -> Doc {
         if b <= a {
             return Doc::nothing()
         }
@@ -1010,7 +1010,7 @@ pub class Formatter {
     }
 
     /// The tokens in [a, b) as written, whitespace at both ends dropped.
-    fn _span(self, a: u32, b: u32) -> Doc {
+    priv fn _span(self, a: u32, b: u32) -> Doc {
         return self._span_glued(a, b, [])
     }
 
@@ -3678,12 +3678,12 @@ pub class Formatter {
     /// the one after it. `starts` are the items' range starts, which may sit
     /// after an attribute; the separators are the commas between them. False
     /// when the commas are not where the items say.
-    fn _slots(self,
-              o:            usize,
-              c:            usize,
-              const starts: [u32],
-              lo:           unsafe *[u32],
-              hi:           unsafe *[u32]) -> bool {
+    priv fn _slots(self,
+                   o:            usize,
+                   c:            usize,
+                   const starts: [u32],
+                   lo:           unsafe *[u32],
+                   hi:           unsafe *[u32]) -> bool {
         var n = starts.size()
         if n == 0 {
             return false
@@ -3740,7 +3740,7 @@ pub class Formatter {
     /// Expression `e` in its slot [a, b): laid out when the slot holds
     /// exactly `e` and pairs of parens around it, else the slot as written
     /// (an attribute `@move x`, a comment). `ok` is cleared for the latter.
-    fn _slot_expr(self, e: unsafe *Expr, a: u32, b: u32, ok: unsafe *bool) -> Doc {
+    priv fn _slot_expr(self, e: unsafe *Expr, a: u32, b: u32, ok: unsafe *bool) -> Doc {
         var f = self._sig_after(a)
         var l = self._sig_before(b)
         *ok = false
@@ -3784,12 +3784,12 @@ pub class Formatter {
     /// start of whatever follows: a `)` closing the expression around it, the
     /// next line, an initializer), so it ends at the last token before an
     /// unbalanced closer, or a newline, `=` or `;` outside brackets.
-    fn _type_doc(self, t: unsafe *Type) -> Doc {
+    priv fn _type_doc(self, t: unsafe *Type) -> Doc {
         return self._v(t->range.start.raw(), self._type_end(t))
     }
 
     /// Where type `t`'s text ends (see _type_doc).
-    fn _type_end(self, t: unsafe *Type) -> u32 {
+    priv fn _type_end(self, t: unsafe *Type) -> u32 {
         var a          = t->range.start.raw()
         var b          = t->range.end.raw()
         var depth: i32 = 0
@@ -3962,7 +3962,7 @@ pub class Formatter {
     /// `d`, the layout of `e`, inside its own pair of parens (if its
     /// range is one) and `ext` more around it: under `--normalize-parens`
     /// (rule 9.5) only as many as the parse needs.
-    fn _wrap(self, e: unsafe *Expr, const d0: Doc, ext: u32, pc: PCtx) -> Doc {
+    priv fn _wrap(self, e: unsafe *Expr, const d0: Doc, ext: u32, pc: PCtx) -> Doc {
         var d = d0.copy()
         var n = ext
         if self._int_parens(e) {
@@ -4203,7 +4203,7 @@ pub class Formatter {
         return self._int_parens(e) || self._ext_parens(self._es(e), self._ee(e)) > 0
     }
 
-    fn _ext_parens(self, a: u32, b: u32) -> u32 {
+    priv fn _ext_parens(self, a: u32, b: u32) -> u32 {
         var n: u32 = 0
         var i      = self._sig_before(a)
         var j      = self._sig_after(b)
@@ -4244,7 +4244,7 @@ pub class Formatter {
     /// its first operand's, which is inside that operand's parens: in
     /// `(a) + b` the sum starts at `a`. Every `(` right before the range
     /// whose `)` closes inside it belongs to the expression.
-    fn _es(self, e: unsafe *Expr) -> u32 {
+    priv fn _es(self, e: unsafe *Expr) -> u32 {
         var a = self._prefix_start(e->range.start.raw())
         var b = e->range.end.raw()
         var p = self._sig_before(a)
@@ -4262,7 +4262,7 @@ pub class Formatter {
     }
 
     /// Where `e`'s text ends: the mirror of _es (`a + (b)` ends at `b`).
-    fn _ee(self, e: unsafe *Expr) -> u32 {
+    priv fn _ee(self, e: unsafe *Expr) -> u32 {
         var a = self._es(e)
         var b = e->range.end.raw()
         // `"a " "b"`: one literal node, its range the first piece only
@@ -4314,7 +4314,7 @@ pub class Formatter {
     /// (`f"..."`, `r"..."`, `rf"..."`). The lexer folds the prefix into the
     /// literal's immediate and makes no token of it, and the node's range
     /// starts at the quote, so the prefix is found in the bytes.
-    fn _prefix_start(self, a: u32) -> u32 {
+    priv fn _prefix_start(self, a: u32) -> u32 {
         var i = self._lb(a)
         if i >= self.toks.size() || self.toks[i].start != a {
             return a
@@ -4354,7 +4354,7 @@ pub class Formatter {
     /// The end of the last code token in [a, b), or `b`. A node's range can
     /// run past its last token over trivia: a type with no `;` after it
     /// reaches across the line break into the next line's doc comment.
-    fn _code_end(self, a: u32, b: u32) -> u32 {
+    priv fn _code_end(self, a: u32, b: u32) -> u32 {
         var l = self._sig_before(b)
         if l >= self.toks.size() || self.toks[l].start < a {
             return b
@@ -4371,7 +4371,7 @@ pub class Formatter {
     /// it (`"a " "b"`). The lexer folds a chain into the first piece's
     /// immediate and makes no token of the rest: they are bytes between
     /// tokens, so they are found that way.
-    fn _chain_end(self, i: usize) -> u32 {
+    priv fn _chain_end(self, i: usize) -> u32 {
         var b = self.toks[i].end
         var k = i
         while k + 1 < self.toks.size() {
@@ -4396,7 +4396,7 @@ pub class Formatter {
     }
 
     /// `a` moved back over each `(` before it whose `)` closes inside [a, b).
-    fn _grow_start(self, a: u32, b: u32) -> u32 {
+    priv fn _grow_start(self, a: u32, b: u32) -> u32 {
         var s = self._prefix_start(a)
         var p = self._sig_before(s)
         while self._kind_at(p) == TokenKind::OpLParen {
@@ -4413,7 +4413,7 @@ pub class Formatter {
     }
 
     /// `b` moved past each `)` after it whose `(` opened inside [a, b).
-    fn _grow_end(self, a: u32, b: u32) -> u32 {
+    priv fn _grow_end(self, a: u32, b: u32) -> u32 {
         var e = b
         var q = self._sig_after(e)
         while self._kind_at(q) == TokenKind::OpRParen {
