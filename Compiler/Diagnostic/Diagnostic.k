@@ -12,7 +12,6 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "vector"
 
 import Diagnostic::Code::DiagCode
 import Location::SourceLocation::SourceLocation
@@ -80,9 +79,9 @@ pub struct FixIt {
 /// on the common path.
 pub class Diagnostic {
     pub var message:  string
-    pub var children: cxx::std::vector<unsafe *Diagnostic> ///< Attached notes, owned by this diagnostic.
-    pub var labels:   cxx::std::vector<DiagLabel> ///< Source annotations, in source order.
-    pub var fixits:   cxx::std::vector<FixIt> ///< Suggested edits.
+    pub var children: [unsafe *Diagnostic] ///< Attached notes, owned by this diagnostic.
+    pub var labels:   [DiagLabel]          ///< Source annotations, in source order.
+    pub var fixits:   [FixIt]              ///< Suggested edits.
     pub var loc:      SourceLocation
     pub var code:     DiagCode
     pub var has_loc:  bool
@@ -125,14 +124,14 @@ pub class Diagnostic {
     // Move-only: the destructor destroys `children`, so a copy would destroy
     // them twice. The source is left with no children.
     @move fn Diagnostic(self, other: Self) {
-        self.message  = cxx::std::move(other.message)
-        self.children = cxx::std::move(other.children)
-        self.labels   = cxx::std::move(other.labels)
-        self.fixits   = cxx::std::move(other.fixits)
-        self.loc      = other.loc
-        self.code     = other.code
-        self.has_loc  = other.has_loc
-        other.children.clear()
+        self.message   = move(other.message)
+        self.children  = move(other.children)
+        self.labels    = move(other.labels)
+        self.fixits    = move(other.fixits)
+        self.loc       = other.loc
+        self.code      = other.code
+        self.has_loc   = other.has_loc
+        other.children = []
     }
 
     /// Recursively destroys all owned child diagnostics.

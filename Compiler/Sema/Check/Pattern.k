@@ -61,7 +61,6 @@
 
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
@@ -237,7 +236,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                 r.arm     = (i as u32)
                 r.alt     = 0
                 r.guarded = mc->guard != &null
-                r.cols.push_back(&null)
+                r.cols.push(&null)
                 rows.push(r)
                 continue
             }
@@ -247,7 +246,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                 r.arm     = (i as u32)
                 r.alt     = (j as u32)
                 r.guarded = mc->guard != &null
-                r.cols.push_back(mc->patterns[j])
+                r.cols.push(mc->patterns[j])
                 rows.push(r)
             }
         }
@@ -289,12 +288,12 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         var covering: [PatRow]
         for var i: usize = 0; i < rows.size(); ++i {
             if !rows[i].guarded {
-                covering.push(rows[i])
+                covering.push(rows[i].copy())
             }
         }
 
-        var q = cxx::std::vector<unsafe *AstPattern>()
-        q.push_back(&null)
+        var q: [unsafe *AstPattern]
+        q.push(&null)
 
         var closed = self._useful(unsafe &covering, unsafe &q, true, true)
         if closed.useful {
@@ -378,11 +377,11 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
             var before: [PatRow]
             for var k: usize = 0; k < i; ++k {
                 if !(rows)[k].guarded {
-                    before.push((rows)[k])
+                    before.push((rows)[k].copy())
                 }
             }
 
-            var q = (rows)[i].cols
+            var q = (rows)[i].cols.copy()
             var u = self._useful(unsafe &before, unsafe &q, true, false)
             dead.push((!u.useful) as u8)
         }
@@ -598,7 +597,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         var seen:     llvm::StringMap<u32>
         var distinct: u64                  = 0
         var any_wild                       = false
-        var ints                           = cxx::std::vector<u64>()
+        var ints:     [u64]
         for var i: usize = 0; i < rows.size(); ++i {
             var *hs    = &(heads)[i]
             var useful = false
@@ -640,7 +639,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                 seen.try_emplace(kairo::sref(key), i as u32)
                 distinct += (1)
                 if c->kind == CtorKind::Int {
-                    ints.push_back(c->lo)
+                    ints.push(c->lo)
                 }
             }
         }
@@ -665,7 +664,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                         continue
                     }
 
-                    var none = cxx::std::vector<string>()
+                    var none: [string]
                     w = self._ps.render(d, c, unsafe &none)
                     break
                 }
@@ -738,7 +737,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
     /// when every variant is listed. `want`: build the witness.
     priv fn _useful(self,
                     rows0:  unsafe *[PatRow],
-                    q:      unsafe *cxx::std::vector<unsafe *AstPattern>,
+                    q:      unsafe *[unsafe *AstPattern],
                     closed: bool,
                     want:   bool) -> Usefulness {
         var res  = Usefulness{}
@@ -755,7 +754,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         if qh != &null && qh->kind == PatternKind::AlternationPattern {
             var unsafe *a = cast<AlternationPattern>(qh)
             for var k: usize = 0; k < a->alternatives.size(); ++k {
-                var q2 = *q
+                var q2 = (*q).copy()
                 q2[0] = a->alternatives[k]
                 var r = self._useful(unsafe &rows, unsafe &q2, closed, want)
                 if r.useful {
@@ -854,7 +853,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                     var c = Ctor{}
                     c.kind  = CtorKind::Variant
                     c.index = (first_missing as u32)
-                    var none = cxx::std::vector<string>()
+                    var none: [string]
                     missing = self._ps.render(d, c, unsafe &none)
                 }
             } case DomainKind::Bool {
@@ -944,10 +943,10 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
 
         // Incomplete signature: the default matrix decides; a missing
         // constructor heads the witness.
-        var drows = self._ps.default_rows(rows)
-        var qt    = cxx::std::vector<unsafe *AstPattern>()
+        var drows                      = self._ps.default_rows(rows)
+        var qt:   [unsafe *AstPattern]
         for var k: usize = 1; k < q->size(); ++k {
-            qt.push_back((*q)[k])
+            qt.push((*q)[k])
         }
 
         var r = self._useful(unsafe &drows, unsafe &qt, closed, want)
@@ -967,7 +966,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
     /// Specialize rows and q by `c`, recurse, and wrap the sub-witness.
     priv fn _useful_ctor(self,
                          rows:    unsafe *[PatRow],
-                         const q: cxx::std::vector<unsafe *AstPattern>,
+                         const q: [unsafe *AstPattern],
                          const c: Ctor,
                          d:       Domain,
                          closed:  bool,
@@ -975,16 +974,16 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         var srows = self._ps.specialize(*rows, c)
         var sq    = self._ps.sub_columns((q)[0], c.arity)
         for var k: usize = 1; k < q.size(); ++k {
-            sq.push_back((q)[k])
+            sq.push((q)[k])
         }
 
         var r = self._useful(unsafe &srows, unsafe &sq, closed, want)
         if r.useful && want {
-            var subs           = cxx::std::vector<string>()
+            var subs: [string]
             var rest: [string]
             for var k: usize = 0; k < r.witness.size(); ++k {
                 if k < (c.arity as usize) {
-                    subs.push_back(r.witness[k].copy())
+                    subs.push(r.witness[k].copy())
                 } else {
                     rest.push(r.witness[k].copy())
                 }
