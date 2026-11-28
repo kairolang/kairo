@@ -1061,7 +1061,8 @@ extend CompilerInstance {
         // --no-prelude / --freestanding: "builtin is not linked", so none is
         // looked for either. A found one would also bring the hosted runtime
         // (lib/rt: stdlib.h) into a bare-metal build; --builtins-dir still
-        // adds it on purpose.
+        // adds the builtin root on purpose (never the runtime under
+        // --freestanding: _runtime_sources).
         // Each library an input lies in, found before either root is
         // filled so the sibling rule below sees both.
         var input_builtin = ""
