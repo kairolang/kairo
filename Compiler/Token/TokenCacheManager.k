@@ -73,7 +73,7 @@ pub class TokenCacheManager {
     priv var _imm_dir: cxx::std::array<kairo::std::Atomic<unsafe *ImmPage>, 1024> = cxx::std::array<kairo::std::Atomic<unsafe *ImmPage>, 1024>()
     priv var _slots: [Self::Slot]
     priv var _pool:  *ThreadPool
-    priv var _sm:    unsafe *SourceManager
+    priv var _sm:    *SourceManager
     priv var _diag:  *DiagEngine
 
     fn op finally (self) {
@@ -114,7 +114,7 @@ pub class TokenCacheManager {
         )
     }
 
-    fn TokenCacheManager(self, sm: unsafe *SourceManager, pool: *ThreadPool, diag: *DiagEngine) {
+    fn TokenCacheManager(self, sm: *SourceManager, pool: *ThreadPool, diag: *DiagEngine) {
         self._sm   = sm
         self._pool = pool
         self._diag = diag
@@ -467,7 +467,7 @@ pub class TokenCacheManager {
         return self._sm->get_fid(tok.range.start)
     }
 
-    fn get_source_manager(self) -> unsafe *SourceManager {
+    fn get_source_manager(self) -> *SourceManager {
         return self._sm
     }
 

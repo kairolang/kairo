@@ -318,7 +318,7 @@ pub class HeaderSetCache {
     /// Every set's buffered build diagnostics into `engine`. Sema drains per
     /// importing TU; a run that stops before Sema (a parse error) never
     /// does, and an undrained BufferedDiagSink ICEs when the set dies.
-    pub fn drain_all(self, engine: unsafe *DiagEngine, sm: unsafe *SourceManager) {
+    pub fn drain_all(self, engine: unsafe *DiagEngine, sm: *SourceManager) {
         self.wait_all()
         var sets: cxx::std::vector<unsafe *HeaderSet>
         self.all(&sets)

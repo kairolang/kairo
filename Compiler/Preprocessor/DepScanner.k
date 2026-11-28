@@ -134,10 +134,10 @@ pub class DepScanner {
     priv var _sm:        *SourceManager
     priv var _tcm:       unsafe *TokenCacheManager
     priv var _resolver:  *ImportResolver
-    priv var _sym_table: unsafe *PreprocessorSymbolTable
+    priv var _sym_table: *PreprocessorSymbolTable
     priv var _visiting:  llvm::DenseSet<u64> ///< cycle detection; membership only, so hash order is fine (`fid as u64`: clear of the reserved keys)
     priv var _stack:     [u32] ///< _visiting in visit order: a cycle's files, read back off it
-    priv var _max_depth: i32                             = 512 ///< --cmax-import-depth; 0 = unlimited
+    priv var _max_depth: i32                       = 512 ///< --cmax-import-depth; 0 = unlimited
     /// What an earlier preprocess() of the batch scanned. A fid in it is
     /// followed through its recorded edges, never rescanned: a walked file's
     /// rescan resolved its imports to itself: a self-edge, which no wave
@@ -148,7 +148,7 @@ pub class DepScanner {
                   sm:               *SourceManager,
                   tcm:              unsafe *TokenCacheManager,
                   resolver:         *ImportResolver,
-                  sym_table:        unsafe *PreprocessorSymbolTable,
+                  sym_table:        *PreprocessorSymbolTable,
                   max_import_depth: i32 = 512) {
         self._sm        = sm
         self._tcm       = tcm

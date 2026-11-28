@@ -141,19 +141,16 @@ pub fn panic_id_of(const s: string, bits: i32) -> u32 {
 /// argument), exactly as the dedup makes equal elements one. Installed by
 /// the driver before any Sema pass; PanicSets builds one on the fly.
 pub class PanicTypeIds derives PackSetOrder {
-    pub var psym:       unsafe *PreprocessorSymbolTable = &null
-    pub var well_known: unsafe *WellKnownDecls          = &null
-    pub var id_bits:    i32                             = 32
+    pub var psym:       *PreprocessorSymbolTable? = null
+    pub var well_known: unsafe *WellKnownDecls    = &null
+    pub var id_bits:    i32                       = 32
     /// The fixed-width builtin `usize` / `isize` IS in C++ on this target
     /// (size_types), or COUNT where it is a C++ type of its own.
     pub var usize_as: BuiltinKind = BuiltinKind::U64
     pub var isize_as: BuiltinKind = BuiltinKind::I64
 
     fn PanicTypeIds(self) { }
-    fn PanicTypeIds(self,
-                    psym: unsafe *PreprocessorSymbolTable,
-                    wk:   unsafe *WellKnownDecls,
-                    bits: i32) {
+    fn PanicTypeIds(self, psym: *PreprocessorSymbolTable?, wk: unsafe *WellKnownDecls, bits: i32) {
         self.psym       = psym
         self.well_known = wk
         self.id_bits    = bits
@@ -426,7 +423,7 @@ pub class PanicTypeIds derives PackSetOrder {
     /// it. "" when the decl has no TU or the PP symbols are not wired.
     priv fn _qual(self, d: unsafe *Decl) -> string {
         var unsafe *tu = Speller::tu_of(d)
-        if tu == &null || tu->ctx == &null || self.psym == &null {
+        if tu == &null || tu->ctx == &null || self.psym == null {
             return ""
         }
 
@@ -505,7 +502,7 @@ pub class PanicSets {
     pub fn PanicSets(self, sc: unsafe *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
-        var ps: unsafe *PreprocessorSymbolTable = &null
+        var ps: *PreprocessorSymbolTable? = null
         if sc->foreign != &null {
             ps = sc->foreign->psym
         }
@@ -694,10 +691,10 @@ pub class PanicSets {
             return 0
         }
 
-        var unsafe *sm      = self.sc->ctx->sm
-        var        off      = sm->get_offset(loc)
-        var        key_text = sm->get_filename(loc) + ":" + f"{off}"
-        var        key      = panic_fnv64(key_text)
+        var *sm      = self.sc->ctx->sm
+        var off      = sm->get_offset(loc)
+        var key_text = sm->get_filename(loc) + ":" + f"{off}"
+        var key      = panic_fnv64(key_text)
         for var i: usize = 0; i < t->panic_sites.size(); ++i {
             if t->panic_sites[i].key == key {
                 return t->panic_sites[i].id

@@ -1254,7 +1254,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     }
 
     fn _off_of(self, d: unsafe *Decl) -> usize {
-        var unsafe *sm = self._cg->ctx->sm
+        var *sm = self._cg->ctx->sm
         if sm == &null {
             return 0
         }

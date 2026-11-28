@@ -137,7 +137,7 @@ pub class InterfacePCH {
     priv var _fids:   cxx::std::vector<FileID>
     priv var _ksizes: cxx::std::vector<u32>
     priv var _plans:  cxx::std::vector<unsafe *EmitPlan>
-    priv var _psym:   unsafe *PreprocessorSymbolTable      = &null
+    priv var _psym:   *PreprocessorSymbolTable?            = null
     priv var _insts:  unsafe *InstantiationRegistry        = &null
     priv var _locmap: unsafe *ClangLocMap                  = &null
     /// The sinks own what their tokens' locations and literals point into:
@@ -201,7 +201,7 @@ pub class InterfacePCH {
                  be:     unsafe *ClangBackend,
                  header: unsafe *CodegenPCH,
                  mounts: *CodegenMounts,
-                 psym:   unsafe *PreprocessorSymbolTable,
+                 psym:   *PreprocessorSymbolTable,
                  insts:  unsafe *InstantiationRegistry) {
         var _t = TimeRegion("InterfacePCHBuild")
         self.ok = false

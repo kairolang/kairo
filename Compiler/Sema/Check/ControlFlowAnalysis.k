@@ -692,7 +692,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
         // and deleting part of the dead code is not the fix. A statement's
         // range stops before its `;`, which the deletion takes too, or the
         // edit leaves a stray empty statement behind.
-        var unsafe *sm = self.sc->ctx->sm
+        var *sm = self.sc->ctx->sm
         if region.end == last.end && sm != &null && sm->same_file(region.start, region.end) {
             var stop = region.end
             if sm->get_char_at(stop) == (';' as u8) {

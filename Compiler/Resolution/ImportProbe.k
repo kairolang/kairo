@@ -205,12 +205,12 @@ pub class ImportResolver {
     /// The source manager that holds a language server's unsaved buffers, or
     /// null: a module.k's pin is read from its buffer there, not from the
     /// disk (SearchRoot.k read_module_pin_in).
-    priv var _sm: unsafe *SourceManager = &null
+    priv var _sm: *SourceManager? = null
 
     /// Every module.k whose pin was read (the file's name, as probed): what
     /// a tool that re-checks after an edit must treat as a dependency of the
     /// result, since a changed pin renames a library.
-    priv var _pin_files: cxx::std::vector<string>
+    priv var _pin_files: [string]
 
     /// Module identity -> the REAL path of the file that holds it, and the
     /// pairs already reported (ModuleIdentityCollision). Written by every
@@ -272,7 +272,7 @@ pub class ImportResolver {
     pub class Builder {
         priv var _cwd:      Path?
         priv var _includes: [ImportResolver::IncludeDir]
-        priv var _sm:       unsafe *SourceManager        = &null
+        priv var _sm:       *SourceManager?              = null
 
         /// default constructor; initializes all fields to null/empty
         pub fn Builder(self) {
@@ -293,7 +293,7 @@ pub class ImportResolver {
 
         /// names the source manager whose unsaved buffers a module.k's pin
         /// is read from before the disk
-        pub fn sm(self, sm: unsafe *SourceManager) -> unsafe *Self {
+        pub fn sm(self, sm: *SourceManager) -> unsafe *Self {
             self._sm = sm
             return unsafe &self
         }
@@ -630,7 +630,7 @@ pub class ImportResolver {
         var mod_k = Path::join_str(dir, "module.k")
         if Path::exists_at(mod_k) {
             pin = read_module_pin_in(self._sm, mod_k.copy())
-            self._pin_files.push_back(mod_k.copy())
+            self._pin_files.push(mod_k.copy())
         }
 
         self._dir_pins[kairo::sref(dir)] = copy_strings(pin)
@@ -1380,7 +1380,7 @@ pub class ImportResolver {
     /// The module.k files whose pins this resolver has read. A copy: the
     /// resolver keeps its list, which reads_pin_of answers from after the
     /// live check has listed the pins as inputs.
-    pub fn pin_files(self) -> cxx::std::vector<string> {
+    pub fn pin_files(self) -> [string] {
         var lock = kairo::std::LockGuard(self._mu)
         return copy_strings(self._pin_files)
     }

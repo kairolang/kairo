@@ -37,7 +37,7 @@ import Token::TokenText::TokenText
 pub class TextSink derives EmitSink {
     pub var out: string = ""
 
-    priv var _sm:            unsafe *SourceManager
+    priv var _sm:            *SourceManager
     priv var _tcm:           unsafe *TokenCacheManager
     priv var _depth:         usize                     = 0
     priv var _at_line_start: bool                      = true
@@ -129,7 +129,7 @@ pub class TextSink derives EmitSink {
     pub var docs_prelude: usize = 0
     pub var docs_dropped: usize = 0
 
-    pub fn TextSink(self, sm: unsafe *SourceManager, tcm: unsafe *TokenCacheManager) {
+    pub fn TextSink(self, sm: *SourceManager, tcm: unsafe *TokenCacheManager) {
         self._sm  = sm
         self._tcm = tcm
     }

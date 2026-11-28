@@ -863,7 +863,11 @@ extend EmitIR {
     /// (Conversion::views_as_const_slice). C++ has no conversion between
     /// two Slice instances, so it is spelled as the target's `(data, len)`
     /// construction over the source's storage, inside a lambda so the
-    /// source is evaluated once. True when it emitted.
+    /// source is evaluated once. A `[const T;]` parameter of a generic
+    /// callee (`fn <T> f(s: [const T;])`, `[T]::from_slice`) is spelled
+    /// through the call's instance `subst`, as _array_view does: C++
+    /// deduces no template argument through the conversion. True when it
+    /// emitted.
     priv fn _const_slice_view(self,
                               e:     unsafe *Expr,
                               want:  unsafe *Type,
@@ -874,11 +878,18 @@ extend EmitIR {
 
         var unsafe *have = dyn_cast<RecordType>(canon_unqual(e->type_))
         var unsafe *w    = dyn_cast<RecordType>(canon_unqual(want->canonical))
-        if have == &null || w == &null || have == w || have->is_dependent() || w->is_dependent() {
+        if have == &null || w == &null || have == w || have->is_dependent() {
             return false
         }
 
         if have->args.size() != 1 || w->args.size() != 1 || !canon_has_const(*w->args.get(0)) {
+            return false
+        }
+
+        // A dependent target is the callee's `[const T;]` with T bound by
+        // the instance; a source already of const elements is that type
+        // once substituted, and needs no view.
+        if w->is_dependent() && (!self._slice_in(w, subst) || canon_has_const(*have->args.get(0))) {
             return false
         }
 

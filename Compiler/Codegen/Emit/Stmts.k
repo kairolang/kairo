@@ -715,8 +715,8 @@ extend EmitIR {
     /// lambda: the buffer is in its frame, not the caller's, and the message
     /// is never evaluated while the condition holds.
     priv fn _assert(self, n: unsafe *RuntimeAssertStmt) {
-        var unsafe *sm = self._cg->ctx->sm
-        var        lc  = sm->get_line_col(n->range.start)
+        var *sm = self._cg->ctx->sm
+        var lc  = sm->get_line_col(n->range.start)
         var at = f"kairo: assertion failed at {sm->get_filename(n->range.start)}:{lc.line}:{lc.column}: "
         var exit = LowerTargets::rt_crash_exit()
         if n->message == &null || _literal_message(n->message) {

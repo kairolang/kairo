@@ -58,7 +58,7 @@ pub struct UnwrappedToken {
     pub var depth:       u32                    = 0 ///< chain hops walked (0 = not wrapped).
     pub var hit_limit:   bool                   = false ///< chain exceeded max_depth; result truncated.
     pub var tbl:         unsafe *ImmediateTable ///< table used to unwrap the chain (may be null).
-    var     sm:          unsafe *SourceManager ///< source manager used to unwrap the chain (may be null).
+    var     sm:          *SourceManager ///< source manager used to unwrap the chain (may be null).
     pub var is_sentinel: bool                   = false ///< compiler marker (todo!/include!/embed!...),
     ///  kind stays TkMacroExpand, imm is the sentinel.
 }
@@ -187,7 +187,7 @@ pub class TokenText {
 
         var        u    = unwrap_expansion(tok, tcm)
         var unsafe *tbl = u.tbl
-        var unsafe *sm  = u.sm
+        var        *sm  = u.sm
 
         eval if defined!(DEBUG) {
             if !(sm != &null) {
@@ -365,7 +365,7 @@ pub class TokenText {
         }
 
         var unsafe *tbl = tcm->get_imm_table_for_token(tok)
-        var unsafe *sm  = tcm->get_source_manager()
+        var        *sm  = tcm->get_source_manager()
 
         if tbl == &null {
             return sm->get_text(tok.range)
@@ -375,7 +375,7 @@ pub class TokenText {
     }
 
     /// raw source slice for a RANGE (not a token).
-    pub static fn from_range(range: SourceRange, sm: unsafe *SourceManager) -> TokenText {
+    pub static fn from_range(range: SourceRange, sm: *SourceManager) -> TokenText {
         eval if defined!(DEBUG) {
             if !(sm != &null) {
                 kairo::std::ice_fail(

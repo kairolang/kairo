@@ -187,13 +187,13 @@ pub fn incr_range_text(ctx: unsafe *ASTContext, r: SourceRange) -> string {
 /// they are resolved to text here and never stored. A file outside every
 /// root has no path; it is named by its stem behind `~`, which no module
 /// path can start with.
-pub fn incr_module(ctx: unsafe *ASTContext, psym: unsafe *PreprocessorSymbolTable) -> string {
+pub fn incr_module(ctx: unsafe *ASTContext, psym: *PreprocessorSymbolTable?) -> string {
     var out: string = ""
     if ctx == &null {
         return out
     }
 
-    if psym != &null {
+    if psym != null {
         for var i: usize = 0; i < ctx->module_base.segments.size(); ++i {
             var unsafe *seg = psym->resolve(ctx->module_base.segments[i].name)
             if i > 0 {
@@ -366,7 +366,7 @@ priv fn _incr_seg(ctx: unsafe *ASTContext, d: unsafe *Decl) -> string {
 /// implicit instance is named as its pattern: instances are not identities,
 /// (pattern, arguments) is. A C++ declaration has no DeclId (it has a USR);
 /// `c++:<name>` only keeps a type string readable.
-pub fn incr_decl_id(d_in: unsafe *Decl, psym: unsafe *PreprocessorSymbolTable) -> string {
+pub fn incr_decl_id(d_in: unsafe *Decl, psym: *PreprocessorSymbolTable?) -> string {
     var unsafe *d = d_in
     if d == &null {
         return "?"
@@ -412,7 +412,7 @@ pub fn incr_decl_id(d_in: unsafe *Decl, psym: unsafe *PreprocessorSymbolTable) -
 
 /// The scope id of `dc` as rows and name sets spell it: "" for a file
 /// scope, else its owner's DeclId.
-pub fn incr_scope_id(dc: unsafe *DeclContext, psym: unsafe *PreprocessorSymbolTable) -> string {
+pub fn incr_scope_id(dc: unsafe *DeclContext, psym: *PreprocessorSymbolTable?) -> string {
     if dc == &null || dc->dc_kind == DeclContextKind::TranslationUnit {
         return ""
     }
@@ -583,9 +583,9 @@ pub class FileFacts {
 pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     pub var  sc:   unsafe *SemaContext
     pub var  ctx:  unsafe *ASTContext
-    pub var  psym: unsafe *PreprocessorSymbolTable
+    pub var  psym: *PreprocessorSymbolTable?
     priv var _tu:  TypeUtil
-    priv var _out: unsafe *FileFacts               = &null
+    priv var _out: unsafe *FileFacts         = &null
     priv var _ids: llvm::DenseMap<u64, u32>
     priv var _idv: [string]
     /// DeclIds of the records the type strings of the entry being built
@@ -595,7 +595,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     priv var _rows:  llvm::StringMap<u8>
     priv var _lines: [string]            ///< `id\tI\tbody`, what I(m) hashes.
 
-    pub fn IncrFacts(self, sc: unsafe *SemaContext, psym: unsafe *PreprocessorSymbolTable) {
+    pub fn IncrFacts(self, sc: unsafe *SemaContext, psym: *PreprocessorSymbolTable?) {
         self.sc   = sc
         self.ctx  = sc->ctx
         self.psym = psym
@@ -1311,7 +1311,7 @@ priv fn _incr_name_row(const mod_name: string, const scope: string, const name: 
 /// it imports, and from there on only what is re-exported.
 priv fn _incr_surface(tu:   unsafe *TranslationUnit,
                       g:    unsafe *GlobalDisambigTable,
-                      psym: unsafe *PreprocessorSymbolTable,
+                      psym: *PreprocessorSymbolTable?,
                       out:  unsafe *cxx::std::vector<string>) {
     var seen                            = llvm::DenseSet<u64>()
     var work: [unsafe *TranslationUnit]
@@ -1366,7 +1366,7 @@ priv fn _incr_surface(tu:   unsafe *TranslationUnit,
 /// to the TU it belongs to (the log holds the address only).
 pub fn incr_resolve_deps(tu:       unsafe *TranslationUnit,
                          g:        unsafe *GlobalDisambigTable,
-                         psym:     unsafe *PreprocessorSymbolTable,
+                         psym:     *PreprocessorSymbolTable?,
                          overlays: unsafe *llvm::DenseMap<u64, unsafe *TranslationUnit>,
                          out:      unsafe *FileDeps) {
     if tu == &null || out == &null {

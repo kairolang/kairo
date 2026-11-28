@@ -113,7 +113,7 @@ extend BuiltinEntry {
 
 pub class BuiltinImport {
     priv var _oracle:    unsafe *BuiltinsSet
-    priv var _ksm:       unsafe *SourceManager
+    priv var _ksm:       *SourceManager
     priv var _store:     unsafe *CanonicalTypeStore
     priv var _instances: unsafe *InstantiationRegistry
     priv var _reg:       unsafe *ForeignRegistry
@@ -160,7 +160,7 @@ pub class BuiltinImport {
     /// this unready, and resolve() then misses on everything.
     pub fn init(self,
                 oracle: unsafe *BuiltinsSet,
-                ksm:    unsafe *SourceManager,
+                ksm:    *SourceManager,
                 hidx:   unsafe *HeaderIndex,
                 g:      unsafe *GlobalDisambigTable,
                 reg:    unsafe *ForeignRegistry) -> bool {

@@ -214,8 +214,8 @@ pub class PPWalker {
     priv var _ctx:              unsafe *ASTContext
     priv var _tu:               unsafe *TranslationUnit
     priv var _macros:           unsafe *MacroTable
-    priv var _sym:              unsafe *PreprocessorSymbolTable
-    priv var _sm:               unsafe *SourceManager
+    priv var _sym:              *PreprocessorSymbolTable
+    priv var _sm:               *SourceManager
     priv var _tcm:              unsafe *TokenCacheManager
     priv var _diag:             unsafe *DiagEngine
     priv var _imm:              unsafe *ImmediateTable
@@ -223,8 +223,8 @@ pub class PPWalker {
     priv var _inv:              *CompilerInvocation?
     priv var _sink:             unsafe *TokenBuffer<512>
     priv var _unique_tag_cache: llvm::StringMap<u32> ///< probed only, never iterated
-    priv var _fid:              u32                             = u32::MAX //< invalid sentinel
-    priv var _expansion_count:  i32                             = 0
+    priv var _fid:              u32                        = u32::MAX //< invalid sentinel
+    priv var _expansion_count:  i32                        = 0
     /// Outermost-invocation sites whose chain already hit --cmax-macro-depth.
     /// Every deeper hop of a runaway chain trips the same limit; one R008E per
     /// chain says it, the rest are noise that buries the real error.
@@ -325,8 +325,8 @@ pub class PPWalker {
                 tu:          unsafe *TranslationUnit,
                 macros:      unsafe *MacroTable,
                 resolver:    unsafe *ImportResolver,
-                sym:         unsafe *PreprocessorSymbolTable,
-                sm:          unsafe *SourceManager,
+                sym:         *PreprocessorSymbolTable,
+                sm:          *SourceManager,
                 tcm:         unsafe *TokenCacheManager,
                 diag:        unsafe *DiagEngine,
                 const opts:  PreprocessorOptions,
@@ -354,8 +354,8 @@ pub class PPWalker {
         self._src->set_preserve_comments(opts.preserve_comments)
         self._src->set_file_name(sm->get_filename(fid))
         self._imports = unsafe (@create FileImportIndex(
-            unsafe (sym as *PreprocessorSymbolTable),
-            unsafe (sm as *SourceManager),
+            sym,
+            sm,
             tcm,
             unsafe (resolver as *ImportResolver),
             unsafe (macros as *MacroTable),
@@ -364,8 +364,8 @@ pub class PPWalker {
         ) as unsafe *FileImportIndex)
 
         self._tracker = unsafe (@create ScopeTracker(
-            unsafe (sym as *PreprocessorSymbolTable),
-            unsafe (sm as *SourceManager),
+            sym,
+            sm,
             unsafe (self._imm as *ImmediateTable),
             tcm,
             module_base,

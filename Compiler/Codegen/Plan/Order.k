@@ -381,7 +381,7 @@ extend EmitPlan {
     }
 
     fn _same_root(self, a: u32, b: u32) -> bool {
-        var unsafe *sm  = self._cg->ctx->sm
+        var        *sm  = self._cg->ctx->sm
         var unsafe *res = self._cg->ctx->resolver
         if sm == &null || res == &null {
             return a == b

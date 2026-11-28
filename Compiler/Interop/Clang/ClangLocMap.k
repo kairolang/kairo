@@ -119,7 +119,7 @@ import std::c_char
 import std::io
 
 pub class ClangLocMap {
-    priv var _ksm: unsafe *SourceManager                ///< owned by the driver, outlives this
+    priv var _ksm: *SourceManager                       ///< owned by the driver, outlives this
     priv var _csm: unsafe *clang::SourceManager = &null ///< shared clang SM; owned by the bridge
 
     /// index == kairo fid; value == clang's raw SLoc base for that file.
@@ -144,7 +144,7 @@ pub class ClangLocMap {
 
     /// # Construction
 
-    fn ClangLocMap(self, ksm: unsafe *SourceManager) {
+    fn ClangLocMap(self, ksm: *SourceManager) {
         if ksm == &null {
             kairo::std::ice_fail(
                 "ClangLocMap: a valid Kairo SourceManager is required",

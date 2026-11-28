@@ -146,7 +146,7 @@ pub class Lexer {
 
     priv var _imm_tbl:     unsafe *ImmediateTable   = &null //< a pointer to another lexers imm table for calling lex_slice() on a sub-lexer.
     priv var _file_buffer: MemoryBuffer
-    priv var _sm:          unsafe *SourceManager
+    priv var _sm:          *SourceManager
     var      cached_data:  kairo::std::ConstPtr<u8> = &null // used for lex_slice to avoid repeated file_data() calls
     priv var _pool:        unsafe *ThreadPool       = &null
     priv var _diag:        unsafe *DiagEngine       = &null
@@ -574,7 +574,7 @@ pub class Lexer {
     /// ### Returns
     /// initialized lexer
     fn Lexer(self,
-             sm:      unsafe *SourceManager,
+             sm:      *SourceManager,
              pool:    unsafe *ThreadPool,
              diag:    unsafe *DiagEngine,
              imm_tbl: unsafe *ImmediateTable = &null) {
@@ -3130,7 +3130,7 @@ pub fn Test(bench: bool = false) -> i32 {
     // instead of error_count, which would zero the per-lex deltas the tests
     // assert on. effectively unlimited for the suite.
     test_diag.set_error_limit(u32::MAX)
-    var unsafe *sm = unsafe (@create SourceManager(pool, vfm, test_diag_p) as unsafe *SourceManager)
+    var *sm   = @create SourceManager(pool, vfm, test_diag_p)
     var suite = Assert("Lexer Tests")
 
     // HELPER: Create a lexer from string content
@@ -3143,12 +3143,12 @@ pub fn Test(bench: bool = false) -> i32 {
             test_imm = &null
         }
 
-        @destroy unsafe (sm as *SourceManager)
+        @destroy sm
         @destroy unsafe (vfm as *VirtualFileManager)
         @destroy unsafe (pool as *ThreadPool)
     }
 
-    var create_lexer_from_string_with_diag = fn (content: string, lsm: unsafe *SourceManager, lpool: unsafe *ThreadPool, diag: unsafe *DiagEngine) -> (unsafe *Lexer, u32) {
+    var create_lexer_from_string_with_diag = fn (content: string, lsm: *SourceManager, lpool: unsafe *ThreadPool, diag: unsafe *DiagEngine) -> (unsafe *Lexer, u32) {
         var temp_path = Path::temp_dir().join("hlx_lexer_test.k")
         lsm->reset()
         var temp_data = content.copy()
@@ -3185,7 +3185,7 @@ pub fn Test(bench: bool = false) -> i32 {
     /// in profiles as string_to_nstring + wcslen. Neither has anything to do
     /// with lexing   the lexer only ever sees the narrow bytes   but both were
     /// being attributed to the lex run. Take the bytes already narrow.
-    var create_lexer_from_bytes = fn (@move bytes: string, lsm: unsafe *SourceManager, lpool: unsafe *ThreadPool, diag: unsafe *DiagEngine) -> (unsafe *Lexer, u32) {
+    var create_lexer_from_bytes = fn (@move bytes: string, lsm: *SourceManager, lpool: unsafe *ThreadPool, diag: unsafe *DiagEngine) -> (unsafe *Lexer, u32) {
         var temp_path = Path::temp_dir().join("hlx_lexer_test.k")
         lsm->reset()
         data = bytes

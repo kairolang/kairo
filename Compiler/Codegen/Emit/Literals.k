@@ -291,8 +291,8 @@ extend EmitIR {
     /// Whether a literal's own bytes are a C++ integer literal: no `_`
     /// separator and no `0o` prefix. Hex and binary prefixes are C++'s too.
     priv fn _int_bytes_are_cxx(self, d: unsafe *Immediate::IntData) -> bool {
-        var unsafe *sm  = self._cg->ctx->sm
-        var        body = sm->get_text(d->body)
+        var *sm  = self._cg->ctx->sm
+        var body = sm->get_text(d->body)
         for var i: usize = 0; i < body.size(); ++i {
             if body.data()[i] == ('_' as u8) {
                 return false
@@ -479,12 +479,12 @@ extend EmitIR {
             k = cast<BuiltinType>(c)->builtin
         }
 
-        var unsafe *sm    = self._cg->ctx->sm
-        var        body   = sm->get_text(d->body)
-        var        hex    = d->has_flag(Immediate::FloatFlags::IsHex)
-        var        digits = ""
-        var        sep    = false
-        var        point  = false
+        var *sm    = self._cg->ctx->sm
+        var body   = sm->get_text(d->body)
+        var hex    = d->has_flag(Immediate::FloatFlags::IsHex)
+        var digits = ""
+        var sep    = false
+        var point  = false
         for var i: usize = 0; i < body.size(); ++i {
             var ch = body.data()[i]
             if ch == ('_' as u8) {

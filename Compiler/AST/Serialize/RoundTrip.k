@@ -164,7 +164,7 @@ pub class ASTRoundTrip {
     /// On failure the parsed tree is still the context's and `err` says
     /// what went wrong.
     pub static fn replace(ctx:          unsafe *ASTContext,
-                          psym:         unsafe *PreprocessorSymbolTable,
+                          psym:         *PreprocessorSymbolTable?,
                           gs:           unsafe *GlobalDisambigTable,
                           @inout stats: RoundTripStats,
                           @inout err:   string) -> bool {
@@ -212,7 +212,7 @@ pub class ASTRoundTrip {
     /// The parsed tree is untouched. False with `err` naming the first
     /// difference.
     pub static fn verify(tu:           unsafe *TranslationUnit,
-                         psym:         unsafe *PreprocessorSymbolTable,
+                         psym:         *PreprocessorSymbolTable?,
                          gs:           unsafe *GlobalDisambigTable,
                          @inout stats: RoundTripStats,
                          @inout err:   string) -> bool {
@@ -284,7 +284,7 @@ pub class ASTRoundTrip {
     priv static fn _refused(octx:        unsafe *ASTContext,
                             const bytes: ByteWriter,
                             len:         usize,
-                            psym:        unsafe *PreprocessorSymbolTable,
+                            psym:        *PreprocessorSymbolTable?,
                             gs:          unsafe *GlobalDisambigTable) -> bool {
         var unsafe *c      = ASTRoundTrip::_fresh_context(octx)
         var        r       = ASTBinReader()
@@ -296,7 +296,7 @@ pub class ASTRoundTrip {
 
     priv static fn _refuses_damage(octx:       unsafe *ASTContext,
                                    w:          unsafe *ASTBinWriter,
-                                   psym:       unsafe *PreprocessorSymbolTable,
+                                   psym:       *PreprocessorSymbolTable?,
                                    gs:         unsafe *GlobalDisambigTable,
                                    @inout err: string) -> bool {
         var _td = TimeRegion("Refuse")
@@ -344,7 +344,7 @@ pub class ASTRoundTrip {
     priv static fn _verify_in(tu:         unsafe *TranslationUnit,
                               c2:         unsafe *ASTContext,
                               w:          unsafe *ASTBinWriter,
-                              psym:       unsafe *PreprocessorSymbolTable,
+                              psym:       *PreprocessorSymbolTable?,
                               gs:         unsafe *GlobalDisambigTable,
                               @inout err: string) -> bool {
         var r                            = ASTBinReader()

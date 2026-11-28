@@ -43,7 +43,7 @@ import Support::FileIO::Path::Path
 
 pub class EmitCXXHeader {
     priv var _ctx:       unsafe *ASTContext
-    priv var _psym:      unsafe *PreprocessorSymbolTable
+    priv var _psym:      *PreprocessorSymbolTable
     priv var _instances: unsafe *InstantiationRegistry
 
     /// kals' clangd bridge (--emit-headers-line-directives): `#line` before
@@ -88,7 +88,7 @@ pub class EmitCXXHeader {
 
     pub fn EmitCXXHeader(self,
                          ctx:       unsafe *ASTContext,
-                         psym:      unsafe *PreprocessorSymbolTable,
+                         psym:      *PreprocessorSymbolTable,
                          instances: unsafe *InstantiationRegistry) {
         self._ctx       = ctx
         self._psym      = psym

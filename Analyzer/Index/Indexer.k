@@ -124,8 +124,8 @@ import Token::TokenText::TokenText
 /// the walk over one TU.
 pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     pub var sc:  unsafe *SemaContext
-    pub var sm:  unsafe *SourceManager
-    pub var fid: u32                   = u32::MAX
+    pub var sm:  *SourceManager
+    pub var fid: u32                 = u32::MAX
 
     pub var toks:   [SemTok]
     pub var refs:   [RefRow]

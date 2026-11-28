@@ -54,6 +54,7 @@ import Interop::Clang::ClangBackend::{
 import Interop::Clang::ClangJobs::ClangJobs
 import Location::SourceManager::SourceManager
 import Native::TimeReport::TimeReport
+import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::Ascii::copy_strings
 import Support::FileIO::FileSystem::FileType
 import Support::FileIO::Path::Path
@@ -495,10 +496,15 @@ extend CompilerInstance {
             self._jobs = unsafe (@create ClangJobs(self._backend, exe) as unsafe *ClangJobs)
             self._jobs->host.host_dirs   = self._backend->host_after_dirs()
             self._jobs->host.named_roots = self._backend->named_include_roots()
+            var psym: *PreprocessorSymbolTable? = null
+            if self._pp != &null {
+                psym = self._pp->get_symbol_table()
+            }
+
             self._kincludes = unsafe (@create DriverIncludeSource(
                 self._sm,
                 self._g_scope,
-                if (self._pp != &null) => (self._pp->get_symbol_table()) else => &null,
+                psym,
                 !self.invocation()->frontend.stops_at_parse() || self.kairo_feeds_includes(),
             ) as unsafe *DriverIncludeSource)
 
@@ -536,7 +542,7 @@ extend CompilerInstance {
                 agree_emit(ctx, self._kincludes->agree_found[i])
                 ctx->diag_sink.drain_into(
                     unsafe (self._diag as unsafe *DiagEngine),
-                    unsafe (self._sm as unsafe *SourceManager),
+                    self._sm,
                 )
             }
         }
@@ -552,13 +558,10 @@ extend CompilerInstance {
         var        ok    = jobs->run(words)
         jobs->diags.drain_into(
             unsafe (self._diag as unsafe *DiagEngine),
-            unsafe (self._sm as unsafe *SourceManager),
+            self._sm,
         )
 
-        jobs->host.report(
-            unsafe (self._diag as unsafe *DiagEngine),
-            unsafe (self._sm as unsafe *SourceManager),
-        )
+        jobs->host.report(unsafe (self._diag as unsafe *DiagEngine), self._sm)
 
         self._report_include_agreement()
 

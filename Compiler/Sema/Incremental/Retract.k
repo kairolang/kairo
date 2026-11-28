@@ -83,7 +83,7 @@ pub class RetractStats {
 /// takes the files `fids` (their contexts still in `gs`: call
 /// before they are detached) out of the registry.
 pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
-                         sm:         unsafe *SourceManager,
+                         sm:         *SourceManager,
                          freg:       unsafe *ForeignRegistry,
                          const fids: cxx::std::vector<u32>) -> RetractStats {
     var st   = RetractStats()
@@ -120,8 +120,8 @@ pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
     }
 
     // Dead: names a declaration of the set, or an instance that does.
-    var dead_nodes = llvm::DenseSet<u64>()
-    var dead: [u8]
+    var dead_nodes      = llvm::DenseSet<u64>()
+    var dead:      [u8]
     for var i: usize = 0; i < all.size(); ++i {
         dead.push(0 as u8)
     }
@@ -134,8 +134,8 @@ pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
                 continue
             }
 
-            var unsafe *e  = all[i]
-            var        hit = false
+            var unsafe *e                  = all[i]
+            var        hit                 = false
             var        own: [unsafe *Decl]
             own.push(e->primary)
             own.push(e->pattern)
@@ -290,9 +290,9 @@ pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
         // their owners.
         var memo = llvm::DenseMap<u64, u8>()
         for var i: usize = 0; i < usrs.size(); ++i {
-            var unsafe *cur    = decls[i]
-            var        is_dead = false
-            var        path: [u64]
+            var unsafe *cur          = decls[i]
+            var        is_dead       = false
+            var        path:   [u64]
             for var hop: usize = 0; hop < 16 && cur != &null && !is_dead; ++hop {
                 var seen = memo.find(cur as usize as u64)
                 if seen != memo.end() {
@@ -429,7 +429,7 @@ pub fn verify_retired(gs:            unsafe *GlobalDisambigTable,
     var all = cxx::std::vector<unsafe *InstanceEntry>()
     gs->instances()->collect(&all)
     for var i: usize = 0; i < all.size(); ++i {
-        var unsafe *e  = all[i]
+        var unsafe *e                  = all[i]
         var        own: [unsafe *Decl]
         own.push(e->primary)
         own.push(e->pattern)

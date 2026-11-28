@@ -381,10 +381,10 @@ pub class DiagCollector derives DiagConsumer {
     /// may not parse.
     pub var unknown_macros: usize = 0
 
-    priv var sm_:    unsafe *SourceManager
+    priv var sm_:    *SourceManager
     priv var files_: [FileText]
 
-    pub fn DiagCollector(self, sm: unsafe *SourceManager) {
+    pub fn DiagCollector(self, sm: *SourceManager) {
         self.sm_ = sm
     }
 

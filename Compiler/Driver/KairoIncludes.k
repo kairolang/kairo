@@ -56,7 +56,7 @@ import Support::FileIO::Path::Path
 pub class DriverIncludeSource derives KairoIncludeSource {
     priv var _ksm:   *SourceManager
     priv var _scope: *GlobalDisambigTable
-    priv var _psym:  unsafe *PreprocessorSymbolTable
+    priv var _psym:  *PreprocessorSymbolTable?
     /// False when the Kairo TUs stop before sema (a build with no C++
     /// input, CompilerInstance::kairo_feeds_includes): the emitter reads
     /// lowered trees.
@@ -81,7 +81,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
     fn DriverIncludeSource(self,
                            ksm:     *SourceManager,
                            scope:   *GlobalDisambigTable,
-                           psym:    unsafe *PreprocessorSymbolTable,
+                           psym:    *PreprocessorSymbolTable?,
                            lowered: bool) {
         self._ksm     = ksm
         self._scope   = scope
@@ -125,7 +125,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
             return false
         }
 
-        if !self._lowered || self._psym == &null {
+        if !self._lowered || self._psym == null {
             self.error = "this build stops before analysing it, which an included Kairo file needs"
             return false
         }
@@ -134,7 +134,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
         // set is final by now (every Kairo TU ran before any C/C++ input).
         if self._bound != ci {
             if self._locmap == &null {
-                self._locmap = unsafe (@create ClangLocMap(unsafe (self._ksm as unsafe *SourceManager)) as unsafe *ClangLocMap)
+                self._locmap = unsafe (@create ClangLocMap(self._ksm) as unsafe *ClangLocMap)
             }
 
             if !self._locmap->rebind(ci) {

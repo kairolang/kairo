@@ -112,7 +112,7 @@ pub class ClangDiagGroup {
 /// the byte-identical serial/parallel guarantee.
 pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     pub var sink: unsafe *BufferedDiagSink
-    pub var ksm:  unsafe *SourceManager    ///< Kairo SM, for span construction
+    pub var ksm:  *SourceManager           ///< Kairo SM, for span construction
     pub var kfid: FileID                   ///< Kairo fid of the TU being compiled
 
     /// The live fid map. Asked per diagnostic, never snapshotted.

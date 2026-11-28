@@ -65,8 +65,8 @@ pub class WaveExecutor {
     fn run(self,
            graph:   *DepGraph,
            task_fn: fn(u32, ModulePath) -> void,
-           diag:    unsafe *DiagEngine    = &null,
-           sm:      unsafe *SourceManager = &null) -> usize {
+           diag:    unsafe *DiagEngine,
+           sm:      *SourceManager) -> usize {
         self._pending = graph->in_degree.copy()
         var ready             = graph->roots()
         var dispatched: usize = 0

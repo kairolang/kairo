@@ -84,7 +84,7 @@ pub class ASTContext {
     /// this TU (ImportResolution::refold_reexports). One per round of the
     /// group's I; a group resumed past I runs none.
     pub var refold_rounds: u32                        = 0
-    pub var sm:            unsafe *SourceManager      = &null
+    pub var sm:            *SourceManager
     pub var tcm:           unsafe *TokenCacheManager  = &null // we can get the imm table from the tcm
     pub var diags:         unsafe *DiagEngine         = &null
     pub var resolver:      unsafe *ImportResolver     = &null
@@ -118,7 +118,7 @@ pub class ASTContext {
 
     fn ASTContext(self,
                   fid:      u32,
-                  sm:       unsafe *SourceManager,
+                  sm:       *SourceManager,
                   tcm:      unsafe *TokenCacheManager,
                   diags:    unsafe *DiagEngine,
                   resolver: unsafe *ImportResolver,

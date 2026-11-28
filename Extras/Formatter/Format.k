@@ -318,7 +318,7 @@ pub struct PCtx {
 pub class Formatter {
     pub var ctx:      unsafe *ASTContext
     pub var ci:       unsafe *CompilerInstance
-    pub var sm:       unsafe *SourceManager
+    pub var sm:       *SourceManager
     pub var fid:      u32                      = 0
     pub var base:     u32                      = 0  ///< raw location of byte 0
     pub var size:     u32                      = 0  ///< file size in bytes
