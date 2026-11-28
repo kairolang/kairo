@@ -4182,6 +4182,19 @@ pub class <T: type> ExprParse {
             return self._error_expr(tok.range)
         }
 
+        // `embed_str!` is a string-literal token whose imm is its sentinel,
+        // not a StringData index: the file is never read, and EmitIR reading
+        // the sentinel as a literal segfaults.
+        if resolved.imm == (MacroSentinel::EmbedStr as u32) {
+            self.dyn()->diag->report(
+                DiagID::SC116E,
+                tok.range.start,
+                "'embed_str!' is not yet supported",
+            ).first(tok.range)->emit()
+
+            return self._error_expr(tok.range)
+        }
+
         // the payload's table, not this file's: a string from an imported
         // macro's body indexes the defining file's literals.
         var imm_tbl = self.dyn()->ctx->get_payload_table(tok)
