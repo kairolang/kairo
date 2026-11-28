@@ -27,9 +27,9 @@ import std::io
 /// with memory-mapped files. it handles region creation, attachment to parent
 /// buffers, and read-only byte-level access through a `MemoryBuffer` view.
 ///
-/// under the hood, it uses `MMapRegion` for low-level os mapping, providing
-/// page-aligned memory access. on posix systems this wraps `mmap`, while on
-/// windows it wraps `CreateFileMapping`.
+/// under the hood, it uses `MMapRegion`, which reads the file into private,
+/// page-aligned memory (`mmap` with `MAP_ANONYMOUS` on posix, `VirtualAlloc`
+/// on windows) and closes it.
 ///
 /// a `MappedFileBuffer` can either own its region (when loaded directly from a
 /// file) or reference a subrange of another buffer (`attach()`).
