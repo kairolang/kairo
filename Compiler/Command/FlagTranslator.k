@@ -1149,6 +1149,28 @@ pub class FlagTranslator {
         return o
     }
 
+    /// the instruction-set word a `thumb*` clang triple needs on a driver
+    /// line: `-mthumb`. clang's driver compiles a thumbv7 Linux (or any
+    /// other ELF) triple as A32 unless told -mthumb, since its Thumb
+    /// default covers only M-profile, Mach-O and Windows; Kairo's own cc1
+    /// line takes the triple as written, so without this word the C and
+    /// C++ code of C/C++ inputs and of every sysroot stage ksys builds
+    /// through kcc would be A32 while the Kairo objects are Thumb-2.
+    /// Assembly is not covered: for a `.s` the driver reads only
+    /// -Wa,-mthumb, so it assembles as A32 unless it says `.thumb`.
+    /// Windows and Mach-O are left out because the driver already chooses
+    /// Thumb there. It precedes the user's words, so a `-marm` in
+    /// --cxx-flags still wins.
+    pub static fn isa_driver(const clang_tri: string) -> cxx::std::vector<string> {
+        var o  = cxx::std::vector<string>()
+        var tr = llvm::Triple(llvm::Triple::normalize(kairo::sref(clang_tri)))
+        if tr.isThumb() && !tr.isOSWindows() && !tr.isOSBinFormatMachO() {
+            _fx_push(&o, "-mthumb")
+        }
+
+        return o
+    }
+
     /// the language standard for a C/C++ input of kind `lang`
     /// (clang's -x name). cc1 always gets one (it has no default
     /// worth having for kairo's interop). Through the driver a C++
@@ -1348,6 +1370,11 @@ pub class FlagTranslator {
                 &o,
                 "--target=" + FlagTranslator::clang_triple(clang_tri.copy()),
             )
+        }
+
+        var line_tri = if (clang_tri.is_empty()) => (triple.copy()) else => clang_tri.copy()
+        for var a in FlagTranslator::isa_driver(FlagTranslator::clang_triple(line_tri)) {
+            _fx_push(&o, a)
         }
 
         for var a in FlagTranslator::march_driver(*tgt) {

@@ -8,9 +8,12 @@
 ///   version script declaring the library's version nodes in verdef order.
 ///   It carries the same SONAME and the same versioned dynsym (name, node,
 ///   @ or @@, function / object / TLS, object size) as the real library,
-///   which is all a link reads; it is never run. Scripts/glibc_stubs.py is
-///   the reference and FORMAT.md the input contract (abilist, .compat,
-///   libs.toml).
+///   which is all a link reads. A stub cannot run a program: its entry
+///   point (entry_source) prints that it is a link-only stand-in and exits
+///   127, so running the stub ld.so, or a program whose interpreter it is,
+///   fails with that message. Scripts/glibc_stubs.py is the reference for
+///   the link-visible contents and FORMAT.md the input contract (abilist,
+///   .compat, libs.toml).
 ///
 ///   libc.so and (where libmvec exists) libm.so are the GNU ld scripts glibc
 ///   installs, names only, so the root has no absolute path in it.
@@ -226,6 +229,7 @@ pub class GlibcProvider derives SysrootProvider {
             var c     = ""
             var map   = ""
             GlibcProvider::stub_sources(*syms, l->versions, &c, &map)
+            c += GlibcProvider::entry_source(ctx->target.arch, l->soname)
             var dir = work.copy() + "/" + l->stem
             LinkFS::make_dirs(dir)
             if !LinkFS::write(dir.copy() + "/stub.c", c)
@@ -255,6 +259,7 @@ pub class GlibcProvider derives SysrootProvider {
             )
         }
 
+        var entry = !GlibcProvider::entry_source(ctx->target.arch, "").is_empty()
         var links = SysJobs()
         for *l in libs {
             var dir            = work.copy() + "/" + l->stem
@@ -265,6 +270,11 @@ pub class GlibcProvider derives SysrootProvider {
             argv.push("-shared")
             argv.push("-soname")
             argv.push(l->soname.copy())
+            if entry {
+                argv.push("-e")
+                argv.push(GlibcProvider::entry_symbol())
+            }
+
             // A library with no version node (a 2.34+ placeholder library on a
             // port newer than 2.34) has no script: lld rejects an empty one.
             if !l->versions.is_empty() {
@@ -1166,6 +1176,176 @@ pub class GlibcProvider derives SysrootProvider {
         map += " {\n" + body + "}"
         map += if (prev.is_empty()) => (";\n") else => " " + prev + ";\n"
         prev = v.copy()
+    }
+
+    /// The entry point every stub DSO is linked with.
+    pub static fn entry_symbol() -> string {
+        return "__kairo_stub_start"
+    }
+
+    /// The stub's entry point, a top-level asm statement for stub.c: it
+    /// writes a message naming `soname` as a link-only stand-in to stderr
+    /// and calls exit_group(127). Running a stub directly, or a program
+    /// whose interpreter is the stub ld.so, reaches it instead of jumping to
+    /// address 0. No relocation is applied when the kernel starts a DSO, so
+    /// the code addresses the message PC-relatively and the message sits in
+    /// .text after it. The symbol is hidden: the dynsym a link reads keeps
+    /// its exact contents, with or without a version script. "" for an arch
+    /// with no entry code here (the stub then links with no entry, as
+    /// before).
+    pub static fn entry_source(const arch: string, const soname: string) -> string {
+        var msg = soname.copy() + ": a link-only glibc stand-in built by ksys; it cannot run programs.\n"
+        msg += "Run the program against the real glibc of the target: on the target machine"
+        var qemu = GlibcProvider::_qemu_name(arch)
+        if !qemu.is_empty() {
+            msg += f", or with qemu-{qemu} -L <a real glibc root>"
+        }
+
+        msg += ".\n"
+        var code = GlibcProvider::_entry_code(arch, msg.size())
+        if code.is_empty() {
+            return ""
+        }
+
+        var bytes = ""
+        for var i: usize = 0; i < msg.size(); ++i {
+            var b = msg.data()[i] as u32
+            if i > 0 {
+                bytes += ","
+            }
+
+            bytes += f"{b}"
+        }
+
+        var q = "\x22"
+        var s = GlibcProvider::entry_symbol()
+        var a = ".text\\n.globl " + s + "\\n.hidden " + s + "\\n.type " + s + ", %function\\n"
+        a += s + ":\\n" + code + ".Lkairo_stub_msg:\\n.byte " + bytes + "\\n"
+        return "__asm__(" + q + a + q + ");\n"
+    }
+
+    /// The qemu-user binary that runs `arch`; "" where qemu-user has none
+    /// (x32).
+    priv static fn _qemu_name(const arch: string) -> string {
+        if arch == "x32" {
+            return ""
+        }
+
+        if arch == "i686" {
+            return "i386"
+        }
+
+        if arch == "armv7" {
+            return "arm"
+        }
+
+        if arch == "powerpc" {
+            return "ppc"
+        }
+
+        if arch == "powerpc64" {
+            return "ppc64"
+        }
+
+        if arch == "powerpc64le" {
+            return "ppc64le"
+        }
+
+        return arch.copy()
+    }
+
+    /// write(2, .Lkairo_stub_msg, `len`) then exit_group(127), with the
+    /// arch's Linux syscall numbers and convention, as asm lines each ended
+    /// by a C-escaped newline; "" for an arch with no code here.
+    priv static fn _entry_code(const arch: string, const len: usize) -> string {
+        var n  = f"{len}"
+        var nl = "\\n"
+        if arch == "x86_64" || arch == "x32" {
+            // x32 numbers carry __X32_SYSCALL_BIT; its pointers are 32-bit.
+            var x32  = arch == "x32"
+            var w    = if (x32) => ("0x40000001") else => "1"
+            var e    = if (x32) => ("0x400000e7") else => "231"
+            var reg  = if (x32) => ("%esi") else => "%rsi"
+            var code = "mov $" + w + ", %eax" + nl + "mov $2, %edi" + nl
+            code += "lea .Lkairo_stub_msg(%rip), " + reg + nl + "mov $" + n + ", %edx" + nl + "syscall" + nl
+            code += "mov $" + e + ", %eax" + nl + "mov $127, %edi" + nl + "syscall" + nl
+            return code
+        }
+
+        if arch == "i686" {
+            var code = "call 1f" + nl + "1: pop %ecx" + nl + "add $(.Lkairo_stub_msg-1b), %ecx" + nl
+            code += "mov $4, %eax" + nl + "mov $2, %ebx" + nl + "mov $" + n + ", %edx" + nl + "int $0x80" + nl
+            code += "mov $252, %eax" + nl + "mov $127, %ebx" + nl + "int $0x80" + nl
+            return code
+        }
+
+        if arch == "aarch64" || arch == "aarch64_be" {
+            var code = "mov x0, #2" + nl + "adr x1, .Lkairo_stub_msg" + nl + "mov x2, #" + n + nl
+            code += "mov x8, #64" + nl + "svc #0" + nl
+            code += "mov x0, #127" + nl + "mov x8, #94" + nl + "svc #0" + nl
+            return code
+        }
+
+        if arch == "armv7" {
+            // EABI: the number in r7. A32 code, whatever the compile's
+            // default instruction set.
+            var code = ".arm" + nl + "mov r0, #2" + nl + "adr r1, .Lkairo_stub_msg" + nl + "movw r2, #" + n + nl
+            code += "mov r7, #4" + nl + "svc #0" + nl
+            code += "mov r0, #127" + nl + "mov r7, #248" + nl + "svc #0" + nl
+            return code
+        }
+
+        if arch == "riscv64" || arch == "riscv32" {
+            var code = "li a0, 2" + nl + "lla a1, .Lkairo_stub_msg" + nl + "li a2, " + n + nl
+            code += "li a7, 64" + nl + "ecall" + nl
+            code += "li a0, 127" + nl + "li a7, 94" + nl + "ecall" + nl
+            return code
+        }
+
+        if arch == "loongarch64" {
+            var code = "li.w $a0, 2" + nl + "la.pcrel $a1, .Lkairo_stub_msg" + nl + "li.w $a2, " + n + nl
+            code += "li.w $a7, 64" + nl + "syscall 0" + nl
+            code += "li.w $a0, 127" + nl + "li.w $a7, 94" + nl + "syscall 0" + nl
+            return code
+        }
+
+        if arch == "powerpc" || arch == "powerpc64" || arch == "powerpc64le" {
+            // bcl 20,31 reads the PC into the link register.
+            var code = "li %r0, 4" + nl + "li %r3, 2" + nl + "bcl 20, 31, 1f" + nl + "1: mflr %r4" + nl
+            code += "addi %r4, %r4, .Lkairo_stub_msg-1b" + nl + "li %r5, " + n + nl + "sc" + nl
+            code += "li %r0, 234" + nl + "li %r3, 127" + nl + "sc" + nl
+            return code
+        }
+
+        if arch == "s390x" {
+            // larl needs an even target.
+            var code = "lghi %r2, 2" + nl + "larl %r3, .Lkairo_stub_msg" + nl + "lghi %r4, " + n + nl
+            code += "svc 4" + nl + "lghi %r2, 127" + nl + "svc 248" + nl + ".p2align 1" + nl
+            return code
+        }
+
+        if arch == "mips" || arch == "mipsel" || arch == "mips64" || arch == "mips64el" {
+            // o32 numbers start at 4000, n64 at 5000. bal leaves the address
+            // after its delay slot, label 1, in $31.
+            var n64  = arch == "mips64" || arch == "mips64el"
+            var add  = if (n64) => ("daddiu") else => "addiu"
+            var w    = if (n64) => ("5001") else => "4004"
+            var e    = if (n64) => ("5205") else => "4246"
+            var code = ".set noreorder" + nl + "bal 1f" + nl + "nop" + nl
+            code += "1: " + add + " $5, $31, .Lkairo_stub_msg-1b" + nl + "li $4, 2" + nl + "li $6, " + n + nl
+            code += "li $2, " + w + nl + "syscall" + nl + "li $4, 127" + nl + "li $2, " + e + nl + "syscall" + nl
+            code += ".set reorder" + nl
+            return code
+        }
+
+        if arch == "sparc64" {
+            var code = "1: rd %pc, %o1" + nl + "add %o1, .Lkairo_stub_msg-1b, %o1" + nl
+            code += "mov 2, %o0" + nl + "mov " + n + ", %o2" + nl + "mov 4, %g1" + nl + "ta 0x6d" + nl
+            code += "mov 127, %o0" + nl + "mov 188, %g1" + nl + "ta 0x6d" + nl
+            return code
+        }
+
+        return ""
     }
 
     /// glibc_stubs.py _ver_key order: the name part, then the numbers

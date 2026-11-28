@@ -326,6 +326,11 @@ pub class SysrootManifest {
     pub var libcxx_link:  [string]
     pub var cc_isolation: [string]
     pub var cc_defines:   cxx::std::vector<string> ///< -D names the prebuilt libc++ was built with
+    /// clang driver words every C/C++ input compiled for this root needs
+    /// (-fwasm-exceptions for a root whose libc++ throws as Wasm EH). The
+    /// compiler places them before the user's own flags, so a later
+    /// conflicting user flag wins where clang takes the last one.
+    pub var extra_cflags: [string]
 
     /// The manifest's name inside a sysroot: what marks a directory as one.
     pub static fn file_name() -> string {
@@ -455,6 +460,10 @@ pub class SysrootManifest {
 
         if key == "cc_defines" {
             return self._list(key, &v, &self.cc_defines)
+        }
+
+        if key == "extra_cflags" {
+            return self._list(key, &v, &self.extra_cflags)
         }
 
         return true

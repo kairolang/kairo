@@ -188,12 +188,7 @@ pub class SysRun {
             }
         }
 
-        var cec = llvm::sys::fs::copy_file(
-            llvm::Twine(kairo::sref(from)),
-            llvm::Twine(kairo::sref(to)),
-        )
-
-        return cec.value() == 0
+        return LinkFS::copy_file(from, to)
     }
 
     /// Copies `from`, a dir inside the share input `root` ("" when it is

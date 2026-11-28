@@ -512,21 +512,6 @@ pub class SysGen {
             }
         }
 
-        // replay-validate.sh passes the TOML's extra_cflags itself: the
-        // driver does not read them yet, and wasm's
-        // -fwasm-exceptions is what makes a C++ catch work there.
-        var extra: [string]
-        var mtext           = ""
-        LinkFS::read(mpath, &mtext)
-        var mtoml = TomlLite(mtext)
-        var mkey  = ""
-        var mval  = TomlValue{}
-        while mtoml.next(&mkey, &mval) {
-            if mtoml.table.is_empty() && mkey == "extra_cflags" && mval.kind == 3 {
-                extra = SysUtil::taken(&mval.list)
-            }
-        }
-
         var mode             = recipe->str("validate", "run")
         var runner: [string]
         var skip             = SysGen::_runner(t, mode, work, &runner)
@@ -613,10 +598,10 @@ pub class SysGen {
                     argv.push("--driver-mode=g++")
                 }
 
+                // The root's extra_cflags come from its SYSROOT.toml, which
+                // the driver reads (wasm's -fwasm-exceptions makes a C++
+                // catch work): validation checks exactly what a user gets.
                 KccArgv::push_target(&argv, m.triple, root)
-                for *x in extra {
-                    argv.push(x->copy())
-                }
 
                 argv.push(LinkText::join(vdir.copy(), src->copy()))
                 argv.push("-o")
