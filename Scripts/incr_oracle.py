@@ -118,9 +118,12 @@ class Run:
             p_.unlink()
 
     def _rel(self, path):
-        pre = self.root.rstrip("/\\") + os.sep
-        if path.startswith(pre):
-            return path[len(pre):].replace(os.sep, "/")
+        # Either separator: on Windows the root is given as C:/a/b and the
+        # compiler prints C:/a/b/m.k, which a prefix ending in os.sep misses.
+        norm = path.replace("\\", "/")
+        pre = self.root.replace("\\", "/").rstrip("/") + "/"
+        if norm.startswith(pre):
+            return norm[len(pre):]
         return path
 
     def _sections(self, out_path):
@@ -284,22 +287,30 @@ def run_scenario(args, sc, before, ia, flags, entry, scratch, plan_base=None):
     try:
         for e in sc["edits"]:
             p = root / e["file"]
-            cur = p.read_text()
+            # Line breaks as they are: text mode would rewrite a CRLF file
+            # (a Windows checkout) whole, and every later run would see it
+            # edited. The edit's line breaks are the file's.
+            with open(p, encoding="utf-8", newline="") as fh:
+                cur = fh.read()
             if e["file"] not in saved:
                 saved[e["file"]] = cur
-            if cur.count(e["old"]) != 1:
-                die(f"{name}: edit of {e['file']}: old text occurs {cur.count(e['old'])} times, need exactly 1")
+            nl = "\r\n" if "\r\n" in cur else "\n"
+            old, new = e["old"].replace("\n", nl), e["new"].replace("\n", nl)
+            if cur.count(old) != 1:
+                die(f"{name}: edit of {e['file']}: old text occurs {cur.count(old)} times, need exactly 1")
             if e["old"].count("\n") != e["new"].count("\n") and not sc.get("line_shift"):
                 die(f"{name}: edit of {e['file']} changes the line count; make it line-preserving "
                     f"or set \"line_shift\": true")
-            p.write_text(cur.replace(e["old"], e["new"]))
+            with open(p, "w", encoding="utf-8", newline="") as fh:
+                fh.write(cur.replace(old, new))
         after = Run(args.kairo, root, entry, flags, scratch, "after", args.timeout)
         cplan, cproblem = ({}, None)
         if plan_base is not None:
             cplan, cproblem = compiler_plan(args, root, entry, flags, scratch, plan_base)
     finally:
         for f, text in saved.items():
-            (root / f).write_text(text)
+            with open(root / f, "w", encoding="utf-8", newline="") as fh:
+                fh.write(text)
 
     ib = Interface(after.iface)
     d = diff(ia, ib)

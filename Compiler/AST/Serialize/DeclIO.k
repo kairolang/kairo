@@ -836,6 +836,9 @@ fn io_type_alias_decl(ar: unsafe *ASTArchive, n: unsafe *Declarations::TypeAlias
     ar->tok(&n->name)
     ar->flag(&n->is_associated)
     ar->type_<Type>(&n->aliased)
+    eval if defined!(DEBUG) {
+        ar->sema_null<void>(n->cxx_target, "TypeAliasDecl::cxx_target")
+    }
 }
 
 fn io_ffi_block_decl(ar: unsafe *ASTArchive, n: unsafe *Declarations::FFIBlockDecl) {
