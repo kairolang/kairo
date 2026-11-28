@@ -1,8 +1,8 @@
 // The `[T]` hot paths, linked -O2 for x86_64-linux-musl and read back from
 // the object code, as Tests/alloc/perf.k reads the allocator's: `[]` is a
 // bounds compare and a load (the trap is out of line), size / empty / last
-// are loads, push with spare capacity makes no call (growth is a cold
-// out-of-line call), pop and clear of an i32 vector have no loop, and
+// are loads, push with spare capacity makes no call (growth is a call on
+// the path after the return), pop and clear of an i32 vector have no loop, and
 // `for x in v` is a pointer loop with no coroutine frame left.
 
 @no_inline fn k_index(const v: [i32], i: usize) -> i32 { return v[i] }
@@ -33,22 +33,25 @@ fn main() -> i32 {
 // REQUIRES: clang, llvm-objdump, sysroot-x86_64-linux-musl, run-x86_64-linux-musl
 // RUN: rm -rf %t.d
 // --no-icf: the checks name callees, and safe ICF (on above -O0) folds
-// vector_out_of_range into any other function with the same code.
+// index_fail into any other function with the same code.
 // RUN: %kairo %s --target=x86_64-linux-musl -O2 --no-icf -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
 // RUN: %objdump -d --no-show-raw-insn %t.exe > %t.asm
 // RUN: %FileCheck %s < %t.asm
 
 // `[]`: one compare against len, the load; the trap is a cold call after
-// the return.
+// the return, given the index and the length for its message.
 // CHECK-LABEL: 7k_indexE{{.*}}>:
-// CHECK-NEXT: cmpq 0x8(%rdi), %rsi
+// CHECK-NEXT: movq 0x8(%rdi), %rax
+// CHECK-NEXT: cmpq %rax, %rsi
 // CHECK-NEXT: jae
 // CHECK-NEXT: movq (%rdi), %rax
 // CHECK-NEXT: movl (%rax,%rsi,4), %eax
 // CHECK-NEXT: retq
 // CHECK-NEXT: pushq %rax
-// CHECK-NEXT: callq {{.*}}vector_out_of_range
+// CHECK-NEXT: movq %rsi, %rdi
+// CHECK-NEXT: movq %rax, %rsi
+// CHECK-NEXT: callq {{.*}}10index_fail
 
 // size and empty are loads.
 // CHECK-LABEL: 6k_sizeE{{.*}}>:
@@ -68,17 +71,19 @@ fn main() -> i32 {
 // CHECK-NEXT: movl -0x4(%rcx,%rax,4), %eax
 // CHECK-NEXT: retq
 
-// push with spare capacity: no frame, no call; a full vector is a
-// conditional tail jump to the out-of-line push_grow.
+// push with spare capacity: no frame, no call; the capacity is read from
+// the block's header. A full vector branches past the return to the path
+// that saves registers and calls grow_bytes.
 // CHECK-LABEL: 6k_pushE{{.*}}>:
-// CHECK-NEXT: movq 0x8(%rdi), %rax
-// CHECK-NEXT: cmpq 0x10(%rdi), %rax
-// CHECK-NEXT: je {{.*}}<{{.*}}9push_grow
-// CHECK-NEXT: movq (%rdi), %rcx
-// CHECK-NEXT: movl %esi, (%rcx,%rax,4)
-// CHECK-NEXT: incq %rax
-// CHECK-NEXT: movq %rax, 0x8(%rdi)
+// CHECK-NEXT: movq (%rdi), %rax
+// CHECK-NEXT: movq 0x8(%rdi), %r8
+// CHECK-NEXT: cmpq -0x8(%rax), %r8
+// CHECK-NEXT: je
+// CHECK-NEXT: movl %esi, (%rax,%r8,4)
+// CHECK-NEXT: incq %r8
+// CHECK-NEXT: movq %r8, 0x8(%rdi)
 // CHECK-NEXT: retq
+// CHECK: callq {{.*}}10grow_bytes
 
 // pop and clear of a trivially destructible element: no loop.
 // CHECK-LABEL: 5k_popE{{.*}}>:

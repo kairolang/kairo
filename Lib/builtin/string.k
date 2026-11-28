@@ -72,8 +72,16 @@ priv eval PAIR_LOWS: usize = PAIR_ONES * 0xff
 /// `validate_`'s first result when the whole range is well-formed.
 priv eval UTF8_OK: usize = usize::MAX
 
-/// The empty string's bytes, a literal object `[cp_len = 0][NUL]`.
-priv static EMPTY: [usize; 2] = [0, 0]
+/// The empty string's literal object, `[cp_len = 0][NUL]`. A string points at
+/// `b` itself rather than through a pointer cast: a cast is not a C++
+/// constant expression, and the empty and move constructors run in `eval`
+/// contexts.
+priv struct EmptyLit_ {
+    var cp: usize
+    var b:  [u8; 8]
+}
+
+priv static EMPTY: EmptyLit_ = EmptyLit_ { cp: 0, b: [0, 0, 0, 0, 0, 0, 0, 0] }
 
 // --- words -------------------------------------------------------------------
 //
@@ -1768,7 +1776,7 @@ pub class string {
 
     pub inline fn string(self) { // the empty literal
         unsafe {
-            self.p.ro = (&EMPTY[1]) as unsafe *const u8 as *const u8
+            self.p.ro = &EMPTY.b[0]
         }
 
         self.meta = ASCII_BIT | ST_LIT
@@ -1825,7 +1833,7 @@ pub class string {
         var n = b.size()
         unsafe {
             if n == 0 {
-                self.init_bytes_((&EMPTY[1]) as unsafe *const u8, 0)
+                self.init_bytes_(&EMPTY.b[0] as unsafe *const u8, 0)
             } else {
                 self.init_bytes_(&b[0] as unsafe *const u8, n)
             }
@@ -1849,7 +1857,7 @@ pub class string {
         @unlikely
         if n == 0 {
             unsafe {
-                self.p.ro = (&EMPTY[1]) as unsafe *const u8 as *const u8
+                self.p.ro = &EMPTY.b[0]
             }
 
             self.meta = ASCII_BIT | ST_LIT
@@ -2312,7 +2320,7 @@ pub class string {
     /// Makes this the empty literal without freeing anything.
     priv inline fn set_empty_(self) {
         unsafe {
-            self.p.ro = (&EMPTY[1]) as unsafe *const u8 as *const u8
+            self.p.ro = &EMPTY.b[0]
         }
 
         self.meta = ASCII_BIT | ST_LIT
@@ -2529,7 +2537,7 @@ pub class string {
         self.p.ro = other.p.ro
         self.meta = other.meta
         unsafe {
-            other.p.ro = (&EMPTY[1]) as unsafe *const u8 as *const u8
+            other.p.ro = &EMPTY.b[0]
         }
 
         other.meta = ASCII_BIT | ST_LIT

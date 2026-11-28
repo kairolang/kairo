@@ -7,10 +7,10 @@
 // Cases from Rust tests/ui/moves/move-out-of-array-1, move-out-of-slice-1,
 // move-into-dead-array-2, move-out-of-shared-ref-deref,
 // moves-based-on-type-access-to-field, nll/move-errors.
-
+import std
 class Tok {
     pub var id: i32 = 0
-    fn Tok(self, id: i32) { self.id = id }
+    pub static fn make_default() -> Self { return Tok(0) } fn Tok(self, id: i32) { self.id = id }
     @move fn Tok(self, other: Self) { self.id = other.id; other.id = 0 }
 }
 
@@ -83,13 +83,13 @@ fn array_read_field_does_not_move() -> i32 {
 
 fn vector_element_moves_whole() -> i32 {
     var v: [Tok] = [Tok(1), Tok(2)]
-    var first = v[0]
+    var first = std::move(v[0])
     return v[1].id + first.id //! SC052E
 }
 
 fn vector_element_into_call() -> i32 {
     var v: [Tok] = [Tok(1), Tok(2)]
-    var r = eat(v[0])
+    var r = eat(std::move(v[0]))
     return (v.size() as i32) + r //! SC052E
 }
 
@@ -109,7 +109,7 @@ fn vector_push_temporary() -> i32 {
 fn map_value_moves_whole() -> i32 {
     var m: {i32: Tok} = {}
     m[1] = Tok(1)
-    var t = m[1]
+    var t = std::move(m[1])
     return (m.size() as i32) + t.id //! SC052E
 }
 

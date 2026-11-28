@@ -821,6 +821,22 @@ extend <T> Vector<T> {
         self.len = n + 1
     }
 
+    /// Builds the new last element in place from `args`, which go to a
+    /// constructor of `T`: no value of `T` exists before it is in the
+    /// vector, so nothing is copied or moved into it and nothing is dropped.
+    pub fn <...A> emplace(self, ...args: A) {
+        var n = self.len
+        if n == self.cap_() {
+            self.grow_to_(n + 1)
+        }
+
+        unsafe {
+            __builtin_construct_at<T>((self.base_() + n) as unsafe *u8, args...)
+        }
+
+        self.len = n + 1
+    }
+
     pub fn pop(self) -> T? {
         if self.len == 0 {
             return null
