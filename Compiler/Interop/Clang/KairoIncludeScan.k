@@ -69,7 +69,15 @@ pub class KairoIncludeScan {
 
         self._seen.push(abs.copy())
 
-        var r = llvm::MemoryBuffer::getFile(llvm::Twine(kairo::sref(abs)))
+        // Read, not mapped, as clang's own reads are (Native/UnmappedFS.hh):
+        // IsText false, RequiresNullTerminator true, IsVolatile true.
+        var r = llvm::MemoryBuffer::getFile(
+            llvm::Twine(kairo::sref(abs)),
+            false,
+            true,
+            true,
+        )
+
         if r.getError().value() != 0 {
             return
         }
