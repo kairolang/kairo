@@ -127,7 +127,7 @@ pub class HeaderSetCache {
     }
 
     /// Not priv: start_shared's pool task calls it through a captured pointer.
-    fn _enqueue_build(self, set: unsafe *HeaderSet) {
+    priv fn _enqueue_build(self, set: unsafe *HeaderSet) {
         var unsafe *be  = self._be
         var unsafe *rec = TimeReport::region("HeaderSets".c_str())
         self._pool->enqueue(

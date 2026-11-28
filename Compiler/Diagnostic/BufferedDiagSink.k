@@ -387,7 +387,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
         self._diags = sorted
     }
 
-    static fn _key_less(a: DiagSortKey, b: DiagSortKey) -> bool {
+    priv static fn _key_less(a: DiagSortKey, b: DiagSortKey) -> bool {
         if a.fid != b.fid {
             return a.fid < b.fid
         }

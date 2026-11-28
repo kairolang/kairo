@@ -810,7 +810,7 @@ extend Speller {
     }
 
     /// The `&&` / `and` conjuncts of `e`, in order.
-    static fn _conjuncts(e: unsafe *Expr, out: unsafe *cxx::std::vector<unsafe *Expr>) {
+    priv static fn _conjuncts(e: unsafe *Expr, out: unsafe *cxx::std::vector<unsafe *Expr>) {
         if e == &null {
             return
         }
@@ -1404,7 +1404,7 @@ extend Speller {
         return ""
     }
 
-    static fn _pred_op(k: TokenKind) -> string {
+    priv static fn _pred_op(k: TokenKind) -> string {
         match k {
             case TokenKind::OpPlus,       TokenKind::OpMinus,          TokenKind::OpStar,
                  TokenKind::OpSlash,      TokenKind::OpPercent,        TokenKind::OpLess,
@@ -1433,7 +1433,7 @@ extend Speller {
 
     /// The associated type conjunct `c` constrains (`J::Item impl Eq`), or
     /// null when its left side names none.
-    static fn _bound_assoc(c: unsafe *ConstraintExpr) -> unsafe *AssocType {
+    priv static fn _bound_assoc(c: unsafe *ConstraintExpr) -> unsafe *AssocType {
         var unsafe *ch = dyn_cast<ChainExpr>(c->lhs)
         if ch == &null || ch->steps.size() == 0 {
             return &null
@@ -1449,7 +1449,7 @@ extend Speller {
 
     /// The generic parameter associated type `a` is reached from at any
     /// depth (`J` of `J::Item::Key`), or null.
-    static fn _assoc_root(a: unsafe *AssocType) -> unsafe *Declarations::GenericParamDecl {
+    priv static fn _assoc_root(a: unsafe *AssocType) -> unsafe *Declarations::GenericParamDecl {
         var unsafe *b = canon_unqual(a->base)
         while b != &null && isa<AssocType>(b) {
             b = canon_unqual(cast<AssocType>(b)->base)

@@ -65,7 +65,7 @@ extend InterfaceEmitter {
     /// the same entity, which the linker keeps once; a header guards each
     /// (two Kairo headers in one C++ TU), an include stream skips what an
     /// earlier include wrote (estr_seen).
-    prot fn _big_strs(self, header: bool) {
+    priv fn _big_strs(self, header: bool) {
         var n = self._plan->big_strs.size()
         if n == 0 {
             return
@@ -199,7 +199,7 @@ extend InterfaceEmitter {
         }
     }
 
-    prot fn _needs_eval_helpers(self) -> bool {
+    priv fn _needs_eval_helpers(self) -> bool {
         if self._cg->tu != &null && (self._cg->tu->has_eval_for || self._cg->tu->has_eval_string) {
             return true
         }
@@ -240,7 +240,7 @@ extend InterfaceEmitter {
         return false
     }
 
-    prot fn _needs_new(self) -> bool {
+    priv fn _needs_new(self) -> bool {
         var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
@@ -643,7 +643,7 @@ extend InterfaceEmitter {
     /// (InstanceEntry::copy_denied). Empty for a record it does not serve:
     /// not generic, nested in a record (a variable template there would be
     /// a member), or a partial specialization.
-    prot fn _copy_var(self, d: unsafe *Decl) -> string {
+    priv fn _copy_var(self, d: unsafe *Decl) -> string {
         if DeclFacts::decl_generic_params(d).size() == 0 || self._spell->spec_suffix(d).size() > 0 {
             return ""
         }
@@ -793,7 +793,7 @@ extend InterfaceEmitter {
     /// trivial elements stays trivial; otherwise they do nothing, and the
     /// ADT's own (which know the tag) run the element's. Once per TU,
     /// beside the variant tags it is built with.
-    prot fn _pack_union(self) {
+    priv fn _pack_union(self) {
         var pu  = LowerTargets::adt_pack_union()
         var hd  = LowerTargets::adt_pack_head()
         var rs  = LowerTargets::adt_pack_rest()

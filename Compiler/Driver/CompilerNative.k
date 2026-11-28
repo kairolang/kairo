@@ -157,7 +157,7 @@ extend CompilerInstance {
 
     /// Joins an early start the batch then did not use (an error stopped it
     /// before the link): the tasks write into members, so they must finish.
-    prot fn _join_runtime(self) {
+    priv fn _join_runtime(self) {
         if !self._rt_started {
             return
         }
@@ -576,7 +576,7 @@ extend CompilerInstance {
     ///                             the .o files join the link.
     ///
     ///        -o names the output only when it is the build's one output.
-    prot fn _compile_sources(self, const natives: [InputKind]) -> bool {
+    priv fn _compile_sources(self, const natives: [InputKind]) -> bool {
         if natives.size() == 0 {
             return true
         }

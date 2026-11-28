@@ -135,15 +135,15 @@ pub fn resolve_import_place(res:        *ImportResolver,
 
 /// The longest prefix of `segs` that names a module and loads: in `dir`
 /// alone (`in_dir`), else in the search roots relative to `from_dir`.
-fn _import_place_greedy(res:            *ImportResolver,
-                        sm:             *SourceManager,
-                        const segs:     cxx::std::vector<string>,
-                        in_dir:         bool,
-                        const dir:      Path,
-                        const from_dir: Path,
-                        has_from:       bool,
-                        diag:           unsafe *DiagEngine,
-                        at:             SourceRange) -> ImportPlace {
+priv fn _import_place_greedy(res:            *ImportResolver,
+                             sm:             *SourceManager,
+                             const segs:     cxx::std::vector<string>,
+                             in_dir:         bool,
+                             const dir:      Path,
+                             const from_dir: Path,
+                             has_from:       bool,
+                             diag:           unsafe *DiagEngine,
+                             at:             SourceRange) -> ImportPlace {
     var out     = ImportPlace()
     var try_len = segs.size()
     while try_len > 0 {
@@ -180,10 +180,10 @@ fn _import_place_greedy(res:            *ImportResolver,
     return out
 }
 
-fn _report_ambiguous_place(diag:           unsafe *DiagEngine,
-                           at:             SourceRange,
-                           const try_segs: cxx::std::vector<string>,
-                           const rr:       ModuleResolution) {
+priv fn _report_ambiguous_place(diag:           unsafe *DiagEngine,
+                                at:             SourceRange,
+                                const try_segs: cxx::std::vector<string>,
+                                const rr:       ModuleResolution) {
     if rr.ambiguous && rr.cross_root {
         // Two unnamed search dirs hold one path. Qualifying cannot help: an
         // unnamed dir has no name to write. One file has to go, or be

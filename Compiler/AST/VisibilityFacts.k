@@ -78,7 +78,7 @@ pub fn module_dir_of_path(const file: string) -> string {
 
 /// `tu` is builtin or std: the library roots the compiler registers, whose
 /// unmarked declarations keep the old rule until they are marked.
-fn _is_lib_tu(tu: unsafe *TranslationUnit) -> bool {
+priv fn _is_lib_tu(tu: unsafe *TranslationUnit) -> bool {
     if tu == &null || tu->ctx == &null {
         return false
     }

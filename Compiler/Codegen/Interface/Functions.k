@@ -320,14 +320,14 @@ extend InterfaceEmitter {
     /// namespace-scope `const` has external linkage in C++ only when an
     /// `extern` declaration precedes its definition, and a `pub const` has to
     /// be reachable from every module that imports it.
-    prot fn _global_var_decl(self, v: unsafe *Declarations::VariableDecl) {
+    priv fn _global_var_decl(self, v: unsafe *Declarations::VariableDecl) {
         self._cg->sink->spell(
             self._at(v),
             "extern " + self._spell->global_var(v) + ";",
         )
     }
 
-    prot fn _free_fn_decl(self,
+    priv fn _free_fn_decl(self,
                           f:   unsafe *Declarations::FunctionDecl,
                           ext: unsafe *Declarations::ExtensionDecl) {
         // A definition of a C++-declared function: the header declares it.
@@ -424,7 +424,7 @@ extend InterfaceEmitter {
     /// the operator forwarders. Inside the scope's namespace wrapper. All
     /// members are public: Kairo's visibility is AccessCheck's, not C++
     /// access control's, and the struct must be one text everywhere.
-    prot fn _scope_def(self, sc: unsafe *ExtScope) {
+    priv fn _scope_def(self, sc: unsafe *ExtScope) {
         var at = self._at(sc->anchor)
         self._cg->sink->spell(at, "struct " + sc->name + " {")
         // Specializations after every primary (as _record_def's members).
@@ -770,7 +770,7 @@ extend InterfaceEmitter {
 
     /// `template class X<A>;` in the home TU, `extern template ...` elsewhere.
     /// A function instance spells its signature with the args substituted.
-    prot fn _instantiation(self, e: *PlanEntry) {
+    priv fn _instantiation(self, e: *PlanEntry) {
         var unsafe *d  = e->decl
         var unsafe *ie = e->inst
         // An instance over a value C++ computes (`Buf<twice(1)>`, Compiler/Spec/Eval.md
@@ -1031,7 +1031,7 @@ extend InterfaceEmitter {
     /// written once per C++ TU (tid_seen; a header's guarded by its
     /// spelling's key): several instances, and a kcc include chain, share
     /// an element.
-    prot fn _type_id_specs(self, d: unsafe *Decl, ie: unsafe *InstanceEntry) {
+    priv fn _type_id_specs(self, d: unsafe *Decl, ie: unsafe *InstanceEntry) {
         var unsafe *en = dyn_cast<Declarations::EnumDecl>(d)
         if en == &null || !en->adt_explicit_tags {
             return

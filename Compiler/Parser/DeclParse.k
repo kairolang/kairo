@@ -154,12 +154,12 @@ pub fn expr_as_type(ctx: unsafe *ASTContext, e: unsafe *Expr) -> unsafe *Type {
     return ct
 }
 
-fn _push_type_segment(ctx:        unsafe *ASTContext,
-                      @inout out: [ChainType::ChainSegment],
-                      name:       Token,
-                      args:       FrozenList<ChainType::GenericArg>,
-                      range:      SourceRange,
-                      sep:        ChainType::SegmentSeparator) {
+priv fn _push_type_segment(ctx:        unsafe *ASTContext,
+                           @inout out: [ChainType::ChainSegment],
+                           name:       Token,
+                           args:       FrozenList<ChainType::GenericArg>,
+                           range:      SourceRange,
+                           sep:        ChainType::SegmentSeparator) {
     var seg = ChainType::ChainSegment{}
     seg.name          = NamedIdentExpr::create(ctx, name.range, name)
     seg.generic_args  = args
@@ -999,7 +999,7 @@ pub class <T: type> DeclParse {
     ///
     /// ### Returns
     /// true if recovery was entered while parsing type params.
-    fn _parse_generic_or_spec_intro(
+    priv fn _parse_generic_or_spec_intro(
         self,
         out:   unsafe *kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>,
         intro: *Declarations::SpecKind,
@@ -1036,7 +1036,7 @@ pub class <T: type> DeclParse {
     ///
     /// ### Returns
     /// true on clean close, false on recovery.
-    fn _parse_spec_args(self, @inout out: kairo::std::StackBuf<unsafe *Type, 4>) -> bool {
+    priv fn _parse_spec_args(self, @inout out: kairo::std::StackBuf<unsafe *Type, 4>) -> bool {
         if !self.dyn()->check(TokenKind::OpLess) {
             return false
         }
@@ -1160,9 +1160,9 @@ pub class <T: type> DeclParse {
     /// ### Parameters
     /// - `head_has_params`: true when the decl head bound type parameters
     ///   (`<P> Name<...>`); false for the `<> Name<...>` marker.
-    fn _classify_spec(self,
-                      @inout spec_args: kairo::std::StackBuf<unsafe *Type, 4>,
-                      head_has_params:  bool) -> Declarations::SpecKind {
+    priv fn _classify_spec(self,
+                           @inout spec_args: kairo::std::StackBuf<unsafe *Type, 4>,
+                           head_has_params:  bool) -> Declarations::SpecKind {
         if spec_args.is_empty() {
             return Declarations::SpecKind::Explicit
         }
@@ -1193,7 +1193,7 @@ pub class <T: type> DeclParse {
     /// Functions keep _classify_spec: a partial function spec is an
     /// error, and widening what lands there would change which
     /// function forms are rejected.
-    fn _classify_record_spec(
+    priv fn _classify_record_spec(
         self,
         spec_args: unsafe *kairo::std::StackBuf<unsafe *Type, 4>,
         gparams:   unsafe *kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>,
@@ -1231,7 +1231,7 @@ pub class <T: type> DeclParse {
     /// true if `ty` is a single-segment `ChainType` naming a bare
     /// identifier with no generic args of its own (`T`, `i32`, `Foo`).
     /// Structured types (`[T]`, `*T`, `Vec<T>`, `A::B`) return false.
-    fn _is_simple_ident_type(self, ty: unsafe *Type) -> bool {
+    priv fn _is_simple_ident_type(self, ty: unsafe *Type) -> bool {
         if ty == &null {
             return false
         }
@@ -1260,7 +1260,7 @@ pub class <T: type> DeclParse {
     ///
     /// precondition: current token is `<` (caller checked). On a
     /// malformed list, recovers to `>` and returns what parsed.
-    fn _parse_generic_params(
+    priv fn _parse_generic_params(
         self,
         @inout out: kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>,
     ) -> bool {
@@ -2774,8 +2774,8 @@ pub class <T: type> DeclParse {
     /// "captures nothing" on the count read `|3|` as `||`: the
     /// closure then drew a follow-on "not captured" error for every
     /// free name after the syntax error.
-    pub fn _parse_capture_list(self,
-                               @inout out: kairo::std::StackBuf<ClosureExpr::Capture, 4>) -> bool {
+    priv fn _parse_capture_list(self,
+                                @inout out: kairo::std::StackBuf<ClosureExpr::Capture, 4>) -> bool {
         self.dyn()->advance(T::SkipNL::After) // consume opening `|`
 
         // empty capture list `| |`
@@ -3412,7 +3412,7 @@ pub class <T: type> DeclParse {
     /// **Note:** destructuring (`var (a, b) = ...`) is handled by StmtParse at
     /// statement scope; this path is for plain single-name bindings,
     /// including the C-style for-loop init and namespace/local decls.
-    fn _parse_var_decl(self) -> unsafe *Decl {
+    priv fn _parse_var_decl(self) -> unsafe *Decl {
         var start = self._cur_range()
 
         var head    = self._parse_storage_head()
@@ -5831,7 +5831,7 @@ pub class <T: type> DeclParse {
     /// each in one place: Foo.k or Foo/module.k there, both is an error
     /// `import Foo::bar`    resolve Foo, then find symbol bar
     /// `import module Foo`  removed (S089E, fix-it drops `module`)
-    fn _parse_import(self) -> unsafe *Decl {
+    priv fn _parse_import(self) -> unsafe *Decl {
         var start = self._cur_range()
 
         var spec = self.dyn()->parse_import_spec()
@@ -5947,7 +5947,7 @@ pub class <T: type> DeclParse {
         b.emit()
     }
 
-    fn _parse_ffi(self) -> unsafe *Decl {
+    priv fn _parse_ffi(self) -> unsafe *Decl {
         var start = self._cur_range()
         self.dyn()->advance(T::SkipNL::After) // consume `ffi`
 
@@ -6440,7 +6440,7 @@ pub class <T: type> DeclParse {
     /// at depth 0 on a decl lead-in keyword, a `}` closing the
     /// enclosing scope, a newline/`;` at top level, or EOF. Capped at
     /// MAX_SYNC tokens.
-    fn _sync_decl(self, ctx: Self::DeclSyncCtx) {
+    priv fn _sync_decl(self, ctx: Self::DeclSyncCtx) {
         var   bp:       i32 = 0   // paren
         var   bs:       i32 = 0   // square
         var   bb:       i32 = 0   // brace

@@ -169,7 +169,7 @@ import std::io
 /// A module's header carries what another module may name. `priv` is out by
 /// definition, and so is `internal`: it is visible within its own module and
 /// nowhere else, which is exactly what a header crosses.
-pub fn _hidden_in_header(v: u8) -> bool {
+priv fn _hidden_in_header(v: u8) -> bool {
     return v == VIS_PRIV() || v == VIS_INTERNAL()
 }
 
@@ -683,7 +683,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// The nested plan is a probe (_escaping_probe), so it does not recurse,
     /// and the TU is marked done once the set is whole; nothing in planning
     /// reads is_anon.
-    fn _find_escaping(self, tu: unsafe *TranslationUnit) {
+    priv fn _find_escaping(self, tu: unsafe *TranslationUnit) {
         var hcg = CodegenContext(
             self._cg->ctx,
             &null,
@@ -817,7 +817,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         self._spell.kairo_top = false
     }
 
-    fn _tier_name(self, t: PlanTier) -> string {
+    priv fn _tier_name(self, t: PlanTier) -> string {
         match t {
             case PlanTier::FwdDecls {
                 return "tier 0: forward declarations"
@@ -831,11 +831,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
     }
 
-    fn _need_name(self, n: PlanNeed) -> string {
+    priv fn _need_name(self, n: PlanNeed) -> string {
         return if (n == PlanNeed::Complete) => ("complete") else => "fwd"
     }
 
-    fn _kind_name(self, d: unsafe *Decl) -> string {
+    priv fn _kind_name(self, d: unsafe *Decl) -> string {
         match d->kind {
             case DeclKind::ClassDecl {
                 return "class"
@@ -1211,7 +1211,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// local reaches _admit too (_admit_use on each NamedIdentExpr) and must
     /// stay out; a static data member never gets here (_member_owner
     /// redirects it to its owner). Same predicate as EmitIR::_is_local.
-    fn _is_global_var(self, d: unsafe *Decl) -> bool {
+    priv fn _is_global_var(self, d: unsafe *Decl) -> bool {
         if d->kind != DeclKind::VariableDecl {
             return false
         }

@@ -265,7 +265,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     pub var sc: unsafe *SemaContext
     /// Inside an interface's own declaration: its requirements' signatures
     /// name the interface as `Self`, the conformer.
-    var _in_iface: u32 = 0
+    priv var _in_iface: u32 = 0
 
     fn FeatureGateCheck(self, sc: unsafe *SemaContext) {
         self.sc = sc

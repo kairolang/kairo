@@ -16,10 +16,10 @@ import Token::Token::Token
 import Token::TokenBuffer::TokenBuffer
 
 pub class TokenSpan {
-    var _buffer: unsafe *TokenBuffer<512>
-    var _flat:   unsafe *Token            = &null // Supports flattened tokens for f-string exprs
-    var _start:  usize
-    var _length: usize
+    priv var _buffer: unsafe *TokenBuffer<512>
+    priv var _flat:   unsafe *Token            = &null // Supports flattened tokens for f-string exprs
+    priv var _start:  usize
+    priv var _length: usize
 
     fn TokenSpan(self) {
         self._buffer = &null

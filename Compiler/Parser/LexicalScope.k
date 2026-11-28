@@ -168,8 +168,8 @@ pub class LexicalScope {
 /// symbols (like classes or functions) are typically resolved via a
 /// separate hoisted scope or by querying a `DeclContext` directly.
 pub class ScopeStack {
-    pub var _top: unsafe *LexicalScope
-    pub var ctx:  unsafe *ASTContext
+    priv var _top: unsafe *LexicalScope
+    pub var  ctx:  unsafe *ASTContext
 
     fn ScopeStack(self) {
         self.ctx  = &null

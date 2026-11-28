@@ -276,7 +276,7 @@ extend InterfaceEmitter {
     /// two library types the operator signatures name (opaque, so the
     /// header needs no <new>; <new> before or after defines the same
     /// ones), and the null test the throwing forms share.
-    prot fn _cxx_alloc_helpers(self, header: bool) {
+    priv fn _cxx_alloc_helpers(self, header: bool) {
         var at = self._tu_at()
         var z  = LowerTargets::cxx_size_t()
         if header {
@@ -344,7 +344,7 @@ extend InterfaceEmitter {
     /// The message is the library's for a container ("index I is out of bounds
     /// for length N"), written to a stack buffer without allocating: 6 + 1
     /// + 20 + 29 + 20 bytes at most.
-    prot fn _index_check_helpers(self, header: bool) {
+    priv fn _index_check_helpers(self, header: bool) {
         var at = self._tu_at()
         var z  = LowerTargets::cxx_size_t()
         if header {
@@ -398,7 +398,7 @@ extend InterfaceEmitter {
 
     /// A record C++-facing text defines (as _needs_niche_helpers asks): it
     /// gets _cxx_alloc_ops. Never in the module's own object.
-    prot fn _needs_cxx_alloc(self) -> bool {
+    priv fn _needs_cxx_alloc(self) -> bool {
         if self._plan->mode() == PlanMode::Preamble {
             return false
         }

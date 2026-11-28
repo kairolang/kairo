@@ -61,24 +61,24 @@ pub enum ClangSpelling derives u8 {
 
 /// # small helpers
 
-pub fn _fx_push(@inout o: cxx::std::vector<string>, const a: string) {
+priv fn _fx_push(@inout o: cxx::std::vector<string>, const a: string) {
     o.push_back(a.copy())
 }
 
-pub fn _fx_push2(@inout o: cxx::std::vector<string>, const a: string, const b: string) {
+priv fn _fx_push2(@inout o: cxx::std::vector<string>, const a: string, const b: string) {
     o.push_back(a.copy())
     o.push_back(b.copy())
 }
 
 /// A cc1-only word reaching cc1 through the driver: `-Xclang <w>`.
-pub fn _fx_xclang(@inout o: cxx::std::vector<string>, const w: string) {
+priv fn _fx_xclang(@inout o: cxx::std::vector<string>, const w: string) {
     o.push_back("-Xclang")
     o.push_back(w.copy())
 }
 
 /// extracts the numeric part of a diagnostic code: "S025W" -> 25,
 /// "C889" -> 889, 0 when there is no digit.
-pub fn _fx_code_number(const code: string) -> u32 {
+priv fn _fx_code_number(const code: string) -> u32 {
     var n           = code.size()
     var i:    usize = 0
     var val:  u32   = 0
@@ -100,7 +100,7 @@ pub fn _fx_code_number(const code: string) -> u32 {
 
 /// True for a clang-sourced C-code (C followed by a digit: C889, C889W);
 /// CL... (Lowering) and the native categories have no clang warning group.
-pub fn _fx_is_clang_code(const code: string) -> bool {
+priv fn _fx_is_clang_code(const code: string) -> bool {
     var n        = code.size()
     var i: usize = 0
     while i < n && (code.data()[i] == (' ' as u8) || code.data()[i] == ('\t' as u8)) {
@@ -125,7 +125,7 @@ pub fn _fx_is_clang_code(const code: string) -> bool {
 
 /// The standards kairo's --cxx-std / --c-std accept (FlagRegistry's
 /// _cxx_std_choices / _c_std_choices); anything else stays a clang word.
-pub fn _fx_known_cxx_std(const v: string) -> bool {
+priv fn _fx_known_cxx_std(const v: string) -> bool {
     return v == "c++20"
         || v == "c++23"
         || v == "c++26"
@@ -134,7 +134,7 @@ pub fn _fx_known_cxx_std(const v: string) -> bool {
         || v == "gnu++26"
 }
 
-pub fn _fx_known_c_std(const v: string) -> bool {
+priv fn _fx_known_c_std(const v: string) -> bool {
     return v == "c89"
         || v == "c99"
         || v == "c11"
@@ -164,10 +164,10 @@ pub class RevRow {
     pub var shape: RevShape = RevShape::Flag
 }
 
-pub fn _fx_row(@inout rows:   cxx::std::vector<RevRow>,
-               const clang:   string,
-               const kairo_v: string,
-               shape:         RevShape) {
+priv fn _fx_row(@inout rows:   cxx::std::vector<RevRow>,
+                const clang:   string,
+                const kairo_v: string,
+                shape:         RevShape) {
     var r = RevRow()
     r.clang = clang.copy()
     r.kairo = kairo_v.copy()
@@ -187,7 +187,7 @@ pub fn _fx_row(@inout rows:   cxx::std::vector<RevRow>,
 ///          direction. A kairo flag that gains a clang spelling gets its row
 ///          here and its forward spelling in the matching function, in the
 ///          same commit.
-pub fn _fx_reverse_rows() -> cxx::std::vector<RevRow> {
+priv fn _fx_reverse_rows() -> cxx::std::vector<RevRow> {
     var r = cxx::std::vector<RevRow>()
     /// ### action / output
     _fx_row(&r, "-c", "-c", RevShape::Flag)

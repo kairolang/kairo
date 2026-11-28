@@ -979,7 +979,7 @@ pub fn generator_elem(f: unsafe *FunctionDecl) -> unsafe *Type {
 /// pointer or a builtin value. A record taken by value is not one: the
 /// coroutine moves it into its frame, a move the push form has no place
 /// for.
-fn _push_param(p: unsafe *ParamDecl) -> bool {
+priv fn _push_param(p: unsafe *ParamDecl) -> bool {
     if p->is_pack || p->type_ == &null || p->type_->canonical == &null {
         return false
     }

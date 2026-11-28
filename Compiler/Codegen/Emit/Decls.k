@@ -91,7 +91,7 @@ import Location::SourceRange::SourceRange
 import Token::TokenKind::TokenKind
 
 /// Byte offset of the last `needle` in `s`; `usize::MAX` when there is none.
-fn _rfind_str(const s: string, const needle: string) -> usize {
+priv fn _rfind_str(const s: string, const needle: string) -> usize {
     if needle.size() > s.size() {
         return usize::MAX
     }
@@ -294,7 +294,7 @@ extend EmitIR {
     /// goes out of line on its record (`f` is already the defining link);
     /// an extension member still needs its extension (the receiver
     /// parameter and the extension's template parameters).
-    prot fn _visible_body(self, f: unsafe *FunctionDecl) {
+    priv fn _visible_body(self, f: unsafe *FunctionDecl) {
         var unsafe *x = decl_extension_of(f)
         if x != &null {
             self._free_fn(f, x)

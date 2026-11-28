@@ -30,8 +30,8 @@ import Diagnostic::Severity::DiagSeverity
 /// Ordering follows category -> severity -> number, matching the sort order
 /// used in diagnostic output and suppression tables.
 pub class DiagCode {
-    var _meta: DiagMeta
-    var _id:   DiagID   ///< e.g. SC(41, DiagSeverity::Error) -> DiagID::SC041E
+    priv var _meta: DiagMeta
+    priv var _id:   DiagID   ///< e.g. SC(41, DiagSeverity::Error) -> DiagID::SC041E
 
     /// # Constructors
 

@@ -77,7 +77,7 @@ extend CompilerInstance {
     ///
     /// ### Returns
     /// false on a fatal planning error; nothing may compile.
-    prot fn _plan_outputs(self) -> bool {
+    priv fn _plan_outputs(self) -> bool {
         var *lk = &self.invocation()->linker
         var out = self.invocation()->frontend.output.copy()
         self._link_out    = ""
@@ -388,7 +388,7 @@ extend CompilerInstance {
     /// with a note at the first script's (TUResult::script_at). One error
     /// per extra script; the first one found in input order is the one the
     /// others are measured against.
-    prot fn _reject_second_script(self, const result: BatchResult) {
+    priv fn _reject_second_script(self, const result: BatchResult) {
         var first: isize = -1
         for var i: usize = 0; i < result.tu_results.size(); ++i {
             var *r = &result.tu_results[i]
@@ -429,7 +429,7 @@ extend CompilerInstance {
     /// a clang drop-in must leave such a program's heap, size and behaviour
     /// alone. A `-l` library is not opened; one that holds Kairo objects
     /// needs a Kairo input or note-carrying object beside it.
-    prot fn _link_has_kairo(self) -> bool {
+    priv fn _link_has_kairo(self) -> bool {
         if self._includes_kairo {
             return true
         }
@@ -474,7 +474,7 @@ extend CompilerInstance {
     /// the whole program under --emit-scope=graph; under inputs (kcc -c) it
     /// is only this run's share, and a file set apart needs the flag. The
     /// ABI note check at the link catches a build that forgot it.
-    prot fn _settle_global_allocator(self) {
+    priv fn _settle_global_allocator(self) {
         var *pp  = &self.invocation()->pp
         var mac  = LowerTargets::global_alloc_set_macro()
         var hand = false
@@ -635,7 +635,7 @@ extend CompilerInstance {
     /// (both define the kairo_global_* symbols strongly), but naming the
     /// two lines beats naming two objects. Objects built apart still reach
     /// kld, which _global_alloc_clash words the same way.
-    prot fn _reject_second_global_allocator(self, const result: BatchResult) {
+    priv fn _reject_second_global_allocator(self, const result: BatchResult) {
         var first: isize = -1
         for var i: usize = 0; i < result.tu_results.size(); ++i {
             var *r = &result.tu_results[i]
@@ -747,7 +747,7 @@ extend CompilerInstance {
     /// Plans, echoes under -v, runs. The object list is exactly what this
     /// run emitted, never a directory glob: a reused --cache-dir can hold
     /// objects from modules that no longer exist.
-    prot fn _link(self, @inout result: BatchResult) {
+    priv fn _link(self, @inout result: BatchResult) {
         var _t = TimeRegion("Link")
 
         // lld::lldMain is not reentrant and resets process-global state

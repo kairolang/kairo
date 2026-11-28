@@ -71,7 +71,7 @@ extend EmitPlan {
     /// demands: a type is defined here (Complete), a function is declared.
     /// Header mode takes only `pub` ones. Modules and visibility groups are
     /// walked through; an extension block puts its scope in the plan.
-    fn _collect_own(self, dc: unsafe *DeclContext) {
+    priv fn _collect_own(self, dc: unsafe *DeclContext) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var unsafe *d = *dc->dc_decls.get(i)
             if d == &null {
@@ -82,7 +82,7 @@ extend EmitPlan {
         }
     }
 
-    fn _collect_own_decl(self, d: unsafe *Decl) {
+    priv fn _collect_own_decl(self, d: unsafe *Decl) {
         if d->is_poisoned() {
             return
         }
@@ -180,7 +180,7 @@ extend EmitPlan {
     /// held as a complete class's member signature is (_expand_member_sig:
     /// by value Complete, a pointer still Fwd). An object build's preamble
     /// only declares, and keeps _expand_fn's Fwd.
-    fn _own_sig_complete(self, n: unsafe *Declarations::FunctionDecl) {
+    priv fn _own_sig_complete(self, n: unsafe *Declarations::FunctionDecl) {
         for var i: usize = 0; i < n->params.size(); ++i {
             var unsafe *p = *n->params.get(i)
             if p == &null || p->is_self {
@@ -208,7 +208,7 @@ extend EmitPlan {
     /// defined here whether or not a body names it. A header and an include
     /// take one only through a use: an inline or template body that calls
     /// it, which the body walk admits.
-    fn _collect_own_locals(self) {
+    priv fn _collect_own_locals(self) {
         var hl = HoistedLocals()
         hl.run(self._cg->tu)
         for var i: usize = 0; i < hl.found.size(); ++i {
@@ -216,7 +216,7 @@ extend EmitPlan {
         }
     }
 
-    fn _collect_own_globals(self) {
+    priv fn _collect_own_globals(self) {
         var unsafe *prog = self._cg->tu->program
         for var i: usize = 0; i < prog->items.size(); ++i {
             var item = *prog->items.get(i)
@@ -366,7 +366,7 @@ extend EmitPlan {
 
     /// Walk `cand` (modules, visibility groups) for every extend block of
     /// scope `k`, adding its members in source order.
-    fn _fill_scope(self, k: usize, cand: unsafe *Decl) {
+    priv fn _fill_scope(self, k: usize, cand: unsafe *Decl) {
         if cand == &null || cand->is_poisoned() {
             return
         }
@@ -448,7 +448,7 @@ extend EmitPlan {
 
     /// `x`'s target is scope `k`'s: the same layout decl for a record, the
     /// same canonical type for a builtin. Namespace is the caller's to compare.
-    fn _same_scope(self, k: usize, x: unsafe *Declarations::ExtensionDecl) -> bool {
+    priv fn _same_scope(self, k: usize, x: unsafe *Declarations::ExtensionDecl) -> bool {
         var unsafe *c = canon_unqual(x->target->canonical)
         var        *s = &self._scopes[k]
         if isa<RecordType>(c) {
@@ -460,7 +460,7 @@ extend EmitPlan {
 
     /// A by-value record `t` is a Complete dependency of scope `k`, recorded
     /// as the tier-1 entry that defines it (an outermost type, a primary).
-    fn _scope_dep(self, k: usize, t: unsafe *Type) {
+    priv fn _scope_dep(self, k: usize, t: unsafe *Type) {
         if t == &null || t->canonical == &null {
             return
         }
@@ -502,7 +502,7 @@ extend EmitPlan {
     /// references, arrays, as a generic argument, makes its outermost owner a
     /// Complete dep of scope `k`: a member type is named only through a
     /// complete enclosing class.
-    fn _scope_sig_dep(self, k: usize, t: unsafe *Type) {
+    priv fn _scope_sig_dep(self, k: usize, t: unsafe *Type) {
         if t == &null {
             return
         }
@@ -567,7 +567,7 @@ extend EmitPlan {
         }
     }
 
-    fn _scope_add_dep(self, k: usize, d: unsafe *Decl) {
+    priv fn _scope_add_dep(self, k: usize, d: unsafe *Decl) {
         for var i: usize = 0; i < self._scopes[k].deps.size(); ++i {
             if self._scopes[k].deps[i] == d {
                 return
@@ -579,13 +579,13 @@ extend EmitPlan {
 
     /// # Roots: uses (preamble only)
 
-    fn _collect_uses(self) {
+    priv fn _collect_uses(self) {
         self.run(self._cg->tu)
     }
 
     /// Walk visible_bodies() at body strengths, both modes: a preamble's foreign
     /// template and inline bodies, a header's own.
-    fn _walk_visible(self) {
+    priv fn _walk_visible(self) {
         // Every template and inline body visible here is this TU's body too:
         // EmitIR emits each one into this TU (emit_tu), so what it names has to
         // be in this preamble (`alignof(YieldPromise<T>)`, `p->cur`, `return Suspend {}`)
@@ -669,7 +669,8 @@ extend EmitPlan {
     /// In dependency order: a constant expression reads another constant only
     /// once it is defined, and declarations across files have no order of
     /// their own. A cycle is not a constant at all; C++ reports it.
-    fn _eval_vars(self, want_own: bool) -> cxx::std::vector<unsafe *Declarations::VariableDecl> {
+    priv fn _eval_vars(self,
+                       want_own: bool) -> cxx::std::vector<unsafe *Declarations::VariableDecl> {
         var pick = cxx::std::vector<unsafe *Declarations::VariableDecl>()
         for var i: usize = 0; i < self._set.size(); ++i {
             var unsafe *v = dyn_cast<Declarations::VariableDecl>(self._set[i])
@@ -697,11 +698,11 @@ extend EmitPlan {
         return out
     }
 
-    fn _place_eval_var(self,
-                       i:     usize,
-                       pick:  unsafe *cxx::std::vector<unsafe *Declarations::VariableDecl>,
-                       state: unsafe *cxx::std::vector<u8>,
-                       out:   unsafe *cxx::std::vector<unsafe *Declarations::VariableDecl>) {
+    priv fn _place_eval_var(self,
+                            i:     usize,
+                            pick:  unsafe *cxx::std::vector<unsafe *Declarations::VariableDecl>,
+                            state: unsafe *cxx::std::vector<u8>,
+                            out:   unsafe *cxx::std::vector<unsafe *Declarations::VariableDecl>) {
         if (*state)[i] != (0 as u8) {
             return
         }

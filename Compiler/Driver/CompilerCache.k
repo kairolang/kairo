@@ -311,7 +311,7 @@ extend CompilerInstance {
     /// link finds them here. Lazy, so a run that did emit its own
     /// copy (a valid cache) keeps it, and an unused std module costs
     /// nothing.
-    prot fn _kairo_lib(self) -> bool {
+    priv fn _kairo_lib(self) -> bool {
         var dir = self._kairo_lib_dir()
         if dir.is_empty() { // no cache root: the run's own objects are all there is
             return true

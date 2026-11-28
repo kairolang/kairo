@@ -92,8 +92,8 @@ import Support::TimeReport::TimeRegion
 /// stream (InterfacePCH::inject), as CodegenPCHAction is of the
 /// headers' text.
 pub class InterfacePCHAction derives clang::ASTFrontendAction {
-    pub var _buf:  cxx::std::shared_ptr<clang::PCHBuffer>
-    pub var owner: unsafe *InterfacePCH                   = &null
+    priv var _buf:  cxx::std::shared_ptr<clang::PCHBuffer>
+    pub var  owner: unsafe *InterfacePCH                   = &null
 
     override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
             -> cxx::std::unique_ptr<clang::ASTConsumer>

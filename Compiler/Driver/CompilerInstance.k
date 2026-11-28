@@ -705,7 +705,7 @@ pub class CompilerInstance {
 
     /// the std root, as _builtin_root: --std-dir as given, else
     /// <resource-dir>/std made absolute; "" with neither.
-    prot fn _std_root(self) -> string {
+    priv fn _std_root(self) -> string {
         var root = ResourceLayout::std_root_of(unsafe &self._inv)
         if root.is_empty() || !self.invocation()->pp.std_dir.is_empty() {
             return root

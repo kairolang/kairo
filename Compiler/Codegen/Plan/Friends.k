@@ -610,12 +610,12 @@ extend EmitPlan {
         }
     }
 
-    fn _ff_dc(self,
-              dc:   unsafe *DeclContext,
-              d:    unsafe *Decl,
-              mine: unsafe *Decl,
-              ns:   unsafe *cxx::std::vector<string>,
-              out:  unsafe *FileFriends) {
+    priv fn _ff_dc(self,
+                   dc:   unsafe *DeclContext,
+                   d:    unsafe *Decl,
+                   mine: unsafe *Decl,
+                   ns:   unsafe *cxx::std::vector<string>,
+                   out:  unsafe *FileFriends) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var unsafe *x = *dc->dc_decls.get(i)
             if x != &null {
@@ -624,12 +624,12 @@ extend EmitPlan {
         }
     }
 
-    fn _ff_decl(self,
-                x:    unsafe *Decl,
-                d:    unsafe *Decl,
-                mine: unsafe *Decl,
-                ns:   unsafe *cxx::std::vector<string>,
-                out:  unsafe *FileFriends) {
+    priv fn _ff_decl(self,
+                     x:    unsafe *Decl,
+                     d:    unsafe *Decl,
+                     mine: unsafe *Decl,
+                     ns:   unsafe *cxx::std::vector<string>,
+                     out:  unsafe *FileFriends) {
         if x->is_poisoned() {
             return
         }
@@ -740,10 +740,10 @@ extend EmitPlan {
         self._ff_add_fn(rf, ns, out)
     }
 
-    fn _ff_add_fn(self,
-                  f:   unsafe *Declarations::FunctionDecl,
-                  ns:  unsafe *cxx::std::vector<string>,
-                  out: unsafe *FileFriends) {
+    priv fn _ff_add_fn(self,
+                       f:   unsafe *Declarations::FunctionDecl,
+                       ns:  unsafe *cxx::std::vector<string>,
+                       out: unsafe *FileFriends) {
         var k = self._ff_fn_kind(f, ns)
         if k == 0 {
             return
@@ -759,7 +759,7 @@ extend EmitPlan {
         out->far.push_back((k == 2) as u8)
     }
 
-    fn _ff_record(self, r: unsafe *Decl, out: unsafe *FileFriends) {
+    priv fn _ff_record(self, r: unsafe *Decl, out: unsafe *FileFriends) {
         for var i: usize = 0; i < out->records.size(); ++i {
             if out->records[i] == r {
                 return
@@ -775,9 +775,9 @@ extend EmitPlan {
     /// another namespace of the file, or one whose first declaration must
     /// carry its `ffi "c"` linkage or `[[noreturn]]`, which a friend
     /// declaration may not.
-    fn _ff_fn_kind(self,
-                   f:  unsafe *Declarations::FunctionDecl,
-                   ns: unsafe *cxx::std::vector<string>) -> u8 {
+    priv fn _ff_fn_kind(self,
+                        f:  unsafe *Declarations::FunctionDecl,
+                        ns: unsafe *cxx::std::vector<string>) -> u8 {
         // A specialization is befriended with its primary: a friend
         // template declaration names every specialization of it.
         if f->is_poisoned()
@@ -819,7 +819,7 @@ extend EmitPlan {
     /// `t` names a record nested in another type: a name only a complete
     /// outer type declares, which the befriending record's definition may
     /// precede.
-    fn _ff_nested(self, t: unsafe *Type, depth: u32) -> bool {
+    priv fn _ff_nested(self, t: unsafe *Type, depth: u32) -> bool {
         if t == &null || depth > 32 {
             return false
         }
@@ -898,7 +898,7 @@ extend EmitPlan {
     }
 
     /// Interface `t`'s decl and everything it derives, once each.
-    fn _ff_iface(self, t: unsafe *Type, out: unsafe *FileFriends, depth: u32) {
+    priv fn _ff_iface(self, t: unsafe *Type, out: unsafe *FileFriends, depth: u32) {
         if t == &null || t->canonical == &null || depth > 32 {
             return
         }
@@ -934,7 +934,7 @@ extend EmitPlan {
         }
     }
 
-    fn _ff_ifaces_in(self, cand: unsafe *Decl, d: unsafe *Decl, out: unsafe *FileFriends) {
+    priv fn _ff_ifaces_in(self, cand: unsafe *Decl, d: unsafe *Decl, out: unsafe *FileFriends) {
         if cand == &null {
             return
         }

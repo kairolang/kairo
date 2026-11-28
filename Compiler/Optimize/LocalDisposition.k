@@ -286,7 +286,7 @@ pub fn names_cxx_member_type(t: unsafe *Type) -> bool {
     return r->outer != &null && names_cxx_member_type(r->outer)
 }
 
-fn _in_type_scope(d: unsafe *Decl) -> bool {
+priv fn _in_type_scope(d: unsafe *Decl) -> bool {
     return d != &null && d->semantic_dc != &null && d->semantic_dc->is_type_scope()
 }
 
@@ -963,7 +963,7 @@ pub class LocalEnds {
 ///
 /// A `return p` of such a parameter is a move site either way: the C++
 /// parameter is a reference, which no copy elision applies to.
-fn _settle_param(sc: unsafe *SemaContext, const r: LocalEndRow, may_unwind: bool) {
+priv fn _settle_param(sc: unsafe *SemaContext, const r: LocalEndRow, may_unwind: bool) {
     r.p->owner = ParamOwner::Caller
     for var k: usize = 0; k < r.mremakes.size(); ++k {
         var unsafe *asn = r.mremakes[k]
@@ -1011,7 +1011,8 @@ fn _settle_param(sc: unsafe *SemaContext, const r: LocalEndRow, may_unwind: bool
 
 /// The fields of each path in `r.pset`, every path's ended by a null
 /// (VariableDecl::moved_parts).
-fn _moved_parts(sc: unsafe *SemaContext, const r: LocalEndRow) -> FrozenList<unsafe *FieldDecl> {
+priv fn _moved_parts(sc:      unsafe *SemaContext,
+                     const r: LocalEndRow) -> FrozenList<unsafe *FieldDecl> {
     var v = cxx::std::vector<unsafe *FieldDecl>()
     for var k: usize = 0; k < r.pset.size(); ++k {
         var at: usize = 0
@@ -1041,7 +1042,7 @@ fn _moved_parts(sc: unsafe *SemaContext, const r: LocalEndRow) -> FrozenList<uns
 }
 
 /// `a` and `b` hold the same paths, in any order.
-fn _same_paths(const a: [string], const b: [string]) -> bool {
+priv fn _same_paths(const a: [string], const b: [string]) -> bool {
     for var i: usize = 0; i < a.size(); ++i {
         if !_has_path(b, a[i]) {
             return false
@@ -1057,7 +1058,7 @@ fn _same_paths(const a: [string], const b: [string]) -> bool {
     return true
 }
 
-fn _has_path(const v: [string], const p: string) -> bool {
+priv fn _has_path(const v: [string], const p: string) -> bool {
     for var i: usize = 0; i < v.size(); ++i {
         if v[i] == p {
             return true
@@ -1068,7 +1069,7 @@ fn _has_path(const v: [string], const p: string) -> bool {
 }
 
 /// Two of `v`'s paths name overlapping storage (one is the other's part).
-fn _paths_overlap(const v: [string]) -> bool {
+priv fn _paths_overlap(const v: [string]) -> bool {
     for var i: usize = 0; i < v.size(); ++i {
         for var k: usize = 0; k < v.size(); ++k {
             if i != k && (v[i] == v[k] || v[k].starts_with(v[i].copy() + ".")) {
@@ -1082,7 +1083,7 @@ fn _paths_overlap(const v: [string]) -> bool {
 
 /// Some assignment of `v` is reached maybe dead: MAYBE, or DEAD on one
 /// visit and LIVE on another.
-fn _maybe_remade(const v: [unsafe *Expressions::AssignOperatorExpr]) -> bool {
+priv fn _maybe_remade(const v: [unsafe *Expressions::AssignOperatorExpr]) -> bool {
     for var k: usize = 0; k < v.size(); ++k {
         var b = v[k]->remake
         if (b & Expressions::REMAKE_MAYBE) != 0

@@ -74,7 +74,7 @@ import std::io
 /// few ms). Below it the pages are reused by the next edit anyway.
 const LIVE_TRIM_BYTES: usize = 64 * 1024 * 1024
 
-fn _live_us() -> i64 {
+priv fn _live_us() -> i64 {
     var t = cxx::std::chrono::steady_clock::now()
     return cxx::std::chrono::duration_cast<cxx::std::chrono::microseconds>(
         t.time_since_epoch(),

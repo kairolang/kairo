@@ -195,7 +195,7 @@ extend EmitPlan {
 
     /// An ADT's fields are its layout record's (adt_record). `prim` stays what
     /// a generic parameter's owner is compared against (_type_reaches_param).
-    fn _param_by_value_walk(self, prim: unsafe *Decl, idx: u32) -> bool {
+    priv fn _param_by_value_walk(self, prim: unsafe *Decl, idx: u32) -> bool {
         var unsafe *rec = self.adt_record(prim)
         match rec->kind {
             case DeclKind::ClassDecl {
@@ -233,10 +233,10 @@ extend EmitPlan {
         }
     }
 
-    fn _edges_reach_param(self,
-                          list: *FrozenList<Declarations::InheritEdge>,
-                          prim: unsafe *Decl,
-                          idx:  u32) -> bool {
+    priv fn _edges_reach_param(self,
+                               list: *FrozenList<Declarations::InheritEdge>,
+                               prim: unsafe *Decl,
+                               idx:  u32) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var unsafe *e = list->get(i)
             if e != &null && self._type_reaches_param(e->base, prim, idx) {
@@ -247,10 +247,10 @@ extend EmitPlan {
         return false
     }
 
-    fn _fields_reach_param(self,
-                           list: *FrozenList<unsafe *Declarations::FieldDecl>,
-                           prim: unsafe *Decl,
-                           idx:  u32) -> bool {
+    priv fn _fields_reach_param(self,
+                                list: *FrozenList<unsafe *Declarations::FieldDecl>,
+                                prim: unsafe *Decl,
+                                idx:  u32) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var unsafe *f = *list->get(i)
             if f == &null {
@@ -278,7 +278,7 @@ extend EmitPlan {
         return false
     }
 
-    fn _type_reaches_param(self, t: unsafe *Type, prim: unsafe *Decl, idx: u32) -> bool {
+    priv fn _type_reaches_param(self, t: unsafe *Type, prim: unsafe *Decl, idx: u32) -> bool {
         if t == &null {
             return false
         }
@@ -452,7 +452,7 @@ extend EmitPlan {
         return at
     }
 
-    fn _vp_collect(self, t: unsafe *Type, depth: u32, row: *VpNames) {
+    priv fn _vp_collect(self, t: unsafe *Type, depth: u32, row: *VpNames) {
         if t == &null || depth > (16 as u32) {
             return
         }

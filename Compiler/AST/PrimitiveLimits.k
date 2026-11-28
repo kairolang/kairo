@@ -79,11 +79,11 @@ pub struct PrimLimitInt {
 
 pub class PrimitiveLimits {
     /// log10(2), in fixed point over LOG_DEN.
-    static fn _log_num() -> i64 {
+    priv static fn _log_num() -> i64 {
         return 30102999566
     }
 
-    static fn _log_den() -> i64 {
+    priv static fn _log_den() -> i64 {
         return 100000000000
     }
 
@@ -308,7 +308,7 @@ pub class PrimitiveLimits {
     }
 
     /// floor(x * log10(2)) and ceil(x * log10(2)), for either sign of x.
-    static fn _floor_log(x: i64) -> i64 {
+    priv static fn _floor_log(x: i64) -> i64 {
         var p = x * PrimitiveLimits::_log_num()
         var d = PrimitiveLimits::_log_den()
         var q = p / d
@@ -319,7 +319,7 @@ pub class PrimitiveLimits {
         return q
     }
 
-    static fn _ceil_log(x: i64) -> i64 {
+    priv static fn _ceil_log(x: i64) -> i64 {
         var p = x * PrimitiveLimits::_log_num()
         var d = PrimitiveLimits::_log_den()
         var q = p / d
@@ -330,7 +330,7 @@ pub class PrimitiveLimits {
         return q
     }
 
-    static fn _small(v: i64) -> PrimLimitInt {
+    priv static fn _small(v: i64) -> PrimLimitInt {
         var r = PrimLimitInt{}
         r.neg = v < 0
         r.lo  = if (v < 0) => ((-v) as u64) else => (v as u64)
@@ -439,7 +439,7 @@ pub class PrimitiveLimits {
 
     /// # float values as C++
 
-    static fn _hex_digit(v: u32) -> string {
+    priv static fn _hex_digit(v: u32) -> string {
         var digits = "0123456789abcdef"
         var s      = ""
         s.push(digits.data()[v as usize])
@@ -450,7 +450,7 @@ pub class PrimitiveLimits {
     /// set, left-aligned in hex digits, but the last one clear on a format
     /// without infinities, where the all-ones significand at the top
     /// exponent is NaN (E4M3FN: 1.110b, 448).
-    static fn _max_fraction(b: BuiltinKind) -> string {
+    priv static fn _max_fraction(b: BuiltinKind) -> string {
         var f  = PrimitiveLimits::precision(b) - 1
         var nd = (f + 3) / 4
         var s  = ""
@@ -470,7 +470,7 @@ pub class PrimitiveLimits {
 
     /// The literal suffix that makes C++ read a literal at `b`; "" for
     /// double, and for the library formats (f8*), which take a double.
-    static fn _suffix(b: BuiltinKind) -> string {
+    priv static fn _suffix(b: BuiltinKind) -> string {
         match b {
             case BuiltinKind::F16 {
                 return "f16"
@@ -491,7 +491,7 @@ pub class PrimitiveLimits {
     /// The type tag of clang's `__builtin_inf*` / `__builtin_nan*` for `b`:
     /// bf16 has none and takes float's (then converts); the library formats
     /// (f8*) take double's.
-    static fn _builtin_tag(b: BuiltinKind) -> string {
+    priv static fn _builtin_tag(b: BuiltinKind) -> string {
         match b {
             case BuiltinKind::F16 {
                 return "f16"
@@ -511,7 +511,7 @@ pub class PrimitiveLimits {
 
     /// f256 / f512's float-valued limit `k`: the class's static of that
     /// name, MIN negating MAX (-MAX, as for every float).
-    static fn _class_limit(b: BuiltinKind, k: PrimLimit) -> string {
+    priv static fn _class_limit(b: BuiltinKind, k: PrimLimit) -> string {
         var cls = builtin_info(b)->cxx.copy()
         match k {
             case PrimLimit::Max {

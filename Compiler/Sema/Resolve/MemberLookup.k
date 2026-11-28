@@ -369,7 +369,7 @@ pub class MemberLookup {
     /// and types are both 8-aligned): `extend <T> [T]?` then reaches every
     /// `[X]?` at name level, as `extend <T> [T]` reaches every `[X]` through
     /// _ext_by_decl, and which instance runs is overload resolution's.
-    static fn _type_key(c: unsafe *Type) -> u64 {
+    priv static fn _type_key(c: unsafe *Type) -> u64 {
         if c != &null && isa<NullableType>(c) && cast<NullableType>(c)->inner != &null {
             var unsafe *inner = cast<NullableType>(c)->inner
             var unsafe *ic = canon_unqual(

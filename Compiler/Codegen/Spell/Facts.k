@@ -941,7 +941,7 @@ extend Speller {
 
     /// The TU is builtin's or std's: the toolchain's own objects, which
     /// --kairo-lib builds once and every later link reuses.
-    fn _toolchain_tu(self, tu: unsafe *TranslationUnit) -> bool {
+    priv fn _toolchain_tu(self, tu: unsafe *TranslationUnit) -> bool {
         if tu == &null {
             return false
         }

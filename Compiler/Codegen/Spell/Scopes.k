@@ -710,7 +710,7 @@ extend Speller {
     /// which is no C++ name. An unnamed enum is never scoped, so its
     /// enumerators are its enclosing scope's (`::clang::diag::err_x`);
     /// `::` alone is the global scope.
-    static fn _unnamed_scope_cut(q: string) -> string {
+    priv static fn _unnamed_scope_cut(q: string) -> string {
         for var i: usize = 0; i < q.size(); ++i {
             if q.data()[i] == ('(' as u8)
                 && i >= 2

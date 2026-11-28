@@ -131,7 +131,7 @@ pub class <T: type> ExprParse {
     /// `std::set` built in every ExprParse and probed as a red-black
     /// tree on each test; the kinds are hashes (no dense range for a
     /// bitset), so clang lowers this to a compare tree.
-    static fn _is_expr_ident_kind(k: TokenKind) -> bool {
+    priv static fn _is_expr_ident_kind(k: TokenKind) -> bool {
         return k == TokenKind::LitIdentifier || k == TokenKind::KwSelf || is_builtin(k)
     }
 
@@ -934,7 +934,7 @@ pub class <T: type> ExprParse {
     /// Every binary / range / assignment operand comes through here; prefix
     /// operands do not (they recurse on _parse_unary_expr), which is what
     /// puts the cast outside them.
-    inline fn _parse_cast_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
+    priv inline fn _parse_cast_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
         var unsafe *e = self._parse_unary_expr(stop)
         if e == &null {
             return &null
@@ -1505,7 +1505,7 @@ pub class <T: type> ExprParse {
     /// prefix ops: ! + - ~ & * ++ --
     /// keyword prefixes: await spawn thread eval unsafe delete sizeof alignof typeof
     /// attribute prefix: `@name operand` (_parse_attributed_expr)
-    inline fn _parse_unary_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
+    priv inline fn _parse_unary_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
         if self.dyn()->is_eof() {
             return &null
         }
@@ -1839,9 +1839,9 @@ pub class <T: type> ExprParse {
     /// is the `&`, and `cur_range` is the `const`. The node is the
     /// `&x` the operand makes, with `const_addr` set; its range starts
     /// at `const`.
-    inline fn _parse_const_addr(self,
-                                cur_range: SourceRange,
-                                stop:      Self::ExprStop) -> unsafe *Expr {
+    priv inline fn _parse_const_addr(self,
+                                     cur_range: SourceRange,
+                                     stop:      Self::ExprStop) -> unsafe *Expr {
         var amp_range = self.dyn()->current_range()
         var op_tok    = self.dyn()->current()
         self.dyn()->advance() // `&`
@@ -1872,7 +1872,7 @@ pub class <T: type> ExprParse {
 
     /// `sizeof T` / `sizeof(T)`, or the same with `alignof` when
     /// `is_align`.
-    inline fn _parse_size_align_expr(self, is_align: bool) -> unsafe *Expr {
+    priv inline fn _parse_size_align_expr(self, is_align: bool) -> unsafe *Expr {
         var word:    string = if (is_align) => ("alignof") else => "sizeof"
         var kw_range        = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `sizeof` / `alignof`
@@ -1941,7 +1941,7 @@ pub class <T: type> ExprParse {
         return e
     }
 
-    inline fn _parse_typeof_expr(self) -> unsafe *Expr {
+    priv inline fn _parse_typeof_expr(self) -> unsafe *Expr {
         var kw_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `typeof`
 
@@ -1997,7 +1997,7 @@ pub class <T: type> ExprParse {
     /// lets a well-formed one through, so a malformed one here was
     /// written some way the PP did not see (a macro's output).
     /// Grammar:  'defined' '!' '(' identifier ')'
-    inline fn _parse_defined_intrinsic(self) -> unsafe *Expr {
+    priv inline fn _parse_defined_intrinsic(self) -> unsafe *Expr {
         var kw_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `defined`
         self.dyn()->advance() // consume `!`
@@ -2037,7 +2037,7 @@ pub class <T: type> ExprParse {
 
     /// parses the unwrap intrinsic (Compiler/Spec/Nullables.md#unwrap).
     /// Grammar:  'unwrap' '!' '(' expr ')'
-    inline fn _parse_unwrap_intrinsic(self) -> unsafe *Expr {
+    priv inline fn _parse_unwrap_intrinsic(self) -> unsafe *Expr {
         var kw_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `unwrap`
         self.dyn()->advance() // consume `!`
@@ -2094,7 +2094,7 @@ pub class <T: type> ExprParse {
     /// parses a type-fact intrinsic (Compiler/Spec/Eval.md#deferred-conditions). A malformed one
     /// is reported and reads as `false`, as a malformed `defined!` does.
     /// Grammar:  ('is_trivially_copyable' | 'is_trivially_destructible') '!' '(' type ')'
-    inline fn _parse_type_trait_intrinsic(self) -> unsafe *Expr {
+    priv inline fn _parse_type_trait_intrinsic(self) -> unsafe *Expr {
         var kw_range = self.dyn()->current_ptr()->range
         var fact = Expressions::type_trait_of(
             self.dyn()->ctx->get_spelling(self.dyn()->current()),
@@ -2157,7 +2157,7 @@ pub class <T: type> ExprParse {
     /// or end-of-postfix is reached, any pending steps are frozen into a
     /// ChainExpr before wrapping. this keeps ChainExpr pure (access only)
     /// while allowing arbitrary postfix interleaving.
-    inline fn _parse_postfix_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
+    priv inline fn _parse_postfix_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
         var unsafe *base = self._parse_primary_expr(stop)
         if base == &null {
             return &null
@@ -2322,7 +2322,7 @@ pub class <T: type> ExprParse {
     /// generic args.
     ///
     /// precondition: current token is one of . -> :: ?. ?->
-    inline fn _parse_access_step(self) -> ChainExpr::Step {
+    priv inline fn _parse_access_step(self) -> ChainExpr::Step {
         var result = ChainExpr::Step{}
         result.name          = &null
         result.target        = ChainExpr::StepTarget::Name
@@ -2709,7 +2709,7 @@ pub class <T: type> ExprParse {
     /// true for a token that may follow a member step's generic
     /// arguments (`.f<T>(`, `.f<T>.g`, `.f<T>,` ...); anything else
     /// after a `<...>` that parsed makes it a comparison instead.
-    static fn _follows_generic_args(k: TokenKind) -> bool {
+    priv static fn _follows_generic_args(k: TokenKind) -> bool {
         return k == TokenKind::OpLParen
             || k == TokenKind::OpDot
             || k == TokenKind::OpArrow
@@ -2727,10 +2727,10 @@ pub class <T: type> ExprParse {
             || k == TokenKind::TkEof
     }
 
-    inline fn _try_step_generic_args(self,
-                                     step:      *ChainExpr::Step,
-                                     id_range:  SourceRange,
-                                     sep_range: SourceRange) {
+    priv inline fn _try_step_generic_args(self,
+                                          step:      *ChainExpr::Step,
+                                          id_range:  SourceRange,
+                                          sep_range: SourceRange) {
         type ASTTentativeGuard = T::TentativeGuard
 
         var t = ASTTentativeGuard(self.dyn())
@@ -2772,10 +2772,10 @@ pub class <T: type> ExprParse {
     ///
     /// ### Returns
     /// true if the split reading committed (result is fully populated).
-    inline fn _try_op_less_less_split(self,
-                                      result:    *ChainExpr::Step,
-                                      op_start:  SourceRange,
-                                      sep_range: SourceRange) -> bool {
+    priv inline fn _try_op_less_less_split(self,
+                                           result:    *ChainExpr::Step,
+                                           op_start:  SourceRange,
+                                           sep_range: SourceRange) -> bool {
         type ASTTentativeGuard = T::TentativeGuard
 
         var ll_ptr   = self.dyn()->current_ptr()
@@ -2833,10 +2833,10 @@ pub class <T: type> ExprParse {
 
     /// flushes accumulated chain steps into a ChainExpr wrapping base.
     /// if no steps are pending, returns base unchanged.
-    inline fn _flush_chain(self,
-                           base:         unsafe *Expr,
-                           @inout steps: kairo::std::StackBuf<ChainExpr::Step, 8>,
-                           chain_start:  SourceRange) -> unsafe *Expr {
+    priv inline fn _flush_chain(self,
+                                base:         unsafe *Expr,
+                                @inout steps: kairo::std::StackBuf<ChainExpr::Step, 8>,
+                                chain_start:  SourceRange) -> unsafe *Expr {
         if steps.size() == 0 {
             return base
         }
@@ -2859,7 +2859,7 @@ pub class <T: type> ExprParse {
     /// supports named arguments: foo(x: 10, y: 20)
     ///
     /// precondition: current token is `(`
-    inline fn _parse_call_expr(self, callee: unsafe *Expr) -> unsafe *Expr {
+    priv inline fn _parse_call_expr(self, callee: unsafe *Expr) -> unsafe *Expr {
         var lparen_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
@@ -3096,7 +3096,7 @@ pub class <T: type> ExprParse {
     /// parses a subscript: base [ index ]
     ///
     /// precondition: current token is `[`
-    inline fn _parse_subscript_expr(self, base: unsafe *Expr) -> unsafe *Expr {
+    priv inline fn _parse_subscript_expr(self, base: unsafe *Expr) -> unsafe *Expr {
         var lsquare_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `[`
 
@@ -3171,7 +3171,9 @@ pub class <T: type> ExprParse {
     /// so the statement layer routes to context binding.
     ///
     /// precondition: current token is `as`.
-    inline fn _try_type_cast(self, operand: unsafe *Expr, stop: Self::ExprStop) -> unsafe *Expr {
+    priv inline fn _try_type_cast(self,
+                                  operand: unsafe *Expr,
+                                  stop:    Self::ExprStop) -> unsafe *Expr {
         type ASTTentativeGuard = T::TentativeGuard
         var t = ASTTentativeGuard(self.dyn())
 
@@ -3588,7 +3590,7 @@ pub class <T: type> ExprParse {
     /// foo       -> NamedIdentExpr("foo")
     /// Bar<i32>  -> NamedIdentExpr("Bar", generic_args=[i32])
     /// self      -> NamedIdentExpr("self")
-    inline fn _parse_ident_expr(self) -> unsafe *Expr {
+    priv inline fn _parse_ident_expr(self) -> unsafe *Expr {
         type ASTTentativeGuard = T::TentativeGuard
 
         var id_ptr   = self.dyn()->current_ptr()
@@ -3716,7 +3718,7 @@ pub class <T: type> ExprParse {
 
     //  Global root path: ::foo::bar
 
-    inline fn _parse_global_root_expr(self) -> unsafe *Expr {
+    priv inline fn _parse_global_root_expr(self) -> unsafe *Expr {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume leading `::`
 
@@ -3789,7 +3791,7 @@ pub class <T: type> ExprParse {
     /// single expr -> unwrapped (no GroupingExpr since CST not needed)
     /// comma-separated -> TupleLiteralExpr
     /// TODO apply the same nl logic to <> [] and {} parse functions
-    inline fn _parse_paren_expr(self) -> unsafe *Expr {
+    priv inline fn _parse_paren_expr(self) -> unsafe *Expr {
         var lparen_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
         self.dyn()->nl_push()
@@ -3868,7 +3870,7 @@ pub class <T: type> ExprParse {
     /// ExpressionStmt; anything else (including an empty block) is a
     /// hard error and yields a RecoveryExpr, so Sema never sees a
     /// StmtExpr without a value slot.
-    inline fn _finish_stmt_expr(self, lparen_range: SourceRange) -> *Expr {
+    priv inline fn _finish_stmt_expr(self, lparen_range: SourceRange) -> *Expr {
         var lbrace_range = self.dyn()->current_ptr()->range
 
         // The block is a statement context even though it sits inside `(`:
@@ -3947,9 +3949,9 @@ pub class <T: type> ExprParse {
     }
 
     /// finishes parsing a tuple literal after the first element and comma.
-    inline fn _finish_tuple_literal(self,
-                                    start_range: SourceRange,
-                                    first:       unsafe *Expr) -> unsafe *Expr {
+    priv inline fn _finish_tuple_literal(self,
+                                         start_range: SourceRange,
+                                         first:       unsafe *Expr) -> unsafe *Expr {
         var elements: kairo::std::StackBuf<unsafe *Expr, 8>
         elements.push_back(first)
 
@@ -4075,7 +4077,7 @@ pub class <T: type> ExprParse {
 
     //  Array literal: [expr, expr, ...]
 
-    inline fn _parse_list_literal(self) -> unsafe *Expr {
+    priv inline fn _parse_list_literal(self) -> unsafe *Expr {
         var lsquare_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `[`
 
@@ -4307,7 +4309,7 @@ pub class <T: type> ExprParse {
     /// - set literal:        {1, 2, 3}
     /// - map literal:        {"a": 1, "b": 2}
     /// - anon initializer:   { .x: 1, .y: 2 }
-    inline fn _parse_brace_expr(self) -> unsafe *Expr {
+    priv inline fn _parse_brace_expr(self) -> unsafe *Expr {
         var lbrace_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `{`
 
@@ -4355,7 +4357,9 @@ pub class <T: type> ExprParse {
         return self._finish_set_literal(lbrace_range, first)
     }
 
-    inline fn _finish_set_literal(self, start_range: SourceRange, first: unsafe *Expr) -> *Expr {
+    priv inline fn _finish_set_literal(self,
+                                       start_range: SourceRange,
+                                       first:       unsafe *Expr) -> *Expr {
         var elements: kairo::std::StackBuf<unsafe *Expr, 8>
         elements.push_back(first)
 
@@ -4414,9 +4418,9 @@ pub class <T: type> ExprParse {
         return sl
     }
 
-    inline fn _finish_map_literal(self,
-                                  start_range: SourceRange,
-                                  first_key:   unsafe *Expr) -> *Expr {
+    priv inline fn _finish_map_literal(self,
+                                       start_range: SourceRange,
+                                       first_key:   unsafe *Expr) -> *Expr {
         // current token is `:` after first key
         var entries: kairo::std::StackBuf<Expressions::MapLiteralExpr::Entry, 8>
 
@@ -4529,7 +4533,7 @@ pub class <T: type> ExprParse {
         return ml
     }
 
-    inline fn _parse_anon_initializer(self, start_range: SourceRange) -> *Expr {
+    priv inline fn _parse_anon_initializer(self, start_range: SourceRange) -> *Expr {
         // current token is `.` (first field)
         var fields: kairo::std::StackBuf<Expressions::InitField, 8>
 
@@ -5294,7 +5298,7 @@ pub class <T: type> ExprParse {
     ///          the rest of the block is skipped. A speculative parse to decide
     ///          first, then the real one, would double the work at every
     ///          nesting level: 2^depth for braced arms inside braced arms.
-    pub fn _recover_braced_branch(self, kind: Self::BraceArm) -> unsafe *Expr {
+    priv fn _recover_braced_branch(self, kind: Self::BraceArm) -> unsafe *Expr {
         var lbrace = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `{`
 
@@ -5469,7 +5473,7 @@ pub class <T: type> ExprParse {
     //  is merely easy to misread, so S078W only warns.
 
     /// an `if` or `try` expression that is not wrapped in `( )`.
-    pub fn _is_open_form(self, e: unsafe *Expr) -> bool {
+    priv fn _is_open_form(self, e: unsafe *Expr) -> bool {
         if e == &null || is_recovery(e) {
             return false
         }
@@ -6200,7 +6204,7 @@ pub class <T: type> ExprParse {
     /// scans ALL entries for the name, not first(): a mixed overload
     /// set (non-generic + generic under one name) is generic if ANY
     /// overload is. The entry insertion order must not decide.
-    inline fn _is_generic_name(self, tok: Token) -> bool {
+    priv inline fn _is_generic_name(self, tok: Token) -> bool {
         var hr = self.dyn()->ctx->hoisted->lookup_tok(tok)
         if hr.found() {
             for var i: usize = 0; i < hr.entries->size(); ++i {
@@ -6249,7 +6253,7 @@ pub class <T: type> ExprParse {
         Unknown,    ///< tentative parse decides.
     }
 
-    fn _generic_verdict(self, tok: Token) -> Self::GenericVerdict {
+    priv fn _generic_verdict(self, tok: Token) -> Self::GenericVerdict {
         // 1. lexical bindings shadow everything.
         var b = self.dyn()->scope.lookup(self.dyn()->ctx->get_spelling(tok))
         if b != &null {
@@ -6327,7 +6331,7 @@ pub class <T: type> ExprParse {
     ///          full resolution. Collisions are ImportResolution's problem, not
     ///          the parser's (Compiler/Spec/Pipeline.md #2, lazy-not-merge bullet). NO merge
     ///          of disambig tables, ever.
-    fn _import_generic_fallback(self, tok: Token) -> bool {
+    priv fn _import_generic_fallback(self, tok: Token) -> bool {
         if !self.dyn()->is_full_mode() {
             return false
         }
@@ -6412,10 +6416,10 @@ pub class <T: type> ExprParse {
     /// Reads `is_generic()` off the source fid's frozen DisambigEntry: a
     /// pure name-domain bool, no cross-TU imm hazard (the source table
     /// interns the string itself).
-    inline fn _src_name_is_generic(self,
-                                   gs:         *GlobalDisambigTable,
-                                   fid:        u32,
-                                   const name: string) -> bool {
+    priv inline fn _src_name_is_generic(self,
+                                        gs:         *GlobalDisambigTable,
+                                        fid:        u32,
+                                        const name: string) -> bool {
         var lr = gs->lookup_in(fid, name)
         if !lr.found() {
             return false

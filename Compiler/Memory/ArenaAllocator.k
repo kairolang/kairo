@@ -98,7 +98,7 @@ pub class ArenaAllocator {
     var grow: u32 = 0
     /// shared(): the owner's mutex, taken by every alloc(); null for a
     /// private arena.
-    var _lock: unsafe *kairo::std::Mutex = &null
+    priv var _lock: unsafe *kairo::std::Mutex = &null
 
     pub fn ArenaAllocator(self) {
         self.block_size = 1 << 10 // 1 KiB default block size

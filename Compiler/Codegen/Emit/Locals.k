@@ -489,7 +489,7 @@ extend EmitIR {
 
     /// `p`, a parameter of `f`, has a guard in `f`'s body: the body
     /// consumes it (ParamOwner::Consumed) and C++ passes it as `T&&`.
-    prot fn _param_guarded(self, f: unsafe *FunctionDecl, p: unsafe *ParamDecl) -> bool {
+    priv fn _param_guarded(self, f: unsafe *FunctionDecl, p: unsafe *ParamDecl) -> bool {
         return f != &null
             && p != &null
             && p->owner == ParamOwner::Consumed

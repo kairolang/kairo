@@ -293,7 +293,7 @@ pub fn decl_is_instance(d: unsafe *Decl) -> bool {
 
 /// The ForeignFill byte of `d`, or null for a kind that carries none a
 /// fill could set (only the record kinds and Interface/Enum do).
-fn _foreign_fill_slot(d: unsafe *Decl) -> unsafe *u8 {
+priv fn _foreign_fill_slot(d: unsafe *Decl) -> unsafe *u8 {
     if d == &null {
         return &null
     }

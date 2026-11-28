@@ -41,7 +41,7 @@ import Support::TimeReport::TimeRegion
 /// Writes CodegenPCH's bytes. A plain prefix parse: nothing walks the
 /// AST afterwards, so no callbacks and no instance kept alive.
 pub class CodegenPCHAction derives clang::ASTFrontendAction {
-    pub var _buf: cxx::std::shared_ptr<clang::PCHBuffer>
+    priv var _buf: cxx::std::shared_ptr<clang::PCHBuffer>
 
     override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
             -> cxx::std::unique_ptr<clang::ASTConsumer>

@@ -51,9 +51,9 @@ import std::io
 ///   - if created via `load()`, the buffer owns its region.
 ///   - if created via `attach()`, it references another buffer's region.
 pub class MappedFileBuffer {
-    var _region:      MMapRegion   = MMapRegion()   ///< underlying mmap region.
-    var _view:        MemoryBuffer = MemoryBuffer() ///< byte-level buffer view.
-    var _owns_region: bool         = true           ///< true if buffer owns the mapped region.
+    priv var _region:      MMapRegion   = MMapRegion()   ///< underlying mmap region.
+    priv var _view:        MemoryBuffer = MemoryBuffer() ///< byte-level buffer view.
+    priv var _owns_region: bool         = true           ///< true if buffer owns the mapped region.
 
     /// default constructor, creates an empty invalid buffer.
     pub fn MappedFileBuffer(self) = default

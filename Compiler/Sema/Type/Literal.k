@@ -2560,7 +2560,7 @@ pub class <T: type> LiteralTyping {
     /// finish() treats as a typer bug. A child that is neither (a type- or
     /// module-denoting expr used as a value) has no diagnostic of its own, so
     /// it gets one here.
-    fn _lift_hole(self, n: unsafe *Expr, child: unsafe *Expr) {
+    priv fn _lift_hole(self, n: unsafe *Expr, child: unsafe *Expr) {
         if self.dyn()->propagate(n, child) {
             return
         }

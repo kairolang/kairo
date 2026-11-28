@@ -87,7 +87,7 @@ pub struct PPResult {
 
 /// `to` is `from` or one of the files `from`'s imports reach in
 /// `graph`.
-fn _graph_reaches(graph: *DepGraph, from: u32, to: u32) -> bool {
+priv fn _graph_reaches(graph: *DepGraph, from: u32, to: u32) -> bool {
     var seen        = llvm::DenseSet<u64>()
     var work: [u32]
     work.push(from)

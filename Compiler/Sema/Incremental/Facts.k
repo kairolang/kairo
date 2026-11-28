@@ -281,7 +281,7 @@ pub fn incr_decl_key_name(ctx: unsafe *ASTContext, d: unsafe *Decl) -> string {
 /// (`self` for the receiver). As written, not as resolved, so the id exists
 /// before Sema and survives an edit elsewhere; two spellings of one type are
 /// then two ids, which costs a re-check and nothing else.
-fn _incr_seg(ctx: unsafe *ASTContext, d: unsafe *Decl) -> string {
+priv fn _incr_seg(ctx: unsafe *ASTContext, d: unsafe *Decl) -> string {
     if isa<Declarations::ExtensionDecl>(d) {
         var unsafe *e = cast<Declarations::ExtensionDecl>(d)
         var t = if (e->target != &null) => (incr_range_text(ctx, e->target->range)) else => ""
@@ -1289,7 +1289,7 @@ pub class FileDeps {
     pub var surface: cxx::std::vector<string>
 }
 
-fn _incr_unique(@inout v: cxx::std::vector<string>) {
+priv fn _incr_unique(@inout v: cxx::std::vector<string>) {
     llvm::sort(v.begin(), v.end(), string_less)
     var out = cxx::std::vector<string>()
     for var i: usize = 0; i < v.size(); ++i {
@@ -1301,7 +1301,7 @@ fn _incr_unique(@inout v: cxx::std::vector<string>) {
     v = out
 }
 
-fn _incr_name_row(const mod_name: string, const scope: string, const name: string) -> string {
+priv fn _incr_name_row(const mod_name: string, const scope: string, const name: string) -> string {
     return "{\"module\": " + incr_json(mod_name) + ", \"scope\": " + incr_json(
         scope,
     ) + ", \"name\": " + incr_json(name) + "}"
@@ -1309,10 +1309,10 @@ fn _incr_name_row(const mod_name: string, const scope: string, const name: strin
 
 /// The files whose file scope `tu`'s overlay can hold names of: everything
 /// it imports, and from there on only what is re-exported.
-fn _incr_surface(tu:   unsafe *TranslationUnit,
-                 g:    unsafe *GlobalDisambigTable,
-                 psym: unsafe *PreprocessorSymbolTable,
-                 out:  unsafe *cxx::std::vector<string>) {
+priv fn _incr_surface(tu:   unsafe *TranslationUnit,
+                      g:    unsafe *GlobalDisambigTable,
+                      psym: unsafe *PreprocessorSymbolTable,
+                      out:  unsafe *cxx::std::vector<string>) {
     var seen                            = llvm::DenseSet<u64>()
     var work: [unsafe *TranslationUnit]
     var first                           = true

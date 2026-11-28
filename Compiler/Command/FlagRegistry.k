@@ -129,7 +129,7 @@ eval DEFAULT_TEST_EXIT_CODE: i32 = 1 ///< --test-exit-code
 
 /// The values -O accepts after the `O`. `g` is clang's -Og, which it treats
 /// as -O1; CodeGenOptions::from_args does the mapping.
-pub fn _opt_level_choices() -> [string] {
+priv fn _opt_level_choices() -> [string] {
     var c: [string]
     c.push("0")
     c.push("1")
@@ -144,7 +144,7 @@ pub fn _opt_level_choices() -> [string] {
 /// c++17 is deliberately absent: Lib/builtin needs __builtin_coro_*, so every
 /// compile at that level dies in R020E. gnu++ spellings stay for libc++ headers
 /// that want the GNU extensions.
-pub fn _cxx_std_choices() -> [string] {
+priv fn _cxx_std_choices() -> [string] {
     var c: [string]
     c.push("c++20")
     c.push("c++23")
@@ -155,7 +155,7 @@ pub fn _cxx_std_choices() -> [string] {
     return c
 }
 
-pub fn _c_std_choices() -> [string] {
+priv fn _c_std_choices() -> [string] {
     var c: [string]
     c.push("c89")
     c.push("c99")
@@ -170,7 +170,7 @@ pub fn _c_std_choices() -> [string] {
     return c
 }
 
-pub fn _lto_choices() -> [string] {
+priv fn _lto_choices() -> [string] {
     var c: [string]
     c.push("off")
     c.push("thin")
@@ -178,7 +178,7 @@ pub fn _lto_choices() -> [string] {
     return c
 }
 
-pub fn _interface_pch_choices() -> [string] {
+priv fn _interface_pch_choices() -> [string] {
     var c: [string]
     c.push("auto")
     c.push("on")
@@ -186,7 +186,7 @@ pub fn _interface_pch_choices() -> [string] {
     return c
 }
 
-pub fn _profile_choices() -> [string] {
+priv fn _profile_choices() -> [string] {
     var c: [string]
     c.push("debug")
     c.push("release")
@@ -194,7 +194,7 @@ pub fn _profile_choices() -> [string] {
     return c
 }
 
-pub fn _fp_model_choices() -> [string] {
+priv fn _fp_model_choices() -> [string] {
     var c: [string]
     c.push("precise")
     c.push("strict")
@@ -202,7 +202,7 @@ pub fn _fp_model_choices() -> [string] {
     return c
 }
 
-pub fn _fp_contract_choices() -> [string] {
+priv fn _fp_contract_choices() -> [string] {
     var c: [string]
     c.push("off")
     c.push("on")
@@ -210,7 +210,7 @@ pub fn _fp_contract_choices() -> [string] {
     return c
 }
 
-pub fn _tls_model_choices() -> [string] {
+priv fn _tls_model_choices() -> [string] {
     var c: [string]
     c.push("global-dynamic")
     c.push("local-dynamic")
@@ -219,7 +219,7 @@ pub fn _tls_model_choices() -> [string] {
     return c
 }
 
-pub fn _visibility_choices() -> [string] {
+priv fn _visibility_choices() -> [string] {
     var c: [string]
     c.push("default")
     c.push("hidden")
@@ -227,7 +227,7 @@ pub fn _visibility_choices() -> [string] {
     return c
 }
 
-pub fn _stack_protector_choices() -> [string] {
+priv fn _stack_protector_choices() -> [string] {
     var c: [string]
     c.push("none")
     c.push("basic")
@@ -236,7 +236,7 @@ pub fn _stack_protector_choices() -> [string] {
     return c
 }
 
-pub fn _cf_protection_choices() -> [string] {
+priv fn _cf_protection_choices() -> [string] {
     var c: [string]
     c.push("none")
     c.push("branch")
@@ -245,7 +245,7 @@ pub fn _cf_protection_choices() -> [string] {
     return c
 }
 
-pub fn _auto_var_init_choices() -> [string] {
+priv fn _auto_var_init_choices() -> [string] {
     var c: [string]
     c.push("uninitialized")
     c.push("zero")
@@ -253,7 +253,7 @@ pub fn _auto_var_init_choices() -> [string] {
     return c
 }
 
-pub fn _mcmodel_choices() -> [string] {
+priv fn _mcmodel_choices() -> [string] {
     var c: [string]
     c.push("tiny")
     c.push("small")
@@ -263,7 +263,7 @@ pub fn _mcmodel_choices() -> [string] {
     return c
 }
 
-pub fn _zero_call_used_regs_choices() -> [string] {
+priv fn _zero_call_used_regs_choices() -> [string] {
     var c: [string]
     c.push("skip")
     c.push("used-gpr-arg")
@@ -277,28 +277,28 @@ pub fn _zero_call_used_regs_choices() -> [string] {
     return c
 }
 
-pub fn _thread_model_choices() -> [string] {
+priv fn _thread_model_choices() -> [string] {
     var c: [string]
     c.push("posix")
     c.push("single")
     return c
 }
 
-pub fn _default_visibility_choices() -> [string] {
+priv fn _default_visibility_choices() -> [string] {
     var c: [string]
     c.push("spec")
     c.push("pub")
     return c
 }
 
-pub fn _union_locals_choices() -> [string] {
+priv fn _union_locals_choices() -> [string] {
     var c: [string]
     c.push("finally")
     c.push("all")
     return c
 }
 
-pub fn _unwind_tables_choices() -> [string] {
+priv fn _unwind_tables_choices() -> [string] {
     var c: [string]
     c.push("none")
     c.push("sync")
@@ -306,20 +306,20 @@ pub fn _unwind_tables_choices() -> [string] {
     return c
 }
 
-pub fn _heaplib_choices() -> [string] {
+priv fn _heaplib_choices() -> [string] {
     var c: [string]
     c.push("kairo")
     c.push("libc")
     return c
 }
 
-pub fn _hardening_choices() -> [string] {
+priv fn _hardening_choices() -> [string] {
     var c: [string]
     c.push("enum-tags")
     return c
 }
 
-pub fn _unmatched_choices() -> [string] {
+priv fn _unmatched_choices() -> [string] {
     var c: [string]
     c.push("trap")
     c.push("unreachable")
@@ -330,23 +330,23 @@ pub fn _unmatched_choices() -> [string] {
 /// next argument. str_c is built for `-O`, whose bare form means `-O1`; it sets
 /// has_bare, and a flag with a bare form never consumes the following word, so
 /// `--edition 2026` would have left `2026` behind as an input file.
-pub fn _choice_flag(const key:  string,
-                    const help: string,
-                    const dfl:  string,
-                    choices:    [string]) -> FlagDef {
+priv fn _choice_flag(const key:  string,
+                     const help: string,
+                     const dfl:  string,
+                     choices:    [string]) -> FlagDef {
     var d = FlagDef::str_c(key, "", key, help, dfl, choices, "")
     d.has_bare = false
     return d
 }
 
-pub fn _edition_choices() -> [string] {
+priv fn _edition_choices() -> [string] {
     var c: [string]
     c.push("2025")
     c.push("2026")
     return c
 }
 
-pub fn _borrow_check_choices() -> [string] {
+priv fn _borrow_check_choices() -> [string] {
     var c: [string]
     c.push("warn")
     c.push("error")
@@ -354,7 +354,7 @@ pub fn _borrow_check_choices() -> [string] {
     return c
 }
 
-pub fn _amt_mode_choices() -> [string] {
+priv fn _amt_mode_choices() -> [string] {
     var c: [string]
     c.push("warn")
     c.push("error")

@@ -249,7 +249,7 @@ extend EmitPlan {
         }
     }
 
-    fn _en_add(self, item: unsafe *Decl, kind: u8, val: unsafe *Decl) {
+    priv fn _en_add(self, item: unsafe *Decl, kind: u8, val: unsafe *Decl) {
         var r = EarlyNeed{}
         r.item = item
         r.kind = kind
@@ -280,7 +280,7 @@ extend EmitPlan {
     /// The items the types written in record `d`'s definition compute from:
     /// fields, bases, method signatures, nested records' (they are defined
     /// inside it).
-    fn _decl_type_items(self, d: unsafe *Decl, out: unsafe *cxx::std::vector<unsafe *Decl>) {
+    priv fn _decl_type_items(self, d: unsafe *Decl, out: unsafe *cxx::std::vector<unsafe *Decl>) {
         var unsafe *rec = self.adt_record(d)
         var fields:  unsafe *FrozenList<unsafe *Declarations::FieldDecl>    = &null
         var methods: unsafe *FrozenList<unsafe *Declarations::FunctionDecl> = &null
@@ -372,7 +372,7 @@ extend EmitPlan {
     }
 
     /// The items computed values in `t` name.
-    fn _type_items(self, t: unsafe *Type, out: unsafe *cxx::std::vector<unsafe *Decl>) {
+    priv fn _type_items(self, t: unsafe *Type, out: unsafe *cxx::std::vector<unsafe *Decl>) {
         if t == &null {
             return
         }
@@ -389,7 +389,7 @@ extend EmitPlan {
     /// computed value behind a pointer (`*Widget<Pt(2, 3)>`) is evaluated
     /// where the declaration is written all the same, though its
     /// record is not needed complete: only the items are read from `n`.
-    fn _type_items_walk(self, t: unsafe *Type, n: unsafe *EarlyNeeds, depth: u32) {
+    priv fn _type_items_walk(self, t: unsafe *Type, n: unsafe *EarlyNeeds, depth: u32) {
         if t == &null || depth > (16 as u32) {
             return
         }
@@ -428,7 +428,7 @@ extend EmitPlan {
         }
     }
 
-    fn _eo_add(self, who: unsafe *Decl, dep: unsafe *Decl) {
+    priv fn _eo_add(self, who: unsafe *Decl, dep: unsafe *Decl) {
         if who == &null || dep == &null || who == dep {
             return
         }
@@ -453,7 +453,7 @@ extend EmitPlan {
 
     /// The tier-1 decl whose definition lays out record `d`: its primary for
     /// an instance, its outermost record for a nested one.
-    fn _layout_key(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _layout_key(self, d: unsafe *Decl) -> unsafe *Decl {
         var unsafe *c = Speller::rep(d)
         if c == &null {
             return &null
@@ -624,7 +624,7 @@ extend EmitPlan {
         return out
     }
 
-    fn _bodies(self, want_own: bool) -> cxx::std::vector<unsafe *Declarations::FunctionDecl> {
+    priv fn _bodies(self, want_own: bool) -> cxx::std::vector<unsafe *Declarations::FunctionDecl> {
         var out = cxx::std::vector<unsafe *Declarations::FunctionDecl>()
         for var i: usize = 0; i < self._set.size(); ++i {
             var unsafe *d = self._set[i]
@@ -697,7 +697,7 @@ extend EmitPlan {
     /// `d`'s member bodies that are part of its interface: all of them under a
     /// class template (`in_template`), only its member templates and `inline`
     /// members otherwise. Nested records recurse, as EmitIR::_record_bodies does.
-    fn _visible_record_bodies(
+    priv fn _visible_record_bodies(
         self,
         d:           unsafe *Decl,
         in_template: bool,
@@ -741,9 +741,9 @@ extend EmitPlan {
     /// The DEFINING link of `f` (an in-class declaration whose body is out of
     /// line is in the member list, the body is on the chain), so it is listed once. Nothing
     /// without a block body: there is nothing to make visible.
-    fn _push_body(self,
-                  f:          unsafe *Declarations::FunctionDecl,
-                  @inout out: cxx::std::vector<unsafe *Declarations::FunctionDecl>) {
+    priv fn _push_body(self,
+                       f:          unsafe *Declarations::FunctionDecl,
+                       @inout out: cxx::std::vector<unsafe *Declarations::FunctionDecl>) {
         var unsafe *def = f
         if !def->has_body() {
             var unsafe *d = def->definition()
@@ -835,7 +835,7 @@ extend EmitPlan {
         self._admit(d, PlanNeed::Fwd)
     }
 
-    fn _admit_cell(self, cell: unsafe *OverloadCell) {
+    priv fn _admit_cell(self, cell: unsafe *OverloadCell) {
         if cell == &null {
             return
         }
@@ -847,7 +847,7 @@ extend EmitPlan {
 
     /// The object of a member step: `t` itself, or what it points at. C++
     /// looks the member up in that class, so it is complete.
-    fn _admit_receiver(self, t: unsafe *Type) {
+    priv fn _admit_receiver(self, t: unsafe *Type) {
         if t == &null {
             return
         }
@@ -867,7 +867,7 @@ extend EmitPlan {
 
     /// `t` a pointer to a class with bases: that class complete (see
     /// visit_expr). Anything else is left as its shape admits it.
-    fn _admit_derived_pointee(self, t: unsafe *Type) {
+    priv fn _admit_derived_pointee(self, t: unsafe *Type) {
         if t == &null {
             return
         }
@@ -1013,7 +1013,7 @@ extend EmitPlan {
     }
 
     /// The type whose scope holds `d`, or null for a namespace-scope decl.
-    fn _member_owner(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _member_owner(self, d: unsafe *Decl) -> unsafe *Decl {
         var unsafe *dc = d->semantic_dc
         if dc == &null {
             return &null

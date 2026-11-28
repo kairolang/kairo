@@ -75,7 +75,7 @@ import Token::TokenKind::TokenKind
 extend InterfaceEmitter {
     /// # Tier 0
 
-    prot fn _fwd_decl(self, d: unsafe *Decl) {
+    priv fn _fwd_decl(self, d: unsafe *Decl) {
         var s = self._spell->record_head(d)
         match d->kind {
             case DeclKind::ClassDecl {
@@ -123,7 +123,7 @@ extend InterfaceEmitter {
     /// so tier 0 leaves these out, and a record that names `*Widget<...>`
     /// ahead of Widget's definition needs one (EmitPlan::_needs_complete
     /// orders that record after the class, so it follows this too).
-    prot fn _vp_fwd_decls(self, t0_end: usize, at: usize, header: bool) {
+    priv fn _vp_fwd_decls(self, t0_end: usize, at: usize, header: bool) {
         for var k: usize = 0; k < t0_end; ++k {
             var unsafe *f = unsafe &self._plan->entries[k]
             if f->scope != &null || f->witness != &null {
@@ -193,7 +193,7 @@ extend InterfaceEmitter {
         return Speller::fid_of(d) == self._plan->home()
     }
 
-    prot fn _fwd_at(self, d: unsafe *Decl) -> SourceRange {
+    priv fn _fwd_at(self, d: unsafe *Decl) -> SourceRange {
         if !d->range.is_valid() {
             return self._at(d)
         }
@@ -1176,7 +1176,7 @@ extend InterfaceEmitter {
     /// `int ::main(int argc, ...) noexcept;` (`qualified`) or the global
     /// declaration `int main(...) noexcept;` the friend line needs before
     /// it: the definition's own head (EmitIR::_free_fn).
-    prot fn _main_decl_text(self,
+    priv fn _main_decl_text(self,
                             f:         unsafe *Declarations::FunctionDecl,
                             qualified: bool) -> string {
         var s = if (qualified) => ("int ::" + entry_point_name() + "(")
@@ -1365,7 +1365,7 @@ extend InterfaceEmitter {
     /// static member function, because a static data member's initializer
     /// is not a complete-class context and a field's type cannot always be
     /// spelled outside the class.
-    prot fn _dm_member(self, d: unsafe *Decl, cur_access: u8, at: SourceRange) -> u8 {
+    priv fn _dm_member(self, d: unsafe *Decl, cur_access: u8, at: SourceRange) -> u8 {
         var v = self._dm_member_value(d)
         if v.size() == 0 {
             return cur_access
@@ -1411,7 +1411,7 @@ extend InterfaceEmitter {
     /// yet (`class Node { var kids: Stack<Node> }`: `Stack<Node>::put`
     /// takes a `::__kairo_param<Node>`), and a specialization after that
     /// use is ill-formed.
-    prot fn _dm_ahead(self, d: unsafe *Decl) -> bool {
+    priv fn _dm_ahead(self, d: unsafe *Decl) -> bool {
         if !self._dm_nameable(d)
             || DeclFacts::decl_generic_params(d).size() > 0
             || Speller::is_record_spec(d) {
@@ -1427,7 +1427,7 @@ extend InterfaceEmitter {
 
     /// The trait's specialization for a class _dm_ahead names, after a
     /// declaration of the class.
-    prot fn _dm_spec_ahead(self, d: unsafe *Decl) {
+    priv fn _dm_spec_ahead(self, d: unsafe *Decl) {
         if !self._dm_ahead(d) {
             return
         }
@@ -1468,7 +1468,7 @@ extend InterfaceEmitter {
     /// member's answer for a body that has one; false for a partial or
     /// explicit specialization that is not, so a specialization of its
     /// primary does not answer for it.
-    prot fn _dm_specs(self, d: unsafe *Decl) {
+    priv fn _dm_specs(self, d: unsafe *Decl) {
         var unsafe *dc = Speller::dc_of(d)
         if dc != &null {
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
@@ -1550,7 +1550,7 @@ extend InterfaceEmitter {
 
     /// A record family's trait needs the preamble's primary in this stream:
     /// one of the records the plan defines has a specialization.
-    prot fn _needs_dm_trait(self) -> bool {
+    priv fn _needs_dm_trait(self) -> bool {
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
             if e->tier != PlanTier::Definitions

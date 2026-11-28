@@ -3672,7 +3672,7 @@ pub class <D: type> RecursiveASTVisitor {
     // Helper: dispatch the nested-type decls held in dc_decls, skipping the
     // VisibilityGroupDecl wrappers (their members are reached via the node's
     // fields/methods lists, so dispatching the wrapper too would double-visit).
-    fn _rav_dc_nested(self, dc: *DeclContext) {
+    priv fn _rav_dc_nested(self, dc: *DeclContext) {
         for var i: usize = 0; i < dc->dc_decls.size(); i++ {
             if self.stop {
                 break

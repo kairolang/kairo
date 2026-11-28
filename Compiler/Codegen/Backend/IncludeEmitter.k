@@ -241,7 +241,7 @@ pub class IncludedDecls {
 }
 
 /// `tu`'s ffi header set into `sets`, once.
-pub fn _add_set(tu: unsafe *TranslationUnit, @inout sets: cxx::std::vector<unsafe *HeaderSet>) {
+priv fn _add_set(tu: unsafe *TranslationUnit, @inout sets: cxx::std::vector<unsafe *HeaderSet>) {
     if tu == &null || tu->header_set == &null {
         return
     }
@@ -263,9 +263,9 @@ pub fn _add_set(tu: unsafe *TranslationUnit, @inout sets: cxx::std::vector<unsaf
 /// `hs`'s direct includes as lines, as a Kairo TU gets a set it cannot
 /// take as its PCH (CodegenBackend::run): by resolved path, the `ffi "c"`
 /// ones inside extern "C".
-pub fn _set_lines(hs:           unsafe *HeaderSet,
-                  seen:         unsafe *IncludedDecls,
-                  @inout lines: cxx::std::vector<string>) {
+priv fn _set_lines(hs:           unsafe *HeaderSet,
+                   seen:         unsafe *IncludedDecls,
+                   @inout lines: cxx::std::vector<string>) {
     for var e: usize = 0; e < hs->includes.size(); ++e {
         if hs->includes[e].from_path.size() != 0 { // direct includes; the rest follow.
             continue
