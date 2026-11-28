@@ -382,14 +382,23 @@ extend EmitIR {
     /// can never disagree. The taken branch may call I's members on A
     /// (ChainBinding's narrowed bounds); in a template the other branch is a
     /// discarded statement, never instantiated for an A that lacks them.
-    /// EvalUsageChecking admits only `impl` over a generic parameter here.
+    /// EvalUsageChecking admits only `impl` over a generic parameter in an
+    /// `eval if`; `P derives B` reaches here as a requires-clause predicate
+    /// the function's head could not carry (EmitIR::_body's static_asserts)
+    /// and is `(__is_base_of(B, P))`, Speller::derives_text.
     priv fn _constraint(self, c: unsafe *ConstraintExpr) {
         var unsafe *e = unsafe (c as unsafe *Expr)
         if c->is_derives() {
-            self._ice(
-                e->range,
-                "EmitIR: a 'derives' test as a value; EvalUsageChecking admits only 'impl'",
-            )
+            var t = self._spell.derives_text(c)
+            if t.size() == 0 {
+                self._ice(
+                    e->range,
+                    "EmitIR: a 'derives' test of something other than a generic parameter",
+                )
+            }
+
+            self._cg->sink->spell(e->range, "(" + t + ")")
+            return
         }
 
         if c->rhs == &null || c->rhs->canonical == &null {
