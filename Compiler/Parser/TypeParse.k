@@ -56,6 +56,7 @@ import Parser::ExprParse::{
     ExprStopBit,
     SyncCtx,
 }
+import Parser::LexicalScope::PendingQuals
 import Parser::Shared::ImportGrammar::is_primitive_type_word
 import Support::FlagSet::FlagSet
 import Token::TokenKind::{
@@ -1630,7 +1631,7 @@ pub class <T: type> TypeParse {
         // after `panic`, on its line, is the declared set (Compiler/Spec/Panic.md#declared-sets):
         // nothing else can follow a qualifier here, so the set is never a
         // tuple. Qualifiers may continue after it (`panic(E) async`).
-        var fn_quals: T::PendingQuals
+        var fn_quals: PendingQuals
         self.dyn()->consume_leading_quals(&fn_quals)
         var pset:       kairo::std::StackBuf<unsafe *Type, 4>
         var more_quals: T::PendingQuals

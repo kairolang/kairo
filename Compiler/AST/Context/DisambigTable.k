@@ -16,7 +16,6 @@
 ffi "c++" import "llvm/ADT/MapVector.h"
 ffi "c++" import "Native/Placement.hh" // construct_at, destroy_in_place
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "vector"
 ffi "c++" import "cstring"
 ffi "c++" import "utility"
 
@@ -119,7 +118,7 @@ pub class DisambigEntry {
 /// lookup() hands it out as LookupResult.entries, and MapVector's values
 /// move as it grows.
 pub class DisambigNode {
-    pub var entries:  llvm::MapVector<u64, unsafe *cxx::std::vector<DisambigEntry>>
+    pub var entries:  llvm::MapVector<u64, unsafe *[DisambigEntry]>
     pub var children: llvm::MapVector<u64, unsafe *DisambigNode>
 
     fn DisambigNode(self) { }
@@ -136,10 +135,11 @@ pub class DisambigNode {
     fn insert(self, name: u32, entry: DisambigEntry, ctx: unsafe *ASTContext) {
         var **slot = &self.entries[name]
         if *slot == &null {
-            *slot = ctx->alloc_init_index_cleanup<cxx::std::vector<DisambigEntry>>()
+            *slot = ctx->alloc_init_index_cleanup<[DisambigEntry]>()
         }
 
-        (*slot)->push_back(entry)
+        var list: unsafe *[DisambigEntry] = *slot
+        list->push(entry)
     }
 
     /// Returns the child scope for `name`, creating it if absent.
@@ -163,7 +163,7 @@ pub class DisambigNode {
     }
 
     /// Looks up `name` at this scope level only. Does not search children.
-    fn lookup(self, name: u32) -> unsafe *cxx::std::vector<DisambigEntry> {
+    fn lookup(self, name: u32) -> unsafe *[DisambigEntry] {
         var unsafe *it = self.entries.find(name as u64)
         if it == self.entries.end() {
             return &null
@@ -185,11 +185,11 @@ pub class DisambigNode {
 /// Carries both the entry and the scope node it was found in,
 /// so the parser can continue walking children if needed.
 pub class LookupResult {
-    pub var entries: unsafe *cxx::std::vector<DisambigEntry> ///< Null if not found.
-    pub var node:    unsafe *DisambigNode ///< Scope where entry lives. Null if not found.
+    pub var entries: unsafe *[DisambigEntry] ///< Null if not found.
+    pub var node:    unsafe *DisambigNode    ///< Scope where entry lives. Null if not found.
 
     pub fn found(self) -> bool {
-        return self.entries != &null && !self.entries->empty()
+        return self.entries != &null && !self.entries->is_empty()
     }
 
     fn is_type(self) -> bool {
@@ -208,7 +208,7 @@ pub class LookupResult {
     }
 
     pub fn first(self) -> unsafe *DisambigEntry {
-        if self.entries == &null || self.entries->empty() {
+        if self.entries == &null || self.entries->is_empty() {
             return &null
         }
 
@@ -329,12 +329,12 @@ pub class DisambigTable {
     /// Creates intermediate scope nodes as needed.
     /// `scope_path` is the sequence of parent names, e.g. ["A", "B"] for A::B::Foo.
     pub fn insert_into(self,
-                       const scope_path: cxx::std::vector<string>,
-                       const name:       string,
-                       entry:            DisambigEntry) {
+                       scope_path: *const [string],
+                       const name: string,
+                       entry:      DisambigEntry) {
         var unsafe *node = unsafe &self._root
-        for *s in scope_path {
-            var k = self.intern(*s)
+        for var i: usize = 0; i < scope_path->size(); ++i {
+            var k = self.intern((*scope_path)[i])
             node = node->get_or_create_child(k, self._ctx)
         }
 
@@ -437,7 +437,7 @@ pub class DisambigTable {
     }
 
     fn insert_extension(self,
-                        scope_path: unsafe *cxx::std::vector<string>,
+                        scope_path: *const [string],
                         const name: string,
                         entry:      DisambigEntry) {
         eval if defined!(DEBUG) {
@@ -448,7 +448,7 @@ pub class DisambigTable {
             }
         }
 
-        self.insert_into(*scope_path, name, entry)
+        self.insert_into(scope_path, name, entry)
     }
 
     fn lookup_extensions(self, type_name: u32) -> [unsafe *DisambigEntry] {
@@ -520,8 +520,9 @@ pub class DisambigTable {
                                 type_name: u32,
                                 result:    unsafe *[unsafe *DisambigEntry]) {
         for var unsafe *it = node->entries.begin(); it != node->entries.end(); ++it {
-            for var i: usize = 0; i < it->second->size(); ++i {
-                var unsafe *entry = unsafe &(*it->second)[i]
+            var list: unsafe *[DisambigEntry] = it->second
+            for var i: usize = 0; i < list->size(); ++i {
+                var unsafe *entry = unsafe &(*list)[i]
                 if entry->extended {
                     if entry->extend_of_name == type_name {
                         result->push(entry)
@@ -556,8 +557,9 @@ pub class DisambigTable {
             var connector = (if (is_last) => ("└── ") else => "├── ")
             var child_pfx = (if (is_last) => ("    ") else => "│   ")
 
-            var name = self.str(it->first as u32)
-            var vec  = *it->second
+            var name                          = self.str(it->first as u32)
+            var list: unsafe *[DisambigEntry] = it->second
+            var vec                           = list->copy()
 
             if vec.size() == 1 {
                 io::println(

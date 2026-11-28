@@ -316,7 +316,7 @@ pub class ASTParse
         return self.mode == Self::ParseMode::Full
     }
 
-    priv var _index_path: cxx::std::vector<string> ///< named-scope path for hoisted inserts (index mode only).
+    priv var _index_path: [string] ///< named-scope path for hoisted inserts (index mode only).
     priv var _sym_tables: [unsafe *SymbolTable] ///< tables created by _build_symbols; frozen at parse exit.
 
 
@@ -1795,10 +1795,10 @@ pub class ASTParse
             return
         }
 
-        if self._index_path.empty() {
+        if self._index_path.is_empty() {
             self.ctx->hoisted->insert(name, entry)
         } else {
-            self.ctx->hoisted->insert_into(self._index_path, name, entry)
+            self.ctx->hoisted->insert_into(const &self._index_path, name, entry)
         }
     }
 
@@ -1955,12 +1955,12 @@ pub class ASTParse
             // no entry for the module itself;
             // named modules contribute a scope-path segment for their decls.
             if !n->is_anonymous {
-                self._index_path.push_back(self.ctx->get_spelling(n->name))
+                self._index_path.push(self.ctx->get_spelling(n->name))
             }
 
             self._index_hoist_dc_children(n, foreign)
             if !n->is_anonymous {
-                self._index_path.pop_back()
+                self._index_path.pop()
             }
 
             return
@@ -2022,9 +2022,9 @@ pub class ASTParse
             return
         }
 
-        self._index_path.push_back(name_str)
+        self._index_path.push(name_str)
         self._index_hoist_dc_children(dc, foreign)
-        self._index_path.pop_back()
+        self._index_path.pop()
     }
 
     priv fn _index_hoist_dc_children(self, dc: unsafe *DeclContext, foreign: bool) {

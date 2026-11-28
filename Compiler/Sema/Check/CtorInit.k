@@ -124,8 +124,15 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
-    AdtRole,      ClassDecl,    FieldDecl, FnBodyKind, FunctionDecl, ParamDecl, StructDecl,
-    TransferKind, VariableDecl,
+    AdtRole,
+    ClassDecl,
+    FieldDecl,
+    FnBodyKind,
+    FunctionDecl,
+    ParamDecl,
+    StructDecl,
+    TransferKind,
+    VariableDecl,
 }
 import AST::Node::Expressions::{
     AssignOperatorExpr,
@@ -1919,17 +1926,17 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return own
         }
 
-        var all = cxx::std::vector<unsafe *FieldDecl>()
+        var all: [unsafe *FieldDecl] = []
         for var i: usize = 0; i < own.size(); ++i {
-            all.push_back(own[i])
+            all.push(own[i])
         }
 
         for var i: usize = 0; i < find.fields.size(); ++i {
-            all.push_back(find.fields[i])
+            all.push(find.fields[i])
         }
 
         var out = own
-        out.from_vec(unsafe &all, self.sc->ctx)
+        out.from_vec(const &all, self.sc->ctx)
         return out
     }
 

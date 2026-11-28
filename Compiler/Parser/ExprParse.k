@@ -26,7 +26,10 @@ ffi "c++" import "set"
 ffi "c++" import "vector"
 
 import AST::CodeCompleteConsumer::CompletionContextKind
-import AST::Context::DisambigTable::DisambigKind
+import AST::Context::DisambigTable::{
+    DisambigKind,
+    LookupResult,
+}
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::LangItems::{
     LangAttrs,
@@ -50,8 +53,14 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions
 import AST::Node::PrimaryExpressions::{
-    BooleanLiteralExpr, ChainExpr,      CharacterLiteralExpr, FloatingLiteralExpr,
-    IntegerLiteralExpr, NamedIdentExpr, NullLiteralExpr,      StringLiteralExpr,
+    BooleanLiteralExpr,
+    ChainExpr,
+    CharacterLiteralExpr,
+    FloatingLiteralExpr,
+    IntegerLiteralExpr,
+    NamedIdentExpr,
+    NullLiteralExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Statements::{
     BreakStmt,
@@ -6205,7 +6214,7 @@ pub class <T: type> ExprParse {
     /// set (non-generic + generic under one name) is generic if ANY
     /// overload is. The entry insertion order must not decide.
     priv inline fn _is_generic_name(self, tok: Token) -> bool {
-        var hr = self.dyn()->ctx->hoisted->lookup_tok(tok)
+        var hr: LookupResult = self.dyn()->ctx->hoisted->lookup_tok(tok)
         if hr.found() {
             for var i: usize = 0; i < hr.entries->size(); ++i {
                 if (*hr.entries)[i].is_generic() {
@@ -6275,7 +6284,7 @@ pub class <T: type> ExprParse {
         }
 
         // 2. hoisted table.
-        var hr = self.dyn()->ctx->hoisted->lookup_tok(tok)
+        var hr: LookupResult = self.dyn()->ctx->hoisted->lookup_tok(tok)
         if hr.found() {
             var all_vars = true
             for var i: usize = 0; i < hr.entries->size(); ++i {

@@ -409,7 +409,7 @@ pub class ThreadPool {
         var unsafe *q              = self._queues[id]
         var        rng_state: u64  = (((id + 1) as u64)) * GOLDEN_RATIO_MIX
 
-        inline fn next_rand(state: unsafe *u64) -> usize {
+        inline fn next_rand(state: *u64) -> usize {
             *state = *state ^ *state >> 12
             *state = *state ^ *state << 25
             *state = *state ^ *state >> 27
@@ -431,7 +431,7 @@ pub class ThreadPool {
             const STRIDE: usize = 3
 
             for var k: usize = 0; k < self._count; k += STRIDE {
-                var target = (id + next_rand(unsafe &rng_state) + k) % self._count
+                var target = (id + next_rand(&rng_state) + k) % self._count
 
                 if target == id {
                     continue
