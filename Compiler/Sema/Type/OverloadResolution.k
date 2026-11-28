@@ -842,6 +842,17 @@ pub class OverloadResolution {
         return false
     }
 
+    /// target.usize_is_fixed / isize_is_fixed; true for a hand-built
+    /// invocation, which never filled them.
+    priv fn _size_is_fixed(self, sgn: bool) -> bool {
+        var unsafe *ci = self.sc->ctx->ci
+        if ci == &null {
+            return true
+        }
+
+        return if (sgn) => (ci->target.isize_is_fixed) else => ci->target.usize_is_fixed
+    }
+
     /// `receiver` is a dependent instance of an imported class template
     /// and `members` are its (imported) members.
     priv fn _dependent_foreign_receiver(self,
@@ -3710,9 +3721,10 @@ pub class OverloadResolution {
                                         else => ExactFit::Natural
             }
 
-            // usize / isize is C++'s size_t / ptrdiff_t, which every target
-            // Kairo builds for makes the natural C type of its width
-            // (`unsigned long` on LP64, `unsigned long long` on LLP64). So
+            // usize / isize is C++'s size_t / ptrdiff_t, which Linux and
+            // Windows make the natural C type of its width (`unsigned long`
+            // on LP64, `unsigned long long` on LLP64; Darwin and wasm32 are
+            // the exception below). So
             // against an imported same-width integer parameter it is the
             // identity where that parameter is the natural type and a
             // conversion where it is the other alias. The same order the
@@ -3730,7 +3742,15 @@ pub class OverloadResolution {
                         canon_unqual(self.tu.as_value(a->ty)),
                     )
                     && self.tu.is_signed_int(pt) == (ak == BuiltinKind::ISize) {
-                    c->judged[i].int_kind = if (p->cxx_int_alias) => (ExactFit::Alias)
+                    // Where size_t / ptrdiff_t is not the natural type of
+                    // its width (target.usize_is_fixed: Darwin's `unsigned
+                    // long` beside a `long long` uint64_t, wasm32's `long`
+                    // beside an `int` one) it is the other one, the alias.
+                    var size_is_alias = !self._size_is_fixed(
+                        ak == BuiltinKind::ISize,
+                    )
+
+                    c->judged[i].int_kind = if (p->cxx_int_alias != size_is_alias) => (ExactFit::Alias)
                                             else => ExactFit::Natural
                 }
             }

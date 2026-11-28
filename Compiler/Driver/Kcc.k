@@ -384,7 +384,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     }
 
     kairo::Logger::init(kairo::Logger::Level::Trace)
-    var unsafe *llvm_init = init_runtime(argc, argv)
+    var unsafe *llvm_init = init_runtime(&argc, &argv)
 
     finally {
         kairo::Logger::set_dump_path(

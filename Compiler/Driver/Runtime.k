@@ -33,7 +33,11 @@ import std::c_char
 /// built later and so destroyed earlier. llvm_shutdown then stopped
 /// that dead executor and locked its freed mutex: an intermittent
 /// crash at exit, on the runs that linked.
-pub fn init_runtime(argc: i32, argv: unsafe *(unsafe *c_char)) -> unsafe *llvm::InitLLVM {
+/// `argc` / `argv` come back as InitLLVM leaves them: on Windows it
+/// replaces the ANSI code page words with UTF-8 ones (kept alive by the
+/// guard), which every later reader of the command line expects.
+pub fn init_runtime(@inout argc: i32,
+                    @inout argv: unsafe *(unsafe *c_char)) -> unsafe *llvm::InitLLVM {
     LinkFS::use_sibling_symbolizer()
     var unsafe *init_llvm = @cxx::new llvm::InitLLVM(&argc, &argv)
     llvm::InitializeAllTargetInfos()
