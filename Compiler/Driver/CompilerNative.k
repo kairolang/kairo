@@ -760,9 +760,19 @@ extend CompilerInstance {
     /// the runtime's C/C++ sources: every one directly in
     /// <runtime root>/rt. No root, no runtime. Sorted, so object
     /// order does not follow readdir.
+    ///
+    /// None under --freestanding, even with an explicit --builtins-dir:
+    /// the runtime is hosted C (crash.c includes stdlib.h, mimalloc
+    /// string.h) and a freestanding target has no C library to compile it
+    /// against.
     prot fn _runtime_sources(self) -> [InputKind] {
-        var out:  [InputKind]
-        var rroot             = self._runtime_root()
+        var out: [InputKind]
+        var *inv             = self.invocation()
+        if inv->lang.freestanding || inv->linker.freestanding {
+            return out
+        }
+
+        var rroot = self._runtime_root()
         if rroot.is_empty() {
             return out
         }
