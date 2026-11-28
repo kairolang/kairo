@@ -69,11 +69,6 @@ pub class TokenSpan {
         return unsafe &self._flat[self._start + index]
     }
 
-    /// WARNING: This may return null if the span is in flat mode.
-    fn tokens(self) -> unsafe *TokenBuffer<512> {
-        return self._buffer
-    }
-
     fn op [] (self, index: usize) -> Token {
         var unsafe *token_ptr = self.get(index)
         if token_ptr == &null {

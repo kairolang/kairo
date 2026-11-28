@@ -39,9 +39,9 @@ import Support::FileIO::Path::Path
 /// this type is purely referential and does not manage lifetime of the
 /// underlying buffer.
 pub class SourceFile {
-    pub var path:       Path                         ///< filesystem path of the file.
-    pub var buffer:     unsafe *MappedFileBuffer     ///< pointer to mapped memory region.
-    pub var size_bytes: usize                    = 0 ///< size of the file in bytes.
+    pub var path:       Path                  ///< filesystem path of the file.
+    pub var buffer:     *MappedFileBuffer     ///< pointer to mapped memory region.
+    pub var size_bytes: usize             = 0 ///< size of the file in bytes.
 
     /// Set once by SourceManager::validate_utf8. Checked-and-valid is two
     /// flags rather than one because "not yet scanned" must not read as
@@ -57,9 +57,9 @@ pub class SourceFile {
     /// - `buffer`: pointer to a valid `MappedFileBuffer`.
     ///
     /// ### Panics
-    /// - `RuntimeError`: if buffer is null or invalid.
-    fn SourceFile(self, const path: Path, buffer: unsafe *MappedFileBuffer) {
-        if buffer == &null || !buffer->is_valid() {
+    /// - `RuntimeError`: if buffer is invalid.
+    fn SourceFile(self, const path: Path, buffer: *MappedFileBuffer) {
+        if !buffer->is_valid() {
             kairo::std::ice_fail("SourceFile: Invalid buffer for SourceFile")
         }
 
@@ -71,8 +71,8 @@ pub class SourceFile {
     /// checks whether the file is in a valid mapped state.
     ///
     /// ### Returns
-    /// true if the buffer exists and is valid.
+    /// true if the buffer is valid.
     fn is_valid(const self) -> bool {
-        return self.buffer != &null && self.buffer->is_valid()
+        return self.buffer->is_valid()
     }
 }

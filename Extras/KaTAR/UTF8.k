@@ -16,7 +16,7 @@ ffi "c++" import "string"
 
 import std::c_char
 
-pub fn to_utf8(src: unsafe *(cxx::std::wstring)) -> cxx::std::string {
+pub fn to_utf8(src: *(cxx::std::wstring)) -> cxx::std::string {
     var out: cxx::std::string
     out.reserve(src->size())
 
