@@ -580,7 +580,9 @@ pub class ObjectCache {
     pub fn record_asm(self, const record: string) -> string {
         var open = ""
         if self._fmt == (1 as u8) {
-            open = ".section __KAIRO,__cache,regular,debug"
+            // ld64.lld drops a debug section only in __DWARF: in any other
+            // segment it is linked into the program.
+            open = ".section __DWARF,__cache,regular,debug"
         } else if self._fmt == (2 as u8) {
             open = ".section .kcache,\x22dn\x22"
         } else {

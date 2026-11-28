@@ -183,6 +183,9 @@ pub class COFFArgs {
         /// # behavior
         if !o->strip && !o->strip_debug {
             argv.push_back("-debug")
+            // The debug directory names the PDB by file name only, so the
+            // program's bytes do not depend on the directory it was linked in.
+            argv.push_back("-pdbaltpath:%_PDB%")
         }
 
         if o->build_id == "none" {
@@ -190,6 +193,10 @@ pub class COFFArgs {
         } else if !o->build_id.is_empty() {
             argv.push_back("-build-id")
         }
+
+        // The PE timestamps are a hash of the output, not the wall clock, so
+        // identical inputs link to identical bytes.
+        argv.push_back("-Brepro")
 
         if o->f_gc_sections == 1 {
             argv.push_back("-opt:ref")

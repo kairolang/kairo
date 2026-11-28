@@ -781,9 +781,20 @@ pub class SourceLineTable {
         var   count:    u32 = 0
         const MAX_WAIT: u32 = 100000 // ~5 seconds max
 
+        // The clock bounds the wait, not the count alone: a sleep rounds up
+        // to the host's timer tick (15.6 ms by default on Windows), which
+        // stretches the count's ~5 s to over 20 minutes.
+        const start = cxx::std::chrono::steady_clock::now()
         while count < MAX_WAIT {
             if self.is_ready(fid) {
                 return
+            }
+
+            if count >= 1000
+                && cxx::std::chrono::duration_cast<cxx::std::chrono::milliseconds>(
+                    cxx::std::chrono::steady_clock::now() - start,
+                ).count() >= 5000 {
+                break
             }
 
             if count >= 10000 {
@@ -807,7 +818,7 @@ pub class SourceLineTable {
 
         kairo::Logger::error(
             kairo::Logger::Stage::Driver,
-            f"SourceLineTable::wait_until_ready: fid={fid} timed out after {MAX_WAIT} iterations, proceeding without line table",
+            f"SourceLineTable::wait_until_ready: fid={fid} timed out after {count} iterations, proceeding without line table",
         )
     }
 

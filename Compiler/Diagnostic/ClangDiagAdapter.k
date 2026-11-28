@@ -348,7 +348,10 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             return none
         }
 
-        var kf = self.ksm->load_file(p)
+        // Indexed here: this runs on a pool worker (a header set's parse),
+        // and with every worker waiting on a build queued behind it the
+        // wait below only ends at its timeout.
+        var kf = self.ksm->load_file(p, false, true)
         // load_file builds the line index on the pool; a diagnostic rendered
         // before it is done reads line 0, column 0.
         if kf != none {

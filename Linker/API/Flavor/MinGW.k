@@ -156,6 +156,11 @@ pub class MinGWArgs {
             argv.push_back("--build-id")
         }
 
+        // lld-link stamps the PE header and debug directory with the wall
+        // clock; -Brepro stamps a hash of the output, so identical inputs link
+        // to identical bytes as on ELF and Mach-O.
+        argv.push_back("-Xlink=-Brepro")
+
         argv.push_back("-o")
         argv.push_back(job.output.copy())
 
