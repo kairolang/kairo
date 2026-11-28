@@ -1,12 +1,13 @@
-// Vectors that are Kairo vectors by their target and that the tool leaves
-// to a person.
+// Vectors that look like obstacles.
 //
 // `events` holds a type nested in the class that declares it: a Kairo
-// vector there needs that class complete where the field is declared.
-// `join` has an overload that already takes the Kairo vector: respelling
-// the C++ one would declare it twice. `ranks` is sorted through its
-// iterators: C++ takes those, not the vector, and the call is respelled
-// on a Kairo vector by hand.
+// vector there needs that class complete where the field is declared,
+// so it is left to a person. `join` has an overload that already takes
+// the Kairo vector: respelling the C++ one would declare it twice, so it
+// is removed in the same step as its caller's vector (`ids`), whose call
+// then reaches the Kairo overload. `ranks` is sorted through its
+// iterators: C++ takes those, not the vector; it is a temp, and an
+// llvm::SmallVector has the same iterators.
 
 ffi "c++" import "vector"
 ffi "c++" import "algorithm"

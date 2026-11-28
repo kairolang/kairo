@@ -1,9 +1,17 @@
-// Declarations the walk cannot tie to all of their uses. Each keeps its
-// class as it is (MANUAL): a member and a function reached through
-// self.dyn(), which the front end resolves once per instance; a virtual
-// method; an interface's requirement; a function used as a value; an
-// operator; a constructor, which @create also reaches; a closure's
-// parameter; a field whose type is resolved only by another file.
+// Declarations the walk cannot tie to all of their uses, and the ones it
+// can after all.
+//
+// A function reached through self.dyn(), which the front end resolves
+// once per instance, is tied by what its call shows: `visit` takes one
+// argument, the vector `seed`, and its value is dropped, so the two change
+// together. A virtual method (`corners`) and an interface's requirement
+// with what implements it (`items`) have one signature each and change
+// together.
+//
+// These keep their class as it is (MANUAL): a member read through
+// self.dyn() (`seen`); a function used as a value; an operator; a
+// constructor, which @create also reaches; a closure's parameter; a field
+// whose type is resolved only by another file.
 
 ffi "c++" import "vector"
 

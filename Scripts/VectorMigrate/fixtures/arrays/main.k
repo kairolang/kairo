@@ -7,8 +7,8 @@
 // reads one is a slice, which an array gives as a vector does (`sum`).
 //
 // One that grows later (`grown`), or whose count is not a constant
-// (`sized`), stays as the walk left it: a construction with arguments
-// has no spelling as a Kairo vector the tool is certain of.
+// (`sized`), is no array. Both are temps, so each becomes an
+// llvm::SmallVector, which is constructed with the same arguments.
 
 ffi "c++" import "vector"
 
