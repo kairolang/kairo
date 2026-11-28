@@ -360,17 +360,38 @@ pub class LinkFS {
                 continue
             }
 
-            var ec = llvm::sys::fs::copy_file(
-                llvm::Twine(kairo::sref(s)),
-                llvm::Twine(kairo::sref(d)),
-            )
-
-            if ec.value() != 0 {
+            if !LinkFS::copy_file(s, d) {
                 return false
             }
         }
 
         return true
+    }
+
+    /// Copies the file `from` to `to` with its permission bits:
+    /// llvm::sys::fs::copy_file creates `to` with the default mode, which
+    /// drops the execute bit of a DSO or tool that must stay runnable.
+    pub static fn copy_file(const from: string, const to: string) -> bool {
+        var ec = llvm::sys::fs::copy_file(
+            llvm::Twine(kairo::sref(from)),
+            llvm::Twine(kairo::sref(to)),
+        )
+
+        if ec.value() != 0 {
+            return false
+        }
+
+        var st: llvm::sys::fs::file_status
+        if llvm::sys::fs::status(llvm::Twine(kairo::sref(from)), &st, true).value() != 0 {
+            return true
+        }
+
+        var pec = llvm::sys::fs::setPermissions(
+            llvm::Twine(kairo::sref(to)),
+            st.permissions(),
+        )
+
+        return pec.value() == 0
     }
 
     pub static fn remove_tree(const p: string) {

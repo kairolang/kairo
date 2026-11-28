@@ -404,6 +404,14 @@ extend CompilerInstance {
             }
         }
 
+        // The sysroot's extra_cflags come before every word of the user's,
+        // so a conflicting --cxx-flags word wins where clang takes the last.
+        for var a in be->sysroot_cflags() {
+            w.push_back(
+                if (cl) => (FlagTranslator::cl_word(a)) else => a.copy(),
+            )
+        }
+
         // Plugins that do not exist were reported when the backend's
         // configuration was built; here they are only left out.
         var missing = cxx::std::vector<string>()

@@ -232,6 +232,17 @@ extend CompilerInstance {
                 bcfg.defines.push_back(d->copy())
             }
 
+            // A -D joins cc_defines: the macro then reaches kairo's own cc1
+            // line and the ffi header sets too, which the probe's filter
+            // would drop.
+            for *w in m.extra_cflags {
+                if w->starts_with("-D") && w->size() > 2 {
+                    bcfg.defines.push_back(w->subslice(2, w->size() - 2))
+                } else {
+                    bcfg.sysroot_cflags.push_back(w->copy())
+                }
+            }
+
             bcfg.clang_triple = m.clang_triple.copy()
         } else if darwin {
             dirs.push(LinkText::join(sr.copy(), "usr/include/c++/v1"))

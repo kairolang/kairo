@@ -145,15 +145,21 @@ pub struct ClangBackendConfig {
     pub var strip_env: bool = false
     /// Macros a SYSROOT.toml's cc_defines requires (-D<name>): the ones its
     /// prebuilt libc++ was compiled with, which the TU must match to link.
-    pub var defines:   cxx::std::vector<string>
-    pub var cxx_std:   string                   = "c++26"
-    var     c_std:     string                   = "c17" ///< -std for C inputs (--c-std)
-    var     includes:  cxx::std::vector<string> ///< -include names (predefines buffer)
-    pub var extra_cc1: cxx::std::vector<string> ///< platform extras (exception model, PIC, CPU, ...)
-    pub var wargs:     cxx::std::vector<string> ///< diagnostic -W/-Wno-/-Werror= args from user policy, injected pre-CreateFromArgs
-    pub var opt_level: i32                      = 0 ///< -O level, 0-3 (s and z are 2)
-    pub var opt_size:  i32                      = 0 ///< 0 none, 1 -Os, 2 -Oz
-    pub var vectorize: bool                     = true ///< loop + SLP vectorizers above -O0 (-f[no-]vectorize)
+    pub var defines: cxx::std::vector<string>
+    /// A SYSROOT.toml's extra_cflags other than -D, as clang driver words,
+    /// ahead of the user's words on each C/C++ input's driver line. They
+    /// stay out of the target probe: wasm32-wasi's -fwasm-exceptions there
+    /// would put legacy Wasm EH into every Kairo object, which wasmtime
+    /// refuses to load.
+    pub var sysroot_cflags: cxx::std::vector<string>
+    pub var cxx_std:        string                   = "c++26"
+    var     c_std:          string                   = "c17" ///< -std for C inputs (--c-std)
+    var     includes:       cxx::std::vector<string> ///< -include names (predefines buffer)
+    pub var extra_cc1:      cxx::std::vector<string> ///< platform extras (exception model, PIC, CPU, ...)
+    pub var wargs:          cxx::std::vector<string> ///< diagnostic -W/-Wno-/-Werror= args from user policy, injected pre-CreateFromArgs
+    pub var opt_level:      i32                      = 0 ///< -O level, 0-3 (s and z are 2)
+    pub var opt_size:       i32                      = 0 ///< 0 none, 1 -Os, 2 -Oz
+    pub var vectorize:      bool                     = true ///< loop + SLP vectorizers above -O0 (-f[no-]vectorize)
     /// Kairo's own LLVM passes turned off (--disable-kairo-pass), by name.
     /// Not a cc1 word: CodegenBackend reads it when it registers the passes.
     pub var kairo_pass_off: cxx::std::vector<string>
@@ -186,6 +192,7 @@ pub fn copy_backend_config(const src: ClangBackendConfig) -> ClangBackendConfig 
     c.named_roots      = copy_strings(src.named_roots)
     c.strip_env        = src.strip_env
     c.defines          = copy_strings(src.defines)
+    c.sysroot_cflags   = copy_strings(src.sysroot_cflags)
     c.cxx_std          = src.cxx_std.copy()
     c.c_std            = src.c_std.copy()
     c.includes         = copy_strings(src.includes)
@@ -842,6 +849,10 @@ pub class ClangBackend {
         words.push("clang")
         words.push("--target=" + self._clang_triple())
         words.push(f"-std={self._cfg.cxx_std}")
+        for var w in FlagTranslator::isa_driver(self._clang_triple()) {
+            words.push(w.copy())
+        }
+
         for *w in self._cfg.driver_words {
             words.push(w->copy())
         }
@@ -1210,6 +1221,12 @@ pub class ClangBackend {
     /// The sysroot's clang_triple, "" when its SYSROOT.toml has none.
     pub fn sysroot_clang_triple(self) -> string {
         return self._cfg.clang_triple.copy()
+    }
+
+    /// The sysroot's extra_cflags (sysroot_cflags) for a C/C++ input's
+    /// driver line.
+    pub fn sysroot_cflags(self) -> cxx::std::vector<string> {
+        return copy_strings(self._cfg.sysroot_cflags)
     }
 
     /// The triple clang's words carry: the sysroot's own clang_triple when
