@@ -1,0 +1,18 @@
+CONVERT main.k:23:16 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:78:9 c0000 local 'both': (inferred)
+CONVERT main.k:33:9 c0001 local 'two': (inferred)
+CONVERT main.k:44:9 c0002 local 'cells': cxx::std::vector<u32>
+CONVERT main.k:61:9 c0003 local 'few': (inferred)
+CONVERT main.k:71:9 c0004 local 'names': (inferred)
+CONVERT main.k:85:9 c0005 local 'three': (inferred)
+CONVERT main.k:98:9 c0006 local 'again': (inferred)
+CONVERT main.k:106:9 c0007 local 'many': (inferred)
+CONVERT main.k:114:4 c0008 return 'handed': cxx::std::vector<u32>
+CONVERT main.k:115:9 c0008 local 'out': (inferred)
+CONVERT main.k:121:9 c0008 local 'got': (inferred)
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                    12         0         0         0         0         0        40
+TOTAL                                     12         0         0         0         0         0        40
+classes: 9 CONVERT, 0 LLVM, 0 KEEP, 0 MANUAL

@@ -10,12 +10,15 @@
 // memory an arena never releases: a vector on the global heap.
 //
 // `Loose` is built by value: its vector is an ordinary one. `Pool` holds
-// an arena of its own, which says less (low confidence).
+// an arena of its own, and `Leaf` is placed with construct_at in memory
+// from the arena, where the walk does not know what destroys it: both
+// say less (low confidence).
 //
 // Nothing here is rewritten: which arena a list uses and where it is
 // frozen are a person's choice.
 
 ffi "c++" import "vector"
+ffi "c++" import "Native/Placement.hh"
 
 import Memory::ArenaAllocator::ArenaAllocator
 
@@ -47,6 +50,21 @@ class Pool {
     pub fn add(self, v: u32) {
         self.slots.push_back(v)
     }
+}
+
+class Leaf {
+    pub var ids: cxx::std::vector<u32>
+
+    fn Leaf(self) = default
+}
+
+fn leaf(arena: *ArenaAllocator) -> unsafe *Leaf {
+    var mem: unsafe *void = arena->alloc(sizeof(Leaf), alignof(Leaf))
+    return kairo::construct_at<Leaf>(mem)
+}
+
+fn leaf_add(l: unsafe *Leaf, v: u32) {
+    l->ids.push_back(v)
 }
 
 fn build(arena: *ArenaAllocator, n: u32) -> unsafe *Node {
@@ -95,6 +113,9 @@ pub fn main() -> i32 {
     var pool = Pool()
     pool.add(2)
 
+    var unsafe *lf = leaf(&arena)
+    leaf_add(lf, 3)
+
     var ok = n->kids.size() == 3
         && n->notes.size() == 2
         && n->cells[1] == 4
@@ -102,6 +123,7 @@ pub fn main() -> i32 {
         && n->names.size() == 1
         && loose.ids.size() == 1
         && pool.slots.size() == 1
+        && lf->ids.size() == 1
     if ok {
         return 0
     }

@@ -1,0 +1,16 @@
+CONVERT main.k:30:15 c0000 param 'v': cxx::std::vector<u32>
+CONVERT main.k:47:9 c0000 local 'ids': (inferred)
+CONVERT main.k:30:4 c0001 return 'join': cxx::std::vector<u32>
+CONVERT main.k:31:9 c0001 local 'out': (inferred)
+CONVERT main.k:49:9 c0001 local 'both': (inferred)
+KEEP main.k:55:9 c0002 local 'ranks': (inferred)
+KEEP main.k:58:20 c0002 because its iterators or storage are handed to C++ 'sort'
+KEEP main.k:58:35 c0002 because its iterators or storage are handed to C++ 'sort'
+MANUAL main.k:19:13 c0003 field 'events': cxx::std::vector<Trace::Event>
+MANUAL main.k:19:13 c0003 because its element is a type nested in a class that also holds the field: a Kairo vector there needs that class complete where the field is declared
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     5         0         1         1         0         0        10
+TOTAL                                      5         0         1         1         0         0        10
+classes: 2 CONVERT, 0 LLVM, 1 KEEP, 1 MANUAL

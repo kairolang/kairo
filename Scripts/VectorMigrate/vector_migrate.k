@@ -31,7 +31,9 @@
 ///        model);
 ///     M  a member call on a node's value: method, receiver, name and
 ///        argument offsets;
-///     X  a subscript whose index is not `usize`;
+///     X  a subscript whose index is not `usize` (and whether it is `u32`);
+///     XS a subscript whose index is a `usize` that is no literal; RF  a
+///        `for` over a node's vector;
 ///     B  a `for *x in v` binder, and whether `v` is const there;
 ///     Y  a place read by value where C++ copies the vector today;
 ///     A  a local that borrows an element (`var *e = &v[i]`), where the
@@ -68,7 +70,8 @@
 ///     L  a loop: its range, its kind and where its header ends;
 ///     Z  a function or a closure: its range, name and kind;
 ///     D  a Kairo record built in an arena (`plain`: no destructor ever
-///        runs; `cleanup`: the arena runs it when it is torn down) or by
+///        runs; `cleanup`: the arena runs it when it is torn down), in
+///        memory its builder got elsewhere (`placed`: construct_at), or by
 ///        value; AO  a record that holds an ArenaAllocator by value;
 ///     NL a pointer node compared with, or given, `&null`;
 ///     UNCHECKED  a file whose Sema stopped before its checks (no walk);
@@ -132,6 +135,7 @@ import AST::Node::Declarations::{
     FunctionDecl,
     ImportDecl,
     ParamDecl,
+    StructDecl,
     TypeAliasDecl,
     VariableDecl,
 }
@@ -1001,8 +1005,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
     }
 
-    /// A Kairo record is built in an arena (`family`: plain, cleanup) or by
-    /// value (`value`).
+    /// A Kairo record is built in an arena (`family`: plain, cleanup), in
+    /// place (`placed`) or by value (`value`).
     priv fn made_row(self, rt: unsafe *RecordType, const family: string, at: SourceLocation) {
         if rt == &null || rt->decl == &null || decl_is_imported(rt->decl) {
             return
@@ -1024,6 +1028,35 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         self.rows.push(f"D\t{rk}\t{family}\t{loc_row(self.wctx, at)}")
+    }
+
+    /// True when the record `elem` is declared inside a class that also
+    /// holds the declaration `field`, directly or through a nested record.
+    priv fn nested_beside(self, elem: unsafe *Decl, field: unsafe *Decl) -> bool {
+        var        around: {u64}
+        var unsafe *x            = field
+        var        guard         = 0
+        while x != &null && x->lexical_dc != &null && guard < 16 {
+            ++guard
+            x = x->lexical_dc->owner_decl()
+            if x != &null {
+                around.insert(x as usize as u64)
+            }
+        }
+
+        x     = elem
+        guard = 0
+        while x != &null && x->lexical_dc != &null && guard < 16 {
+            ++guard
+            x = x->lexical_dc->owner_decl()
+            if x != &null
+                && (isa<ClassDecl>(x) || isa<StructDecl>(x))
+                && around.contains(x as usize as u64) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// A loop: its range, and where its header ends (the start of its body).
@@ -2453,9 +2486,32 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 simple = 1
             }
 
+            // A `u32` index is what a C++ `operator[](uint32_t)` takes as it is.
+            var        narrow = 0
+            var unsafe *it    = peel(n->index->type_, false)
+            if it != &null
+                && isa<BuiltinType>(it)
+                && cast<BuiltinType>(it)->builtin == BuiltinKind::U32 {
+                narrow = 1
+            }
+
             self.rows.push(
-                f"X\t{o.key}\t{loc_row(self.wctx, n->index->range.start)}\t{off(self.wctx, n->index->range.start)}\t{off(self.wctx, n->index->range.end)}\t{simple}\t{index_class(n->index)}",
+                f"X\t{o.key}\t{loc_row(self.wctx, n->index->range.start)}\t{off(self.wctx, n->index->range.start)}\t{off(self.wctx, n->index->range.end)}\t{simple}\t{index_class(n->index)}\t{narrow}",
             )
+        } else if o.kind == O_NODE && n->index != &null {
+            // A `usize` index that is no literal: right for a Kairo vector,
+            // a narrowing for a container indexed by `u32`.
+            var unsafe *ux = strip_parens(n->index)
+            if ux != &null && !isa<IntegerLiteralExpr>(ux) {
+                var simple = 0
+                if isa<NamedIdentExpr>(ux) || isa<ChainExpr>(ux) || isa<CallExpr>(ux) {
+                    simple = 1
+                }
+
+                self.rows.push(
+                    f"XS\t{o.key}\t{loc_row(self.wctx, n->index->range.start)}\t{off(self.wctx, n->index->range.start)}\t{off(self.wctx, n->index->range.end)}\t{simple}",
+                )
+            }
         }
 
         return true
@@ -2489,6 +2545,11 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         self.account(n->iterable)
         var o = self.origin_of(n->iterable)
+        if o.kind == O_NODE && vector_of(n->iterable->type_, false) != &null {
+            self.rows.push(
+                f"RF\t{o.key}\t{loc_row(self.wctx, n->iterable->range.start)}",
+            )
+        }
 
         // A `*x` binder over a const vector: C++ hands out a pointer to
         // const without a word, a Kairo vector wants `const *x`.
@@ -2722,6 +2783,26 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         self.node(k, "field", decl_name(d), "-", n->name.range.start, n->type_)
         if own.size() > 0 {
             self.rows.push(f"O\t{k}\t{own}")
+        }
+
+        // A Kairo vector's members are instantiated where a field of it is
+        // declared. They need the class that encloses the element to be
+        // complete, and a class that holds the field is still being
+        // declared there. A std::vector's members wait for a use.
+        var unsafe *vr = vector_of(n->type_, true)
+        if vr != &null && vr->args.size() > 0 {
+            var unsafe *er = record_of(*vr->args.get(0), true)
+            if er != &null
+                && er->decl != &null
+                && !decl_is_imported(er->decl)
+                && self.nested_beside(er->decl, d) {
+                self.pin(
+                    k,
+                    "manual",
+                    n->name.range.start,
+                    "its element is a type nested in a class that also holds the field: a Kairo vector there needs that class complete where the field is declared",
+                )
+            }
         }
 
         if n->init != &null {
@@ -3084,6 +3165,23 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         if c->ctor_decl != &null {
             self.made_row(record_of(c->type_, false), "value", c->range.start)
+        }
+
+        // `kairo::construct_at<T>(mem)` builds a T in memory the caller got
+        // elsewhere, in this tree from an arena: nothing runs its destructor
+        // unless the caller does.
+        if ch != &null && ch->steps.size() > 0 {
+            var unsafe *ps = ch->steps.get(ch->steps.size() - 1)
+            if ps->name != &null
+                && ps->generic_args.size() > 0
+                && ps->generic_args.get(0)->ty != &null
+                && ps->name->ctx->get_spelling(ps->name->name) == "construct_at" {
+                self.made_row(
+                    record_of(ps->generic_args.get(0)->ty, false),
+                    "placed",
+                    c->range.start,
+                )
+            }
         }
 
         if ch != &null && ch->steps.size() > 0 {
