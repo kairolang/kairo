@@ -1,9 +1,0 @@
-node	file:line	flow class	target	reason	confidence	action	role	kind	name	type as written	N	spellings	tool verdict	report class	report verdict
-main.k:610	main.k:16	c0003	[const T;]	a const parameter that only reads its vector and keeps nothing of it; every argument is a local, a by-value parameter or a temporary of its caller	high	waits: it changes together with class c0004 (blocked)	view	param	xs	cxx::std::vector<u32>		1	CONVERT	c0003	CONVERT
-main.k:803	main.k:26	c0004	SmallVec	a local built and dropped in 'pair': at most 2 element(s), from 2 push site(s), none of which is in a loop without a constant count	high	blocked: there is no SmallVec type	temp	local	two	(inferred)	2	1	CONVERT	c0003	CONVERT
-main.k:927	main.k:33	c0005	SmallVec	a local built and dropped in 'grid': at most 6 element(s), from 1 push site(s), none of which is in a loop without a constant count	high	blocked: there is no SmallVec type	temp	local	cells	(inferred)	6	1	CONVERT	c0003	CONVERT
-main.k:1153	main.k:44	c0000	SmallVec	a local built and dropped in 'hinted': reserve(4) suggests a small bound, which its pushes in a loop do not prove	low	blocked: there is no SmallVec type	temp	local	few	(inferred)	4	1	CONVERT	c0000	CONVERT
-main.k:1337	main.k:54	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	many	(inferred)		1	CONVERT	c0001	CONVERT
-main.k:1468#ret	main.k:62	c0002	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	return	handed	cxx::std::vector<u32>		1	CONVERT	c0002	CONVERT
-main.k:1511	main.k:63	c0002	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	out	(inferred)		1	CONVERT	c0002	CONVERT
-main.k:1611	main.k:69	c0002	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	got	(inferred)		0	CONVERT	c0002	CONVERT

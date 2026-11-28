@@ -24,6 +24,8 @@ and a class changes type all together or not at all:
     python3 Scripts/VectorMigrate/build.py --report           # dry run over every tool
     python3 Scripts/VectorMigrate/build.py --report --roots Compiler/Sema/Check
     python3 Scripts/VectorMigrate/build.py --apply --tree <checkout> --roots <dir>...
+    python3 Scripts/VectorMigrate/build.py --decisions table.tsv --summary counts.md
+    python3 Scripts/VectorMigrate/build.py --apply --targets --tree <checkout>
 
 --report prints one line per declaration and per reason, each "<VERDICT> <file>:<line>:<col>
 <class> <text>", then the totals per directory. --audit and --deferred name the survey files
@@ -36,12 +38,20 @@ that the walk missed nothing and decides nothing. --apply writes the edits of th
 and LLVM classes by byte offset, after checking the bytes at each offset are the ones the
 walker saw, and runs kfmt on the files it touched. It needs --tree and writes nowhere else.
 
+--decisions runs the five-way stage (targets.py beside this file): what each class should
+become ([T], a slice, a fixed array, a kairo::std::StackBuf, an arena container, or C++),
+with a reason and a confidence, one row per declaration. It reads no survey file to decide;
+--summary compares its table with --audit afterwards. --apply --targets writes the edits of
+that stage in place of the plain report's: the classes whose target the facts prove and the
+tool can spell ([T], slices, fixed arrays, StackBufs), each together with the classes it is
+cut from.
+
 --roots limits what is edited, never what is walked. A use outside the roots that reads the
 same on both types (a subscript by a usize, a loop over the elements) does not hold a class
 back; a member call, a cast, a copy or a declaration there does.
 
-A directory under fixtures/ may hold a file 'args' with the --roots, --audit and --deferred
-of its run, each path relative to the directory.
+A directory under fixtures/ may hold a file 'args' with the --roots, --audit, --deferred and
+--targets of its run, each path relative to the directory.
 """
 import argparse
 import hashlib
@@ -253,6 +263,7 @@ class Model:
         self.made, self.made_at, self.arena_owners = defaultdict(set), {}, set()
         self.nullable, self.held_as_element = defaultdict(list), set()
         self.type_spans, self.pin_at, self.made_sites = {}, defaultdict(dict), defaultdict(list)
+        self.usize_subs, self.ranged, self.u32_subs = defaultdict(list), defaultdict(list), set()
         # What the walk reported per file, as byte ranges and offsets: a vector spelled
         # outside all of them is one the walk missed.
         self.ranges, self.marks = defaultdict(list), defaultdict(list)
@@ -295,6 +306,8 @@ class Model:
                     ce=int(f[13]), stmt=f[14] == "1", simple=f[15] == "1", args=args))
             elif k == "X":
                 self.casts[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), int(f[6]), int(f[7]), f[8] == "1", f[9]))
+                if len(f) > 10 and f[10] == "1":
+                    self.u32_subs.add((self.rel(f[2]), int(f[6])))
             elif k == "B":
                 self.binders[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), int(f[6]), f[7] == "1"))
             elif k == "Y":
@@ -343,6 +356,10 @@ class Model:
                     self.made_sites[rk].append((self.rel(f[3]), int(f[4])))
             elif k == "AO":
                 self.arena_owners.add(self.rel_key(f[1]))
+            elif k == "XS":
+                self.usize_subs[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), int(f[6]), int(f[7]), f[8] == "1"))
+            elif k == "RF":
+                self.ranged[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4])))
             elif k == "NL":
                 self.nullable[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), f[6] if len(f) > 6 else ""))
             elif k == "UNCHECKED":
@@ -566,14 +583,16 @@ def member_edit(m: dict, text: bytes):
 
 
 class Decider:
-    def __init__(self, a, model: Model, tree: Path, walked=WALKED, slices=None, arrays=None, audit=True):
+    def __init__(self, a, model: Model, tree: Path, walked=WALKED, slices=None, arrays=None, stackbufs=None,
+                 audit=True):
         """'slices' names the parameters that become slices ({key: "const" | "mut"}): an
         argument does not tie its declaration to such a parameter, so each is a class of
         its own (with the binders of the loops over it). 'arrays' names the declarations
-        that become fixed arrays ({key: {"n": count}}). 'audit': read the survey files and
-        let them change verdicts."""
+        that become fixed arrays and 'stackbufs' the locals that become
+        kairo::std::StackBuf<T, N> (each {key: {"n": count}}). 'audit': read the survey
+        files and let them change verdicts."""
         self.a, self.m, self.tree, self.walked = a, model, tree, walked
-        self.slices, self.arrays = dict(slices or {}), dict(arrays or {})
+        self.slices, self.arrays, self.stackbufs = dict(slices or {}), dict(arrays or {}), dict(stackbufs or {})
         self.audit = load_audit(a.audit if audit else None)
         self.deferred = load_deferred(a.deferred if audit else None)
         self.roots = [r.rstrip("/") + "/" if not r.endswith(".k") else r for r in (a.roots or [])]
@@ -648,6 +667,9 @@ class Decider:
         for k in c:
             n = m.nodes.get(k)
             where = n.where() if n else key_file(k)
+            if target == "CONVERT" and k in self.stackbufs:
+                self.stackbuf_edits(k, n, edits, bad)
+                continue
             for form, file, s, _b, _e, _end, name_end in m.sites.get(k, []):
                 if not self.in_scope(file):
                     bad.append((where, self.out_of_scope_why(file)))
@@ -810,6 +832,72 @@ class Decider:
                 edits[file].append((mem["ss"], mem["ce"], f"[0..].fill({text[fs:fe].decode()})"))
             else:
                 edits[file].append((start, end + 1, ""))
+
+    def stackbuf_edits(self, k: str, n: Node, edits: dict, bad: list):
+        """The edits that turn the local 'k' into a kairo::std::StackBuf<T, N>: its type,
+        and the uses that differ from a std::vector's. The buffer keeps the C++ member
+        names; its size and its index are u32, so a size is widened and a usize index
+        narrowed; 'empty' is is_empty; a reserve goes, its count being N."""
+        m, count = self.m, self.stackbufs[k]["n"]
+
+        def narrowed(file, s, e, plain):
+            return [(e, e, " as u32")] if plain else [(s, s, "("), (e, e, ") as u32")]
+
+        for form, file, s, _b, _e, _end, name_end in m.sites.get(k, []):
+            text, where = self.text(file), n.where()
+            b = opener_end(text, s)
+            gt = closer(text, b) if b > 0 else -1
+            if not self.in_scope(file) or gt < 0 or b"cxx::std::vector" in text[b:gt]:
+                bad.append((where, "a vector the tool cannot respell as a StackBuf"))
+            elif form == "type":
+                edits[file] += [(s, b, "kairo::std::StackBuf<"), (gt, gt + 1, f", {count}>")]
+            else:
+                end = after_call(text, gt + 1)
+                eq = text.rfind(b"=", 0, s)
+                if end < 0 or eq < 0 or text[eq + 1:s].strip():
+                    bad.append((where, "the construction is not the whole initialiser of its variable"))
+                elif name_end:
+                    # var v = cxx::std::vector<T>()  ->  var v: kairo::std::StackBuf<T, N>
+                    edits[file] += [(name_end, b, ": kairo::std::StackBuf<"), (gt, end, f", {count}>")]
+                elif squeeze(text[m.type_spans.get(k, ("", 0, eq))[2]:s].decode(errors="replace")) not in ("=", ""):
+                    bad.append((where, "a vector assigned to the local after its declaration: a StackBuf is not assigned"))
+                else:
+                    # var v: <type> = cxx::std::vector<T>()  ->  var v: <type>
+                    while text[eq - 1:eq] == b" ":
+                        eq -= 1
+                    edits[file].append((eq, end, ""))
+            end, headers = m.files.get(file, (0, ""))
+            if "Native/Types.hh" not in headers:
+                if end:
+                    edits[file].append((end, end, '\nffi "c++" import "Native/Types.hh"'))
+                else:
+                    bad.append((file, "the file has no ffi import to add Native/Types.hh after"))
+        for mem in m.members.get(k, []):
+            file, name, where = mem["file"], mem["name"], f"{mem['file']}:{mem['line']}:{mem['col']}"
+            text = self.text(file)
+            if not self.in_scope(file):
+                bad.append((where, self.out_of_scope_why(file)))
+            elif name == "size" and not mem["args"]:
+                edits[file] += [(mem["rs"], mem["rs"], "("), (mem["ce"], mem["ce"], " as usize)")]
+            elif name == "empty" and not mem["args"]:
+                edits[file].append((mem["ns"], mem["ne"], "is_empty"))
+            elif name == "emplace_back" and len(mem["args"]) == 1:
+                edits[file].append((mem["ns"], mem["ne"], "push_back"))
+            elif name == "reserve":
+                start, end = text.rfind(b"\n", 0, mem["rs"]) + 1, text.find(b"\n", mem["ce"])
+                if not mem["stmt"] or text[start:mem["rs"]].strip() or text[mem["ce"]:end].strip():
+                    bad.append((where, "a reserve that is not a statement on a line of its own"))
+                else:
+                    edits[file].append((start, end + 1, ""))
+            elif not (name in ("push_back", "clear", "data") and len(mem["args"]) == (name == "push_back")):
+                bad.append((where, f"'{name}' has no spelling on a StackBuf"))
+        for file, _line, s, e, plain, cls in m.casts.get(k, []):
+            if cls != "i":
+                bad.append((f"{file}:{_line}:1", "a subscript whose index is not an integer"))
+            elif (file, s) not in m.u32_subs:
+                edits[file] += narrowed(file, s, e, plain)
+        for file, _line, s, e, plain in m.usize_subs.get(k, []):
+            edits[file] += narrowed(file, s, e, plain)
 
     def outer_site(self, key: str):
         """The offset of the spelling of node 'key' that no other of its spellings holds:
@@ -1332,7 +1420,7 @@ def main() -> int:
     ap.add_argument("--summary", type=Path, help="with --decisions: write the counts, the comparison with "
                     "--audit and the sample rows to this file")
     ap.add_argument("--targets", action="store_true", help="with --apply: write the edits of the five-way "
-                    "stage (slices and fixed arrays as well as [T]) instead of the plain report's")
+                    "stage (slices, fixed arrays and StackBufs as well as [T]) instead of the plain report's")
     a = ap.parse_args()
     a.out = a.out.resolve()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -1363,7 +1451,7 @@ def main() -> int:
         a.decisions.write_text(targets.table(rows))
         if a.summary:
             cmp = targets.compare(stage, rows, a.audit) if a.audit else None
-            a.summary.write_text(targets.summary(stage, rows, cmp, {}))
+            a.summary.write_text(targets.summary(stage, rows, cmp))
         print(f"decisions: {len(rows)} rows in {a.decisions}", file=sys.stderr)
     if a.apply:
         touched = apply(a, stage if a.targets else d, tree)

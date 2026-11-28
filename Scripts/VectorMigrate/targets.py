@@ -8,8 +8,10 @@ each class becomes, and records a reason and a confidence for it:
     [const T;]     a slice: a parameter that reads the vector and keeps nothing of it
     [T;]           past the call ('const' when nothing writes an element through it);
     [T; N]         a fixed array: one owner, built with a constant count, never resized;
-    SmallVec       a local built and dropped in one function, with a proven small bound.
-                   No such type exists: the class is named and left alone;
+    StackBuf       a local built and dropped in one function, with a small bound, within
+                   the limits of kairo::std::StackBuf<T, N> (Native/Types.hh): an element
+                   trivially copied and destroyed, never copied, moved, returned, stored,
+                   looped over or handed to a function;
     FrozenList     the field of a record that lives in an arena (or that owns one), filled
     ArenaList      by whole values in one place and then only read (FrozenList), growing
     scoped [T]     in several places or with element addresses held across a growth
@@ -35,9 +37,13 @@ from collections import Counter, defaultdict
 
 READS = {"size", "empty", "back", "front", "at"}
 PUSHES = {"push_back", "emplace_back", "insert"}
-SMALL_MAX = 16     # the largest proven bound of a SmallVec candidate
+SMALL_MAX = 16     # the largest bound a StackBuf candidate may show
+# What kairo::std::StackBuf offers of the members the tool sees called on a std::vector
+# ('empty' as is_empty; 'emplace_back' of one value as push_back; a reserve is dropped,
+# its count being the buffer's own).
+STACK_BUF_HAS = {"push_back", "emplace_back", "size", "empty", "clear", "data", "reserve"}
 ARRAY_MAX = 4096   # the largest count a fixed array is proposed for
-CONTIGUOUS = {"[T]", "scoped [T]", "[T; N]", "SmallVec"}
+CONTIGUOUS = {"[T]", "scoped [T]", "[T; N]"}
 SLICES = {"[const T;]", "[T;]"}
 
 # A MANUAL class with one of these among its reasons has flows the walk did not see: the
@@ -95,21 +101,22 @@ class Stage:
         self.records = {f: sorted(v) for f, v in self.records.items()}
         # The classes as build.py's report has them: what an argument ties together.
         self.base = B.Decider(a, model, tree, walked, audit=False)
-        self.not_view, self.soft, self.dropped, self.twins = {}, {}, {}, {}
-        slices, arrays, rounds = self.slice_candidates(), {}, 0
+        self.not_view, self.soft, self.dropped, self.twins, self._spelled = {}, {}, {}, {}, None
+        slices, arrays, bufs, rounds = self.slice_candidates(), {}, {}, 0
         while True:
             rounds += 1
-            self.d = B.Decider(a, model, tree, walked, slices=slices, arrays=arrays, audit=False)
+            self.stack_miss = {}
+            self.d = B.Decider(a, model, tree, walked, slices=slices, arrays=arrays, stackbufs=bufs, audit=False)
             self.decide()
             drop = self.unfit_slices()
             found = {c["owner"]: c for c in self.cls.values() if c["target"] == "[T; N]"}
-            if (not drop and set(found) == set(arrays)) or rounds > 24:
+            stack = {c["owner"]: c for c in self.cls.values() if c["target"] == "StackBuf"}
+            if (not drop and set(found) == set(arrays) and set(stack) == set(bufs)) or rounds > 24:
                 break
             for k, why in drop.items():
                 slices.pop(k, None)
                 self.dropped[k] = why
-            arrays = found
-        self.rounds = rounds
+            arrays, bufs = found, stack
         self.settle()
 
     # --- places ----------------------------------------------------------------------------
@@ -136,15 +143,18 @@ class Stage:
             if not (s <= off < e) or s <= decl < e:
                 continue
             head = text[s:hdr] if hdr > s else b""
-            got = INDEXED.search(head.strip()) if kind == "indexed" else RANGED.search(head.strip()) if kind == "ranged" else None
+            got = None
+            if kind == "indexed":
+                got = INDEXED.search(head.strip())
+            elif kind == "ranged":
+                got = RANGED.search(head.strip())
             if got is None:
                 return None
             if kind == "indexed":
-                var, lo, cmp_var, op, hi = got.group(1), int(got.group(2)), got.group(3), got.group(4), int(got.group(5))
-                step = got.group(6) or got.group(7) or got.group(8)
-                if cmp_var != var or step != var:
+                var, step = got.group(1), got.group(6) or got.group(7) or got.group(8)
+                if got.group(3) != var or step != var:
                     return None
-                count = hi - lo + (1 if op == b"<=" else 0)
+                count = int(got.group(5)) - int(got.group(2)) + (1 if got.group(4) == b"<=" else 0)
             else:
                 count = int(got.group(3)) - int(got.group(1)) + (1 if got.group(2) else 0)
             if count < 0:
@@ -176,11 +186,26 @@ class Stage:
         return "temp" if n.mode in ("value", "move") else "name"
 
     def events(self, k: str) -> list:
-        """Where the vector of 'k' changes its size or its storage: (file, offset, line, what)."""
+        """Where the vector of 'k' changes its size or its storage: (file, offset, line, what).
+        A fresh vector assigned to it ('v = cxx::std::vector<T>()') is one: the walk
+        writes no flow for a construction, only its spelling."""
         out = [(mem["file"], mem["ns"], mem["line"], mem["name"]) for mem in self.m.members.get(k, [])
                if mem["name"] in self.B.GROWS]
         out += [(f, s, line, "assigned") for _y, f, line, why, s, _e in self.inn.get(k, []) if why == "assigned"]
+        n = self.m.nodes.get(k)
+        if n is not None and n.kind != "return":
+            for form, file, s, _b, _e, _end, name_end in self.m.sites.get(k, []):
+                if form == "ctor" and not name_end and not self.own_initialiser(k, file, s):
+                    out.append((file, s, self.base.line_col(file, s)[0], "assigned"))
         return out
+
+    def own_initialiser(self, k: str, file: str, at: int) -> bool:
+        """True when the construction at 'at' initialises the declaration 'k' itself:
+        nothing but '=' stands between its written type and the construction."""
+        span = self.m.type_spans.get(k)
+        if span is None or span[0] != file or at < span[1]:
+            return False
+        return self.B.squeeze(self.base.text(file)[span[2]:at].decode(errors="replace")) in ("=", "")
 
     def named(self, k: str) -> str:
         n = self.m.nodes.get(k)
@@ -239,7 +264,7 @@ class Stage:
             if not why.startswith("passed to"):
                 return None, f"it is {why} in its function (line {line})", ()
         on = []
-        writes = bool(m.writes.get(k)) or any(not c for _f, _l, _a, c in m.binders.get(k, [])) or bool(m.borrows.get(k))
+        writes = bool(m.writes.get(k) or m.borrows.get(k)) or any(not c for _f, _l, _a, c in m.binders.get(k, []))
         for x, _f, line, why, _s, _e in self.out.get(k, []):
             if why == "loop binder":
                 # The binder names an element that is itself a vector.
@@ -331,14 +356,11 @@ class Stage:
         cut = {}
         for k, (kind, _on) in shapes.items():
             n = m.nodes[k]
-            if n.mode == "const" and "ptr" not in n.flags and self.d_in_scope(n.file):
+            if n.mode == "const" and "ptr" not in n.flags and self.base.in_scope(n.file):
                 cut[k] = "const"
             else:
                 self.soft[k] = kind
         return cut
-
-    def d_in_scope(self, file: str) -> bool:
-        return self.base.in_scope(file)
 
     def slice_confidence(self, k: str):
         """('high' | 'low', why) for the slice parameter 'k'."""
@@ -348,6 +370,17 @@ class Stage:
         if shared:
             return "low", (f"an argument of it is {self.named(shared[0])}, storage other code can reach "
                            "while the call runs: a slice does not follow its vector when that grows")
+        # A caller's local is out of the callee's reach unless something else names it:
+        # a closure that captured it, or a pointer to a vector of its class kept in a
+        # field or a global.
+        for y in sorted(srcs):
+            if y in m.captured:
+                return "low", f"an argument of it is {self.named(y)}, which a closure also reads"
+            for z in self.base.classes[self.base.ids[y]] if y in self.base.ids else ():
+                n = m.nodes.get(z)
+                if n is not None and n.kind in ("field", "global") and "ptr" in n.flags:
+                    return "low", (f"a pointer to a vector of its argument's class is kept in {self.named(z)}: "
+                                   "the vector can be grown through it while the slice is read")
         for y, f, line, why, _s, _e in self.inn.get(k, []):
             if not why.startswith("passed to"):
                 continue
@@ -370,6 +403,17 @@ class Stage:
                 if t not in CONTIGUOUS and t not in SLICES:
                     drop[k] = f"an argument of it ({f}:{line}) is {self.named(y)}, which becomes {t}: that gives no slice"
                     break
+            # A slice parameter is alone in its class with the binders of the loops over
+            # it: one that hands its vector on to a parameter that stays a reference
+            # shares that parameter's class, and its arguments' with it.
+            binders = {x for x, _f, _l, why, _s, _e in self.out.get(k, []) if why == "loop binder"}
+            others = sorted(x for x in d.classes[d.ids[k]] if x != k and x not in binders)
+            if k not in drop and others:
+                drop[k] = f"it hands its vector on to {self.named(others[0])}, which stays a reference"
+                self.soft[k] = "const"
+            # A function that goes when its callers pass Kairo vectors is not respelled.
+            if k not in drop and self.fn_twin(self.m.fn_of.get(k, (None,))[0]):
+                drop[k] = "its function has an overload that already takes the Kairo vector"
             # A slice the tool cannot spell must not hold back the class it was cut from.
             if k not in drop and d.verdict[d.ids[k]] != "CONVERT":
                 why = d.why[d.ids[k]]
@@ -406,16 +450,20 @@ class Stage:
             return dict(target="keep C++", conf="high", owner=None, reason=f"{kept[0][1]} ({kept[0][0]})")
         if v == "LLVM":
             return dict(target="keep LLVM", conf="high", owner=None,
-                        reason=f"{first[1] or 'its element is an LLVM view'} ({first[0]}): llvm::SmallVector, as build.py writes it")
+                        reason=f"{first[1] or 'its element is an LLVM view'} ({first[0]}): llvm::SmallVector, "
+                               "as build.py writes it")
         nested = self.nested_in_cxx(c)
         if nested and not [k for k in c if self.role(k) in ("store", "temp") and k not in nested]:
             k = sorted(nested)[0]
             return dict(target="keep C++", conf="low", owner=None, manual=nested[k],
                         reason=f"{nested[k]}: it changes type when that container does, not on its own")
-        res = self.array(i, c) or self.arena(i, c) or self.smallvec(i, c)
+        res = self.array(i, c) or self.arena(i, c) or self.stackbuf(i, c)
         if res is None:
             res = dict(target="[T]", conf="high", owner=None,
                        reason="it owns a vector that grows without a proven bound and no arena owns it")
+            miss = [self.stack_miss[k] for k in c if k in self.stack_miss]
+            if miss:
+                res["reason"] = f"a small local that is no StackBuf: {miss[0]}"
         if nested:
             k = sorted(nested)[0]
             res["conf"], res["nested"] = "low", nested
@@ -430,8 +478,9 @@ class Stage:
             res["manual"] = (f"{storage[0][1]} ({storage[0][0]}; {len(storage)} such call(s)): each is respelled on "
                              "the Kairo vector (sort, reverse, contains, data)")
         twin = self.twin_of(c)
-        if twin and res["target"] in ("[T]", "SmallVec", "[T; N]", "scoped [T]"):
-            res["manual"] = twin
+        if twin and res["target"] in ("[T]", "StackBuf", "[T; N]", "scoped [T]"):
+            other = sorted(set(all_why["manual"]), key=order)
+            res["manual"] = twin + (f"; also: {other[0][1]} ({other[0][0]})" if other else "")
         return res
 
     def exact(self, k: str) -> bool:
@@ -487,31 +536,37 @@ class Stage:
         sig = re.sub(rb"([(,]\s*(?:@\w+\s+|const\s+)*)\w+\s*:(?!:)", rb"\1:", sig)
         return B.squeeze(sig.decode(errors="replace"))
 
+    def fn_twin(self, fn: str):
+        """Why the function 'fn' cannot be respelled in place: an overload beside it has
+        the parameter list this one would have with Kairo vectors, so the rewrite would
+        declare that overload twice. None when there is no such overload."""
+        span = self.fn_by_key.get(fn)
+        if span is None:
+            return None
+        if fn not in self.twins:
+            file, s, e, kind, name = span
+            mine, self.twins[fn] = self.signature(file, s, e, True), None
+            for s2, e2, key2, kind2, name2 in self.fn_spans.get(file, []):
+                if key2 != fn and name2 == name and kind2 != "closure" and mine and \
+                        self.signature(file, s2, e2, False) == mine:
+                    text = self.d.text(file)
+                    self.twins[fn] = (f"'{name}' ({file}:{text.count(b'\n', 0, s) + 1}) has an overload that "
+                                      f"already takes the Kairo vector (line {text.count(b'\n', 0, s2) + 1}): "
+                                      "respelling this one would declare it twice; it goes when its callers "
+                                      "pass Kairo vectors")
+        return self.twins[fn]
+
     def twin_of(self, c: list):
-        """Why a class cannot be respelled in place: a function with a parameter or a
-        return of the class has an overload beside it that already takes the Kairo
-        vector, so the rewrite would declare that overload twice."""
+        """The reason of fn_twin for the first function a parameter or the return of
+        which is in class 'c'."""
         m = self.m
         for k in sorted(c):
             n = m.nodes.get(k)
-            if n is None or n.kind not in ("param", "return") or k in self.d.slices:
+            if n is None or n.kind not in ("param", "return"):
                 continue
-            fn = k[:-len("#ret")] if n.kind == "return" else m.fn_of.get(k, (None,))[0]
-            span = self.fn_by_key.get(fn)
-            if span is None:
-                continue
-            if fn not in self.twins:
-                file, s, e, kind, name = span
-                mine, self.twins[fn] = self.signature(file, s, e, True), None
-                for s2, e2, key2, kind2, name2 in self.fn_spans.get(file, []):
-                    if key2 != fn and name2 == name and kind2 != "closure" and mine and \
-                            self.signature(file, s2, e2, False) == mine:
-                        line = self.d.text(file).count(b"\n", 0, s2) + 1
-                        self.twins[fn] = (f"'{name}' ({file}:{n.line}) has an overload that already takes the Kairo "
-                                          f"vector (line {line}): respelling this one would declare it twice; "
-                                          "it goes when its callers pass Kairo vectors")
-            if self.twins[fn]:
-                return self.twins[fn]
+            twin = self.fn_twin(k[:-len("#ret")] if n.kind == "return" else m.fn_of.get(k, (None,))[0])
+            if twin:
+                return twin
         return None
 
     def array(self, i: int, c: list):
@@ -522,14 +577,14 @@ class Stage:
             return None
         o = owners[0]
         n = m.nodes[o]
-        if n.kind not in ("local", "field", "global") or m.copies.get(o) or m.moves.get(o) or o in m.captured:
+        if n.kind not in ("local", "field", "global") or m.copies.get(o) or m.moves.get(o):
             return None
-        if self.inn.get(o) or not self.exact(o):
+        if o in m.captured or self.inn.get(o) or not self.exact(o):
             return None
         for x, _f, _l, why, _s, _e in self.out.get(o, []):
-            if why == "loop binder" or (why.startswith("passed to") and (x in self.d.slices or self.role(x) == "name")):
-                continue
-            return None
+            passed = why.startswith("passed to") and (x in self.d.slices or self.role(x) == "name")
+            if why != "loop binder" and not passed:
+                return None
         events = [(k,) + e for k in c for e in self.events(k)]
         built = m.ctor_args.get(o, [])
         count, how = None, ""
@@ -543,7 +598,7 @@ class Stage:
             place = self.fn_at(mem["file"], mem["ns"])
             if mem["args"] and mem["stmt"] and mem["ns"] == first and (n.kind == "local" or place[1] == "ctor"):
                 count = literal(self.d.text(mem["file"])[mem["args"][0][0]:mem["args"][0][1]])
-                how = "sized once with a constant count" + (" in its constructor" if n.kind != "local" else "")
+                how = "sized once with a constant count" + ("" if n.kind == "local" else " in its constructor")
         if count is None or count == 0 or count > ARRAY_MAX:
             return None
         elem = self.element(o)
@@ -553,14 +608,16 @@ class Stage:
                     reason=f"{how} ({count}) and never resized, assigned or handed over whole: [{elem}; {count}]")
 
     def arena_kind(self, r):
-        """How the record 'r' is stored: ('plain' | 'cleanup' | 'mixed' | 'phase' | 'none',
-        whether that is all the walk saw, a phrase). plain: built in an arena that never
-        runs its destructor; cleanup: built in an arena that runs it when it is torn
-        down; phase: it, or a record that holds it by value, holds an arena of its own."""
+        """How the record 'r' is stored: ('plain' | 'cleanup' | 'mixed' | 'placed' | 'phase' |
+        'none', whether that is all the walk saw, a phrase). plain: built in an arena that
+        never runs its destructor; cleanup: built in an arena that runs it when it is torn
+        down; placed: built with construct_at in memory its builder got elsewhere (an
+        arena, in this tree), where the walk does not know what destroys it; phase: it,
+        or a record that holds it by value, holds an arena of its own."""
         m = self.m
         if r is None:
             return "none", True, ""
-        seen, work, fams, heap, where = set(), [r], set(), False, ""
+        seen, work, fams, heap, places = set(), [r], set(), False, []
         while work:
             x = work.pop()
             if x in seen:
@@ -568,18 +625,21 @@ class Stage:
             seen.add(x)
             for fam in sorted(m.made.get(x, ())):
                 fams.add(fam)
-                if fam != "value" and not where:
-                    where = m.made_at.get((x, fam), "")
-            for own in m.holds.get(x, ()):
+                if fam != "value":
+                    places.append(m.made_at.get((x, fam), ""))
+            for own in sorted(m.holds.get(x, ())):
                 if (own, x) in m.held_as_element:
                     heap = True   # held in a vector's block, on the heap
                 else:
                     work.append(own)
         arena = fams & {"plain", "cleanup"}
+        sure = "value" not in fams and not heap
+        where = min(places, key=self.B.place_key) if places else ""
         if arena:
             kind = "plain" if arena == {"plain"} else "cleanup" if arena == {"cleanup"} else "mixed"
-            sure = "value" not in fams and not heap
-            return kind, sure, f"its record is built in an arena ({where})"
+            return kind, sure and "placed" not in fams, f"its record is built in an arena ({where})"
+        if "placed" in fams:
+            return "placed", sure, f"its record is placed with construct_at in memory from an arena ({where})"
         if any(x in m.arena_owners for x in seen):
             return "phase", False, "its record holds an arena of its own"
         return "none", True, ""
@@ -606,16 +666,20 @@ class Stage:
         events = [(k,) + e for k in names for e in self.events(k)]
         fills = [e for e in events if e[4] != "assigned"]
         fns = sorted({self.fn_at(e[1], e[2])[0] or f"{e[1]}:{e[2]}" for e in events})
-        written = sorted((w for k in names for w in m.writes.get(k, []) if w[3] != "called"), key=lambda w: (w[0], w[1]))
+        written = sorted((w for k in names for w in m.writes.get(k, []) if w[3] != "called"),
+                         key=lambda w: (w[0], w[1]))
         held = d.held_borrows(c)
         flags = set()
         for k in ar:
             flags |= m.nodes[k].flags & {"triv", "own"}
         triv = flags == {"triv"}
-        conf = "high" if sure and kind != "phase" else "low"
+        conf = "high" if sure and kind in ("plain", "cleanup", "mixed") else "low"
         base = f"{self.named(o)}: {phrase}"
         lacks = sorted({mem["name"] for k in c for mem in m.members.get(k, [])} - ARENA_LIST_HAS - {"reserve"})
-        lack = f"; ArenaList has no '{lacks[0]}'" + (f" (nor {len(lacks) - 1} more of the members called)" if len(lacks) > 1 else "") if lacks else ""
+        lack = ""
+        if lacks:
+            more = f" (nor {len(lacks) - 1} more of the members called)" if len(lacks) > 1 else ""
+            lack = f"; ArenaList has no '{lacks[0]}'{more}"
         if held:
             return dict(target="ArenaList", conf="low" if lack or not sure else conf, owner=o,
                         reason=f"{base}; {held[0][1]} ({held[0][0]}): its elements must not move when it grows{lack}")
@@ -639,7 +703,8 @@ class Stage:
         if triv and builds and not [w for w in written if self.fn_at(w[0], w[1])[0] != fns[0]]:
             return dict(target="FrozenList", conf=conf, owner=o,
                         reason=f"{base}; every fill of it is in the function that builds its record ('{place}') and "
-                               "after that it is only read: build it there, then freeze it; its element is trivially copied")
+                               "after that it is only read: build it there, then freeze it; its element is "
+                               "trivially copied")
         loops = [e for e in fills if e[4] in PUSHES and self.in_loop(e[1], e[2]) and not self.reserved(e)]
         if len(fns) > 1 or loops or (fns and not builds):
             how = (f"it grows in {len(fns)} functions" if len(fns) > 1 else
@@ -650,13 +715,18 @@ class Stage:
         if kind == "plain" and sure:
             place = place or "its constructor"
             return dict(target="scoped [T]", conf="high", owner=o,
-                        reason=f"{base}, which never runs a destructor; every growth of it is in one function ('{place}'), "
-                               "where the allocator scope would open: its block is never freed or grown outside the scope")
+                        reason=f"{base}, which never runs a destructor; every growth of it is in one function "
+                               f"('{place}'), where the allocator scope would open: its block is never freed or "
+                               "grown outside the scope")
         why = {"cleanup": "its record is destroyed when the arena is torn down, outside any allocator scope: "
                           "a block from a scope would be freed to the global heap",
-               "mixed": "its record is built in more than one kind of arena, one of which destroys it outside any allocator scope",
+               "mixed": "its record is built in more than one kind of arena, one of which destroys it outside any "
+                        "allocator scope",
                "phase": "its record is destroyed as an ordinary object, outside any allocator scope",
-               "plain": "its record is also built outside the arena, where its destructor frees the block outside any allocator scope"}[kind]
+               "placed": "the walk does not know whether anything destroys its record, which would free the "
+                         "block outside any allocator scope",
+               "plain": "its record is also built outside the arena, where its destructor frees the block outside "
+                        "any allocator scope"}[kind]
         return dict(target="[T]", conf="high" if kind in ("cleanup", "mixed") and sure else "low", owner=o,
                     reason=f"{base}; it is neither frozen nor an ArenaList case, and {why}")
 
@@ -690,8 +760,10 @@ class Stage:
         return any(mem["name"] == "reserve" and mem["file"] == file and mem["ns"] < off
                    and self.fn_at(file, mem["ns"])[0] == fn for mem in self.m.members.get(k, []))
 
-    def smallvec(self, i: int, c: list):
-        """SmallVec: a local built and dropped in one function, with a small bound."""
+    def stackbuf(self, i: int, c: list):
+        """StackBuf: a local built and dropped in one function, with a small bound, that
+        kairo::std::StackBuf<T, N> can hold. N is a hint (the buffer spills to the heap
+        past it), so a bound the facts do not prove is still a correct candidate."""
         m = self.m
         owners = [k for k in c if self.role(k) in ("store", "temp")]
         if len(owners) != 1:
@@ -702,13 +774,13 @@ class Stage:
             return None
         if self.inn.get(o) or m.pins.get(o) or not self.exact(o):
             return None
-        binders = set()
-        for x, _f, _l, why, _s, _e in self.out.get(o, []):
-            if why == "loop binder":
-                binders.add(x)
-            elif not (why.startswith("passed to") and x in self.d.slices):
+        handed = None
+        for x, f, line, why, _s, _e in self.out.get(o, []):
+            if why.startswith("passed to") and x in self.d.slices:
+                handed = handed or f"it is handed to {self.named(x)}, and a StackBuf gives no slice"
+            else:
                 return None
-        if [k for k in c if k != o and k not in binders]:
+        if [k for k in c if k != o] or [e for e in self.events(o) if e[3] == "assigned"]:
             return None
         bound, proven, reserve, pushes = 0, True, None, 0
         for mem in m.members.get(o, []):
@@ -730,16 +802,38 @@ class Stage:
                     bound += arg
             elif name in ("assign", "swap"):
                 proven = False
-        fn = self.fn_at(n.file, n.off)[2] or "its function"
         if proven and 0 < bound <= SMALL_MAX:
-            return dict(target="SmallVec", conf="high", owner=o, n=bound,
-                        reason=f"a local built and dropped in '{fn}': at most {bound} element(s), from {pushes} push "
-                               "site(s), none of which is in a loop without a constant count")
-        if not proven and reserve is not None and 0 < reserve <= SMALL_MAX:
-            return dict(target="SmallVec", conf="low", owner=o, n=reserve,
-                        reason=f"a local built and dropped in '{fn}': reserve({reserve}) suggests a small bound, "
-                               "which its pushes in a loop do not prove")
-        return None
+            count, conf = bound, "high"
+            how = (f"at most {bound} element(s), from {pushes} push site(s), none of which is in a loop without a "
+                   "constant count")
+        elif not proven and reserve is not None and 0 < reserve <= SMALL_MAX:
+            count, conf = reserve, "low"
+            how = f"reserve({reserve}) suggests a small bound, which its pushes in a loop do not prove"
+        else:
+            return None
+        # The limits of StackBuf.
+        lacks = sorted({mem["name"] for mem in m.members.get(o, [])} - STACK_BUF_HAS)
+        miss = handed
+        if "triv" not in n.flags:
+            miss = "its element is not trivially copied and destroyed"
+        elif m.ranged.get(o) or m.binders.get(o):
+            line = (m.ranged.get(o) or m.binders.get(o))[0][1]
+            miss = miss or f"a 'for' runs over it (line {line}), and a StackBuf has no iterator"
+        elif lacks:
+            miss = miss or f"'{lacks[0]}' is called on it, which a StackBuf does not have"
+        elif m.borrows.get(o):
+            miss = miss or "the address of an element is taken"
+        if miss:
+            self.stack_miss[o] = f"{how}, but {miss}"
+            return None
+        size = 2
+        while size < count:
+            size *= 2
+        fn = self.fn_at(n.file, n.off)[2] or "its function"
+        return dict(target="StackBuf", conf=conf, owner=o, n=size, bound=count,
+                    reason=f"a local built and dropped in '{fn}': {how}; its element is trivially copied and "
+                           f"destroyed and it is never copied, moved, looped over or handed on: "
+                           f"kairo::std::StackBuf<{self.element(o)}, {size}>")
 
     # --- per declaration -------------------------------------------------------------------
 
@@ -755,7 +849,8 @@ class Stage:
         if t.startswith("keep"):
             return role, t, cls["reason"], cls["conf"]
         if k in cls.get("nested", ()):
-            return role, "keep C++", f"{cls['nested'][k]}: it changes type when that container does, not on its own", "low"
+            why = f"{cls['nested'][k]}: it changes type when that container does, not on its own"
+            return role, "keep C++", why, "low"
         if k in self.soft and t in CONTIGUOUS:
             kind = "[const T;]" if self.soft[k] == "const" else "[T;]"
             if n.mode == "const" and "ptr" not in n.flags:
@@ -764,9 +859,12 @@ class Stage:
             how = {"value": "by value", "inout": "@inout"}.get(n.mode, "through a pointer")
             if "ptr" in n.flags:
                 how = "through a pointer"
-            reads = "only reads its vector" if self.soft[k] == "const" else "writes elements of its vector and never grows it"
-            return "view", kind, (f"a parameter taken {how} that {reads} and keeps nothing of it: a slice; "
-                                  f"which writes it makes is a heuristic for a parameter that is not const. Its class: {t}"), "low"
+            reads = "only reads its vector"
+            if self.soft[k] != "const":
+                reads = "writes elements of its vector and never grows it"
+            why = (f"a parameter taken {how} that {reads} and keeps nothing of it: a slice; which writes it makes "
+                   f"is a heuristic for a parameter that is not const. Its class: {t}")
+            return "view", kind, why, "low"
         if role == "temp" and t in ("FrozenList", "ArenaList"):
             return "builder", "[T]", (f"a value of its own that is handed to {self.named(cls['owner'])}, which becomes "
                                       f"{t}: it stays a vector and is copied into the arena there"), cls["conf"]
@@ -792,12 +890,11 @@ class Stage:
             first = f"{why[0][1]} ({why[0][0]})" if why else ""
             if t.startswith("keep"):
                 own[i] = "keep" if not self.cls[i].get("manual") else "keep: until its container changes"
-            elif t == "SmallVec":
-                own[i] = "blocked: there is no SmallVec type"
             elif t == "scoped [T]":
                 own[i] = "blocked: no allocator scope over the compiler's arena (an adapter is needed)"
             elif t == "ArenaList":
-                own[i] = "manual: which arena it grows in is a person's choice, and its uses are respelled (ArenaList has no subscript and no loop)"
+                own[i] = ("manual: which arena it grows in is a person's choice, and its uses are respelled "
+                          "(ArenaList has no subscript and no loop)")
             elif t == "FrozenList":
                 own[i] = "manual: where it is frozen, and into which arena, is a person's choice"
             elif self.cls[i].get("manual"):
@@ -835,7 +932,7 @@ class Stage:
                     action = ("manual: the tool writes a slice only for a 'const' parameter it can prove safe"
                               + ("; it converts with its class meanwhile" if self.action[i] == "auto" else ""))
                 elif role == "builder":
-                    action = "manual: with the freeze of its owner"
+                    action = "manual: it changes with the arena container it is handed to"
                 elif target == "keep C++" and not self.cls[i]["target"].startswith("keep"):
                     action = "keep: until its container changes"
                 out.append(dict(
@@ -856,7 +953,7 @@ class Stage:
         """Every 'cxx::std::vector' in the text of a walked file in scope, outside
         comments and string literals, with the declaration that accounts for it: one a
         spelling of which starts there, else one whose written type holds it."""
-        if getattr(self, "_spelled", None):
+        if self._spelled:
             return self._spelled
         m, d = self.m, self.d
         starts, spans = defaultdict(dict), defaultdict(list)
@@ -919,7 +1016,7 @@ def family(target: str) -> str:
         return "vector"
     if target in ("ArenaList", "FrozenList"):
         return "arena"
-    return {"SmallVec": "smallvec", "[T; N]": "array", "keep C++": "keep", "keep LLVM": "llvm"}.get(target, "undecided")
+    return {"StackBuf": "stackbuf", "[T; N]": "array", "keep C++": "keep", "keep LLVM": "llvm"}.get(target, "undecided")
 
 
 def audit_family(text: str) -> str:
@@ -937,20 +1034,26 @@ def audit_family(text: str) -> str:
     return "other"
 
 
+# Why the survey and the tool differ, per (the survey's family, the tool's).
 WHY = {
-    ("vector", "keep"): "the survey read one file at a time; the class reaches C++ (or leaves the walked source) through a declaration in another file, or through a call the survey did not follow",
-    ("vector", "llvm"): "an LLVM range (ArrayRef, SmallVectorImpl) is taken of a declaration of the class, which a Kairo vector does not give",
-    ("vector", "arena"): "a refinement: the survey had no arena target; the vector is a field of a record that lives in an arena",
-    ("vector", "smallvec"): "a refinement: the survey had no SmallVec target; the local has a proven small bound",
+    ("vector", "keep"): "the survey read one file at a time; the class reaches C++ through a declaration in "
+                        "another file, or through a call the survey did not follow",
+    ("vector", "llvm"): "an LLVM range (ArrayRef, SmallVectorImpl) is taken of a declaration of the class, which "
+                        "a Kairo vector does not give",
+    ("vector", "arena"): "a refinement: the survey had no arena target; the vector is a field of a record that "
+                         "lives in an arena",
+    ("vector", "stackbuf"): "a refinement: the survey named no small-buffer target; the local has a small bound",
     ("vector", "array"): "a refinement: the vector is built with a constant count and never resized",
-    ("keep", "vector"): "the reason the survey gave (a C++ or LLVM boundary in the file) is not on this declaration's class: no value of the class is taken or given by C++",
-    ("keep", "arena"): "as above, and the vector is a field of a record that lives in an arena",
-    ("keep", "smallvec"): "as above, and the local has a proven small bound",
+    ("keep", "vector"): "the survey's reason (a C++ or LLVM boundary in the file) is not on this declaration's "
+                        "class, or C++ takes only its iterators or storage, which a Kairo vector also gives",
+    ("keep", "arena"): "as for keep and vector, and the vector is a field of a record that lives in an arena",
+    ("keep", "stackbuf"): "as for keep and vector, and the local has a small bound",
     ("keep", "llvm"): "both keep it out of Kairo; the tool names the LLVM vector the range needs",
     ("llvm", "vector"): "the survey chose llvm::SmallVector for an element or a use the walk finds no LLVM range for",
     ("llvm", "keep"): "the class hands its value to C++ itself, which an llvm::SmallVector would not satisfy either",
-    ("llvm", "smallvec"): "the survey's llvm::SmallVector was a small-buffer choice; the tool names the Kairo one",
-    ("array", "vector"): "the row is a vector the survey wanted as a fixed array; the walk finds no constant count, or it is resized",
+    ("llvm", "stackbuf"): "the survey's llvm::SmallVector was a small-buffer choice; the tool names the compiler's own",
+    ("array", "vector"): "a vector the survey wanted as a fixed array; the walk finds no constant count, or it is "
+                         "resized",
     ("array", "keep"): "the class reaches C++",
 }
 
@@ -964,7 +1067,8 @@ def compare(stage: Stage, rows: list, path) -> dict:
         if k in by_node:
             by_type[(n.file, d.spelled(k, n))].append(by_node[k])
     out = dict(rows=0, gone=0, stale=[], pairs=Counter(), examples=defaultdict(list), mixed=0, agree=0,
-               unsure=Counter(), other=Counter(), why=defaultdict(Counter))
+               unsure=Counter(), other=Counter(), why=defaultdict(Counter), unsure_rows=0, other_rows=0,
+               refined=0, differ=0)
     for line in Path(path).read_text().splitlines()[1:]:
         f = line.split("|")
         if len(f) < 8 or "cxx::std::vector" not in f[1]:
@@ -982,13 +1086,21 @@ def compare(stage: Stage, rows: list, path) -> dict:
         fams = Counter(family(r["target"]) for r in mine)
         if said == "unsure":
             out["unsure"].update(fams.keys())
+            out["unsure_rows"] += 1
             continue
         if said == "other":
             out["other"].update(fams.keys())
+            out["other_rows"] += 1
             continue
         if set(fams) == {said}:
             out["agree"] += 1
             continue
+        # A row the tool only refines: the survey said vector, and what differs is a
+        # target the survey had no name for.
+        if said == "vector" and set(fams) <= {"vector", "arena", "stackbuf", "array"}:
+            out["refined"] += 1
+        else:
+            out["differ"] += 1
         if said in fams:
             out["mixed"] += 1
         for fam in sorted(fams):
@@ -1002,29 +1114,33 @@ def compare(stage: Stage, rows: list, path) -> dict:
     return out
 
 
-def summary(stage: Stage, rows: list, cmp, notes: dict) -> str:
+def summary(stage: Stage, rows: list, cmp) -> str:
+    """The counts of the decision table, its comparison with the survey ('cmp', from
+    compare) and sample rows, as Markdown."""
     d, m = stage.d, stage.m
     real = [r for r in rows if r["node"] != "-"]
-    out = ["# cxx::std::vector migration: the five-way decision table (dry run)", ""]
-    out += [notes.get("head", ""), ""]
-    targets = ["[T]", "[const T;]", "[T;]", "[T; N]", "SmallVec", "FrozenList", "ArenaList", "scoped [T]",
+    out = ["## Counts", "",
+           "Declarations per target and confidence, the classes they form, the `cxx::std::vector` spellings they",
+           "account for, and how many the tool can write now.", "",
+           "| target | high | low | all | classes | spellings | auto now |", "|---|---|---|---|---|---|---|"]
+    targets = ["[T]", "[const T;]", "[T;]", "[T; N]", "StackBuf", "FrozenList", "ArenaList", "scoped [T]",
                "keep C++", "keep LLVM", "undecided"]
-    out += ["## Counts", "", "Declarations (and the `cxx::std::vector` spellings they account for) per target and confidence.",
-            "", "| target | high | low | all | spellings | auto now |", "|---|---|---|---|---|---|"]
     tot = Counter()
     for t in targets:
         sel = [r for r in rows if r["target"] == t]
-        if not sel:
-            continue
         hi = sum(r["confidence"] == "high" for r in sel)
         sp = sum(int(r["spellings"]) for r in sel)
         auto = sum(r["action"] == "auto" for r in sel)
-        out.append(f"| `{t}` | {hi} | {len(sel) - hi} | {len(sel)} | {sp} | {auto} |")
+        classes = len({r["cls"] for r in sel if r["cls"] != "-"})
+        out.append(f"| `{t}` | {hi} | {len(sel) - hi} | {len(sel)} | {classes} | {sp} | {auto} |")
         tot.update(high=hi, low=len(sel) - hi, all=len(sel), sp=sp, auto=auto)
-    out.append(f"| total | {tot['high']} | {tot['low']} | {tot['all']} | {tot['sp']} | {tot['auto']} |")
-    out += ["", "By what can be done with the class now:", "", "| action | declarations | spellings |", "|---|---|---|"]
-    acts = Counter()
-    sps = Counter()
+    out.append(f"| total | {tot['high']} | {tot['low']} | {tot['all']} | {len(d.classes)} | {tot['sp']} | "
+               f"{tot['auto']} |")
+    low_auto = sum(r["action"] == "auto" and r["confidence"] != "high" for r in rows)
+    out += ["", f"Every `auto` row is high confidence ({low_auto} are not)." if not low_auto else
+            f"{low_auto} `auto` rows are not high confidence.", "",
+            "By what can be done with the class now:", "", "| action | declarations | spellings |", "|---|---|---|"]
+    acts, sps = Counter(), Counter()
     for r in rows:
         a = r["action"].split(":")[0]
         acts[a] += 1
@@ -1034,28 +1150,40 @@ def summary(stage: Stage, rows: list, cmp, notes: dict) -> str:
     sp = stage.spellings()
     out += ["", f"Spellings: {sp['total']} in the text of the {len([f for f in m.files if d.in_scope(f)])} walked files "
             f"(outside comments and strings); {sum(len(v) for v in sp['by_node'].values())} belong to a declaration "
-            f"of the table, {len(sp['loose'])} to none (the `undecided` rows)."]
-    out += [notes.get("unwalked", ""), ""]
-    out += ["By role within a class:", "", "| role | declarations |", "|---|---|"]
+            f"of the table, {len(sp['loose'])} to none (the `undecided` rows).", "",
+            "By role within a class:", "", "| role | declarations |", "|---|---|"]
     for role, c in Counter(r["role"] for r in real).most_common():
         out.append(f"| {role} | {c} |")
-    out += ["", f"Classes: {len(d.classes)} after the cut at slice parameters ({len(stage.base.classes)} in the plain report); "
-            f"{len(d.slices)} `const` parameters are slices, {len(stage.dropped)} more had the shape and went back into "
-            f"their class because an argument gives no slice; {len(stage.soft)} parameters that are not `const` have "
-            f"a view's shape (rows with role `view` and action `manual`).", ""]
+    out += ["", f"Classes: {len(d.classes)} after the cut at slice parameters ({len(stage.base.classes)} in the plain "
+            f"report). {len(d.slices)} `const` parameters are slices; {len(stage.dropped)} more had the shape and went "
+            "back into their class (an argument gives no slice, or is storage other code can reach during the call); "
+            f"{len(stage.soft)} parameters have a view's shape and are left to a person (role `view`, not `auto`).", "",
+            "Declarations the tool can write now, per directory:", "", "| directory | auto | all |", "|---|---|---|"]
+    dirs, alls = Counter(), Counter()
+    for r in real:
+        top = stage.B.top(r["where"].rsplit(":", 1)[0])
+        alls[top] += 1
+        dirs[top] += r["action"] == "auto"
+    for top in sorted(alls):
+        out.append(f"| {top} | {dirs[top]} | {alls[top]} |")
+    out.append("")
     if cmp:
-        out += ["## Agreement with container-rows.psv", "",
+        out += ["## Agreement with the survey", "",
                 f"The survey has {cmp['rows']} rows whose type is a `cxx::std::vector`, one per (file, type). It "
                 "reads one file at a time, and the tree may have changed since it was written.", "",
-                f"- {cmp['gone']} rows: the file does not spell that type (converted after the survey, or the code moved).",
+                f"- {cmp['gone']} rows: the file does not spell that type (converted after the survey, or the code "
+                "moved).",
                 f"- {len(cmp['stale'])} rows: the type is still in the file's text but no declaration of the table has "
                 "exactly that written type (the survey's spelling differs, or the vector is inside a larger type).",
                 f"- {cmp['agree']} rows agree: every declaration of that type in the file ends in the survey's family.",
-                f"- {sum(cmp['pairs'].values())} (file, type, family) differences in {cmp['mixed']} partly-agreeing and "
-                "the remaining fully-differing rows, by class below.",
-                f"- unsure in the survey: the tool decides them as {dict(cmp['unsure'])}.",
-                f"- the survey wants another container (a map, a set, a string) for a vector type: "
-                f"the tool says {dict(cmp['other'])}; it writes no such container.", "",
+                f"- {cmp['refined']} rows are refined: the survey says vector, and the tool gives some of the row's "
+                "declarations a target the survey had no name for (an arena container, a StackBuf, a fixed array).",
+                f"- {cmp['differ']} rows differ ({cmp['mixed']} of the refined and differing rows agree in part).",
+                f"- {cmp['unsure_rows']} rows are unsure in the survey: the tool decides them as {dict(cmp['unsure'])}.",
+                f"- {cmp['other_rows']} rows: the survey wants another container (a map, a set, a string) for a "
+                f"vector type; the tool says {dict(cmp['other'])} and writes no such container.", "",
+                "The differences by family, one line per (the survey's family, the tool's); a row with two "
+                "differing families counts in two lines:", "",
                 "| survey says | tool says | (file, type) rows | why |", "|---|---|---|---|"]
         for (said, fam), c in sorted(cmp["pairs"].items(), key=lambda kv: -kv[1]):
             out.append(f"| {said} | {fam} | {c} | {WHY.get((said, fam), 'see the examples')} |")
@@ -1066,23 +1194,30 @@ def summary(stage: Stage, rows: list, cmp, notes: dict) -> str:
             out += [f"  - {e}" for e in ex]
         out.append("")
     rng = random.Random(20261128)
-    for title, conf, count in (("20 random high-confidence rows", "high", 20), ("10 random low-confidence rows", "low", 10)):
+    for title, conf, count in (("20 random high-confidence rows", "high", 20),
+                               ("10 random low-confidence rows", "low", 10)):
         pool = [r for r in real if r["confidence"] == conf]
-        out += [f"## {title}", "", "| file:line | declaration | class | target | action | reason |", "|---|---|---|---|---|---|"]
+        out += [f"## {title}", "", "| file:line | declaration | class | target | action | reason |",
+                "|---|---|---|---|---|---|"]
         for r in rng.sample(pool, min(count, len(pool))):
             out.append(f"| {r['where']} | {r['kind']} `{r['name']}`: `{r['type']}` | {r['cls']} | `{r['target']}` | "
-                       f"{r['action'].split(':')[0]} | {r['reason']} |")
+                       f"{r['action']} | {r['reason']} |")
         out.append("")
-    small = [r for r in real if r["target"] == "SmallVec"]
+    small = [r for r in real if r["target"] == "StackBuf"]
     used = Counter()
     for r in small:
         for mem in m.members.get(r["node"], []):
             used[mem["name"]] += 1
-    out += ["## What SmallVec needs", "", notes.get("smallvec", ""), "",
+    missed = Counter(re.sub(r"^.*, but ", "", w) for w in stage.stack_miss.values())
+    missed = Counter(re.sub(r"\(line \d+\)|param '[^']*' \([^)]*\)|'[^']*'", "..", w) for w in missed.elements())
+    out += ["## The StackBuf candidates", "",
+            f"{len(small) + len(stage.stack_miss)} locals are built and dropped in one function with a small bound. "
+            f"{len(small)} are within StackBuf's limits; the other {len(stage.stack_miss)} are not: "
+            + "; ".join(f"{w} ({c})" for w, c in missed.most_common()) + ".",
             f"The {len(small)} candidates call these `std::vector` members: "
             + ", ".join(f"`{k}` ({c})" for k, c in used.most_common()) + ".",
-            "Proven bounds: " + ", ".join(f"{k}: {c}" for k, c in sorted(Counter(int(r['n']) for r in small if r['n'] != '').items())) + ".", ""]
-    out += ["## What the arena targets need", "", notes.get("arena", ""), ""]
-    out += ["## A first batch", "", notes.get("batch", ""), ""]
-    out += ["## Open questions", "", notes.get("questions", ""), ""]
+            "Buffer sizes (N: candidates): "
+            + ", ".join(f"{k}: {c}" for k, c in sorted(Counter(int(r["n"]) for r in small if r["n"] != "").items()))
+            + ".",
+            ""]
     return "\n".join(out)

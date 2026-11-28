@@ -1,14 +1,15 @@
-MANUAL main.k:25:13 c0000 field 'tags': cxx::std::vector<u32>
-MANUAL main.k:73:18 c0000 because the address of an element is held while the vector can grow (line 74)
-CONVERT main.k:26:13 c0001 field 'cells': cxx::std::vector<u32>
-CONVERT main.k:27:13 c0002 field 'names': cxx::std::vector<string>
-CONVERT main.k:36:13 c0003 field 'ids': cxx::std::vector<u32>
-CONVERT main.k:43:13 c0004 field 'slots': cxx::std::vector<u32>
-CONVERT main.k:23:13 c0005 field 'kids': cxx::std::vector<u32>
-CONVERT main.k:24:13 c0006 field 'notes': cxx::std::vector<u32>
+CONVERT main.k:26:13 c0000 field 'kids': cxx::std::vector<u32>
+CONVERT main.k:27:13 c0001 field 'notes': cxx::std::vector<u32>
+MANUAL main.k:28:13 c0002 field 'tags': cxx::std::vector<u32>
+MANUAL main.k:91:18 c0002 because the address of an element is held while the vector can grow (line 92)
+CONVERT main.k:29:13 c0003 field 'cells': cxx::std::vector<u32>
+CONVERT main.k:30:13 c0004 field 'names': cxx::std::vector<string>
+CONVERT main.k:39:13 c0005 field 'ids': cxx::std::vector<u32>
+CONVERT main.k:46:13 c0006 field 'slots': cxx::std::vector<u32>
+CONVERT main.k:56:13 c0007 field 'ids': cxx::std::vector<u32>
 
 TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
 directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
-main.k                                     6         0         0         1         0         0        18
-TOTAL                                      6         0         0         1         0         0        18
-classes: 6 CONVERT, 0 LLVM, 0 KEEP, 1 MANUAL
+main.k                                     7         0         0         1         0         0        21
+TOTAL                                      7         0         0         1         0         0        21
+classes: 7 CONVERT, 0 LLVM, 0 KEEP, 1 MANUAL
