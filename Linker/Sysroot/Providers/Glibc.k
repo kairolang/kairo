@@ -306,7 +306,7 @@ pub class GlibcProvider derives SysrootProvider {
         LinkFS::remove_tree(work)
         for *l in libs {
             var file = GlibcProvider::file_name(l, ctx->target.libc_version)
-            if file != l->soname && !SysRun::symlink(file, lib.copy() + "/" + l->soname) {
+            if file != l->soname && !LinkFS::symlink(file, lib.copy() + "/" + l->soname) {
                 return out.fail(f"cannot link {lib}/{l->soname}", "")
             }
         }
@@ -332,7 +332,7 @@ pub class GlibcProvider derives SysrootProvider {
             if !LinkFS::write(lib.copy() + "/libm.so", ms) {
                 return out.fail(f"cannot write {lib}/libm.so", "")
             }
-        } else if !SysRun::symlink(libm, lib.copy() + "/libm.so") {
+        } else if !LinkFS::symlink(libm, lib.copy() + "/libm.so") {
             return out.fail(f"cannot link {lib}/libm.so", "")
         }
 
@@ -342,14 +342,14 @@ pub class GlibcProvider derives SysrootProvider {
                 continue
             }
 
-            if !SysRun::symlink(l->soname, lib.copy() + "/" + l->stem + ".so") {
+            if !LinkFS::symlink(l->soname, lib.copy() + "/" + l->stem + ".so") {
                 return out.fail(f"cannot link {lib}/{l->stem}.so", "")
             }
         }
 
         // Debian's armhf libc6 also installs the old loader name, which
         // binaries linked before the hard-float split ask for.
-        if ld == "ld-linux-armhf.so.3" && !SysRun::symlink(ld, lib.copy() + "/ld-linux.so.3") {
+        if ld == "ld-linux-armhf.so.3" && !LinkFS::symlink(ld, lib.copy() + "/ld-linux.so.3") {
             return out.fail(f"cannot link {lib}/ld-linux.so.3", "")
         }
 

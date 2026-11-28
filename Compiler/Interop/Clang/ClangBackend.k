@@ -1000,6 +1000,14 @@ pub class ClangBackend {
             if words[i] == "-target-cpu" {
                 cpu = words[i + 1].copy()
             } else if words[i] == "-target-feature" {
+                // clang's ARM frontend reads +soft-float-abi and drops it
+                // before the backend (ARMTargetInfo::initFeatureMap): no
+                // ARM subtarget defines it, and createMCSubtargetInfo
+                // warns on stderr for a feature it does not know.
+                if words[i + 1] == "+soft-float-abi" {
+                    continue
+                }
+
                 if !feats.is_empty() {
                     feats += ","
                 }

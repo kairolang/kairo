@@ -916,9 +916,9 @@ pub class SysSdk {
 
             var s    = from.copy() + "/" + *name
             var d    = to.copy() + "/" + *name
-            var link = SysRun::read_link(s)
+            var link = LinkFS::read_link(s)
             if !link.is_empty() {
-                if !SysRun::symlink(link, d) {
+                if !LinkFS::symlink(link, d) {
                     return false
                 }
 
