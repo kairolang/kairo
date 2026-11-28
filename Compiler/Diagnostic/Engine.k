@@ -693,17 +693,17 @@ pub class DiagEngine derives DiagEngineVBase {
                     @destroy unsafe (diag->children[diag->children.size() - 1] as *Diagnostic)
                 }
 
-                diag->children.pop_back()
+                diag->children.pop()
             }
         }
 
         while diag->fixits.size() > (self._fixit_limit as usize) {
-            diag->fixits.pop_back()
+            diag->fixits.pop()
         }
 
         for var i: usize = 0; i < diag->children.size(); ++i {
             while diag->children[i]->fixits.size() > (self._fixit_limit as usize) {
-                diag->children[i]->fixits.pop_back()
+                diag->children[i]->fixits.pop()
             }
         }
 

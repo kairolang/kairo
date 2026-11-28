@@ -54,8 +54,6 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "llvm/ADT/DenseMap.h"
-ffi "c++" import "llvm/ADT/STLExtras.h"
-ffi "c++" import "vector"
 
 import AST::ASTSupport::create_empty_frozen_list
 import AST::DeclFacts::{
@@ -110,19 +108,9 @@ import Token::TokenKind::TokenKind
 
 /// Sort `v` ascending and drop repeats: a match's integer cuts, which
 /// are O(rows) and must not cost O(rows^2).
-pub fn sort_unique_keys(v: unsafe *cxx::std::vector<u64>) {
-    llvm::sort(v->begin(), v->end())
-    var n: usize = 0
-    for var i: usize = 0; i < v->size(); ++i {
-        if n > 0 && (*v)[n - 1] == (*v)[i] {
-            continue
-        }
-
-        (*v)[n] = (*v)[i]
-        n += 1
-    }
-
-    v->resize(n, 0 as u64)
+pub fn sort_unique_keys(v: unsafe *[u64]) {
+    v->sort_unstable()
+    v->dedup()
 }
 
 /// What a column ranges over. See the file header.
@@ -173,10 +161,21 @@ pub struct Ctor {
 /// WildcardPattern or a BindingPattern (X has already rejected an ascribed
 /// binder whose type does not match its column).
 pub struct PatRow {
-    var cols:    cxx::std::vector<unsafe *AstPattern>
-    var arm:     u32                                  = 0 ///< index of the MatchCase this row came from.
-    var alt:     u32                                  = 0 ///< index of the alternative within the arm.
-    var guarded: bool                                 = false
+    var cols:    [unsafe *AstPattern]
+    var arm:     u32                  = 0     ///< index of the MatchCase this row came from.
+    var alt:     u32                  = 0     ///< index of the alternative within the arm.
+    var guarded: bool                 = false
+}
+
+extend PatRow impl Copyable {
+    fn copy(const self) -> PatRow {
+        var r = PatRow{}
+        r.cols    = self.cols.copy()
+        r.arm     = self.arm
+        r.alt     = self.alt
+        r.guarded = self.guarded
+        return r
+    }
 }
 
 pub class PatternSpace {
@@ -344,8 +343,8 @@ pub class PatternSpace {
     }
 
     /// Fields a record pattern destructures: the non-static ones, in order.
-    pub fn instance_fields(self, rd: unsafe *Decl) -> cxx::std::vector<unsafe *FieldDecl> {
-        var out    = cxx::std::vector<unsafe *FieldDecl>()
+    pub fn instance_fields(self, rd: unsafe *Decl) -> [unsafe *FieldDecl] {
+        var out: [unsafe *FieldDecl]
         var fields = create_empty_frozen_list<unsafe *FieldDecl>()
         if isa<StructDecl>(rd) {
             fields = cast<StructDecl>(rd)->fields
@@ -359,7 +358,7 @@ pub class PatternSpace {
                 continue
             }
 
-            out.push_back(f)
+            out.push(f)
         }
 
         return out
@@ -675,12 +674,10 @@ pub class PatternSpace {
 
     /// The `arity` sub-columns of `p` under its own constructor. A field the
     /// pattern does not name is a wildcard (null).
-    pub fn sub_columns(self,
-                       p:     unsafe *AstPattern,
-                       arity: u32) -> cxx::std::vector<unsafe *AstPattern> {
-        var out = cxx::std::vector<unsafe *AstPattern>()
+    pub fn sub_columns(self, p: unsafe *AstPattern, arity: u32) -> [unsafe *AstPattern] {
+        var out: [unsafe *AstPattern]
         for var i: u32 = 0; i < arity; ++i {
-            out.push_back(&null)
+            out.push(&null)
         }
 
         if self.is_wild(p) {
@@ -725,8 +722,8 @@ pub class PatternSpace {
 
     /// The fields a constructor head destructures, in declaration order:
     /// a variant's payload, or a record's instance fields.
-    fn fields_of_resolved(self, rd: unsafe *Decl) -> cxx::std::vector<unsafe *FieldDecl> {
-        var out = cxx::std::vector<unsafe *FieldDecl>()
+    fn fields_of_resolved(self, rd: unsafe *Decl) -> [unsafe *FieldDecl] {
+        var out: [unsafe *FieldDecl]
         if rd == &null {
             return out
         }
@@ -734,7 +731,7 @@ pub class PatternSpace {
         var unsafe *v = dyn_cast<EnumVariantDecl>(rd)
         if v != &null {
             for var i: usize = 0; i < v->payload.size(); ++i {
-                out.push_back(v->payload[i])
+                out.push(v->payload[i])
             }
 
             return out
@@ -770,7 +767,7 @@ pub class PatternSpace {
 
         var unsafe *a = cast<AlternationPattern>(r->cols[0])
         for var k: usize = 0; k < a->alternatives.size(); ++k {
-            var nr = *r
+            var nr = (*r).copy()
             nr.cols[0] = a->alternatives[k]
             self._expand_into(&nr, out)
         }
@@ -794,7 +791,7 @@ pub class PatternSpace {
             nr.guarded = r->guarded
             nr.cols    = self.sub_columns(h, c.arity)
             for var k: usize = 1; k < r->cols.size(); ++k {
-                nr.cols.push_back(r->cols[k])
+                nr.cols.push(r->cols[k])
             }
 
             out.push(nr)
@@ -817,7 +814,7 @@ pub class PatternSpace {
             nr.alt     = r->alt
             nr.guarded = r->guarded
             for var k: usize = 1; k < r->cols.size(); ++k {
-                nr.cols.push_back(r->cols[k])
+                nr.cols.push(r->cols[k])
             }
 
             out.push(nr)
@@ -847,7 +844,7 @@ pub class PatternSpace {
     /// Cut [lo, hi] at every boundary of the Int heads in column 0, so each
     /// segment is either inside or outside each head's range.
     fn int_segments(self, const rows: [PatRow], lo: u64, hi: u64) -> [Ctor] {
-        var cuts = cxx::std::vector<u64>() // segment starts, beyond `lo`
+        var cuts: [u64] // segment starts, beyond `lo`
         for var i: usize = 0; i < rows.size(); ++i {
             var unsafe *h = (rows)[i].cols[0]
             if self.is_wild(h) {
@@ -860,11 +857,11 @@ pub class PatternSpace {
             }
 
             if c.lo > lo && c.lo <= hi {
-                cuts.push_back(c.lo)
+                cuts.push(c.lo)
             }
 
             if c.hi >= lo && c.hi < hi {
-                cuts.push_back(c.hi + (1 as u64))
+                cuts.push(c.hi + (1 as u64))
             }
         }
 
@@ -890,10 +887,7 @@ pub class PatternSpace {
     /// # rendering
 
     /// A witness for constructor `c` of domain `d` with sub-witnesses `subs`.
-    pub fn render(self,
-                  d:       Domain,
-                  const c: Ctor,
-                  subs:    unsafe *cxx::std::vector<string>) -> string {
+    pub fn render(self, d: Domain, const c: Ctor, subs: unsafe *[string]) -> string {
         match c.kind {
             case CtorKind::Wild {
                 return "_"
@@ -958,7 +952,7 @@ pub class PatternSpace {
         }
     }
 
-    priv fn _all_wild(self, const subs: cxx::std::vector<string>) -> bool {
+    priv fn _all_wild(self, const subs: [string]) -> bool {
         for var i: usize = 0; i < subs.size(); ++i {
             if (subs)[i] != "_" {
                 return false
@@ -968,7 +962,7 @@ pub class PatternSpace {
         return true
     }
 
-    priv fn _join(self, const subs: cxx::std::vector<string>) -> string {
+    priv fn _join(self, const subs: [string]) -> string {
         var s = ""
         for var i: usize = 0; i < subs.size(); ++i {
             if i > 0 {

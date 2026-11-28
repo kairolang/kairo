@@ -12,7 +12,6 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "vector"
 
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagSink::DiagEngineVBase
@@ -111,7 +110,7 @@ pub class DiagBuilder {
         label.range = range
         label.text  = text.copy()
         label.style = DiagLabel::Style::Primary
-        self._diag->labels.push_back(label)
+        self._diag->labels.push(label)
         return unsafe &self
     }
 
@@ -129,7 +128,7 @@ pub class DiagBuilder {
         label.range = range
         label.text  = text.copy()
         label.style = DiagLabel::Style::Secondary
-        self._diag->labels.push_back(label)
+        self._diag->labels.push(label)
         return unsafe &self
     }
 
@@ -147,7 +146,7 @@ pub class DiagBuilder {
         label.range = range
         label.text  = text.copy()
         label.style = DiagLabel::Style::Highlight
-        self._diag->labels.push_back(label)
+        self._diag->labels.push(label)
         return unsafe &self
     }
 
@@ -167,7 +166,7 @@ pub class DiagBuilder {
         label.range = range
         label.text  = text.copy()
         label.style = DiagLabel::Style::StrikeThrough
-        self._diag->labels.push_back(label)
+        self._diag->labels.push(label)
         return unsafe &self
     }
 
@@ -192,7 +191,7 @@ pub class DiagBuilder {
         f.replacement = replacement.copy()
         f.message     = msg.copy()
         f.kind        = FixKind::Replace
-        self._diag->fixits.push_back(f)
+        self._diag->fixits.push(f)
         return unsafe &self
     }
 
@@ -211,7 +210,7 @@ pub class DiagBuilder {
         f.replacement = ""
         f.message     = msg.copy()
         f.kind        = FixKind::Remove
-        self._diag->fixits.push_back(f)
+        self._diag->fixits.push(f)
         return unsafe &self
     }
 
@@ -225,7 +224,7 @@ pub class DiagBuilder {
         f.replacement = ""
         f.message     = msg.copy()
 
-        self._diag->fixits.push_back(f)
+        self._diag->fixits.push(f)
         return unsafe &self
     }
 
@@ -251,7 +250,7 @@ pub class DiagBuilder {
         f.replacement = text.copy()
         f.message     = msg.copy()
         f.kind        = FixKind::Add
-        self._diag->fixits.push_back(f)
+        self._diag->fixits.push(f)
         return unsafe &self
     }
 
@@ -268,14 +267,14 @@ pub class DiagBuilder {
         }
 
         if loc == SourceLocation::invalid() {
-            self._diag->children.push_back(
+            self._diag->children.push(
                 unsafe (@create Diagnostic(code.copy(), msg.copy()) as unsafe *Diagnostic),
             )
 
             return unsafe &self
         }
 
-        self._diag->children.push_back(
+        self._diag->children.push(
             unsafe (@create Diagnostic(code.copy(), loc, msg.copy()) as unsafe *Diagnostic),
         )
 
@@ -436,7 +435,7 @@ pub class DiagBuilder {
             label.range = range
             label.text  = text.copy()
             label.style = DiagLabel::Style::Primary
-            child->labels.push_back(label)
+            child->labels.push(label)
         }
 
         return unsafe &self
@@ -458,7 +457,7 @@ pub class DiagBuilder {
             label.range = range
             label.text  = text.copy()
             label.style = DiagLabel::Style::Secondary
-            child->labels.push_back(label)
+            child->labels.push(label)
         }
 
         return unsafe &self
@@ -483,7 +482,7 @@ pub class DiagBuilder {
             f.range       = range
             f.replacement = replacement.copy()
             f.message     = msg.copy()
-            child->fixits.push_back(f)
+            child->fixits.push(f)
         }
 
         return unsafe &self

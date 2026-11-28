@@ -281,9 +281,9 @@ pub fn pattern_string_bytes(sc:  unsafe *SemaContext,
 /// A row while it is being compiled: PatRow plus the binders it has already
 /// passed and an id that names it across paths.
 pub struct CRow {
-    var cols:    cxx::std::vector<unsafe *AstPattern>
-    var arm:     u32                                  = 0
-    var guarded: bool                                 = false
+    var cols:    [unsafe *AstPattern]
+    var arm:     u32                  = 0
+    var guarded: bool                 = false
     var key:     string ///< `arm.alt`, extended at each alternation it expands.
     var binds:   [DBind]
 }
@@ -291,7 +291,7 @@ pub struct CRow {
 extend CRow {
     fn copy(const self) -> CRow {
         var r = CRow{}
-        r.cols    = self.cols
+        r.cols    = self.cols.copy()
         r.arm     = self.arm
         r.guarded = self.guarded
         r.key     = self.key.copy()
@@ -456,7 +456,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 r.arm     = (i as u32)
                 r.guarded = mc->guard != &null
                 r.key     = f"{i}.0"
-                r.cols.push_back(&null)
+                r.cols.push(&null)
                 rows.push(r)
                 continue
             }
@@ -466,7 +466,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 r.arm     = (i as u32)
                 r.guarded = mc->guard != &null
                 r.key     = f"{i}.{j}"
-                r.cols.push_back(mc->patterns[j])
+                r.cols.push(mc->patterns[j])
                 rows.push(r)
             }
         }
@@ -979,7 +979,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             if self._ps.is_wild(h) {
                 self._bind_head(&nr, h, (occs)[0])
                 for var k: u32 = 0; k < c.arity; ++k {
-                    nr.cols.push_back(&null)
+                    nr.cols.push(&null)
                 }
             } else {
                 if !self._ps.covers(self._ps.ctor_of(h), c) {
@@ -990,7 +990,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             }
 
             for var k: usize = 1; k < r->cols.size(); ++k {
-                nr.cols.push_back(r->cols[k])
+                nr.cols.push(r->cols[k])
             }
 
             out.push(nr)
@@ -1050,7 +1050,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             nr.binds   = r->binds.copy()
             self._bind_head(&nr, h, (occs)[0])
             for var k: usize = 1; k < r->cols.size(); ++k {
-                nr.cols.push_back(r->cols[k])
+                nr.cols.push(r->cols[k])
             }
 
             out.push(nr)
@@ -1340,7 +1340,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     priv fn _switch_points(self, rows: unsafe *[CRow], occs: unsafe *[u32], d: Domain) -> u32 {
         var at:      llvm::StringMap<u32>
         var buckets: [[u32]]
-        var bkey                          = cxx::std::vector<u64>()
+        var bkey:    [u64]
         var wilds:   [u32]
         for var i: usize = 0; i < rows->size(); ++i {
             var unsafe *h = (*rows)[i].cols[0]
@@ -1358,7 +1358,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             } else {
                 b = (buckets.size() as u32)
                 buckets.push([])
-                bkey.push_back(v)
+                bkey.push(v)
                 at.try_emplace(kairo::sref(ks), b)
             }
 
@@ -1427,7 +1427,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
 
     /// PatternSpace::int_segments over CRow, across the whole key space.
     priv fn _int_segments(self, const rows: [CRow], max_key: u64) -> [Ctor] {
-        var cuts = cxx::std::vector<u64>()
+        var cuts: [u64]
         for var i: usize = 0; i < rows.size(); ++i {
             var unsafe *h = (rows)[i].cols[0]
             if self._ps.is_wild(h) {
@@ -1440,11 +1440,11 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             }
 
             if c.lo > (0 as u64) {
-                cuts.push_back(c.lo)
+                cuts.push(c.lo)
             }
 
             if c.hi < max_key {
-                cuts.push_back(c.hi + (1 as u64))
+                cuts.push(c.hi + (1 as u64))
             }
         }
 
@@ -1602,7 +1602,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 nr.binds   = r->binds.copy()
                 self._bind_head(&nr, h, (*occs)[0])
                 for var c: usize = 1; c < r->cols.size(); ++c {
-                    nr.cols.push_back(r->cols[c])
+                    nr.cols.push(r->cols[c])
                 }
 
                 srows.push(nr)
@@ -1791,7 +1791,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         cur.push(acc->copy())
         self._flatten_into(p, occ, unsafe &cur)
         for var i: usize = 0; i < cur.size(); ++i {
-            cur[i].row.cols = cxx::std::vector<unsafe *AstPattern>() // all consumed: _accept reads binds only.
+            cur[i].row.cols = [] // all consumed: _accept reads binds only.
         }
 
         out.append(cur)
@@ -1970,7 +1970,7 @@ pub fn decision_ctor(sc: unsafe *SemaContext, t: unsafe *DecisionTree, o: u32, e
             var c = Ctor{}
             c.kind  = CtorKind::Variant
             c.index = e.index
-            var none = cxx::std::vector<string>()
+            var none: [string]
             return ps.render(d, c, unsafe &none)
         } default {
             if e.pat != &null {
@@ -2062,24 +2062,22 @@ pub fn decision_row(sc: unsafe *SemaContext, t: unsafe *DecisionTree, i: u32) ->
 /// discriminant takes UnmatchedPolicy.
 ///
 /// Root first, then every other node in index order.
-pub fn decision_rows(sc: unsafe *SemaContext, t: unsafe *DecisionTree) -> cxx::std::vector<string> {
-    var out = cxx::std::vector<string>()
+pub fn decision_rows(sc: unsafe *SemaContext, t: unsafe *DecisionTree) -> [string] {
+    var out: [string]
     if t == &null {
         return out
     }
 
     var mode = if (t->automaton) => (" automaton") else => ""
-    out.push_back(
-        f"decision{mode} [nodes={t->nodes.size()} rows={t->row_count}]",
-    )
+    out.push(f"decision{mode} [nodes={t->nodes.size()} rows={t->row_count}]")
 
-    out.push_back("  " + decision_row(sc, t, t->root))
+    out.push("  " + decision_row(sc, t, t->root))
     for var i: usize = 0; i < t->nodes.size(); ++i {
         if (i as u32) == t->root {
             continue
         }
 
-        out.push_back("  " + decision_row(sc, t, i as u32))
+        out.push("  " + decision_row(sc, t, i as u32))
     }
 
     return out

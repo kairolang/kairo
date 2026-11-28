@@ -772,8 +772,8 @@ pub class <T: type> PatternTyping {
                          subs:        FrozenList<unsafe *AstPattern>,
                          st:          unsafe *Type,
                          ps:          unsafe *PatternSpace) {
-        var        fields = ps->fields_of_resolved(rd)
-        var unsafe *v     = dyn_cast<EnumVariantDecl>(rd)
+        var        fields: [unsafe *FieldDecl] = ps->fields_of_resolved(rd)
+        var unsafe *v                          = dyn_cast<EnumVariantDecl>(rd)
         if v != &null && fields.size() == 0 && subs.size() > 0 {
             self.dyn()->sc->diag->report(
                 DiagID::SC124E,
