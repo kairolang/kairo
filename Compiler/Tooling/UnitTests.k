@@ -36,6 +36,7 @@ import Command::FlagRegistry::Test as command_test
 import DocComment::Test as doc_comment_test
 import Lexer::Lexer::Test as lexer_test
 import Location::SourceManager::Test as source_manager_test
+import Memory::ArenaScope::Test as arena_scope_test
 import Memory::MappedFileBuffer::Test as mapped_file_buffer_test
 import Native::HostCPU::Test as host_cpu_test
 import Support::FileIO::AtomicFile::Test as atomic_file_test
@@ -154,5 +155,6 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     runner.run("AtomicFile", atomic_file_test)
     runner.run("DocComment", doc_comment_test)
     runner.run("HostCPU", host_cpu_test)
+    runner.run("ArenaScope", arena_scope_test)
     return runner.finish()
 }

@@ -21,6 +21,7 @@ ffi "c++" import "algorithm"
 ffi "c++" import "bit"
 
 import Native::ArenaBlock::ArenaBlock
+import builtin::base::alloc::Global
 
 /// ArenaAllocator bump-pointer allocator backed by a linked chain of ArenaBlocks.
 ///
@@ -67,6 +68,13 @@ import Native::ArenaBlock::ArenaBlock
 ///   then takes the owner's mutex. That lock nests under any lock its
 ///   caller holds: inside it alloc() takes only GlobalRecycler's
 ///   (a new block), itself a leaf that never waits on an arena.
+///
+/// Block records:
+///   An ArenaBlock record comes from the global allocator by name, not from
+///   the allocator in effect: an arena takes blocks while an AllocatorScope
+///   is open (Memory/ArenaScope.k) and is destroyed after it closed, when a
+///   record from the scope would be freed to an allocator that never owned
+///   it.
 ///
 /// Complexity:
 ///   alloc()      O(1), single bump or O(1) amortized with expand
@@ -147,7 +155,7 @@ pub class ArenaAllocator {
             self.destroy()
         }
 
-        self.head       = unsafe (@create ArenaBlock(blk_sz) as unsafe *ArenaBlock)
+        self.head       = unsafe (@create(in: Global) ArenaBlock(blk_sz) as unsafe *ArenaBlock)
         self.block_size = (blk_sz as u32)
         self.grow       = 0
     }
@@ -279,7 +287,7 @@ pub class ArenaAllocator {
         while b != &null {
             var unsafe *next = b->next
             if b != &null {
-                @destroy unsafe (b as *ArenaBlock)
+                @destroy(in: Global) unsafe (b as *ArenaBlock)
             }
 
             b = next
@@ -294,7 +302,7 @@ pub class ArenaAllocator {
             var unsafe *next = b->next
             b->destroy() // free the data buffer directly, sets ptr=null
             if b != &null { // ~ArenaBlock() sees ptr==null, skips recycler; uses aligned delete for the struct
-                @destroy unsafe (b as *ArenaBlock)
+                @destroy(in: Global) unsafe (b as *ArenaBlock)
             }
 
             b = next
@@ -327,7 +335,7 @@ pub class ArenaAllocator {
         }
 
         var        req  = cxx::std::max(step, cxx::std::bit_ceil(sz))
-        var unsafe *blk = unsafe (@create ArenaBlock(req) as unsafe *ArenaBlock)
+        var unsafe *blk = unsafe (@create(in: Global) ArenaBlock(req) as unsafe *ArenaBlock)
 
         // prepend new block becomes head, old chain reachable via next
         blk->next = self.head
