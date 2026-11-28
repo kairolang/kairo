@@ -1,15 +1,17 @@
-// Vectors that are Kairo vectors by their target and that the tool leaves
-// to a person.
+// Vectors that look like obstacles.
 //
 // `events` holds a type nested in the class that declares it: a Kairo
-// vector there needs that class complete where the field is declared.
-// `join` has an overload that already takes the Kairo vector: respelling
-// the C++ one would declare it twice. `ranks` is sorted through its
-// iterators: C++ takes those, not the vector, and the call is respelled
-// on a Kairo vector by hand.
+// vector there needs that class complete where the field is declared,
+// so it is left to a person. `join` has an overload that already takes
+// the Kairo vector: respelling the C++ one would declare it twice, so it
+// is removed in the same step as its caller's vector (`ids`), whose call
+// then reaches the Kairo overload. `ranks` is sorted through its
+// iterators: C++ takes those, not the vector; it is a temp, and an
+// llvm::SmallVector has the same iterators.
 
 ffi "c++" import "vector"
 ffi "c++" import "algorithm"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 class Trace {
     struct Event {
@@ -27,15 +29,6 @@ class Trace {
     }
 }
 
-fn join(const v: cxx::std::vector<u32>) -> cxx::std::vector<u32> {
-    var out = cxx::std::vector<u32>()
-    for var i: usize = 0; i < v.size(); ++i {
-        out.push_back(v[i])
-    }
-
-    return out
-}
-
 fn join(const v: [u32]) -> [u32] {
     return v.copy()
 }
@@ -44,15 +37,15 @@ pub fn main() -> i32 {
     var t = Trace()
     t.mark(3)
 
-    var ids = cxx::std::vector<u32>()
-    ids.push_back(2)
+    var ids: [u32]
+    ids.push(2)
     var both = join(ids)
 
     var kairo: [u32]
     kairo.push(1)
     var same = join(kairo)
 
-    var ranks = cxx::std::vector<u32>()
+    var ranks = llvm::SmallVector<u32, 2>()
     ranks.push_back(9)
     ranks.push_back(4)
     cxx::std::sort(ranks.begin(), ranks.end())

@@ -1,0 +1,24 @@
+CONVERT main.k:27:16 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:94:9 c0000 local 'both': (inferred)
+CONVERT main.k:101:9 c0000 local 'three': (inferred)
+CONVERT main.k:37:9 c0001 local 'two': (inferred)
+CONVERT main.k:48:9 c0002 local 'cells': cxx::std::vector<u32>
+CONVERT main.k:65:9 c0003 local 'few': (inferred)
+CONVERT main.k:75:9 c0004 local 'names': (inferred)
+CONVERT main.k:114:9 c0005 local 'again': (inferred)
+KEEP main.k:122:9 c0006 local 'ranks': (inferred)
+KEEP main.k:126:20 c0006 because its iterators or storage are handed to C++ 'sort'
+KEEP main.k:126:35 c0006 because its iterators or storage are handed to C++ 'sort'
+MANUAL main.k:131:9 c0007 local 'sevens': (inferred)
+MANUAL main.k:131:18 c0007 because a vector constructed with arguments
+CONVERT main.k:137:9 c0008 local 'many': (inferred)
+CONVERT main.k:146:9 c0009 local 'lots': (inferred)
+CONVERT main.k:154:4 c0010 return 'handed': cxx::std::vector<u32>
+CONVERT main.k:155:9 c0010 local 'out': (inferred)
+CONVERT main.k:161:9 c0010 local 'got': (inferred)
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                    13         0         1         1         0         0        42
+TOTAL                                     13         0         1         1         0         0        42
+classes: 9 CONVERT, 0 LLVM, 1 KEEP, 1 MANUAL

@@ -1,0 +1,4 @@
+node	n	count	held	max	file	line	name	fn	target	elem	measure	hist
+main.k:3502	16	3	16	12	main.k	137	many	-	[T]	u32	capacity	0 0 0 0 0 1 2 0 0 0 0
+main.k:3665	512	5	512	600	main.k	146	lots	-	[T]	u32	capacity	0 0 0 0 0 0 0 0 0 0 5
+main.k:2068	2	0	0	0	main.k	65	few	-	[T]	u32	capacity	0 0 0 0 0 0 0 0 0 0 0

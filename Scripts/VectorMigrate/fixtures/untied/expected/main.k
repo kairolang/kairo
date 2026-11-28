@@ -1,9 +1,17 @@
-// Declarations the walk cannot tie to all of their uses. Each keeps its
-// class as it is (MANUAL): a member and a function reached through
-// self.dyn(), which the front end resolves once per instance; a virtual
-// method; an interface's requirement; a function used as a value; an
-// operator; a constructor, which @create also reaches; a closure's
-// parameter; a field whose type is resolved only by another file.
+// Declarations the walk cannot tie to all of their uses, and the ones it
+// can after all.
+//
+// A function reached through self.dyn(), which the front end resolves
+// once per instance, is tied by what its call shows: `visit` takes one
+// argument, the vector `seed`, and its value is dropped, so the two change
+// together. A virtual method (`corners`) and an interface's requirement
+// with what implements it (`items`) have one signature each and change
+// together.
+//
+// These keep their class as it is (MANUAL): a member read through
+// self.dyn() (`seen`); a function used as a value; an operator; a
+// constructor, which @create also reaches; a closure's parameter; a field
+// whose type is resolved only by another file.
 
 ffi "c++" import "vector"
 
@@ -22,8 +30,8 @@ class <D: type> Visitor {
     }
 
     pub fn run(self, n: u32) -> usize {
-        var seed = cxx::std::vector<u32>()
-        seed.push_back(n)
+        var seed: [u32]
+        seed.push(n)
         self.dyn()->visit(seed)
         return self.dyn()->seen.size()
     }
@@ -34,7 +42,7 @@ class Collect derives Visitor<Collect> {
 
     fn Collect(self) = default
 
-    pub fn visit(self, const xs: cxx::std::vector<u32>) {
+    pub fn visit(self, const xs: [u32]) {
         for x in xs {
             self.seen.push_back(x)
         }
@@ -44,23 +52,23 @@ class Collect derives Visitor<Collect> {
 class Shape {
     fn Shape(self) = default
 
-    virtual fn corners(self) -> cxx::std::vector<u32> {
-        var out = cxx::std::vector<u32>()
-        out.push_back(4)
+    virtual fn corners(self) -> [u32] {
+        var out: [u32]
+        out.push(4)
         return out
     }
 }
 
 interface Source {
-    fn items(const self) -> cxx::std::vector<u32>
+    fn items(const self) -> [u32]
 }
 
 class Fixed impl Source {
     fn Fixed(self) = default
 
-    fn items(const self) -> cxx::std::vector<u32> {
-        var out = cxx::std::vector<u32>()
-        out.push_back(1)
+    fn items(const self) -> [u32] {
+        var out: [u32]
+        out.push(1)
         return out
     }
 }

@@ -26,6 +26,8 @@ and a class changes type all together or not at all:
     python3 Scripts/VectorMigrate/build.py --apply --tree <checkout> --roots <dir>...
     python3 Scripts/VectorMigrate/build.py --decisions table.tsv --summary counts.md
     python3 Scripts/VectorMigrate/build.py --apply --targets --tree <checkout>
+    python3 Scripts/VectorMigrate/build.py --probe <copy>     # then build <copy>, run it with
+    python3 Scripts/VectorMigrate/build.py --probe-read <dir> --profile sizes.tsv   # $KAIRO_VEC_PROFILE=<dir>
 
 --report prints one line per declaration and per reason, each "<VERDICT> <file>:<line>:<col>
 <class> <text>", then the totals per directory. --audit and --deferred name the survey files
@@ -39,8 +41,12 @@ and LLVM classes by byte offset, after checking the bytes at each offset are the
 walker saw, and runs kfmt on the files it touched. It needs --tree and writes nowhere else.
 
 --decisions runs the five-way stage (targets.py beside this file): what each class should
-become ([T], a slice, a fixed array, a kairo::std::StackBuf, an arena container, or C++),
-with a reason and a confidence, one row per declaration. It reads no survey file to decide;
+become ([T], a slice, a fixed array, a small buffer for a temp (kairo::std::StackBuf or
+llvm::SmallVector), an arena container, or C++), with a reason and a confidence, one row
+per declaration. --profile names the size profile the inline size of a small buffer is
+read from: --probe writes the probes that measure it into a scratch copy of the tree,
+and --probe-read turns what a compiler built from that copy wrote into the profile
+(size_profile.py). It reads no survey file to decide;
 --summary compares its table with --audit afterwards. --apply --targets writes the edits of
 that stage in place of the plain report's: the classes whose target the facts prove and the
 tool can spell ([T], slices, fixed arrays, StackBufs), each together with the classes it is
@@ -66,12 +72,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import size_profile  # noqa: E402  (the probes that measure a temp's size, beside this file)
 import targets  # noqa: E402  (the five-way stage, beside this file)
 ROOT = HERE.parents[1]
 ENTRY = HERE / "vector_migrate.k"
 TOOLS = ["kairo", "kcc", "kld", "ksys", "kfmt", "kals", "kunit"]
 WALKED = ["Compiler", "Analyzer", "Linker", "Extras"]
-SMALL_N = 8  # inline elements of an llvm::SmallVector the tool writes
+SMALL_N = 8  # inline elements of an llvm::SmallVector the tool writes when nothing says how many
 
 # std::vector member -> what a Kairo vector calls it. Each spelling is a declaration in
 # Lib/builtin/containers/vector.k or slice.k; a member not listed here has no translation
@@ -83,6 +90,13 @@ GROWS = {"push_back", "emplace_back", "insert", "resize", "reserve", "assign", "
          "pop_back", "shrink_to_fit", "swap"}
 SAME = {"size": 0, "clear": 0, "capacity": 0, "shrink_to_fit": 0, "reserve": 1, "resize": 2}
 ARITY = {"push_back": 1, "emplace_back": 1, "empty": 0, "pop_back": 0, "back": 0, "front": 0, "at": 1}
+# The std::vector members an llvm::SmallVector has under the same name and with the same
+# meaning: a class that becomes one keeps its member calls. 'at' is not among them (a
+# SmallVector has none): it is respelled as a subscript.
+SMALL_VECTOR_HAS = {"push_back", "emplace_back", "pop_back", "size", "empty", "clear", "back", "front", "data",
+                    "reserve", "resize", "capacity", "begin", "end", "rbegin", "rend", "erase", "insert", "assign"}
+# A keep pin that hands C++ the vector's iterators or its storage, not the vector.
+STORAGE = "its iterators or storage are handed to C++"
 
 
 # --- building and running the walker -------------------------------------------------------
@@ -254,6 +268,9 @@ class Model:
         self.record_copies, self.owners, self.holds = defaultdict(list), {}, defaultdict(set)
         self.unclaimed, self.files, self.unchecked, self.diags, self.forwarders = [], {}, [], [], []
         self.fn_of, self.asked_fns, self.asked_names = {}, {}, {}
+        # Every place a name is asked for, and every pin by its offset: what tie_asks reads.
+        self.asked_sites, self.pin_offs = defaultdict(list), defaultdict(list)
+        self.tied_fns, self.tied_fields, self.joined_fns = set(), set(), set()
         self.borrows, self.moves, self.refers = defaultdict(list), defaultdict(list), set()
         # What the five-way stage (targets.py) reads: element writes, nodes a closure
         # captures, constructions with arguments, loops and functions per file, how each
@@ -298,6 +315,7 @@ class Model:
                 self.pins[self.rel_key(f[1])].append((f[2], self.rel(f[3]), int(f[5]), int(f[6]), f[7]))
                 self.marks[self.rel(f[3])].append(int(f[4]))
                 self.pin_at[self.rel(f[3])].setdefault(int(f[4]), self.rel_key(f[1]))
+                self.pin_offs[self.rel(f[3])].append((int(f[4]), self.rel_key(f[1]), f[7]))
             elif k == "M":
                 args = [(int(f[i]), int(f[i + 1]), f[i + 2]) for i in range(17, len(f) - 2, 3)]
                 self.members[self.rel_key(f[1])].append(dict(
@@ -326,6 +344,8 @@ class Model:
                 asked = self.asked_fns if f[1] == "fn" else self.asked_names
                 asked.setdefault(self.rel_key(f[2]) if f[1] == "fn" else f[2],
                                  (f"{self.rel(f[3])}:{f[5]}:{f[6]}", f[7]))
+                if f[1] != "fn":
+                    self.asked_sites[f[2]].append((self.rel(f[3]), int(f[4]), int(f[5]), int(f[6]), f[7]))
             elif k == "W":
                 self.forwarders.append((self.rel(f[1]), int(f[3]), int(f[4]), f[5]))
             elif k == "U":
@@ -366,12 +386,339 @@ class Model:
                 self.unchecked.append(self.rel(f[1]))
             elif k == "DIAG":
                 self.diags.append(f[1].replace(self.tree, ""))
+        # A file-scope 'var' is reported as a local: one that no function or closure
+        # holds is a global, which lives as long as the program.
+        for n in self.nodes.values():
+            if n.kind == "local" and not any(s <= n.off < e for s, e, *_ in self.fns.get(n.file, [])):
+                n.kind = "global"
+        self.tie_asks()
+
+    def source(self, file: str) -> bytes:
+        p = Path(file) if os.path.isabs(file) else Path(self.tree) / file
+        if file not in self._texts:
+            self._texts[file] = p.read_bytes() if p.is_file() else b""
+        return self._texts[file]
+
+    def tie_asks(self):
+        """Narrows the names asked for through a receiver the front end resolves per
+        instance ('self.dyn()->fill(&v)' in a generic base). The walk cannot name the
+        function such a call reaches, so every function of that name is asked for. What
+        the text of the call still says decides most of them:
+
+          - a function of that name the call's argument count does not fit is not its
+            callee, nor is one whose parameter is no vector where the call passes one;
+          - a vector the call passes (the walk pins it: it knows the argument's type) is
+            tied to the parameter of each function left, as a resolved call ties them;
+          - a vector a function returns is followed when the call is a statement of its
+            own, or the whole operand of a 'return' in a function whose return is a
+            declaration of the table.
+
+        A function whose every such call is decided this way goes into tied_fns and is
+        no longer held back by its name; one with a call the text does not decide (its
+        result initialises a local, an argument of unknown type sits at a vector
+        parameter) stays asked for. A field asked for by name is tied (tied_fields) when
+        each use of the name is followed by a call or a member no vector has.
+        Everything here errs towards asking: an unreadable call decides nothing."""
+        self._texts = {}
+        fns = defaultdict(list)
+        for file, spans in self.fns.items():
+            for s, e, key, kind, name in set(spans):
+                if kind != "closure" and name:
+                    fns[name].append(self.fn_shape(file, s, e, key, name))
+        ret_of = {}   # file -> [(start, end, key)] of every function, for 'return'
+        for file, spans in self.fns.items():
+            ret_of[file] = sorted(set((s, e, key) for s, e, key, kind, _n in spans if kind != "closure"))
+        held = defaultdict(set)       # function key -> it has a call the text does not decide
+        fields_held = set()
+        drop = set()                  # (file, offset) of argument pins a decided call replaces
+        followed, unfollowed = set(), set()   # calls whose returned vector is, or is not, tied
+        for name, sites in self.asked_sites.items():
+            cands = fns.get(name, [])
+            for file, off, line, col, why in sorted(set(sites)):
+                if PER_INSTANCE not in why:
+                    continue
+                text = self.source(file)
+                if "member of this name" in why:
+                    after = self.after_name(text, off, name)
+                    if after in ("member", "operand", "value"):
+                        fields_held.add(name)
+                    if after == "value":
+                        # The name alone: a function of that name may be what is read.
+                        for c in cands:
+                            held[c["key"]].add("value")
+                    continue
+                call = self.call_at(text, off, name)
+                if call is None:
+                    fields_held.add(name)
+                    for c in cands:
+                        held[c["key"]].add("unread")
+                    continue
+                items, close = call
+                passed = {}
+                for i, (a, b) in enumerate(items):
+                    a += len(text[a:b]) - len(text[a:b].lstrip())
+                    b -= len(text[a:b]) - len(text[a:b].rstrip())
+                    for at, key, pwhy in self.pin_offs.get(file, []):
+                        if a <= at < b and PER_INSTANCE in pwhy:
+                            passed[i] = (key, at, a, b)
+                fits = [c for c in cands if c["known"] and c["need"] <= len(items) <= c["total"]
+                        and all(i in c["vectors"] or c["generic"] for i in passed)]
+                if any(c["generic"] and any(i not in c["vectors"] for i in passed) for c in fits) or \
+                        [c for c in cands if not c["known"]]:
+                    fits_all = False
+                else:
+                    fits_all = True
+                mine = [(s, e) for s, e, _k in ret_of.get(file, []) if s <= off < e]
+                use = self.use_of(text, off, close, mine[-1][1] if mine else close)
+                for c in cands:
+                    if not c["vectors"] and c["ret"] not in self.nodes:
+                        continue
+                    if not c["known"]:
+                        held[c["key"]].add("unread")
+                        continue
+                    if c not in fits:
+                        continue
+                    ok = True
+                    for i, pkey in c["vectors"].items():
+                        if i < len(items) and i not in passed and text[items[i][0]:items[i][1]].strip() != b"&null":
+                            ok = False
+                    target = None
+                    if c["ret"] in self.nodes:
+                        if use == "return":
+                            mine = [k for s, e, k in ret_of.get(file, []) if s <= off < e]
+                            target = (mine[-1] + "#ret") if mine else None
+                            if target not in self.nodes:
+                                ok = False
+                        elif use != "statement":
+                            ok = False
+                    if not ok:
+                        held[c["key"]].add("call")
+                        continue
+                    for i, pkey in c["vectors"].items():
+                        if i in passed:
+                            key, at, a, b = passed[i]
+                            self.edges.append((pkey, key, file, line, f"passed to '{name}'", a, b))
+                    if target:
+                        self.edges.append((target, c["ret"], file, line, "returned", off, close))
+                        followed.add((file, off))
+                if fits and fits_all:
+                    drop |= {(file, at) for _k, at, _a, _b in passed.values()}
+                if any(c["key"] in held and c in fits and c["ret"] in self.nodes for c in cands):
+                    unfollowed.add((file, off))
+        for name, cands in fns.items():
+            for c in cands:
+                if c["key"] not in held:
+                    self.tied_fns.add(c["key"])
+        # A virtual method and its overriders, a requirement and what implements it,
+        # have one signature: their vectors at the same place change together. Every
+        # function of the name with as many parameters is tied, the related ones among
+        # them; a function whose parameter list is not read ties none of its name.
+        for name, sites in self.asked_sites.items():
+            if not any(VIRTUAL in why for *_x, why in sites):
+                continue
+            cands = fns.get(name, [])
+            known = {c["key"] for c in cands if c["known"]}
+            owners = {fk for k, (fk, fname) in self.fn_of.items() if fname == name and k in self.nodes}
+            owners |= {k[:-4] for k, n in self.nodes.items() if n.kind == "return" and n.name == name}
+            if not owners <= known:
+                continue
+            groups = defaultdict(list)
+            for c in cands:
+                groups[c["total"]].append(c)
+            for group in groups.values():
+                for slot in sorted({i for c in group for i in c["vectors"]}) + ["ret"]:
+                    keys = [c["ret"] if slot == "ret" else c["vectors"].get(slot) for c in group]
+                    keys = [k for k in keys if k in self.nodes]
+                    for x, y in zip(keys, keys[1:]):
+                        self.edges.append((x, y, key_file(x), self.nodes[x].line, SAME_SIGNATURE, 0, 0))
+            self.joined_fns |= known
+        self.tied_fields = {name for name in self.asked_sites if name not in fields_held}
+        for key in list(self.pins):
+            kept = []
+            for pin in self.pins[key]:
+                kind, file, line, col, why = pin
+                gone = PER_INSTANCE in why and any(
+                    (file, at) in drop for at, k, w in self.pin_offs.get(file, []) if k == key and w == why
+                    and self.line_of(file, at) == line)
+                # The return of a function took the value of a call the walk could not
+                # follow: it is followed now, to each function the call can reach.
+                gone = gone or (why == UNFOLLOWED_RETURN and any(
+                    (file, at) in followed and (file, at) not in unfollowed
+                    for at, k, w in self.pin_offs.get(file, []) if k == key and w == why
+                    and self.line_of(file, at) == line))
+                if not gone:
+                    kept.append(pin)
+            self.pins[key] = kept
+
+    def line_of(self, file: str, at: int) -> int:
+        return self.source(file).count(b"\n", 0, at) + 1
+
+    def fn_shape(self, file: str, s: int, e: int, key: str, name: str) -> dict:
+        """What tie_asks needs of the function at [s, e): how many arguments a call of
+        it takes ('need' to 'total'), which parameters are declarations of the table
+        ('vectors': index -> key), its return's key, and whether it is generic. 'known'
+        is False when its parameter list cannot be read."""
+        text = self.source(file)
+        out = dict(key=key, name=name, known=False, need=0, total=0, vectors={}, ret=key + "#ret", generic=False)
+        fn = re.search(rb"\bfn\b", text[s:e])
+        if fn is None:
+            return out
+        head = s + fn.end()
+        at = re.search(rb"\b" + re.escape(name.encode()) + rb"\s*\(", text[head:e])
+        if at is None:
+            return out
+        out["generic"] = b"<" in text[head:head + at.start()]
+        items = split_list(text, head + at.end() - 1)
+        if items is None:
+            return out
+        items = items[0]
+        if items and re.match(rb"\s*(?:const\s+|@\w+\s+)*self\s*$", text[items[0][0]:items[0][1]]):
+            items = items[1:]
+        params = [k for k, (fk, _n) in self.fn_of.items() if fk == key and k in self.nodes]
+        for i, (a, b) in enumerate(items):
+            if b"..." in text[a:b]:
+                return out
+            for k in params:
+                if a <= self.nodes[k].off < b:
+                    out["vectors"][i] = k
+        out["total"] = len(items)
+        out["need"] = len([1 for a, b in items if b"=" not in text[a:b]])
+        out["known"] = len(out["vectors"]) == len(params)
+        return out
+
+    def call_at(self, text: bytes, off: int, name: str):
+        """The arguments of the call of 'name' whose expression starts at 'off', as
+        ([(start, end)], the offset of its closing parenthesis); None when the text
+        does not show them."""
+        depth = 0
+        for hit in re.finditer(rb"[()]|\b" + re.escape(name.encode()) + rb"\s*(?:<[^()<>\n]*>)?\s*\(", text[off:off + 4000]):
+            tok = hit.group(0)
+            if tok == b"(":
+                depth += 1
+            elif tok == b")":
+                depth -= 1
+                if depth < 0:
+                    return None
+            elif depth == 0:
+                return split_list(text, off + hit.end() - 1)
+            else:
+                depth += 1
+        return None
+
+    def after_name(self, text: bytes, off: int, name: str) -> str:
+        """What follows the member 'name' used at 'off': 'call' (it is called: the
+        call's own row decides it), 'other' (a member no vector has is read or called on
+        it, so it is a field that is no vector), 'member' (a member a vector has, or a
+        subscript: a field that may be one), 'operand' (it is compared or computed
+        with: data, not a function) or 'value' (the name ends its path)."""
+        hit = re.compile(rb"(?:\.|->)?\s*" + re.escape(name.encode()) + rb"\b[ \t]*").match(text, off)
+        if hit is None:
+            return "value"
+        rest = text[hit.end():hit.end() + 80]
+        if rest[:1] == b"(" or re.match(rb"<[^()<>\n]*>\s*\(", rest):
+            return "call"
+        nxt = re.match(rb"\s*(?:\.|->)\s*(\w+)", rest)
+        if nxt:
+            return "member" if nxt.group(1).decode() in VECTOR_MEMBERS else "other"
+        if rest[:1] == b"[":
+            return "member"
+        return "operand" if re.match(rb"\s*(==|!=|<=|>=|<|>|\+|-|\*|/|%|&&|\|\|)", rest) else "value"
+
+    def use_of(self, text: bytes, off: int, close: int, fn_end: int) -> str:
+        """How the value of the call at [off, close] is used: 'statement' (it is
+        dropped, or it initialises a local of no written type that is only measured,
+        subscripted and looped over, which reads the same on a std::vector and on a
+        Kairo vector), 'return' (it is the whole operand of a return) or 'value'.
+        'fn_end' is where the function that holds the call ends."""
+        end = text.find(b"\n", close)
+        if text[close + 1:end].strip():
+            return "value"
+        nxt = text[end:end + 200].lstrip()
+        if re.match(rb"(\.|->|\?|&&|\|\||==|!=|[-+*/%<>=|&^,)\]])", nxt):
+            return "value"
+        start = text.rfind(b"\n", 0, off) + 1
+        before = text[start:off].strip()
+        if before == b"return":
+            return "return"
+        local = re.fullmatch(rb"var\s+(\w+)\s*=", before)
+        if local:
+            name, rest = local.group(1), text[end:fn_end]
+            uses = list(re.finditer(rb"\b" + re.escape(name) + rb"\b", rest))
+            same = re.compile(rb"\b" + re.escape(name) + rb"(?:\.(?:size|capacity)\(\)|\[|\s*\{)")
+            for u in uses:
+                head = rest[rest.rfind(b"\n", 0, u.start()) + 1:u.start()]
+                looped = re.search(rb"\bfor\s+(?:const\s+)?\*?\w+\s+in\s+$", head) is not None
+                read = same.match(rest, u.start())
+                if b"//" in head:
+                    continue
+                if not read or (rest[read.end() - 1:read.end()] == b"{" and not looped):
+                    return "value"
+            return "statement"
+        if before:
+            return "value"
+        prev = text[:start].rstrip()
+        if not prev or prev[-1:] in b"{}" or (prev[-1:].isalnum() or prev[-1:] in b")]\"'_") and \
+                not re.search(rb"\b(return|in|as|and|or|not)$", prev):
+            return "statement"
+        return "value"
 
     def rel(self, p: str) -> str:
         return p[len(self.tree):] if p.startswith(self.tree) else p
 
     def rel_key(self, k: str) -> str:
         return self.rel(k)
+
+
+PER_INSTANCE = "resolves per instance"
+VIRTUAL = "virtual or an interface's requirement"
+UNFOLLOWED_RETURN = "takes a value the walk cannot follow (returned)"
+SAME_SIGNATURE = "one signature with"   # an edge between a virtual method's vector and an overrider's
+# What can be called on a std::vector, or read of one: a member that follows a name and is
+# none of these says the name is no vector.
+VECTOR_MEMBERS = {"push_back", "emplace_back", "pop_back", "size", "empty", "clear", "back", "front", "at", "data",
+                  "reserve", "resize", "capacity", "begin", "end", "rbegin", "rend", "cbegin", "cend", "erase",
+                  "insert", "emplace", "assign", "swap", "shrink_to_fit", "max_size"}
+
+
+def split_list(text: bytes, open_at: int):
+    """The items of the parenthesised list that opens at text[open_at], as ([(start,
+    end)], the offset of its closer); None when the text is not balanced or a '<' makes
+    the commas ambiguous (a generic argument list and a comparison read differently)."""
+    def scan(angles: bool):
+        depth, items, start, i, n = 0, [], open_at + 1, open_at, len(text)
+        while i < n:
+            c = text[i:i + 1]
+            if c == b'"' or c == b"'":
+                j = i + 1
+                while j < n and text[j:j + 1] != c:
+                    j += 2 if text[j:j + 1] == b"\\" else 1
+                i = j
+            elif text[i:i + 2] == b"//":
+                i = text.find(b"\n", i)
+                if i < 0:
+                    return None
+            elif c in b"([{" or (angles and c == b"<"):
+                depth += 1
+            elif c in b")]}" or (angles and c == b">" and text[i - 1:i] != b"-" and depth > 1):
+                depth -= 1
+                if depth == 0:
+                    if text[start:i].strip():
+                        items.append((start, i))
+                    return items, i
+            elif c == b"," and depth == 1:
+                items.append((start, i))
+                start = i + 1
+            i += 1
+        return None
+    plain, angled = scan(False), scan(True)
+    if plain is None:
+        return None
+    if angled is None or len(angled[0]) != len(plain[0]) or angled[1] != plain[1]:
+        # Trust the angle-aware reading only when the list holds no comparison.
+        if angled is not None and not re.search(rb"[^-]>\s*[\w(]|<\s*[\d(]|\s<\s", text[open_at:plain[1]]):
+            return angled
+        return None
+    return plain
 
 
 def key_file(key: str) -> str:
@@ -584,15 +931,18 @@ def member_edit(m: dict, text: bytes):
 
 class Decider:
     def __init__(self, a, model: Model, tree: Path, walked=WALKED, slices=None, arrays=None, stackbufs=None,
-                 audit=True):
+                 smalls=None, audit=True):
         """'slices' names the parameters that become slices ({key: "const" | "mut"}): an
         argument does not tie its declaration to such a parameter, so each is a class of
         its own (with the binders of the loops over it). 'arrays' names the declarations
         that become fixed arrays and 'stackbufs' the locals that become
-        kairo::std::StackBuf<T, N> (each {key: {"n": count}}). 'audit': read the survey
-        files and let them change verdicts."""
+        kairo::std::StackBuf<T, N> (each {key: {"n": count}}). 'smalls' names the locals
+        that become llvm::SmallVector<T, N>: their classes are written as the LLVM classes
+        are (the members stay), whatever C++ algorithm takes their iterators. 'audit': read
+        the survey files and let them change verdicts."""
         self.a, self.m, self.tree, self.walked = a, model, tree, walked
         self.slices, self.arrays, self.stackbufs = dict(slices or {}), dict(arrays or {}), dict(stackbufs or {})
+        self.smalls = dict(smalls or {})
         self.audit = load_audit(a.audit if audit else None)
         self.deferred = load_deferred(a.deferred if audit else None)
         self.roots = [r.rstrip("/") + "/" if not r.endswith(".k") else r for r in (a.roots or [])]
@@ -664,11 +1014,13 @@ class Decider:
                 return False
             return True
 
+        small_n = next((self.smalls[k]["n"] for k in c if k in self.smalls), SMALL_N)
         for k in c:
             n = m.nodes.get(k)
             where = n.where() if n else key_file(k)
             if target == "CONVERT" and k in self.stackbufs:
                 self.stackbuf_edits(k, n, edits, bad)
+                self.slice_args(k, edits, bad, " as usize")
                 continue
             for form, file, s, _b, _e, _end, name_end in m.sites.get(k, []):
                 if not self.in_scope(file):
@@ -697,14 +1049,14 @@ class Decider:
                     elif k in self.views:
                         edits[file] += [(s, b, "llvm::ArrayRef<")]
                     else:
-                        edits[file] += [(s, b, "llvm::SmallVector<"), (gt, gt + 1, f", {SMALL_N}>")]
+                        edits[file] += [(s, b, "llvm::SmallVector<"), (gt, gt + 1, f", {small_n}>")]
                     continue
                 end = after_call(text, gt + 1)
                 if end < 0:
                     bad.append((where, f"the vector constructed at offset {s} is not followed by '()'"))
                     continue
                 if target == "LLVM":
-                    edits[file] += [(s, b, "llvm::SmallVector<"), (gt, gt + 1, f", {SMALL_N}>")]
+                    edits[file] += [(s, b, "llvm::SmallVector<"), (gt, gt + 1, f", {small_n}>")]
                 elif name_end:
                     # var v = cxx::std::vector<T>()  ->  var v: [T]
                     if check(file, name_end, s, ("=",), where):
@@ -712,6 +1064,7 @@ class Decider:
                 else:
                     edits[file] += [(s, b, "Vector<")]
             if target != "CONVERT":
+                self.small_edits(k, small_n, edits, bad)
                 continue
             if k in self.arrays:
                 self.array_edits(k, n, edits, bad)
@@ -833,6 +1186,58 @@ class Decider:
             else:
                 edits[file].append((start, end + 1, ""))
 
+    def small_edits(self, k: str, count: int, edits: dict, bad: list):
+        """What a declaration of a class that becomes an llvm::SmallVector needs besides
+        its spellings: 'v.at(i)' as a subscript, a member a SmallVector lacks as a reason
+        to stop, a construction with arguments respelled, and an argument of a slice
+        parameter given as a slice of the buffer."""
+        m = self.m
+        for mem in m.members.get(k, []):
+            file, name, where = mem["file"], mem["name"], f"{mem['file']}:{mem['line']}:{mem['col']}"
+            if name in SMALL_VECTOR_HAS:
+                continue
+            text = self.text(file)
+            if name != "at":
+                bad.append((where, f"llvm::SmallVector has no '{name}'"))
+            elif not self.in_scope(file):
+                bad.append((where, self.out_of_scope_why(file)))
+            elif len(mem["args"]) != 1 or text[mem["ns"]:mem["ne"]] != b"at":
+                bad.append((where, "an 'at' the tool cannot respell as a subscript"))
+            elif mem["sep"] == ".":
+                edits[file] += [(mem["ss"], mem["args"][0][0], "["), (mem["args"][0][1], mem["ce"], "]")]
+            elif mem["simple"]:
+                recv = text[mem["rs"]:mem["re"]].decode()
+                edits[file] += [(mem["rs"], mem["args"][0][0], f"(*{recv})["), (mem["args"][0][1], mem["ce"], "]")]
+            else:
+                bad.append((where, "'at' through a pointer that is not a plain path"))
+        for built in m.ctor_args.get(k, []):
+            # cxx::std::vector<T>(n, x)  ->  llvm::SmallVector<T, N>(n, x)
+            file, where = built["file"], f"{built['file']}:{built['line']}:{built['col']}"
+            text = self.text(file)
+            b = opener_end(text, built["cs"])
+            gt = closer(text, b) if b > 0 else -1
+            if not self.in_scope(file) or gt < 0 or b"cxx::std::vector" in text[b:gt]:
+                bad.append((where, "a construction with arguments that the tool cannot respell"))
+            else:
+                edits[file] += [(built["cs"], b, "llvm::SmallVector<"), (gt, gt + 1, f", {count}>")]
+        self.slice_args(k, edits, bad, "")
+
+    def slice_args(self, k: str, edits: dict, bad: list, widen: str):
+        """Where the buffer 'k' (an llvm::SmallVector, a StackBuf) is the argument of a
+        parameter that becomes a slice: the argument is a slice of its storage, which a
+        C++ buffer does not turn into by itself. 'widen' is appended to its size."""
+        m = self.m
+        for x, y, file, line, why, s, e in m.edges:
+            if y != k or x not in self.slices or not why.startswith("passed to"):
+                continue
+            arg = self.text(file)[s:e].decode(errors="replace")
+            elem = self.view_elem(k) or self.view_elem(x)
+            if not self.in_scope(file) or elem is None or re.fullmatch(r"\w+", arg) is None:
+                bad.append((f"{file}:{line}:1", "an argument of a slice parameter that is not the buffer's plain name"))
+                continue
+            const = "const " if self.slices[x] == "const" else ""
+            edits[file].append((s, e, f"Slice<{const}{elem}>({arg}.data(), {arg}.size(){widen})"))
+
     def stackbuf_edits(self, k: str, n: Node, edits: dict, bad: list):
         """The edits that turn the local 'k' into a kairo::std::StackBuf<T, N>: its type,
         and the uses that differ from a std::vector's. The buffer keeps the C++ member
@@ -878,7 +1283,9 @@ class Decider:
             if not self.in_scope(file):
                 bad.append((where, self.out_of_scope_why(file)))
             elif name == "size" and not mem["args"]:
-                edits[file] += [(mem["rs"], mem["rs"], "("), (mem["ce"], mem["ce"], " as usize)")]
+                # One replacement, not two insertions: a subscript that starts with this
+                # call inserts its own parenthesis at the same offset.
+                edits[file].append((mem["rs"], mem["ce"], f"({text[mem['rs']:mem['ce']].decode()} as usize)"))
             elif name == "empty" and not mem["args"]:
                 edits[file].append((mem["ns"], mem["ne"], "is_empty"))
             elif name == "emplace_back" and len(mem["args"]) == 1:
@@ -925,18 +1332,28 @@ class Decider:
             fn_key, fn_name = m.fn_of[key]
         if fn_key in m.asked_fns:
             out.append(m.asked_fns[fn_key])
+
+        def asked(name, tied, joined):
+            # A name asked for through a per-instance receiver holds its declarations
+            # back unless tie_asks decided every such use, and a virtual one unless it
+            # tied the overriders; any other ask always does.
+            return [(f"{f}:{line}:{col}", why) for f, _o, line, col, why in sorted(set(m.asked_sites.get(name, [])))
+                    if not (tied and PER_INSTANCE in why) and not (joined and VIRTUAL in why)][:1]
+
         if fn_name in m.asked_names:
-            out.append(m.asked_names[fn_name])
+            out += asked(fn_name, fn_key in m.tied_fns, fn_key in m.joined_fns)
         if n.kind in ("field", "global") and n.name in m.asked_names:
-            out.append(m.asked_names[n.name])
+            out += asked(n.name, n.name in m.tied_fields, False)
         return out
 
     def view_elem(self, key: str):
         """The element type, as written, of the parameter 'key'."""
-        for form, file, s, *_ in self.m.sites.get(key, []):
+        sites = [(form != "type", file, s) for form, file, s, *_ in self.m.sites.get(key, [])]
+        sites += [(True, built["file"], built["cs"]) for built in self.m.ctor_args.get(key, [])]
+        for _ctor, file, s in sorted(sites):
             b = opener_end(self.text(file), s)
             gt = closer(self.text(file), b) if b > 0 else -1
-            if form == "type" and gt > 0:
+            if gt > 0:
                 return self.text(file)[b:gt].decode().strip()
         return None
 
@@ -962,6 +1379,7 @@ class Decider:
         self.views = self.find_views()
         for i, c in enumerate(self.classes):
             keep, manual, llvm = [], [], []
+            small = any(k in self.smalls for k in c)
             for k in c:
                 n = m.nodes.get(k)
                 if n is None:
@@ -986,8 +1404,10 @@ class Decider:
                     llvm.append((n.where(), "its element is an LLVM view"))
                 manual += self.untied(k, n)
                 for kind, file, line, col, why in m.pins.get(k, []):
-                    if k in self.arrays and why == CTOR_ARGS:
-                        continue   # array_edits writes the construction
+                    if (k in self.arrays or small) and why == CTOR_ARGS:
+                        continue   # array_edits, or small_edits, writes the construction
+                    if small and kind == "keep" and STORAGE in why:
+                        continue   # an llvm::SmallVector has the same iterators and storage
                     {"keep": keep, "manual": manual, "llvm": llvm}[kind].append((f"{file}:{line}:{col}", why))
             manual += self.held_borrows(c)
             self.reasons[i] = dict(keep=list(keep), manual=list(manual), llvm=list(llvm))
@@ -996,7 +1416,7 @@ class Decider:
             elif manual:
                 v, why = "MANUAL", manual
             else:
-                v = "LLVM" if llvm else "CONVERT"
+                v = "LLVM" if llvm or small else "CONVERT"
                 edits, bad = self.class_edits(c, v)
                 if bad:
                     out = [w for w in bad if "outside the" in w[1]]
@@ -1318,17 +1738,19 @@ def check(a, exe: Path) -> int:
             shutil.rmtree(work)
         shutil.copytree(fx, work, ignore=shutil.ignore_patterns("expected", "expected.*"))
         args = argparse.Namespace(**vars(a))
-        args.roots, args.audit, args.deferred, args.targets = None, None, None, False
+        args.roots, args.audit, args.deferred, args.targets, args.profile = None, None, None, False, None
         if (work / "args").is_file():
             own = argparse.ArgumentParser()
             own.add_argument("--roots", nargs="*")
             own.add_argument("--audit")
             own.add_argument("--deferred")
             own.add_argument("--targets", action="store_true")
+            own.add_argument("--profile")
             got = own.parse_args(shlex.split((work / "args").read_text()))
             args.roots, args.targets = got.roots, got.targets
             args.audit = str(work / got.audit) if got.audit else None
             args.deferred = str(work / got.deferred) if got.deferred else None
+            args.profile = work / got.profile if got.profile else None
         lines = walk(exe, [str(work / "main.k"), "-I", str(work)] + flags, work, [str(work) + "/"],
                      a.out / f"fixture-{fx.name}.txt")
         model = Model([l for l in lines if "\t" in l], work)
@@ -1421,6 +1843,13 @@ def main() -> int:
                     "--audit and the sample rows to this file")
     ap.add_argument("--targets", action="store_true", help="with --apply: write the edits of the five-way "
                     "stage (slices, fixed arrays and StackBufs as well as [T]) instead of the plain report's")
+    ap.add_argument("--profile", type=Path, help="the size profile (size_profile.py beside this file writes it): "
+                    "the inline size of a small buffer whose bound the facts do not prove")
+    ap.add_argument("--probe", type=Path, metavar="COPY", help="write a size probe after each temp into COPY, "
+                    "a scratch copy of the walked tree, and the sites into <out>/size-sites.tsv; a compiler built "
+                    "from COPY writes what it measures into $KAIRO_VEC_PROFILE")
+    ap.add_argument("--probe-read", type=Path, metavar="DIR", help="read what a probed compiler wrote into DIR "
+                    "and write the size profile to --profile; prints the distribution")
     a = ap.parse_args()
     a.out = a.out.resolve()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -1431,7 +1860,13 @@ def main() -> int:
         sys.exit(f"{exe} is not built; run without --no-build first")
     if a.check:
         return check(a, exe)
-    if not (a.report or a.apply or a.decisions):
+    if a.probe_read:
+        if not a.profile:
+            sys.exit("--probe-read needs --profile: the file to write")
+        rows = size_profile.read(size_profile.load_sites(a.out / "size-sites.tsv"), a.probe_read, targets.SMALL_SHARE)
+        a.profile.write_text(size_profile.profile_table(rows))
+        sys.stdout.write(size_profile.distribution(rows, top))
+    if not (a.report or a.apply or a.decisions or a.probe):
         return 0
     if a.apply and not a.tree:
         sys.exit("--apply needs --tree: the checkout to convert")
@@ -1444,8 +1879,12 @@ def main() -> int:
             a.save.write_text(text)
         sys.stdout.write(text)
     stage = None
-    if a.decisions or a.targets:
+    if a.decisions or a.targets or a.probe:
         stage = five_way(a, model, tree)
+    if a.probe:
+        found = size_profile.write(stage, a.probe.resolve(), tree)
+        (a.out / "size-sites.tsv").write_text(size_profile.sites_table(found))
+        print(f"probes: {len(found)} sites written under {a.probe}", file=sys.stderr)
     if a.decisions:
         rows = stage.rows()
         a.decisions.write_text(targets.table(rows))

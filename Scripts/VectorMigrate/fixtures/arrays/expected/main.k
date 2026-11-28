@@ -7,10 +7,11 @@
 // reads one is a slice, which an array gives as a vector does (`sum`).
 //
 // One that grows later (`grown`), or whose count is not a constant
-// (`sized`), stays as the walk left it: a construction with arguments
-// has no spelling as a Kairo vector the tool is certain of.
+// (`sized`), is no array. Both are temps, so each becomes an
+// llvm::SmallVector, which is constructed with the same arguments.
 
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 class Board {
     pub var cells: [u32; 9]
@@ -44,11 +45,11 @@ pub fn main() -> i32 {
     var typed: [u32; 2]
     typed[0..].fill(1)
 
-    var grown = cxx::std::vector<u32>(2, 1)
+    var grown = llvm::SmallVector<u32, 8>(2, 1)
     grown.push_back(4)
 
     var n:    usize = 3
-    var sized       = cxx::std::vector<u32>(n, 0)
+    var sized       = llvm::SmallVector<u32, 8>(n, 0)
 
     var b = Board()
     b.set(1, 6)
