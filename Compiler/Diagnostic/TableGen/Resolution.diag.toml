@@ -1626,8 +1626,8 @@ group = "import"
     # plain import reaches a file beside the importer
 
     `import foo` looks only in the libraries and search directories (`-I`, the working directory,
-    std, builtin). it used to look in the importing file's own directory first; that directory is
-    now spelled out: `import self::foo`. this import found nothing in the search directories but
+    std, builtin). the importing file's own directory is not searched; it is
+    spelled out: `import self::foo`. this import found nothing in the search directories but
     found `foo` beside the importing file, so it still resolves there, with this warning, while
     existing code migrates. it will become an error.
 

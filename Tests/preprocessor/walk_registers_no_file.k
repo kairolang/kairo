@@ -8,4 +8,4 @@
 // never formats it, so there this test only checks the diagnostic.
 
 // RUN: { %kairo -v --syntax-only %S/../codegen/crossfile/ns_type_clash/Dg/E.k 2>&1 || true; } | %FileCheck %s --implicit-check-not="during a preprocessor walk"
-// CHECK: E.k:2:8: error [R068E]: 'Dg' is not in any library or search directory; it is the file beside this one, which a plain import no longer reaches: write 'self::Dg::Dg'
+// CHECK: E.k:2:8: error [R068E]: 'Dg' is not in any library or search directory; it is the file beside this one, which a plain import does not reach: write 'self::Dg::Dg'

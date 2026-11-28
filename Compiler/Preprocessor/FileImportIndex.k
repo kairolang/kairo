@@ -440,7 +440,7 @@ pub class FileImportIndex {
         var b = self._diag->report(
             DiagCode(DiagID::R068E),
             first.start,
-            f"'{join_import_segments(file)}' is not in any library or search directory; it is the file beside this one, which a plain import no longer reaches: write 'self::{join_import_segments(segs)}'",
+            f"'{join_import_segments(file)}' is not in any library or search directory; it is the file beside this one, which a plain import does not reach: write 'self::{join_import_segments(segs)}'",
         )
 
         b.first(id->range)

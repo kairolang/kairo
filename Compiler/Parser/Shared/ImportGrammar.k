@@ -201,7 +201,7 @@ pub class <T: type> ImportGrammar {
 
             self.igd()->ig_err_remove(
                 mod_tok.range,
-                "'import module foo' was removed; write 'import foo' (a library or -I path), 'import self::foo' (beside this file) or 'import module::foo' (from this module's root)",
+                "'import module foo' is not a form of import; write 'import foo' (a library or -I path), 'import self::foo' (beside this file) or 'import module::foo' (from this module's root)",
                 DiagID::S089E,
                 cut,
                 "remove 'module'",

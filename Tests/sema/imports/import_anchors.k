@@ -46,14 +46,14 @@
 // resolves, so it is the only diagnostic.
 // RUN: { %kairo %S/inputs/import_anchors/app/use_legacy.k --type-check-only > %t.legacy 2>&1 || true; }
 // RUN: %FileCheck %s --check-prefix=LEGACY --input-file=%t.legacy --implicit-check-not="error [" --implicit-check-not="warning ["
-// LEGACY: use_legacy.k:1:8: error [R068E]: 'util' is not in any library or search directory; it is the file beside this one, which a plain import no longer reaches: write 'self::util'
+// LEGACY: use_legacy.k:1:8: error [R068E]: 'util' is not in any library or search directory; it is the file beside this one, which a plain import does not reach: write 'self::util'
 // LEGACY-NEXT: fix-it:"{{.*}}use_legacy.k":{1:8-1:8}:"self::"
 
 // The removed `import module foo`: an error with a fix-it deleting
 // `module `, after which the line is read as plain `import util` (and so
 // meets R068E too).
 // RUN: { %kairo %S/inputs/import_anchors/app/use_removed.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=REMOVED --implicit-check-not="error [" --implicit-check-not="warning ["
-// REMOVED: use_removed.k:1:8: error [S089E]: 'import module foo' was removed; write 'import foo' (a library or -I path), 'import self::foo' (beside this file) or 'import module::foo' (from this module's root)
+// REMOVED: use_removed.k:1:8: error [S089E]: 'import module foo' is not a form of import; write 'import foo' (a library or -I path), 'import self::foo' (beside this file) or 'import module::foo' (from this module's root)
 // REMOVED-NEXT: fix-it:"{{.*}}use_removed.k":{1:8-1:15}:""
 // REMOVED: use_removed.k:1:15: error [R068E]:
 // REMOVED-NEXT: fix-it:"{{.*}}use_removed.k":{1:15-1:15}:"self::"
