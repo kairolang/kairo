@@ -97,7 +97,7 @@ pub class Doc {
 
     fn Doc(self) = default
 
-    static fn _any_hard(const xs: [Doc]) -> bool {
+    priv static fn _any_hard(const xs: [Doc]) -> bool {
         for var i: usize = 0; i < xs.size(); ++i {
             if xs[i].hard {
                 return true
