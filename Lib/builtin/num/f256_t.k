@@ -38,8 +38,9 @@ import string::*
 
 /// The `f256` type: binary256 in a u256 (bit 255 the sign).
 ///
-/// Aligned to its size, as Kairo lays out u256 (clang's _BitInt is only
-/// 8-aligned; without the attribute the two layouts of `f256?` differ, P720).
+/// Aligned to 32 bytes by the attribute, though `u256` itself is only 8-aligned
+/// (clang's _BitInt rule); without the attribute the two layouts of `f256?`
+/// differ.
 @align(32)
 pub class F256 {
     /// The encoding.

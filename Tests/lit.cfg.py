@@ -122,15 +122,30 @@ def _find_kairo():
     if env:
         return os.path.abspath(env)
 
-    # Default: the most recently built Stage 1 binary, debug or release.
-    # Release alone used to be the default, and a debug edit loop then
-    # silently tested a stale release build unless KAIRO_BIN was set.
+    # Default: the most recently built binary, debug or release, of a tree
+    # the host can run: build/<triple>/ for a cross target can be newer than
+    # the host's tree and its compiler does not execute here.
     # test_source_root is Tests/, so the repo root is one up.
+    import platform
+    arch_names = {"amd64": "x86_64", "arm64": "aarch64"}
+    host_arch = platform.machine().lower()
+    host_arch = arch_names.get(host_arch, host_arch)
+    host_os = {"linux": ("linux",), "darwin": ("apple", "darwin", "macos"),
+               "win32": ("windows",), "cygwin": ("windows",)}.get(
+                   sys.platform, (sys.platform.rstrip("0123456789"),))
+
+    def runs_on_host(triple):
+        parts = triple.split("-")
+        arch = arch_names.get(parts[0], parts[0])
+        return arch == host_arch and any(
+            o in "-".join(parts[1:]) for o in host_os)
+
     matches = [
         p for p in glob.glob(os.path.join(
             config.test_source_root, "..", "build", "*", "*", "bin", "kairo*"))
         if os.path.basename(p) in ("kairo", "kairo.exe")
         and os.path.basename(os.path.dirname(os.path.dirname(p))) in ("debug", "release")
+        and runs_on_host(os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(p)))))
     ]
 
     if not matches:
@@ -140,7 +155,7 @@ def _find_kairo():
             "pass --param kairo=/abs/path / set KAIRO_BIN.")
 
     default = os.path.normpath(max(matches, key=os.path.getmtime))
-    lit_config.note("kairo: %s (newest build; override with KAIRO_BIN)" % default)
+    lit_config.note("kairo: %s (newest host build; override with KAIRO_BIN)" % default)
 
     # DO NOT fall through to PATH. A stale Stage 0 install at /usr/local/bin
     # will silently answer and you'll test the wrong compiler with the wrong
