@@ -6729,9 +6729,11 @@ group = "operators"
     # an ambiguous conversion
 
     an `op as` to one target type may be declared in the type's body or in an extension. when
-    the body and an extension this file sees both declare it, or two extensions do, nothing
-    ranks one above the other: a member is never replaced by an extension a file happens to
-    import, and two extensions are equals. the use is an error; each declaration alone is not.
+    the body and an extension this file sees both declare it, or two extensions in different
+    files do, nothing ranks one above the other: a member is never replaced by an extension a
+    file happens to import, and two extensions are equals. the use is an error; each
+    declaration alone is not. two blocks of one file that repeat a conversion are a
+    redeclaration (R041E), reported at the second.
     a `const self` and a `self` form in one place are one conversion.
 
     ```kairo
