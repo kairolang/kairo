@@ -341,7 +341,6 @@ pub class HeaderSet {
     /// taken before the first build's parse; read on its thread only.
     priv var _host_dirs:   cxx::std::vector<string>
     priv var _named_roots: cxx::std::vector<string>
-    priv var _clang_roots: cxx::std::vector<string>
     /// clang::Sema is single-threaded. Recursive because a foreign fill can
     /// nest: importing one instance's members resolves a type path into
     /// another instance of the same set, and the outer fill still holds this.
@@ -1019,7 +1018,6 @@ pub class HeaderSet {
         if self.state() == HeaderSetState::Building {
             self._host_dirs   = be->host_after_dirs()
             self._named_roots = be->named_include_roots()
-            self._clang_roots = be->clang_include_roots()
         }
 
         // Own invocation: a COPY of the backend's, so LangOpts/target/header
@@ -1343,18 +1341,14 @@ pub class HeaderSet {
     /// host's system directories (`_host_dirs`, searched after every
     /// sysroot root in the default Linux build) when
     ///
-    ///   - an include root the user named is not a directory, or holds
-    ///     the include's first path component but not the include: the
-    ///     root meant to supply the header did not; or
-    ///   - the include is the `ffi import` line itself and the user
-    ///     named a clang-only root (--cxx-include, --ffi-include) that
-    ///     does not hold it.
-    ///
-    /// Either way the host's copy, possibly of another version, stood
-    /// in. A header the host alone provides with no clang-only root
-    /// named (zlib.h) is the floor working as documented and is not
-    /// recorded, nor is an include written in a host header. First
-    /// build only, as record_kairo_include.
+    /// an include root the user named is not a directory, or holds the
+    /// include's first path component but not the include: the root
+    /// meant to supply the header did not, and the host's copy,
+    /// possibly of another version, stood in. A header the host alone
+    /// provides (zlib.h), with no named root claiming its directory, is
+    /// the floor working as documented and is not recorded, whatever
+    /// roots are named; nor is an include written in a host header.
+    /// First build only, as record_kairo_include.
     pub fn record_host_include(self,
                                csm:            unsafe *clang::SourceManager,
                                hash_loc:       clang::SourceLocation,
@@ -1381,7 +1375,6 @@ pub class HeaderSet {
         }
 
         var from_fid = csm->getFileID(hash_loc)
-        var direct   = from_fid == csm->getMainFileID()
         var fe       = csm->getFileEntryRefForID(from_fid)
         if fe.has_value() {
             var fnm = fe->getName()
@@ -1408,9 +1401,8 @@ pub class HeaderSet {
         // the whole path (a wrapper that #include_next's the host's copy)
         // supplied it: neither is a root that lacks the header. "." and
         // ".." are in every directory, so they claim nothing.
-        var first       = HeaderSet::_first_component(hit.spelled)
-        var claims      = first != "." && first != ".."
-        var clang_named = false
+        var first  = HeaderSet::_first_component(hit.spelled)
+        var claims = first != "." && first != ".."
         for *r in self._named_roots {
             if self._is_host_dir(*r) {
                 continue
@@ -1429,13 +1421,7 @@ pub class HeaderSet {
             }
         }
 
-        for *r in self._clang_roots {
-            if !self._is_host_dir(*r) {
-                clang_named = true
-            }
-        }
-
-        if hit.missing.empty() && hit.holding.empty() && !(direct && clang_named) {
+        if hit.missing.empty() && hit.holding.empty() {
             return
         }
 
@@ -1524,12 +1510,6 @@ pub class HeaderSet {
             for *r in hit->holding {
                 b.note(
                     f"the include root '{(*r)}' has '{first}' but not '{hit->spelled}'",
-                )
-            }
-
-            if hit->missing.empty() && hit->holding.empty() {
-                b.note(
-                    "no root named with --cxx-include or --ffi-include holds it",
                 )
             }
 

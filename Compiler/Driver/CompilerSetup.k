@@ -830,22 +830,17 @@ extend CompilerInstance {
                 bcfg.after_dirs.push_back(d->copy())
             }
 
-            var *inv    = self.invocation()
-            var n_dashi = inv->include_dirs.size()
-            var all     = inv->clang_include_dirs()
-            for var i: usize = 0; i < all.size(); ++i {
+            var all = self.invocation()->clang_include_dirs()
+            for *d in all {
                 var from_pkg = false
                 for *p in tgt->pkg_config_includes {
-                    if *p == all[i] {
+                    if *p == *d {
                         from_pkg = true
                     }
                 }
 
                 if !from_pkg {
-                    bcfg.named_roots.push_back(all[i].copy())
-                    if i >= n_dashi {
-                        bcfg.clang_roots.push_back(all[i].copy())
-                    }
+                    bcfg.named_roots.push_back(d->copy())
                 }
             }
         } else if tgt->host_mode == "native" {
