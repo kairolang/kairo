@@ -354,12 +354,19 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// `out`. The arm builds `e` in it, in place, and reads it there:
     /// `*({ slot = e; &slot })`, the assignment a construction
     /// (REMAKE_DEAD). The end of the loop's block destroys it only if the
-    /// arm ran. Only a record prvalue of a concrete type; anything else is
-    /// left as it is.
+    /// arm ran. A builtin or pointer value (one passed to a `const T`
+    /// parameter, a C++ `const T&` a generator keeps) has no destructor:
+    /// its storage is a plain local the arm assigns. Only a record or
+    /// scalar prvalue of a concrete type; anything else is left as it is.
     priv fn _bind_arm(self,
                       e:   unsafe *Expr,
                       out: unsafe *cxx::std::vector<unsafe *Stmt>) -> unsafe *Expr {
-        if e == &null || e->type_ == &null || !self._record_prvalue(e) {
+        if e == &null || e->type_ == &null {
+            return e
+        }
+
+        var record = self._record_prvalue(e)
+        if !record && !self._scalar_prvalue(e) {
             return e
         }
 
@@ -369,8 +376,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         var unsafe *t  = canon_unqual(e->type_)
         var unsafe *vd = self.synth.local(e->range, "arm", t, &null)
-        vd->dtor_mode    = LocalDtor::Flagged
-        vd->starts_empty = true
+        if record {
+            vd->dtor_mode    = LocalDtor::Flagged
+            vd->starts_empty = true
+        }
+
         vd->header_scope = true
         out->push_back(
             unsafe (DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
@@ -386,7 +396,10 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         asg->type_          = t
         asg->value_category = Expr::ValueCategory::LValue
-        asg->remake         = Expressions::REMAKE_DEAD
+        if record {
+            asg->remake = Expressions::REMAKE_DEAD
+        }
+
         var stmts = self.list_builder<unsafe *Stmt>()
         stmts.push(
             unsafe (ExpressionStmt::create(self.ctx, e->range, unsafe (asg as unsafe *Expr)) as unsafe *Stmt),
@@ -1658,6 +1671,22 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     }
 
     /// `e` is a typed, non-dependent record (no enum) prvalue: a temporary.
+    /// `e` is a prvalue of a builtin type with no lang item (one that is no
+    /// class, such as `string`) or of a pointer type.
+    priv fn _scalar_prvalue(self, e: unsafe *Expr) -> bool {
+        if e == &null || e->is_lvalue() || self._materialized(e) || e->type_ == &null {
+            return false
+        }
+
+        var unsafe *c = canon_unqual(e->type_)
+        if c == &null {
+            return false
+        }
+
+        var unsafe *b = dyn_cast<BuiltinType>(c)
+        return (b != &null && b->lang_decl == &null) || isa<PointerType>(c)
+    }
+
     priv fn _record_prvalue(self, e: unsafe *Expr) -> bool {
         if e == &null || e->is_lvalue() || self._materialized(e) || e->type_ == &null {
             return false

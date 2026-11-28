@@ -4218,6 +4218,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _constraint_vp(self,
                            c: unsafe *ConstraintExpr,
                            d: unsafe *Deduction) -> PartialPredValue {
+        return self._constraint_vp_at(c, d, 0)
+    }
+
+    priv fn _constraint_vp_at(self,
+                              c:     unsafe *ConstraintExpr,
+                              d:     unsafe *Deduction,
+                              depth: u32) -> PartialPredValue {
         var        out = PartialPredValue{}
         var unsafe *x  = self._constraint_arg(c, d)
         if c->rhs == &null {
@@ -4225,8 +4232,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         if x == &null {
-            out.known = self._open_bound_holds(c, d)
-            out.v     = 1
+            out.known = self._open_bound_holds(c, d) || self._open_record_conforms(c, d, depth)
+            out.v = 1
             return out
         }
 
@@ -4263,6 +4270,116 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         out.known = true
         out.v     = if (row != &null && row->ok) => (1) else => 0
         return out
+    }
+
+    /// `P impl I` where `d` binds P to a dependent record (`Both<E>` in a
+    /// generic body): it holds when the record's class lists `impl I`, or an
+    /// extension of it does whose clause holds over the record's arguments,
+    /// an open one through its parameter's bounds (`extend <E impl Elem>
+    /// Both<E> impl ExactSize` under `<E impl Elem>`). Only a conformance
+    /// that holds is decided: conformance is structural, so an instance may
+    /// meet one that no declaration lists. A generic interface is not
+    /// decided, since the edges are matched by declaration, not arguments.
+    priv fn _open_record_conforms(self,
+                                  c:     unsafe *ConstraintExpr,
+                                  d:     unsafe *Deduction,
+                                  depth: u32) -> bool {
+        if depth > 8 || c->is_derives() {
+            return false
+        }
+
+        var unsafe *id = dyn_cast<NamedIdentExpr>(self.tu.strip_parens(c->lhs))
+        var unsafe *gp = if (id != &null) => (dyn_cast<Declarations::GenericParamDecl>(
+                             id->resolved_decl,
+                         ))
+                         else => &null
+        if gp == &null || gp->is_pack || gp->owner == &null {
+            return false
+        }
+
+        var unsafe *b = d->lookup(gp->owner, gp->index)
+        if b == &null {
+            b = d->lookup(NameLookup::representative(gp->owner), gp->index)
+        }
+
+        var unsafe *x   = if (b != &null) => (self._canon(b)) else => &null
+        var unsafe *rhs = self._subst(c->rhs, d)
+        if x == &null || rhs == &null {
+            return false
+        }
+
+        x   = canon_unqual(x)
+        rhs = canon_unqual(rhs)
+        var unsafe *idecl = self._iface_decl(rhs)
+        var unsafe *rd    = self.tu.record_decl(x)
+        if !isa<RecordType>(x) || !x->is_dependent() || idecl == &null || rd == &null {
+            return false
+        }
+
+        if decl_generic_params(unsafe (idecl as unsafe *Decl)).size() != 0 {
+            return false
+        }
+
+        var sub = Substitution(self.sc)
+        if sub.record_declares(x, rhs) {
+            return true
+        }
+
+        var unsafe *exts = self.ml.extensions_of_decl(
+            NameLookup::representative(self.tu.pattern_of(rd)),
+        )
+
+        if exts == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < exts->size(); ++i {
+            var unsafe *ext = (*exts)[i]
+            // An extension of one concrete instance (`extend Box<i32>`)
+            // says nothing about `Box<E>`.
+            if ext == &null
+                || ext->target == &null
+                || ext->target->canonical == &null
+                || !ext->target->canonical->is_dependent()
+                || !sub.extension_declares(ext, rhs) {
+                continue
+            }
+
+            var ed = Deduction(self.sc, &null)
+            if ed.unify(canon_unqual(ext->target->canonical), x, false) == ImplicitRank::None {
+                continue
+            }
+
+            if self._clause_holds_at(
+                decl_requires_clause(unsafe (ext as unsafe *Decl)),
+                unsafe &ed,
+                depth + 1,
+            ) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Every conjunct of `req` known true under `d`; no clause holds.
+    priv fn _clause_holds_at(self, req: unsafe *Expr, d: unsafe *Deduction, depth: u32) -> bool {
+        var cs = cxx::std::vector<unsafe *Expr>()
+        conjuncts(req, unsafe &cs)
+        for var i: usize = 0; i < cs.size(); ++i {
+            var unsafe *e = self.tu.strip_parens(cs[i])
+            var v = if (isa<ConstraintExpr>(e)) => (self._constraint_vp_at(
+                        cast<ConstraintExpr>(e),
+                        d,
+                        depth,
+                    ))
+                    else => self._vp(e, d, 0)
+            if !v.known || v.v == 0 {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// SC162E for the first conformance in `f`'s clause, under `d`, that

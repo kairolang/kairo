@@ -50,7 +50,13 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
-    AssocType, BoundsState, QUAL_CONST, QualifiedType, RecordType, canon_quals, canon_unqual,
+    AssocType,
+    BoundsState,
+    QUAL_CONST,
+    QualifiedType,
+    RecordType,
+    canon_quals,
+    canon_unqual,
 }
 import AST::Node::Casting::{
     cast,
@@ -58,14 +64,31 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
-    ClassDecl,     ComposeState, ExtensionDecl, FunctionDecl,  GenericParamDecl, InheritEdge,
-    InterfaceDecl, Requirement,  StructDecl,    TypeAliasDecl,
+    ClassDecl,
+    ComposeState,
+    ExtensionDecl,
+    FunctionDecl,
+    GenericParamDecl,
+    InheritEdge,
+    InterfaceDecl,
+    Requirement,
+    StructDecl,
+    TypeAliasDecl,
 }
 import AST::Node::Expressions::ConstraintExpr
 import AST::Node::Types::{
-    CXXLValueRefType, CXXRValueRefType, FixedArrayType, FunctionPointerType, GenericParamType,
-    MapType,          NullableType,     PointerType,    SetType,             TypeExpr,
-    ValueOp,          VectorType,
+    CXXLValueRefType,
+    CXXRValueRefType,
+    FixedArrayType,
+    FunctionPointerType,
+    GenericParamType,
+    MapType,
+    NullableType,
+    PointerType,
+    SetType,
+    TypeExpr,
+    ValueOp,
+    VectorType,
 }
 import AST::ParamMode::ParamMode
 import Sema::Check::ConstEval::ConstEval
@@ -1972,21 +1995,11 @@ pub class Substitution {
         var unsafe *want = NameLookup::representative(self.tu.pattern_of(idecl))
         var unsafe *xd   = self.tu.record_decl(x)
         if xd != &null {
+            if self._record_declares(x, want) {
+                return true
+            }
+
             var unsafe *pat = NameLookup::representative(self.tu.pattern_of(xd))
-            if self._impl_list_reaches(pat, want) {
-                return true
-            }
-
-            var unsafe *body = self.sc->record_body(x)
-            if body != &null
-                && NameLookup::representative(body) != pat
-                && self._impl_list_reaches(
-                    NameLookup::representative(body),
-                    want,
-                ) {
-                return true
-            }
-
             var unsafe *exts = ml->extensions_of_decl(pat)
             if exts != &null {
                 for var i: usize = 0; i < exts->size(); ++i {
@@ -2009,6 +2022,46 @@ pub class Substitution {
         }
 
         return false
+    }
+
+    /// Record `x`'s own declaration (or its body's) lists `impl iface`, or
+    /// an interface deriving it: every instance conforms, whatever its
+    /// arguments.
+    fn record_declares(self, x: unsafe *Type, iface: unsafe *Type) -> bool {
+        var unsafe *want = self._iface_want(iface)
+        return want != &null && self._record_declares(x, want)
+    }
+
+    /// Extension `ext` lists `impl iface`, or an interface deriving it.
+    fn extension_declares(self, ext: unsafe *ExtensionDecl, iface: unsafe *Type) -> bool {
+        var unsafe *want = self._iface_want(iface)
+        return want != &null && ext != &null && self._edges_reach(&ext->implements, want)
+    }
+
+    priv fn _iface_want(self, iface: unsafe *Type) -> unsafe *Decl {
+        var unsafe *idecl = self.tu.record_decl(iface)
+        if idecl == &null {
+            return &null
+        }
+
+        return NameLookup::representative(self.tu.pattern_of(idecl))
+    }
+
+    priv fn _record_declares(self, x: unsafe *Type, want: unsafe *Decl) -> bool {
+        var unsafe *xd = self.tu.record_decl(x)
+        if xd == &null {
+            return false
+        }
+
+        var unsafe *pat = NameLookup::representative(self.tu.pattern_of(xd))
+        if self._impl_list_reaches(pat, want) {
+            return true
+        }
+
+        var unsafe *body = self.sc->record_body(x)
+        return body != &null
+            && NameLookup::representative(body) != pat
+            && self._impl_list_reaches(NameLookup::representative(body), want)
     }
 
     priv fn _impl_list_reaches(self, d: unsafe *Decl, want: unsafe *Decl) -> bool {
