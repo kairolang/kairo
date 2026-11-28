@@ -3044,6 +3044,11 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 comments = true
                 after    = off + text.size()
                 off      = after + 1
+                // A line's text stops before a CRLF's `\r` too.
+                if after < size && sm->get_char_at(sm->get_loc(fid, after)) == 0x0D {
+                    off += 1
+                }
+
                 continue
             }
 

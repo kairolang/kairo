@@ -2784,7 +2784,6 @@ pub class Lexer {
                 token.set_kind(TokenKind::TkWhitespace)
             } case CharClass::NewLine {
                 token.set_kind(TokenKind::TkNewLine)
-                ++nl_count
             } default {
                 self.advance_cursor() // consume first char
                 return self.create_unrecognized_token(start)
@@ -2798,6 +2797,13 @@ pub class Lexer {
         // the run here rather than paying a member round-trip for it.
         var p: kairo::std::ConstPtr<u8> = base + self._cursor + first_len
 
+        // A `\r` directly before a `\n` is one line break with it (CRLF), so
+        // a CRLF file counts the same breaks as its LF copy; the parser reads
+        // a count of 2 as a blank line, which detaches a doc comment.
+        if first_class == CharClass::NewLine && !(first_char == '\r' && p < end && p[0] == 0x0A) {
+            ++nl_count
+        }
+
         while p < end {
             var current_char      = Lexer::decode_at(p, (end - p) as usize)
             var c:           char = normalize_char32(current_char.chr)
@@ -2809,7 +2815,9 @@ pub class Lexer {
                     }
                 } case CharClass::NewLine {
                     token.set_kind(TokenKind::TkNewLine)
-                    ++nl_count
+                    if !(c == '\r' && p + 1 < end && p[1] == 0x0A) {
+                        ++nl_count
+                    }
                 } default {
                     // the run ends BEFORE this character; it is not consumed.
                     self.commit_cursor(base, p)
