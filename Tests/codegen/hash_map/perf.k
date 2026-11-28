@@ -4,12 +4,12 @@
 // Each k_* is one operation on a u64-keyed map (or a u32 set, or a string
 // map) kept out of line so its code can be read off the binary.
 //
-//   lookup (contains / get / `[]` hit): the hash (one `mul`, two `xor`),
-//     the tag (one `imul`, one `shr`), the home slot, then per probe one
-//     slot load, an empty test, a tag compare and -- on a tag hit -- one
-//     key compare. No call, no stack frame.
-//   insert of a new key, `[]` of a missing one: the same probe, then a
-//     call to the out-of-line add (construction, growth); never inlined.
+//   lookup (contains / get / `[]` hit): the hash (two `mul`), the tag (one
+//     `shr`), the home group, then per group one 16-byte tag compare and
+//     -- on a tag hit -- one key compare per match, and one empty test. No
+//     call, no stack frame.
+//   insert: out of line (the probe, construction, growth). `[]` of a
+//     missing key on a const map traps (key_fail).
 //   iteration (`for (k, v) in m`, `for *e in m.entries()`): the
 //     generator's coroutine frame is elided: a plain loop over the dense
 //     entries, vectorized.
@@ -57,24 +57,26 @@ fn main() -> i32 {
 //
 // Instruction counts (the body's lines, padding included): a regression
 // past these fails; a gain should lower them.
-// RUN: test $(awk '/10k_containsE.*>:/{f=1;next} f&&/^$/{exit} f' %t.asm | wc -l) -le 41
-// RUN: test $(awk '/7k_indexE.*>:/{f=1;next} f&&/^$/{exit} f' %t.asm | wc -l) -le 58
+// RUN: test $(awk '/10k_containsE.*>:/{f=1;next} f&&/^$/{exit} f' %t.asm | wc -l) -le 56
+// RUN: test $(awk '/7k_indexE.*>:/{f=1;next} f&&/^$/{exit} f' %t.asm | wc -l) -le 57
 // RUN: test $(awk '/8k_insertE.*>:/{f=1;next} f&&/^$/{exit} f' %t.asm | wc -l) -le 50
-// RUN: test $(awk '/14k_set_containsE.*>:/{f=1;next} f&&/^$/{exit} f' %t.asm | wc -l) -le 41
+// RUN: test $(awk '/14k_set_containsE.*>:/{f=1;next} f&&/^$/{exit} f' %t.asm | wc -l) -le 56
 //
-// A lookup calls nothing and keeps no frame; the probe is one 64-bit
-// multiply for the hash and one for the tag.
+// A lookup calls nothing and keeps no frame; the hash is two 64-bit
+// multiplies, and a group of 16 tags is one compare.
 // CHECK-LABEL: 10k_containsE{{.*}}>:
 // CHECK-NOT: {{call|push}}
 // CHECK: mulq
 // CHECK-NOT: {{call|push}}
-// CHECK: imulq
+// CHECK: mulq
+// CHECK-NOT: {{call|push}}
+// CHECK: pcmpeqb
 // CHECK-NOT: {{call|push}}
 // CHECK: retq
 // CHECK-LABEL: 7k_indexE{{.*}}>:
-// CHECK: callq {{.*}}add_default
+// CHECK: callq {{.*}}8key_failE
 // CHECK-LABEL: 8k_insertE{{.*}}>:
-// CHECK: callq {{.*}}3add
+// CHECK: callq {{.*}}7insert_E
 // A walk is a loop over the entries: no resume, no frame allocation.
 // CHECK-LABEL: 6k_iterE{{.*}}>:
 // CHECK-NOT: call
@@ -85,7 +87,8 @@ fn main() -> i32 {
 // CHECK-LABEL: 14k_set_containsE{{.*}}>:
 // CHECK-NOT: {{call|push}}
 // CHECK: retq
-// A string lookup calls the byte hash and, on a tag hit, compares bytes.
+// A string lookup calls the string's hash and, on a tag hit, its `==`.
 // CHECK-LABEL: 14k_str_containsE{{.*}}>:
 // CHECK-NOT: default
-// CHECK: callq {{.*}}hash_bytes_seeded
+// CHECK: callq {{.*}}Hash_witness{{.*}}6string{{.*}}4hashE
+// CHECK: callq {{.*}}Hash_witness{{.*}}6string{{.*}}op_eq
