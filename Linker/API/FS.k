@@ -24,6 +24,7 @@ ffi "c++" import "llvm/Support/Program.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Win32.hh" // move_path (Windows directory renames)
 ffi "c++" import "cstdlib"
+ffi "c++" import "filesystem" // read_link
 ffi "c++" import "vector"
 ffi "c++" import "system_error"
 ffi "c++" import "utility"
@@ -343,15 +344,67 @@ pub class LinkFS {
         llvm::sys::fs::remove(llvm::Twine(kairo::sref(p)), true)
     }
 
-    /// Copies the tree `from` into `to` (created): files and subdirectories.
+    /// The target of the symlink `p`; "" when `p` is not one (or on
+    /// Windows, where trees are copied with links followed).
+    pub static fn read_link(const p: string) -> string {
+        eval if defined!(_WIN32) {
+            return ""
+        }
+
+        if !llvm::sys::fs::is_symlink_file(llvm::Twine(kairo::sref(p))) {
+            return ""
+        }
+
+        var ec: cxx::std::error_code
+        var sp                       = kairo::std::to_std_string(p)
+        var t = cxx::std::filesystem::read_symlink(
+            cxx::std::filesystem::path(sp),
+            &ec,
+        )
+
+        if ec.value() != 0 {
+            return ""
+        }
+
+        var ts = t.generic_string()
+        return string(
+            unsafe ((ts.data() as unsafe *const u8) as *const u8),
+            ts.size(),
+        )
+    }
+
+    /// A symlink at `at` reading `target` (relative targets stay
+    /// relative). False where links cannot be made.
+    pub static fn symlink(const target: string, const at: string) -> bool {
+        LinkFS::remove(at)
+        var t = target.copy()
+        var ec = llvm::sys::fs::create_link(
+            llvm::Twine(kairo::sref(t)),
+            llvm::Twine(kairo::sref(at)),
+        )
+
+        return ec.value() == 0
+    }
+
+    /// Copies the tree `from` into `to` (created): files and subdirectories,
+    /// each symlink recreated with its target text, so a relative link
+    /// resolves inside the copy, a dangling one stays a dangling link and a
+    /// link to a file outside the tree does not become that file's bytes.
+    /// Where no link can be made (Windows, where read_link reports none, or
+    /// a filesystem without links) the link's target is copied instead.
     pub static fn copy_tree(const from: string, const to: string) -> bool {
         if !LinkFS::make_dirs(to) {
             return false
         }
 
         for *name in LinkFS::list_dir(from) {
-            var s = from.copy() + "/" + *name
-            var d = to.copy() + "/" + *name
+            var s    = from.copy() + "/" + *name
+            var d    = to.copy() + "/" + *name
+            var link = LinkFS::read_link(s)
+            if !link.is_empty() && LinkFS::symlink(link, d) {
+                continue
+            }
+
             if LinkFS::is_dir(s) {
                 if !LinkFS::copy_tree(s, d) {
                     return false

@@ -26,7 +26,6 @@ ffi "c++" import "llvm/ADT/Twine.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/Program.h"
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "filesystem"
 ffi "c++" import "optional"
 ffi "c++" import "string"
 ffi "c++" import "llvm/Support/Threading.h"
@@ -112,48 +111,6 @@ pub class SysRun {
         return if (n == 0) => (1 as usize) else => n
     }
 
-    /// The target of the symlink `p`; "" when `p` is not one (or on
-    /// Windows, where trees are copied with links followed).
-    pub static fn read_link(const p: string) -> string {
-        eval if defined!(_WIN32) {
-            return ""
-        }
-
-        if !llvm::sys::fs::is_symlink_file(llvm::Twine(kairo::sref(p))) {
-            return ""
-        }
-
-        var ec: cxx::std::error_code
-        var sp                       = kairo::std::to_std_string(p)
-        var t = cxx::std::filesystem::read_symlink(
-            cxx::std::filesystem::path(sp),
-            &ec,
-        )
-
-        if ec.value() != 0 {
-            return ""
-        }
-
-        var ts = t.generic_string()
-        return string(
-            unsafe ((ts.data() as unsafe *const u8) as *const u8),
-            ts.size(),
-        )
-    }
-
-    /// A symlink at `at` reading `target` (relative targets stay
-    /// relative). False where links cannot be made.
-    pub static fn symlink(const target: string, const at: string) -> bool {
-        LinkFS::remove(at)
-        var t = target.copy()
-        var ec = llvm::sys::fs::create_link(
-            llvm::Twine(kairo::sref(t)),
-            llvm::Twine(kairo::sref(at)),
-        )
-
-        return ec.value() == 0
-    }
-
     /// Copies `from` into `to` (merged into what is there), symlinks kept
     /// as symlinks. `skip` names top-level entries to leave out.
     pub static fn copy_tree(const from: string, const to: string, @inout skip: [string]) -> bool {
@@ -171,9 +128,9 @@ pub class SysRun {
     /// `hard` and possible, else a copy. A symlink stays one.
     pub static fn put_file(const from: string, const to: string, hard: bool) -> bool {
         LinkFS::make_dirs(LinkFS::parent(to))
-        var tgt = SysRun::read_link(from)
+        var tgt = LinkFS::read_link(from)
         if !tgt.is_empty() {
-            return SysRun::symlink(tgt, to)
+            return LinkFS::symlink(tgt, to)
         }
 
         LinkFS::remove(to)
@@ -251,7 +208,7 @@ pub class SysRun {
             eval if defined!(_WIN32) {
                 linked = false
             } else {
-                linked = SysRun::symlink(tgts[i], at)
+                linked = LinkFS::symlink(tgts[i], at)
             }
 
             if !linked {
@@ -444,9 +401,9 @@ pub class SysRun {
 
             var s    = from.copy() + "/" + *name
             var d    = to.copy() + "/" + *name
-            var link = SysRun::read_link(s)
+            var link = LinkFS::read_link(s)
             if !link.is_empty() {
-                if !SysRun::symlink(link, d) {
+                if !LinkFS::symlink(link, d) {
                     return false
                 }
 
