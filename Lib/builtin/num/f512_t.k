@@ -42,8 +42,9 @@ import string::*
 
 /// The `f512` type: "binary512" in a u512 (bit 511 the sign).
 ///
-/// Aligned to its size, as Kairo lays out u512 (clang's _BitInt is only
-/// 8-aligned; without the attribute the two layouts of `f512?` differ, P720).
+/// Aligned to 64 bytes by the attribute, though `u512` itself is only 8-aligned
+/// (clang's _BitInt rule); without the attribute the two layouts of `f512?`
+/// differ.
 @align(64)
 pub class F512 {
     /// The encoding.
