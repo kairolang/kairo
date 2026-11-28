@@ -1383,6 +1383,10 @@ def summary(stage: Stage, rows: list, cmp) -> str:
             out.append(f"| {r['where']} | {r['kind']} `{r['name']}`: `{r['type']}` | {r['cls']} | `{r['target']}` | "
                        f"{r['action']} | {r['reason']} |")
         out.append("")
+    if stage.profile:
+        known = sum(k in m.nodes for k in stage.profile)
+        out += [f"Size profile: {len(stage.profile)} sites, {known} of them declarations of this walk (a site is "
+                "named by its byte offset: a profile is valid for the sources it was measured on).", ""]
     locals_ = [r for r in real if r["kind"] == "local" and r["role"] in ("temp", "builder")]
     yes = [r for r in locals_ if r["stack"].startswith("yes")]
     out += ["## Stack candidates", "",

@@ -889,14 +889,20 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     /// Every node named `name`, or of the function `key`, is pinned: the
-    /// walk cannot tie it to all of its uses.
+    /// walk cannot tie it to all of its uses. Each place the name is asked
+    /// for gets a row: build.py reads the text at every one of them.
     priv fn ask_name(self, const name: string, at: SourceLocation, const why: string) {
-        if name.size() == 0 || self.asked.contains(name) {
+        if name.size() == 0 {
             return
         }
 
-        self.asked.insert(name.copy())
-        self.rows.push(f"Q\tname\t{name}\t{loc_row(self.wctx, at)}\t{why}")
+        var row = f"Q\tname\t{name}\t{loc_row(self.wctx, at)}\t{why}"
+        if self.asked.contains(row) {
+            return
+        }
+
+        self.asked.insert(row.copy())
+        self.rows.push(row)
     }
 
     priv fn ask_fn(self, d: unsafe *Decl, at: SourceLocation, const why: string) {

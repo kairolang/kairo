@@ -468,8 +468,7 @@ class Model:
                     fits_all = False
                 else:
                     fits_all = True
-                mine = [(s, e) for s, e, _k in ret_of.get(file, []) if s <= off < e]
-                use = self.use_of(text, off, close, mine[-1][1] if mine else close)
+                use = self.use_of(text, off, close)
                 for c in cands:
                     if not c["vectors"] and c["ret"] not in self.nodes:
                         continue
@@ -530,7 +529,9 @@ class Model:
                     keys = [c["ret"] if slot == "ret" else c["vectors"].get(slot) for c in group]
                     keys = [k for k in keys if k in self.nodes]
                     for x, y in zip(keys, keys[1:]):
+                        # Both ways: a call that resolves to either reaches the other.
                         self.edges.append((x, y, key_file(x), self.nodes[x].line, SAME_SIGNATURE, 0, 0))
+                        self.edges.append((y, x, key_file(y), self.nodes[y].line, SAME_SIGNATURE, 0, 0))
             self.joined_fns |= known
         self.tied_fields = {name for name in self.asked_sites if name not in fields_held}
         for key in list(self.pins):
@@ -624,12 +625,11 @@ class Model:
             return "member"
         return "operand" if re.match(rb"\s*(==|!=|<=|>=|<|>|\+|-|\*|/|%|&&|\|\|)", rest) else "value"
 
-    def use_of(self, text: bytes, off: int, close: int, fn_end: int) -> str:
+    def use_of(self, text: bytes, off: int, close: int) -> str:
         """How the value of the call at [off, close] is used: 'statement' (it is
-        dropped, or it initialises a local of no written type that is only measured,
-        subscripted and looped over, which reads the same on a std::vector and on a
-        Kairo vector), 'return' (it is the whole operand of a return) or 'value'.
-        'fn_end' is where the function that holds the call ends."""
+        dropped), 'return' (it is the whole operand of a return) or 'value'. A local
+        the call initialises is a value even when it is only measured: in a generic
+        body C++ resolves its members, and a Kairo vector has no 'size' there."""
         end = text.find(b"\n", close)
         if text[close + 1:end].strip():
             return "value"
@@ -640,20 +640,6 @@ class Model:
         before = text[start:off].strip()
         if before == b"return":
             return "return"
-        local = re.fullmatch(rb"var\s+(\w+)\s*=", before)
-        if local:
-            name, rest = local.group(1), text[end:fn_end]
-            uses = list(re.finditer(rb"\b" + re.escape(name) + rb"\b", rest))
-            same = re.compile(rb"\b" + re.escape(name) + rb"(?:\.(?:size|capacity)\(\)|\[|\s*\{)")
-            for u in uses:
-                head = rest[rest.rfind(b"\n", 0, u.start()) + 1:u.start()]
-                looped = re.search(rb"\bfor\s+(?:const\s+)?\*?\w+\s+in\s+$", head) is not None
-                read = same.match(rest, u.start())
-                if b"//" in head:
-                    continue
-                if not read or (rest[read.end() - 1:read.end()] == b"{" and not looped):
-                    return "value"
-            return "statement"
         if before:
             return "value"
         prev = text[:start].rstrip()
