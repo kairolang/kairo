@@ -351,8 +351,8 @@ pub class PreProcessor {
         return self._macros
     }
 
-    pub fn get_symbol_table(self) -> unsafe *PreprocessorSymbolTable {
-        return self._sym
+    pub fn get_symbol_table(self) -> *PreprocessorSymbolTable {
+        return unsafe (self._sym as *PreprocessorSymbolTable)
     }
 
     /// drops `fid` from the walked set so a later preprocess() will
@@ -410,7 +410,7 @@ pub class PreProcessor {
             self._sm,
             self._tcm,
             self._resolver,
-            self._sym,
+            unsafe (self._sym as *PreprocessorSymbolTable),
             self._opts.max_import_depth,
         )
 
@@ -553,8 +553,8 @@ pub class PreProcessor {
             tu,
             self._macros,
             unsafe (self._resolver as unsafe *ImportResolver),
-            self._sym,
-            unsafe (self._sm as unsafe *SourceManager),
+            unsafe (self._sym as *PreprocessorSymbolTable),
+            self._sm,
             self._tcm,
             unsafe &*self._diag,
             self._opts.copy(),
@@ -713,8 +713,8 @@ pub class PreProcessor {
                     tu,
                     self._macros,
                     unsafe (self._resolver as unsafe *ImportResolver),
-                    self._sym,
-                    unsafe (self._sm as unsafe *SourceManager),
+                    unsafe (self._sym as *PreprocessorSymbolTable),
+                    self._sm,
                     self._tcm,
                     unsafe &*self._diag,
                     self._opts.copy(),
@@ -899,7 +899,7 @@ pub class PreProcessor {
             self._sm,
             self._tcm,
             self._resolver,
-            self._sym,
+            unsafe (self._sym as *PreprocessorSymbolTable),
             self._opts.max_import_depth,
         )
 
@@ -1111,7 +1111,7 @@ pub class PreProcessor {
                     self._walk_one(fid, mod_path)
                 },
                 unsafe (self._diag as unsafe *DiagEngine),
-                unsafe (self._sm as unsafe *SourceManager),
+                self._sm,
             )
         }
 

@@ -111,12 +111,12 @@ pub struct DiagGroup {
 /// Overlapping caret spans use the color of the highest severity diagnostic.
 pub class PrettyDiagConsumer derives DiagConsumer {
     /// Pre-rendered text written before the buffer (ModuleRecords' replay).
-    pub var  replay:        string                = ""
+    pub var  replay:        string               = ""
     priv var _diags:        [unsafe *Diagnostic]
-    priv var _sm:           unsafe *SourceManager
-    priv var _show_context: bool                  = true ///< --diag-show-context: false hides the source snippet
-    priv var _ctx_lines:    u32                   = 3 ///< --cmax-diag-context-lines: lines shown up to the caret line; 0 = no limit
-    priv var _abs_paths:    bool                  = false ///< --diag-absolute-paths
+    priv var _sm:           *SourceManager?
+    priv var _show_context: bool                 = true ///< --diag-show-context: false hides the source snippet
+    priv var _ctx_lines:    u32                  = 3 ///< --cmax-diag-context-lines: lines shown up to the caret line; 0 = no limit
+    priv var _abs_paths:    bool                 = false ///< --diag-absolute-paths
 
     /// # ANSI escape codes
 
@@ -135,14 +135,14 @@ pub class PrettyDiagConsumer derives DiagConsumer {
 
     /// # Constructors
 
-    fn PrettyDiagConsumer(self, sm: unsafe *SourceManager) {
+    fn PrettyDiagConsumer(self, sm: *SourceManager) {
         self._diags.reserve(32)
         self._sm = sm
     }
 
     fn PrettyDiagConsumer(self) {
         self._diags.reserve(32)
-        self._sm = &null
+        self._sm = null
     }
 
     /// # DiagConsumer interface
@@ -164,7 +164,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         self._diags.clear()
     }
 
-    pub fn attach_source_manager(self, sm: unsafe *SourceManager) {
+    pub fn attach_source_manager(self, sm: *SourceManager) {
         self._sm = sm
     }
 
@@ -323,12 +323,12 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     }
 
     priv fn render_all(self, color: bool) -> string {
-        if self._sm == &null {
+        if self._sm == null {
             return self.render_all_uncoalesced(color)
         }
 
-        var unsafe *sm                 = self._sm
-        var        groups: [DiagGroup]
+        var sm:     *SourceManager = self._sm
+        var groups: [DiagGroup]
 
         for var i: usize = 0; i < self._diags.size(); ++i {
             var unsafe *diag = self._diags[i]
@@ -443,7 +443,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     /// the line only when that label has no text of its own.
     priv fn _labels_hide_message(self,
                                  d:    unsafe *Diagnostic,
-                                 sm:   unsafe *SourceManager,
+                                 sm:   *SourceManager,
                                  fid:  u32,
                                  line: usize) -> bool {
         for var li: usize = 0; li < d->labels.size(); ++li {
@@ -461,10 +461,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         return false
     }
 
-    priv fn render_group(self,
-                         const group: DiagGroup,
-                         sm:          unsafe *SourceManager,
-                         color:       bool) -> string {
+    priv fn render_group(self, const group: DiagGroup, sm: *SourceManager, color: bool) -> string {
         const NL              = "\n"
         var   out:     string
         var   renderer        = TermRenderer(color, 80)
@@ -887,7 +884,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         var sev_str = if (color) => (f"{sev_col}{self.BOLD}{sev_name}{self.RESET}")
                       else => sev_name.copy()
 
-        if !diag->has_loc || self._sm == &null {
+        if !diag->has_loc || self._sm == null {
             if is_child {
                 out += indent.copy() + f"{sev_str}: {diag->message}" + NL
             } else {
@@ -911,9 +908,9 @@ pub class PrettyDiagConsumer derives DiagConsumer {
             return out
         }
 
-        var unsafe *sm      = self._sm
-        var        loc_info = sm->get_line_col(diag->loc)
-        var        filename = self.display_path(sm->get_filename(diag->loc))
+        var sm:      *SourceManager = self._sm
+        var loc_info                = sm->get_line_col(diag->loc)
+        var filename = self.display_path(sm->get_filename(diag->loc))
 
         // Find the maximum line width in the target labels to calculate padding
         var max_num_len              = f"{loc_info.line}".size()
@@ -1015,7 +1012,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
 
     priv fn render_labels(self,
                           const labels: [DiagLabel],
-                          sm:           unsafe *SourceManager,
+                          sm:           *SourceManager,
                           indent:       string,
                           sev_col:      string,
                           color:        bool,
@@ -1131,7 +1128,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
 
     /// The first line shown above `line` of file `fid`: the context
     /// window's start (ctx_before), past any blank lines at its top.
-    priv fn _context_start(self, sm: unsafe *SourceManager, fid: u32, line: u32) -> u32 {
+    priv fn _context_start(self, sm: *SourceManager, fid: u32, line: u32) -> u32 {
         var ctx_before = self.ctx_before()
         var first      = if (line > ctx_before) => (line - ctx_before) else => 1
         while first < line && self.is_line_blank(sm->get_line_text(fid, first)) {
@@ -1144,11 +1141,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     /// True when `loc` is on `line` of file `fid`. A line number alone is
     /// not a place: the call and the header declaration a note points at
     /// can both be on line 7.
-    priv fn _on_line(self,
-                     loc:  SourceLocation,
-                     sm:   unsafe *SourceManager,
-                     fid:  u32,
-                     line: usize) -> bool {
+    priv fn _on_line(self, loc: SourceLocation, sm: *SourceManager, fid: u32, line: usize) -> bool {
         if (sm->resolve(loc).fid as u32) != fid {
             return false
         }
@@ -1167,7 +1160,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                         @inout span:     CaretSpan,
                         const line_text: string,
                         range:           SourceRange,
-                        sm:              unsafe *SourceManager) {
+                        sm:              *SourceManager) {
         var bytes = self._byte_span(range, line_text.size(), sm)
         span.start_col = self._cells(line_text, bytes.start_col)
         span.end_col   = self._cells(line_text, bytes.end_col)
@@ -1181,10 +1174,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     /// on another line or in another file runs to the line's end. Shared by
     /// labels and fix-its, whose removal markers had the same mismeasured
     /// end (`x = Tok(2)` struck five columns of ten).
-    priv fn _byte_span(self,
-                       range: SourceRange,
-                       len:   usize,
-                       sm:    unsafe *SourceManager) -> CaretSpan {
+    priv fn _byte_span(self, range: SourceRange, len: usize, sm: *SourceManager) -> CaretSpan {
         var start_lc       = sm->get_line_col(range.start)
         var end_lc         = sm->get_line_col(range.end)
         var b0:      usize = if (start_lc.column > 0) => (start_lc.column - 1) else => 0

@@ -191,7 +191,7 @@ pub class GlobalDisambigTable {
 
         var unsafe *ctx = unsafe (@create ASTContext(
             fid,
-            unsafe (sm as unsafe *SourceManager),
+            sm,
             tcm,
             unsafe (diag as unsafe *DiagEngine),
             unsafe &*resolver,

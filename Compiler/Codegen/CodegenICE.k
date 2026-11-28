@@ -49,8 +49,8 @@ pub fn codegen_ice_loc(ctx: unsafe *ASTContext, loc: SourceLocation) -> string {
         return ""
     }
 
-    var unsafe *sm                      = ctx->sm
-    var        full: FullSourceLocation = sm->get_line_col(loc)
+    var *sm                      = ctx->sm
+    var full: FullSourceLocation = sm->get_line_col(loc)
     if full.line == 0 { // not is_valid(): that rejects fid 0, the main file.
         return ""
     }

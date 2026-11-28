@@ -679,7 +679,7 @@ pub class EmitIR {
             sec = LowerTargets::panic_sites_section_macho()
         }
 
-        var unsafe *sm = self._cg->ctx->sm
+        var *sm = self._cg->ctx->sm
         for var i: usize = 0; i < tu->panic_sites.size(); ++i {
             var r   = tu->panic_sites[i]
             var lc  = sm->get_line_col(r.at)

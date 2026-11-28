@@ -140,14 +140,14 @@ pub enum ArchiveMode derives u8 {
 pub class ASTArchive {
     //  mode and environment
 
-    priv var _mode: ArchiveMode                     = ArchiveMode::Unbound
-    pub var  ctx:   unsafe *ASTContext              = &null
-    pub var  tu:    unsafe *TranslationUnit         = &null
-    pub var  sm:    unsafe *SourceManager           = &null
-    pub var  tcm:   unsafe *TokenCacheManager       = &null
-    pub var  psym:  unsafe *PreprocessorSymbolTable = &null
-    pub var  gs:    unsafe *GlobalDisambigTable     = &null
-    pub var  fid:   u32                             = 0
+    priv var _mode: ArchiveMode                 = ArchiveMode::Unbound
+    pub var  ctx:   unsafe *ASTContext          = &null
+    pub var  tu:    unsafe *TranslationUnit     = &null
+    pub var  sm:    unsafe *SourceManager       = &null
+    pub var  tcm:   unsafe *TokenCacheManager   = &null
+    pub var  psym:  *PreprocessorSymbolTable?   = null
+    pub var  gs:    unsafe *GlobalDisambigTable = &null
+    pub var  fid:   u32                         = 0
 
     /// Raw id of this file's offset 0, and its size: a location inside
     /// [base, base + size] is this file's without asking the SourceManager.
@@ -260,10 +260,10 @@ pub class ASTArchive {
     /// before anything else.
     pub fn bind(self,
                 ctx:  unsafe *ASTContext,
-                psym: unsafe *PreprocessorSymbolTable,
+                psym: *PreprocessorSymbolTable?,
                 gs:   unsafe *GlobalDisambigTable) {
         self.ctx          = ctx
-        self.sm           = ctx->sm
+        self.sm           = unsafe (ctx->sm as unsafe *SourceManager)
         self.tcm          = ctx->tcm
         self.psym         = psym
         self.gs           = gs
@@ -546,7 +546,7 @@ pub class ASTArchive {
 
     priv fn _module_name(self, f: u32) -> string {
         var out: string = ""
-        if self.gs == &null || self.psym == &null {
+        if self.gs == &null || self.psym == null {
             return out
         }
 
@@ -1317,7 +1317,7 @@ pub class ASTArchive {
                 name_cls = 1
             } else if d->macro_name != 0 {
                 var sp: unsafe *string = &null
-                if self.psym != &null {
+                if self.psym != null {
                     sp = self.psym->resolve(d->macro_name)
                 }
 
@@ -1342,7 +1342,7 @@ pub class ASTArchive {
                 d->macro_name = 0
             } else if name_cls == 1 {
                 d->macro_name = u32::MAX
-            } else if self.psym != &null {
+            } else if self.psym != null {
                 d->macro_name = self.psym->intern(name.copy())
             } else {
                 self.fail(

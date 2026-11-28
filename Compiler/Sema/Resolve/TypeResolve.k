@@ -863,7 +863,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             f"'{kn}' is declared here; its value is computed by C++, which reads it only once the class is complete",
         )->child_first(k->name.range)
         if owner != &null && k->type_ != &null && k->init != &null && !self._foreign(k) {
-            var unsafe *sm = self.sc->ctx->sm
+            var *sm = self.sc->ctx->sm
             var hoist = f"eval {kn}: {sm->get_text(k->type_->range)} = {sm->get_text(k->init->range)}\n"
             b.insert(
                 self._with_vis(owner),

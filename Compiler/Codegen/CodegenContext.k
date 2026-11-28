@@ -94,7 +94,7 @@ pub class CodegenContext {
     pub var sink: unsafe *EmitSink
     /// PP symbol table: `module_base` segments are PP SymbolIDs, and the C++
     /// namespace path is rendered from them (Compiler/Spec/Pipeline.md invariant 20).
-    pub var psym: unsafe *PreprocessorSymbolTable
+    pub var psym: *PreprocessorSymbolTable?
     /// The build's instance registry: tier 3 of the plan, and the args a
     /// shell node does not carry itself.
     pub var instances: unsafe *InstantiationRegistry
@@ -110,7 +110,7 @@ pub class CodegenContext {
         self.ctx       = &null
         self.tu        = &null
         self.sink      = &null
-        self.psym      = &null
+        self.psym      = null
         self.instances = &null
         self.phase     = CodegenPhase::Ready
     }
@@ -118,7 +118,7 @@ pub class CodegenContext {
     pub fn CodegenContext(self,
                           ctx:       unsafe *ASTContext,
                           sink:      unsafe *EmitSink,
-                          psym:      unsafe *PreprocessorSymbolTable,
+                          psym:      *PreprocessorSymbolTable?,
                           instances: unsafe *InstantiationRegistry) {
         self.ctx       = ctx
         self.tu        = ctx->tu

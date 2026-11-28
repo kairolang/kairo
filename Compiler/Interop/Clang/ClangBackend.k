@@ -362,9 +362,9 @@ pub class CodegenMounts {
 }
 
 pub class ClangBackend {
-    priv var _ksm:    unsafe *SourceManager ///< driver-owned, outlives this
+    priv var _ksm:    *SourceManager      ///< driver-owned, outlives this
     priv var _cfg:    ClangBackendConfig
-    priv var _locmap: unsafe *ClangLocMap   ///< freed in op finally
+    priv var _locmap: unsafe *ClangLocMap ///< freed in op finally
 
     /// # persistent clang state (built once in _startup_locked)
 
@@ -402,7 +402,7 @@ pub class ClangBackend {
 
     /// # Construction
 
-    fn ClangBackend(self, ksm: unsafe *SourceManager, const cfg: ClangBackendConfig) {
+    fn ClangBackend(self, ksm: *SourceManager, const cfg: ClangBackendConfig) {
         if ksm == &null {
             kairo::std::ice_fail(
                 "ClangBackend: a valid Kairo SourceManager is required",
@@ -459,7 +459,7 @@ pub class ClangBackend {
         return self._locmap
     }
 
-    pub fn ksm(self) -> unsafe *SourceManager {
+    pub fn ksm(self) -> *SourceManager {
         return self._ksm
     }
 

@@ -775,7 +775,7 @@ pub class FrontendAction {
             var N   = parse_fids.size()
             progress_begin(PROGRESS_PARSE, N)
             var unsafe *time_rec = TimeReport::current()
-            var unsafe *time_sm  = self._ci->sm()
+            var        *time_sm  = self._ci->sm()
             var unsafe *time_flush = TimeReport::region_under(
                 time_rec,
                 kairo::std::to_std_string(r"DiagFlush"),
@@ -980,7 +980,7 @@ pub class FrontendAction {
         // --time-passes rows it always did.
         var _t = TimeRegion("ASTSerialize")
 
-        var psym: unsafe *PreprocessorSymbolTable = &null
+        var psym: *PreprocessorSymbolTable? = null
         if self._ci->pp() != &null {
             psym = self._ci->pp()->get_symbol_table()
         }
@@ -1510,7 +1510,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                var unsafe *psym = self._ci->pp()->get_symbol_table()
+                var *psym = self._ci->pp()->get_symbol_table()
                 var cg = CodegenContext(
                     ctx,
                     &null,
@@ -2484,10 +2484,10 @@ pub class FrontendAction {
     /// PP put it in the graph for a file that writes `@create` / `@destroy`;
     /// u32::MAX when it is not there.
     priv fn _alloc_module_fid(self) -> u32 {
-        var unsafe *sym    = self._ci->pp()->get_symbol_table()
-        var        s_root  = sym->intern(builtin_root_name())
-        var        s_base  = sym->intern("base")
-        var        s_alloc = sym->intern("alloc")
+        var *sym    = self._ci->pp()->get_symbol_table()
+        var s_root  = sym->intern(builtin_root_name())
+        var s_base  = sym->intern("base")
+        var s_alloc = sym->intern("alloc")
         for var i: usize = 0; i < self._fids.size(); ++i {
             var unsafe *actx = self._global_scope->get_context(self._fids[i])
             if actx == &null {
@@ -3351,7 +3351,7 @@ pub class FrontendAction {
     /// --print-unchecked-assumptions: one line per assumption of `sc`'s TU,
     /// `file:line:col: unchecked assumption: text`, at the call it is about.
     priv fn _print_unchecked(self, sc: unsafe *SemaContext) {
-        var unsafe *sm = self._ci->sm()
+        var *sm = self._ci->sm()
         for var i: usize = 0; i < sc->unchecked.size(); ++i {
             var *u = &sc->unchecked[i]
             if !u->at.is_valid() {
@@ -3468,7 +3468,7 @@ pub class FrontendAction {
         }
 
         var        *fe    = &self._ci->invocation()->frontend
-        var unsafe *psym  = self._ci->pp()->get_symbol_table()
+        var        *psym  = self._ci->pp()->get_symbol_table()
         var unsafe *insts = self._global_scope->instances()
 
         // One object per Kairo TU with something to define. Foreign fids are C++
@@ -3505,7 +3505,7 @@ pub class FrontendAction {
         // workers run them. Run serially, one plan per TU on this thread,
         // they took seconds on a large graph. Verdicts are read back in order.
         {
-            var unsafe *psym0 = self._ci->pp()->get_symbol_table()
+            var        *psym0 = self._ci->pp()->get_symbol_table()
             var unsafe *inst0 = self._global_scope->instances()
             for var f: u32 in cand {
                 var unsafe *sctx = self._global_scope->get_context(f)
@@ -4804,7 +4804,7 @@ pub class FrontendAction {
         }
 
         var unsafe *mt = pp->get_macro_table()
-        var unsafe *st = pp->get_symbol_table()
+        var        *st = pp->get_symbol_table()
         if mt == &null || st == &null {
             return
         }
@@ -4993,9 +4993,9 @@ pub class FrontendAction {
     /// "foreign"}]}]}. `foreign` counts sites outside the TU's own file (a macro
     /// body, an imported node T read through this overlay).
     priv fn _dump_import_uses(self, const out_path: string) {
-        var unsafe *sm             = self._ci->sm()
-        var        o:       string = "{\"version\": 1, \"tus\": ["
-        var        first_tu        = true
+        var *sm             = self._ci->sm()
+        var o:       string = "{\"version\": 1, \"tus\": ["
+        var first_tu        = true
         for var fid: u32 in self._fids {
             var unsafe *ctx = self._global_scope->get_context(fid)
             if ctx == &null {
@@ -5200,10 +5200,10 @@ pub class FrontendAction {
     /// file's `path` is relative to it, or empty for a file outside it (the
     /// bundled library), which its module path still names.
     priv fn _dump_incremental(self, const iface_path: string, const deps_path: string) {
-        var        _t     = TimeRegion("IncrDump")
-        var unsafe *psym  = self._ci->pp()->get_symbol_table()
-        var        root   = Path::cwd().path_data
-        var        prefix = root.copy() + "/"
+        var _t     = TimeRegion("IncrDump")
+        var *psym  = self._ci->pp()->get_symbol_table()
+        var root   = Path::cwd().path_data
+        var prefix = root.copy() + "/"
 
         // Sorted by (module, path): the order of every file list below.
         var idx: [usize]

@@ -58,6 +58,7 @@ import Codegen::Spell::Spell::{
     is_entry_point_name,
 }
 import Codegen::Spell::Types
+import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Resolution::ModulePath::cxx_segment_of
 import Support::Ascii::is_ident_char
 
@@ -137,7 +138,7 @@ extend Speller {
     priv fn _local_leaf(self, d: unsafe *Decl, const nm: string) -> string {
         var unsafe *r  = Speller::rep(d)
         var        at  = DeclFacts::decl_name_tok(r).range.start
-        var unsafe *sm = self._cg->ctx->sm
+        var        *sm = self._cg->ctx->sm
         if sm == &null || !at.is_valid() {
             self._ice(
                 r->range,
@@ -156,18 +157,23 @@ extend Speller {
             return out
         }
 
-        if self._cg->psym == &null {
+        var opt_psym? = self._cg->psym
+        if opt_psym == null {
             kairo::std::ice_fail(
                 "CXXSpell: no PreprocessorSymbolTable on the CodegenContext",
             )
+
+            return out
         }
+
+        var psym: *PreprocessorSymbolTable = opt_psym
 
         // Resolve the SymbolID directly: module_base segments are
         // synthesized and carry no token, so as_string() falls back to a
         // debug rendering that is not a C++ identifier.
         var *mb = &tu->ctx->module_base
         for var i: usize = 0; i < mb->segments.size(); ++i {
-            var unsafe *p = self._cg->psym->resolve(mb->segments[i].name)
+            var unsafe *p = psym->resolve(mb->segments[i].name)
             if p == &null {
                 kairo::std::ice_fail(
                     "CXXSpell: module_base segment is not in the PP symbol table",

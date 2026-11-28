@@ -67,8 +67,18 @@ import AST::Serialize::ExprIO::{
     expr_io,
 }
 import AST::Serialize::Format::{
-    AST_FORMAT_VERSION, AST_MAGIC, CAT_DECL,     CAT_EXPR,    CAT_PATTERN, CAT_STMT, CAT_TYPE,
-    SEC_END,            SEC_FILES, SEC_PAYLOADS, SEC_STRINGS, SEC_TREE,
+    AST_FORMAT_VERSION,
+    AST_MAGIC,
+    CAT_DECL,
+    CAT_EXPR,
+    CAT_PATTERN,
+    CAT_STMT,
+    CAT_TYPE,
+    SEC_END,
+    SEC_FILES,
+    SEC_PAYLOADS,
+    SEC_STRINGS,
+    SEC_TREE,
 }
 import AST::Serialize::PatternIO::{
     pattern_alloc,
@@ -401,7 +411,7 @@ pub class ASTBinWriter {
     /// reachable, a token's payload cannot be found.
     pub fn write(self,
                  tu:   unsafe *TranslationUnit,
-                 psym: unsafe *PreprocessorSymbolTable,
+                 psym: *PreprocessorSymbolTable?,
                  gs:   unsafe *GlobalDisambigTable) -> bool {
         if tu == &null || tu->ctx == &null {
             self.ar.fail("no translation unit to serialize")
@@ -494,7 +504,7 @@ pub class ASTBinReader {
                 data: unsafe *const u8,
                 len:  usize,
                 ctx:  unsafe *ASTContext,
-                psym: unsafe *PreprocessorSymbolTable,
+                psym: *PreprocessorSymbolTable?,
                 gs:   unsafe *GlobalDisambigTable) -> unsafe *TranslationUnit {
         var unsafe *ar = self.ar.me()
         ar->begin_reading()

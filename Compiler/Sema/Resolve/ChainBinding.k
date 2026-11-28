@@ -2779,7 +2779,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             e = self.ml.hidden_extension(ty, name)
         }
 
-        var unsafe *sm = self.sc->ctx->sm
+        var *sm = self.sc->ctx->sm
         // A conditional extension this file does import: what is missing is
         // not an import of the extension but a declaration of what it asks
         // for, which only this file's own imports can add.
@@ -2976,10 +2976,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// add_implicit_import), whose range is the file's first byte, so the
     /// insertion landed at the end of line 1, inside a header comment.
     priv fn _insert_import(self, b: *DiagBuilder, tu: unsafe *TranslationUnit, const line: string) {
-        var unsafe *sm         = self.sc->ctx->sm
-        var        fid         = tu->fid
-        var        best: usize = 0
-        var        found       = false
+        var *sm         = self.sc->ctx->sm
+        var fid         = tu->fid
+        var best: usize = 0
+        var found       = false
         for var i: usize = 0; i < tu->imports.size(); ++i {
             var unsafe *d = *tu->imports.get(i)
             if d == &null || (!d->range.start.is_valid()) {

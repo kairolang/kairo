@@ -277,7 +277,7 @@ pub module Immediate {
         ///
         /// ### Parameters
         /// - `tbl`: the owning table, whose in-flight counter brackets the run.
-        fn evaluate(self, sm: unsafe *SourceManager, tbl: unsafe *ImmediateTable) {
+        fn evaluate(self, sm: *SourceManager, tbl: unsafe *ImmediateTable) {
             tbl->begin_evaluation()
 
             // reset values
@@ -545,7 +545,7 @@ pub module Immediate {
         ///
         /// ### Parameters
         /// - `tbl`: the owning table, whose in-flight counter brackets the run.
-        fn evaluate(self, sm: unsafe *SourceManager, tbl: unsafe *ImmediateTable) {
+        fn evaluate(self, sm: *SourceManager, tbl: unsafe *ImmediateTable) {
             tbl->begin_evaluation()
 
             self.value_ieee = 0.0
@@ -1311,7 +1311,7 @@ pub class ImmediateTable {
     var ident_buckets:  [Immediate::InternBucket] ///< open-addressed (hash -> idx) table
     var ident_mask:     u32                       = 0 ///< bucket capacity - 1 (power of two); 0 = uninitialized
     var ident_live:     u32                       = 0 ///< number of occupied buckets (load factor)
-    var source_manager: unsafe *SourceManager     = &null
+    var source_manager: *SourceManager?           = null
 
     /// number of evaluate() calls currently in flight against this table.
     ///
@@ -1338,7 +1338,7 @@ pub class ImmediateTable {
     /// foreign fill) then needs no outside lock to be safe.
     priv var _ident_mu: kairo::std::SharedMutex
 
-    pub fn initialize(self, sm: unsafe *SourceManager) {
+    pub fn initialize(self, sm: *SourceManager) {
         self.source_manager = sm
         self.int_literals = unsafe (@create ArenaList<Immediate::IntData>(
             256,
@@ -1755,7 +1755,7 @@ pub class ImmediateTable {
 
     /// authoritative text of a string literal slot: owned bytes when
     /// present, otherwise the source slice behind `body`.
-    pub fn string_text(self, idx: u32, sm: unsafe *SourceManager) -> string {
+    pub fn string_text(self, idx: u32, sm: *SourceManager) -> string {
         var unsafe *d = self.string_literals->get(idx as usize)
         if d->owned_ptr != &null {
             return string::from_bytes_unchecked(
@@ -1926,7 +1926,7 @@ pub fn next_string_segment(tbl: unsafe *ImmediateTable,
 /// - `tbl`: the table that holds the chain (see next_string_segment);
 ///   null reads `head` alone.
 pub fn string_chain_bytes(tbl:  unsafe *ImmediateTable,
-                          sm:   unsafe *SourceManager,
+                          sm:   *SourceManager,
                           head: unsafe *Immediate::StringData,
                           out:  unsafe *cxx::std::vector<u8>) -> bool {
     var unsafe *seg = head

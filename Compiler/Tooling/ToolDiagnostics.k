@@ -73,9 +73,9 @@ pub class ToolDiag {
 /// not emit compiler-shaped errors mid-run.
 pub class ToolDiagConsumer derives DiagConsumer {
     pub var  diags: cxx::std::vector<ToolDiag>
-    priv var _sm:   unsafe *SourceManager
+    priv var _sm:   *SourceManager?
 
-    fn ToolDiagConsumer(self, sm: unsafe *SourceManager) {
+    fn ToolDiagConsumer(self, sm: *SourceManager?) {
         self._sm = sm
         self.diags.reserve(32)
     }
@@ -99,9 +99,10 @@ pub class ToolDiagConsumer derives DiagConsumer {
         d.severity = diag->code.severity()
         d.has_loc  = diag->has_loc
 
-        if diag->has_loc && self._sm != &null {
-            var full = self._sm->get_line_col(diag->loc)
-            d.file   = self._sm->get_filename(diag->loc)
+        if diag->has_loc && self._sm != null {
+            var sm:  *SourceManager = self._sm
+            var full                = sm->get_line_col(diag->loc)
+            d.file   = sm->get_filename(diag->loc)
             d.line   = full.line
             d.column = full.column
         }

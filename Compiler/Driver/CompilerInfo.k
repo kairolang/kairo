@@ -313,7 +313,7 @@ extend CompilerInstance {
         // microcontroller") are a compile's to say, not this query's.
         var cfg = self._backend_config()
         cfg.driver_words.push_back("-w")
-        var unsafe *be = unsafe (@create ClangBackend(unsafe &*self._sm, cfg) as unsafe *ClangBackend)
+        var unsafe *be = unsafe (@create ClangBackend(self._sm, cfg) as unsafe *ClangBackend)
 
         finally {
             @destroy unsafe (be as *ClangBackend)
@@ -773,7 +773,7 @@ extend CompilerInstance {
     /// a probe's stdout is its whole interface).
     fn print_clang_query(self) -> i32 {
         var unsafe *be = unsafe (@create ClangBackend(
-            unsafe &*self._sm,
+            self._sm,
             self._backend_config(),
         ) as unsafe *ClangBackend)
 
@@ -817,7 +817,7 @@ extend CompilerInstance {
         }
 
         var unsafe *be = unsafe (@create ClangBackend(
-            unsafe &*self._sm,
+            self._sm,
             self._backend_config(),
         ) as unsafe *ClangBackend)
 

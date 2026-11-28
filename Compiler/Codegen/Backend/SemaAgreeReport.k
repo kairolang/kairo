@@ -148,7 +148,7 @@ priv fn _base_name(const path: string) -> string {
 }
 
 /// The content hash of `fid`'s bytes, "" when they are not at hand.
-priv fn _file_hash(sm: unsafe *SourceManager, fid: FileID) -> string {
+priv fn _file_hash(sm: *SourceManager, fid: FileID) -> string {
     var buf? = sm->get_buffer(fid)
     if buf == null || !buf.is_valid() {
         return ""
@@ -168,7 +168,7 @@ class AgreeFiles {
 
     /// " <file> <offset> <length>" for `r`, the file by its index here;
     /// `-` for the file of an invalid range.
-    fn place(self, sm: unsafe *SourceManager, r: SourceRange) -> string {
+    fn place(self, sm: *SourceManager, r: SourceRange) -> string {
         if !r.is_valid() {
             return " - 0 0"
         }
@@ -199,7 +199,7 @@ class AgreeFiles {
 /// `found` as text for the object stored under `key`, or "" when
 /// a file one of them points into has no bytes at hand to identify
 /// it by.
-pub fn agree_encode(sm:          unsafe *SourceManager,
+pub fn agree_encode(sm:          *SourceManager,
                     const key:   string,
                     const found: cxx::std::vector<AgreeFinding>) -> string {
     var files = AgreeFiles()
@@ -258,7 +258,7 @@ priv fn _rest(const line: string, at: usize) -> string {
 /// The file of this run that has `size` bytes hashing to `hash` and is
 /// named as `path`'s last component: the one at `path` when several do.
 /// u32::MAX when none does.
-priv fn _find_file(sm:         unsafe *SourceManager,
+priv fn _find_file(sm:         *SourceManager,
                    size:       usize,
                    const hash: string,
                    const path: string) -> FileID {
@@ -290,7 +290,7 @@ priv fn _find_file(sm:         unsafe *SourceManager,
 
 /// The range " <file> <offset> <length>" names, read from `line` at
 /// `at`. False when it names a file `fids` does not hold.
-priv fn _read_place(sm:         unsafe *SourceManager,
+priv fn _read_place(sm:         *SourceManager,
                     const fids: cxx::std::vector<FileID>,
                     const line: string,
                     @inout at:  usize,
@@ -316,7 +316,7 @@ priv fn _read_place(sm:         unsafe *SourceManager,
 /// placed in this run's files. False, with `out` to be ignored,
 /// when a file one of them points into is not among this run's with
 /// the bytes it had: the text describes another source.
-pub fn agree_decode(sm:         unsafe *SourceManager,
+pub fn agree_decode(sm:         *SourceManager,
                     const text: string,
                     @inout out: cxx::std::vector<AgreeFinding>) -> bool {
     var fids  = cxx::std::vector<FileID>()

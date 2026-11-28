@@ -111,7 +111,12 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
-    BuiltinKind,  QUAL_CONST, RecordType, builtin_for_token, canon_has_const, canon_quals,
+    BuiltinKind,
+    QUAL_CONST,
+    RecordType,
+    builtin_for_token,
+    canon_has_const,
+    canon_quals,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -121,13 +126,29 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
-    EnumDecl,         EnumVariantDecl, ExtensionDecl, FieldDecl, FnBodyKind,    FunctionDecl,
-    GenericParamDecl, InterfaceDecl,   ModuleDecl,    ParamDecl, TypeAliasDecl, VariableDecl,
+    EnumDecl,
+    EnumVariantDecl,
+    ExtensionDecl,
+    FieldDecl,
+    FnBodyKind,
+    FunctionDecl,
+    GenericParamDecl,
+    InterfaceDecl,
+    ModuleDecl,
+    ParamDecl,
+    TypeAliasDecl,
+    VariableDecl,
 }
 import AST::Node::Expressions
 import AST::Node::PrimaryExpressions::{
-    BooleanLiteralExpr, ChainExpr,      CharacterLiteralExpr, FloatingLiteralExpr,
-    IntegerLiteralExpr, NamedIdentExpr, NullLiteralExpr,      StringLiteralExpr,
+    BooleanLiteralExpr,
+    ChainExpr,
+    CharacterLiteralExpr,
+    FloatingLiteralExpr,
+    IntegerLiteralExpr,
+    NamedIdentExpr,
+    NullLiteralExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Program::TopLevelKind
 import AST::Node::Types::{
@@ -207,8 +228,8 @@ pub fn ice_source_loc(sc: unsafe *SemaContext, loc: SourceLocation) -> string {
         return "<unknown location>"
     }
 
-    var unsafe *sm                      = sc->ctx->sm
-    var        full: FullSourceLocation = sm->get_line_col(loc)
+    var *sm                      = sc->ctx->sm
+    var full: FullSourceLocation = sm->get_line_col(loc)
     return f"{full.path.full_path()}:{full.line}:{full.column}"
 }
 
@@ -2270,7 +2291,7 @@ pub class ExprTyper
             return
         }
 
-        var unsafe *sm = self.sc->ctx->sm
+        var *sm = self.sc->ctx->sm
         if sm == &null || sm->get_text(u->op_token.range) != "&" {
             return
         }

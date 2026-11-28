@@ -174,9 +174,9 @@ pub class TypeExport {
 
     // Stand-ins for Kairo records (see the file header). All three or none:
     // with any of them null a Kairo record is refused, as it always was.
-    pub var reg:       unsafe *ForeignRegistry         = &null ///< stand-in USR -> the Kairo decl.
-    pub var psym:      unsafe *PreprocessorSymbolTable = &null ///< Speller's module segments.
-    pub var instances: unsafe *InstantiationRegistry   = &null ///< Speller's CodegenContext wants it.
+    pub var reg:       unsafe *ForeignRegistry       = &null ///< stand-in USR -> the Kairo decl.
+    pub var psym:      *PreprocessorSymbolTable?     = null  ///< Speller's module segments.
+    pub var instances: unsafe *InstantiationRegistry = &null ///< Speller's CodegenContext wants it.
     /// The TU a Kairo instance this export names first is homed in
     /// (InstanceEntry::home_fid: EmitPlan writes its explicit instantiation
     /// there). The demanding TU, which the fill knows; -1 falls back to the
@@ -1164,7 +1164,7 @@ pub class TypeExport {
 
     /// True when the three stand-in collaborators are wired.
     priv fn _can_standin(self) -> bool {
-        return self.reg != &null && self.psym != &null && self.instances != &null
+        return self.reg != &null && self.psym != null && self.instances != &null
     }
 
     priv static fn _vec_of(l: FrozenList<unsafe *Type>) -> [unsafe *Type] {

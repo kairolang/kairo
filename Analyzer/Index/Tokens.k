@@ -332,7 +332,7 @@ pub fn encode_tokens(all: *const [SemTok], f: *const FileText, w: *JsonWriter) {
 /// The `tokens` of file `fid` from the raw lex alone, for a buffer that
 /// does not parse (the syntax-only worker): no identifier is classified,
 /// and an f-string is one string.
-pub fn lexical_tokens(sm: unsafe *SourceManager, fid: u32, f: *const FileText, w: *JsonWriter) {
+pub fn lexical_tokens(sm: *SourceManager, fid: u32, f: *const FileText, w: *JsonWriter) {
     var        all:  [SemTok]
     var unsafe *diag          = unsafe (@create DiagEngine() as unsafe *DiagEngine)
     var unsafe *imm           = unsafe (@create ImmediateTable() as unsafe *ImmediateTable)

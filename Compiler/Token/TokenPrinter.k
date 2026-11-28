@@ -118,7 +118,7 @@ pub class Sgr {
 
 pub class TokenPrinter {
     priv var _tcm:   unsafe *TokenCacheManager
-    priv var _sm:    unsafe *SourceManager
+    priv var _sm:    *SourceManager
     priv var _sgr:   Sgr
     priv var _color: bool                      = false
 

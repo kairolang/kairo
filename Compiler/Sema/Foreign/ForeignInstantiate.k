@@ -228,7 +228,7 @@ pub class ForeignInstantiate {
     /// For TypeExport's stand-ins of Kairo records (`vector<S>`), which
     /// are named as EmitIR names them. Null until the driver has a
     /// preprocessor; a Kairo-record argument is refused until then.
-    pub var psym: unsafe *PreprocessorSymbolTable = &null
+    pub var psym: *PreprocessorSymbolTable? = null
 
     pub var n_filled: usize = 0
     pub var n_failed: usize = 0

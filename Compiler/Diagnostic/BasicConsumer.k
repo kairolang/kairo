@@ -83,13 +83,13 @@ import std::io
 /// A fix that carries only a message prints nothing extra.
 pub class BasicDiagConsumer derives DiagConsumer {
     /// Pre-rendered text written before the buffer (ModuleRecords' replay).
-    pub var  replay:     string                = ""
+    pub var  replay:     string               = ""
     priv var _diags:     [unsafe *Diagnostic]
-    priv var _sm:        unsafe *SourceManager
-    priv var _abs_paths: bool                  = false ///< --diag-absolute-paths
-    priv var _json:      bool                  = false ///< --error-format=json: one object per line
+    priv var _sm:        *SourceManager?
+    priv var _abs_paths: bool                 = false ///< --diag-absolute-paths
+    priv var _json:      bool                 = false ///< --error-format=json: one object per line
 
-    fn BasicDiagConsumer(self, sm: unsafe *SourceManager) {
+    fn BasicDiagConsumer(self, sm: *SourceManager) {
         self._diags.reserve(32)
         self._sm = sm
     }
@@ -97,7 +97,7 @@ pub class BasicDiagConsumer derives DiagConsumer {
     /// Constructs without a `SourceManager`. Source snippets will be omitted.
     fn BasicDiagConsumer(self) {
         self._diags.reserve(32)
-        self._sm = &null
+        self._sm = null
     }
 
     /// # DiagConsumer interface
@@ -106,7 +106,7 @@ pub class BasicDiagConsumer derives DiagConsumer {
         self._diags.push(diag)
     }
 
-    pub fn attach_source_manager(self, sm: unsafe *SourceManager) {
+    pub fn attach_source_manager(self, sm: *SourceManager) {
         self._sm = sm
     }
 
@@ -195,19 +195,19 @@ pub class BasicDiagConsumer derives DiagConsumer {
     /// # Rendering
 
     priv fn format_loc(self, loc: SourceLocation) -> string {
-        if self._sm == &null {
+        if self._sm == null {
             return ""
         }
 
-        var unsafe *sm      = self._sm
-        var        loc_info = sm->get_line_col(loc)
-        var        filename = self.display_path(sm->get_filename(loc))
+        var sm:      *SourceManager = self._sm
+        var loc_info                = sm->get_line_col(loc)
+        var filename                = self.display_path(sm->get_filename(loc))
         return f"{filename}:{loc_info.line}:{loc_info.column}: "
     }
 
     /// One `fix-it:` line per ranged edit of `diag`; see the class comment.
     priv fn render_fixits(self, diag: unsafe *Diagnostic) -> string {
-        if self._sm == &null {
+        if self._sm == null {
             return ""
         }
 
@@ -215,8 +215,8 @@ pub class BasicDiagConsumer derives DiagConsumer {
             return ""
         }
 
-        var unsafe *sm = self._sm
-        var        out = ""
+        var sm: *SourceManager = self._sm
+        var out                = ""
         for var i: usize = 0; i < diag->fixits.size(); ++i {
             var *fi = &diag->fixits[i]
             if !fi->range.is_valid() {
@@ -239,9 +239,9 @@ pub class BasicDiagConsumer derives DiagConsumer {
         var file: string = ""
         var line: u32    = 0
         var col:  u32    = 0
-        if diag->has_loc && self._sm != &null {
-            var unsafe *sm = self._sm
-            var        li  = sm->get_line_col(diag->loc)
+        if diag->has_loc && self._sm != null {
+            var sm: *SourceManager = self._sm
+            var li                 = sm->get_line_col(diag->loc)
             file = self.display_path(sm->get_filename(diag->loc))
             line = (li.line as u32)
             col  = (li.column as u32)

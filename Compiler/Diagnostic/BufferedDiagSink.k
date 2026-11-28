@@ -298,7 +298,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
     /// Sema records them (Sema/Incremental/Plan.k, R8): a rendered
     /// note into another file is stale once that file's text moves.
     /// Before drain_into, which gives the diagnostics away.
-    pub fn named_fids(self, sm: unsafe *SourceManager, out: unsafe *cxx::std::vector<u32>) {
+    pub fn named_fids(self, sm: *SourceManager, out: unsafe *cxx::std::vector<u32>) {
         for var i: usize = 0; i < self._diags.size(); ++i {
             BufferedDiagSink::_named_in(self._diags[i], sm, out)
             for var k: usize = 0; k < self._diags[i]->children.size(); ++k {
@@ -312,7 +312,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
     }
 
     priv static fn _named_at(loc: SourceLocation,
-                             sm:  unsafe *SourceManager,
+                             sm:  *SourceManager,
                              out: unsafe *cxx::std::vector<u32>) {
         if !loc.is_valid() {
             return
@@ -329,7 +329,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
     }
 
     priv static fn _named_in(d:   unsafe *Diagnostic,
-                             sm:  unsafe *SourceManager,
+                             sm:  *SourceManager,
                              out: unsafe *cxx::std::vector<u32>) {
         if d == &null {
             return
@@ -348,7 +348,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
         }
     }
 
-    pub fn drain_into(self, engine: unsafe *DiagEngine, sm: unsafe *SourceManager) {
+    pub fn drain_into(self, engine: unsafe *DiagEngine, sm: *SourceManager) {
         self._sort_by_source_order(sm)
         for var i: usize = 0; i < self._diags.size(); ++i {
             engine->emit(self._diags[i]) // engine now owns + frees
@@ -359,7 +359,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
 
     /// `_diags` in (file, offset, push order): a total order, so the result
     /// is the same whatever sort runs it.
-    priv fn _sort_by_source_order(self, sm: unsafe *SourceManager) {
+    priv fn _sort_by_source_order(self, sm: *SourceManager) {
         var n                                   = self._diags.size()
         var keys: cxx::std::vector<DiagSortKey>
         keys.reserve(n)

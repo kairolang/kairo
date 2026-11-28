@@ -357,7 +357,7 @@ pub class IncludeEmitter {
                 ctx:       unsafe *ASTContext,
                 kfid:      FileID,
                 ksize:     u32,
-                psym:      unsafe *PreprocessorSymbolTable,
+                psym:      *PreprocessorSymbolTable?,
                 instances: unsafe *InstantiationRegistry,
                 out:       unsafe *cxx::std::vector<clang::Token>,
                 keep:      unsafe *cxx::std::vector<unsafe *TokenSink>,

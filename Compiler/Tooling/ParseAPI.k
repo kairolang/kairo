@@ -54,6 +54,7 @@ import Driver::CompilerGraph
 import Driver::CompilerInstance::CompilerInstance
 import Driver::FrontendAction::FrontendAction
 import Driver::TUStage::TUStage
+import Location::SourceManager::SourceManager
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
 import Support::FileIO::Path::Path
@@ -603,8 +604,9 @@ pub fn parse_once(const path: Path,
                   argc:       i32,
                   argv:       unsafe *(unsafe *c_char),
                   stop_at:    TUStage) -> OwnedUnit {
-    var unsafe *diag = unsafe (@create DiagEngine() as unsafe *DiagEngine)
-    var unsafe *sink = unsafe (@create ToolDiagConsumer(&null) as unsafe *ToolDiagConsumer) // no SM yet; flag errors carry no loc
+    var unsafe *diag                  = unsafe (@create DiagEngine() as unsafe *DiagEngine)
+    var        no_sm: *SourceManager? = null
+    var unsafe *sink = unsafe (@create ToolDiagConsumer(no_sm) as unsafe *ToolDiagConsumer) // no SM yet; flag errors carry no loc
     diag->add_consumer(sink)
 
     var inv      = CompilerInvocation::from_args(argc, argv, diag)

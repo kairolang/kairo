@@ -1114,7 +1114,7 @@ pub class HeaderSet {
         // not the printer. Here there is no importer yet and no header fid
         // (cfid_to_kfid fills at index()), so they buffer in diag_buf, each
         // keeping clang's own file:line:col in its text.
-        self._ksm = be->ksm()
+        self._ksm = unsafe (be->ksm() as unsafe *SourceManager)
         var unsafe *bda = self.begin_diag(unsafe &self.diag_buf)
         finally {
             self.end_diag(bda)
@@ -1149,7 +1149,7 @@ pub class HeaderSet {
     pub fn begin_diag(self, sink: unsafe *BufferedDiagSink) -> unsafe *ClangDiagAdapter {
         var unsafe *a = kairo::std::create<ClangDiagAdapter>()
         a->sink      = sink
-        a->ksm       = self._ksm
+        a->ksm       = unsafe (self._ksm as *SourceManager)
         a->fidmap    = unsafe &self.cfid_to_kfid
         a->main_locs = unsafe &self._main_locs
         var *de = &self._ci->getDiagnostics()
@@ -1182,7 +1182,7 @@ pub class HeaderSet {
 
     /// build()'s buffered diagnostics into the driver's engine. Driver
     /// thread, after the build joined. Idempotent: the buffer drains empty.
-    pub fn drain_diags(self, engine: unsafe *DiagEngine, sm: unsafe *SourceManager) {
+    pub fn drain_diags(self, engine: unsafe *DiagEngine, sm: *SourceManager) {
         self._report_kairo_includes(engine, sm)
         self._host.report(engine, sm)
         self.diag_buf.drain_into(engine, sm)
@@ -1340,7 +1340,7 @@ pub class HeaderSet {
     /// R070 for each kairo_includes entry, then the list emptied. Driver
     /// thread: the Kairo SourceManager now holds every file of the build, so
     /// "already part of this compilation" is the same answer on every run.
-    priv fn _report_kairo_includes(self, engine: unsafe *DiagEngine, sm: unsafe *SourceManager) {
+    priv fn _report_kairo_includes(self, engine: unsafe *DiagEngine, sm: *SourceManager) {
         var none: u32 = u32::MAX
         for *hit in self.kairo_includes {
             var imported = ""

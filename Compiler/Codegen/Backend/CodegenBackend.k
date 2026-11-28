@@ -159,7 +159,7 @@ pub class CodegenBackend derives TokenFiller {
     priv var _merged:    unsafe *CodegenPCH                  = &null ///< all of _sets in one PCH; null or !ok -> per-set path
     priv var _iface:     unsafe *InterfacePCH                = &null ///< every TU's interface, chained on _merged; null or !ok -> the whole stream
     priv var _pre:       unsafe *EmitPlan                    = &null ///< this TU's Preamble plan, run ahead (InterfacePCH::plan_all), or null
-    priv var _psym:      unsafe *PreprocessorSymbolTable ///< module_base segments -> namespace names
+    priv var _psym:      *PreprocessorSymbolTable ///< module_base segments -> namespace names
     priv var _instances: unsafe *InstantiationRegistry ///< tier 3 of the plan
     // The TU's own clang plumbing (set_clang): never shared with another TU.
     priv var _vfs:     llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem>
@@ -181,7 +181,7 @@ pub class CodegenBackend derives TokenFiller {
                       kfid:      FileID,
                       arena:     *ArenaAllocator,
                       ksize:     u32,
-                      psym:      unsafe *PreprocessorSymbolTable,
+                      psym:      *PreprocessorSymbolTable,
                       instances: unsafe *InstantiationRegistry) {
         self._be        = be
         self._ctx       = ctx
@@ -677,9 +677,9 @@ const CODEGEN_GROUP: u8 = 11
 /// bytes each TU's VFS mounts.
 pub class CodegenRun {
     pub var be:        unsafe *ClangBackend
-    pub var psym:      unsafe *PreprocessorSymbolTable
+    pub var psym:      *PreprocessorSymbolTable
     pub var instances: unsafe *InstantiationRegistry
-    pub var merged:    unsafe *CodegenPCH              = &null
+    pub var merged:    unsafe *CodegenPCH            = &null
     pub var mounts:    CodegenMounts
 
     /// Collects every byte the TUs' VFSs will hold, and marks what it found

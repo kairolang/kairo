@@ -171,7 +171,7 @@ pub class HostIncludeCheck {
     }
 
     /// P012W for each hit, then the hits emptied. Driver thread.
-    pub fn report(self, engine: unsafe *DiagEngine, sm: unsafe *SourceManager) {
+    pub fn report(self, engine: unsafe *DiagEngine, sm: *SourceManager) {
         for *hit in self.hits {
             var imported = ""
             if hit->site.import_at.is_valid() {
@@ -237,7 +237,7 @@ pub class HostIncludeCheck {
 
     /// the include line `site` names, in the Kairo SourceManager;
     /// invalid when its header cannot be loaded.
-    pub static fn site_range(sm: unsafe *SourceManager, const site: IncludeSite) -> SourceRange {
+    pub static fn site_range(sm: *SourceManager, const site: IncludeSite) -> SourceRange {
         var none: u32 = u32::MAX
         var kf        = sm->load_file(Path(site.header))
         if kf == none {

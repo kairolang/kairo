@@ -518,19 +518,15 @@ pub class CompilerInstance {
         )
 
         self._tcm = @create TokenCacheManager(
-            unsafe (self._sm as unsafe *SourceManager),
+            self._sm,
             self._pool,
             self._diag,
         )
 
         self._g_scope = @create GlobalDisambigTable()
-        self._basic->attach_source_manager(
-            unsafe (self._sm as unsafe *SourceManager),
-        )
+        self._basic->attach_source_manager(self._sm)
 
-        self._pretty->attach_source_manager(
-            unsafe (self._sm as unsafe *SourceManager),
-        )
+        self._pretty->attach_source_manager(self._sm)
     }
 
     /// # Destructor
@@ -562,7 +558,7 @@ pub class CompilerInstance {
             if self._diag != &null {
                 self._headers->drain_all(
                     unsafe (self._diag as unsafe *DiagEngine),
-                    unsafe (self._sm as unsafe *SourceManager),
+                    self._sm,
                 )
             }
 
@@ -672,8 +668,8 @@ pub class CompilerInstance {
         return unsafe (self._diag as unsafe *DiagEngine)
     }
 
-    pub fn sm(self) -> unsafe *SourceManager {
-        return unsafe (self._sm as unsafe *SourceManager)
+    pub fn sm(self) -> *SourceManager {
+        return self._sm
     }
 
     pub fn tcm(self) -> unsafe *TokenCacheManager {
@@ -890,7 +886,7 @@ pub class CompilerInstance {
             *diag_capture() = &null
             (unsafe (cap as unsafe *BufferedDiagSink))->drain_into(
                 unsafe (self_->_diag as unsafe *DiagEngine),
-                unsafe (self_->_sm as unsafe *SourceManager),
+                self_->_sm,
             )
         }
 
@@ -1134,7 +1130,7 @@ pub class CompilerInstance {
         // invocation.
         var bcfg = self._backend_config()
 
-        self._backend = unsafe (@create ClangBackend(unsafe (self._sm as unsafe *SourceManager), bcfg) as unsafe *ClangBackend)
+        self._backend = unsafe (@create ClangBackend(self._sm, bcfg) as unsafe *ClangBackend)
 
         var unsafe *be  = self._backend
         var unsafe *rec = TimeReport::region("ClangStartup".c_str())
@@ -1827,7 +1823,7 @@ pub class CompilerInstance {
         if self._headers != &null {
             self._headers->drain_all(
                 unsafe (self._diag as unsafe *DiagEngine),
-                unsafe (self._sm as unsafe *SourceManager),
+                self._sm,
             )
 
             self._headers->release_all()
@@ -1938,7 +1934,7 @@ pub class CompilerInstance {
             return mp
         }
 
-        var unsafe *sym = self._pp->get_symbol_table()
+        var *sym = self._pp->get_symbol_table()
         for *seg in self._imp->input_module_path(Path(path)) {
             var ident = IdentifierToken()
             ident.name  = sym->intern(seg->copy())
