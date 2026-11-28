@@ -1329,6 +1329,24 @@ pub class ImportResolver {
         return segs
     }
 
+    /// Whether a library or a search root holds `file`. False only for a
+    /// file outside all of them: the one pathless case that `-I <its
+    /// directory>` would give a module path (the driver's U026W).
+    pub fn holds_file(self, const file: Path) -> bool {
+        var lock = kairo::std::LockGuard(self._mu)
+        if self._library_of(Path::parent_of(file.full_path())).found {
+            return true
+        }
+
+        for var i: usize = 0; i < self._roots.size(); ++i {
+            if !self._relative_to(file, self._roots[i]->base_path).is_empty() {
+                return true
+            }
+        }
+
+        return false
+    }
+
     priv fn _segs_start_with(self,
                              const segs: cxx::std::vector<string>,
                              const head: cxx::std::vector<string>) -> bool {

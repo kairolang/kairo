@@ -205,6 +205,7 @@ import Interop::Clang::HeaderSet::{
     HEADER_BUILD_GROUP,
 }
 import Interop::Clang::HeaderSetCache::HeaderSetCache
+import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
 import Native::ObjCache::objcache_hash128_bytes
 import Native::Thread::diag_capture
@@ -1740,9 +1741,11 @@ pub class CompilerInstance {
                 continue
             }
 
+            var in_mp    = self._input_module_path(path_str)
+            var pathless = in_mp.segments.size() == 0
             var unsafe *action = unsafe (@create FrontendAction(
                 Path(path_str),
-                self._input_module_path(path_str),
+                in_mp,
                 unsafe (self._g_scope as unsafe *GlobalDisambigTable),
                 unsafe (self._imp as *ImportResolver),
                 unsafe &self,
@@ -1756,6 +1759,10 @@ pub class CompilerInstance {
             action->errors_at_start = prev_errors
             action->fatals_at_start = prev_fatals
             action->run()
+            if pathless && !k->discovered {
+                self._warn_no_header(path_str, action->file_id())
+            }
+
             prev_errors = self._diag->error_count()
             prev_fatals = self._diag->fatal_count()
 
@@ -1874,6 +1881,55 @@ pub class CompilerInstance {
     /// The module path the driver gives input `path` (ParseAPI's as_module).
     pub fn input_module_path(self, const path: string) -> ModulePath {
         return self._input_module_path(path)
+    }
+
+    /// U026W for command-line input `path` (file `fid`), which has no module
+    /// path: --emit-headers writes no header for it. Only for a file
+    /// outside every library and search dir, the case `-I <its directory>`
+    /// changes; a file whose path a named library owns stays pathless
+    /// under any -I. Quiet under kals' bridge flags (the bridge asks for
+    /// the headers of the files it has, never for a remedy) and after an
+    /// error, when no header is written at all.
+    priv fn _warn_no_header(self, const path: string, fid: u32) {
+        var *fe = &self.invocation()->frontend
+        if fe->emit_headers.is_empty() || fe->emit_header_lines || fe->emit_header_layout {
+            return
+        }
+
+        if self._imp == &null || self._diag->has_errors() {
+            return
+        }
+
+        var file = Path(path)
+        if self._imp->holds_file(file) {
+            return
+        }
+
+        // `<dir>/module.k` at the top of `-I <dir>` names `<dir>`, which an
+        // unnamed search dir has no name for: the dir above it is the one
+        // that gives the file a module path.
+        var dir = Path::parent_of(file.full_path())
+        if file.filename() == "module.k" {
+            dir = Path::parent_of(dir)
+        }
+
+        var msg = f"--emit-headers writes no header for '{path}': it is outside every search directory; add '-I {dir}'"
+        var loc = SourceLocation::invalid()
+        if fid != u32::MAX && self.sm()->get_file_size(fid) > 0 {
+            loc = self.sm()->get_loc(fid, 0)
+        }
+
+        if !loc.is_valid() {
+            var b = self._diag->report(DiagID::U026W, msg)
+            b.fix(f"pass '-I {dir}' so the file has a module path")
+            b.emit()
+            return
+        }
+
+        var b = self._diag->report(DiagID::U026W, loc, msg)
+        b.first(self.sm()->get_range(fid, 0, 1), "this file has no module path")
+        b.fix(f"pass '-I {dir}' so the file has a module path")
+        b.emit()
     }
 
     priv fn _input_module_path(self, const path: string) -> ModulePath {
