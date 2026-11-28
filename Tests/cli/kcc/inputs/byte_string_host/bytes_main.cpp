@@ -5,9 +5,9 @@
 
 int main() {
     auto m = bytelit::magic();
-    std::cout << "len " << m.len << ", first " << static_cast<int>(m.data[0])
-              << ", last " << static_cast<int>(m.data[m.len - 1]) << "\n";
-    std::cout << "static " << (bytelit::magic().data == m.data) << "\n";
+    std::cout << "len " << m.size() << ", first " << static_cast<int>(m[0])
+              << ", last " << static_cast<int>(m[m.size() - 1]) << "\n";
+    std::cout << "static " << (&bytelit::magic()[0] == &m[0]) << "\n";
 
     static const unsigned char mine[] = {1, 2, 3};
     decltype(m) view(mine, 3);

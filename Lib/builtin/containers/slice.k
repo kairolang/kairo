@@ -468,6 +468,16 @@ pub class <T> Slice {
 
     @copy pub fn Slice(self, const other: Self) = default
 
+    /// Members, not extension members: a C++ host that includes a .k file
+    /// calls them as `s.size()` and `s.data()`.
+    pub fn size(const self) -> usize {
+        return self.len
+    }
+
+    pub fn data(const self) -> *const T? {
+        return slice_nullable<T>(self.cbase())
+    }
+
     @hot_path pub fn op []  (const self, i: usize) -> *const T { // checked
         @unlikely if i >= self.len {
             index_fail(i, self.len)
@@ -668,6 +678,16 @@ pub class <T> Slice<const T> {
 
     @copy pub fn Slice(self, const other: Self) = default
 
+    /// Members, not extension members: a C++ host that includes a .k file
+    /// calls them as `s.size()` and `s.data()`.
+    pub fn size(const self) -> usize {
+        return self.len
+    }
+
+    pub fn data(const self) -> *const T? {
+        return slice_nullable<T>(self.cbase())
+    }
+
     /// The elements by pointer, from either end, with their count.
     pub inline fn iter(const self) -> SliceIter<T> {
         return SliceIter<T>(self.base(), self.len)
@@ -720,16 +740,8 @@ pub class <T> Slice<const T> {
 // The extends below apply to `Slice<const T>` as well, with `T` the const element.
 
 extend <T> Slice<T> {
-    pub fn size(const self) -> usize {
-        return self.len
-    }
-
     pub fn is_empty(const self) -> bool {
         return self.len == 0
-    }
-
-    pub fn data(const self) -> *const T? {
-        return slice_nullable<T>(self.cbase())
     }
 
     pub fn begin(const self) -> *const T? {
