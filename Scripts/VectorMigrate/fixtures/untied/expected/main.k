@@ -8,8 +8,11 @@
 // with what implements it (`items`) have one signature each and change
 // together.
 //
-// These keep their class as it is (MANUAL): a member read through
-// self.dyn() (`seen`); a function used as a value; an operator; a
+// These keep their class as it is (MANUAL): a function reached through
+// self.dyn() whose result initialises a local (`twice`: its first call is
+// a statement, its second is not, and every call counts; in a generic
+// body C++ resolves what is done with `kept`, and a Kairo vector has no
+// `size` there); a member read through self.dyn() (`seen`); a function used as a value; an operator; a
 // constructor, which @create also reaches; a closure's parameter; a field
 // whose type is resolved only by another file.
 
@@ -33,7 +36,11 @@ class <D: type> Visitor {
         var seed: [u32]
         seed.push(n)
         self.dyn()->visit(seed)
-        return self.dyn()->seen.size()
+        var extra = cxx::std::vector<u32>()
+        extra.push_back(n)
+        self.dyn()->twice(extra)
+        var kept = self.dyn()->twice(extra)
+        return self.dyn()->seen.size() + kept.size() - 2
     }
 }
 
@@ -46,6 +53,16 @@ class Collect derives Visitor<Collect> {
         for x in xs {
             self.seen.push_back(x)
         }
+    }
+
+    pub fn twice(self, const xs: cxx::std::vector<u32>) -> cxx::std::vector<u32> {
+        var out = cxx::std::vector<u32>()
+        for x in xs {
+            out.push_back(x)
+            out.push_back(x)
+        }
+
+        return out
     }
 }
 

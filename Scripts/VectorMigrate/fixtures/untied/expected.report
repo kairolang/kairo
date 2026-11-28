@@ -1,38 +1,44 @@
 MANUAL Late.k:12:13 c0000 field 'entries': *cxx::std::vector<Mention>
-MANUAL main.k:138:9 c0000 local 'store': (inferred)
+MANUAL main.k:155:9 c0000 local 'store': (inferred)
 MANUAL Late.k:12:13 c0000 because its type is not resolved when its file is walked (nothing there completes the vector), so neither its element nor its uses can be read
-CONVERT main.k:33:13 c0001 local 'seed': (inferred)
-CONVERT main.k:45:30 c0001 param 'xs': cxx::std::vector<u32>
-MANUAL main.k:41:13 c0002 field 'seen': cxx::std::vector<u32>
-MANUAL main.k:36:26 c0002 because a member of this name is used through a receiver the front end resolves per instance
-CONVERT main.k:55:16 c0003 return 'corners': cxx::std::vector<u32>
-CONVERT main.k:56:13 c0003 local 'out': (inferred)
-CONVERT main.k:108:9 c0003 local 'corners': (inferred)
-CONVERT main.k:63:8 c0004 return 'items': cxx::std::vector<u32>
-CONVERT main.k:69:8 c0004 return 'items': cxx::std::vector<u32>
-CONVERT main.k:70:13 c0004 local 'out': (inferred)
-CONVERT main.k:111:9 c0004 local 'items': (inferred)
-MANUAL main.k:81:32 c0005 param 'xs': cxx::std::vector<u32>
-MANUAL main.k:81:5 c0005 because the function is an operator
-MANUAL main.k:87:13 c0006 field 'ids': cxx::std::vector<u32>
-MANUAL main.k:89:26 c0006 param 'ids': cxx::std::vector<u32>
-MANUAL main.k:89:5 c0006 because a constructor is also reached through @create and other forwarding, which the walk does not follow
-MANUAL main.k:94:18 c0007 param 'xs': cxx::std::vector<u32>
-MANUAL main.k:116:17 c0007 because the function is used as a value
-MANUAL main.k:113:9 c0008 local 'nums': (inferred)
-MANUAL main.k:117:19 c0008 because passed to 'f', a value that is called, which the walk cannot follow
-MANUAL main.k:120:9 c0009 local 'added': (inferred)
-MANUAL main.k:122:26 c0009 because a use the walk does not model
-MANUAL main.k:124:9 c0010 local 'given': (inferred)
-MANUAL main.k:126:32 c0010 because passed to 'create' through a parameter that does not name the vector
-MANUAL main.k:130:9 c0011 local 'sizes': (inferred)
-MANUAL main.k:136:25 c0011 because passed to 'count', a value that is called, which the walk cannot follow
-MANUAL main.k:132:27 c0012 param 'xs': cxx::std::vector<u32>
-MANUAL main.k:132:21 c0012 because a closure's parameter: the calls of a closure are not followed
+CONVERT main.k:36:13 c0001 local 'seed': (inferred)
+CONVERT main.k:52:30 c0001 param 'xs': cxx::std::vector<u32>
+MANUAL main.k:39:13 c0002 local 'extra': (inferred)
+MANUAL main.k:58:30 c0002 param 'xs': cxx::std::vector<u32>
+MANUAL main.k:41:9 c0002 because a function of this name is called through a receiver the front end resolves per instance
+MANUAL main.k:48:13 c0003 field 'seen': cxx::std::vector<u32>
+MANUAL main.k:43:26 c0003 because a member of this name is used through a receiver the front end resolves per instance
+MANUAL main.k:58:12 c0004 return 'twice': cxx::std::vector<u32>
+MANUAL main.k:59:13 c0004 local 'out': (inferred)
+MANUAL main.k:41:9 c0004 because a function of this name is called through a receiver the front end resolves per instance
+CONVERT main.k:72:16 c0005 return 'corners': cxx::std::vector<u32>
+CONVERT main.k:73:13 c0005 local 'out': (inferred)
+CONVERT main.k:125:9 c0005 local 'corners': (inferred)
+CONVERT main.k:80:8 c0006 return 'items': cxx::std::vector<u32>
+CONVERT main.k:86:8 c0006 return 'items': cxx::std::vector<u32>
+CONVERT main.k:87:13 c0006 local 'out': (inferred)
+CONVERT main.k:128:9 c0006 local 'items': (inferred)
+MANUAL main.k:98:32 c0007 param 'xs': cxx::std::vector<u32>
+MANUAL main.k:98:5 c0007 because the function is an operator
+MANUAL main.k:104:13 c0008 field 'ids': cxx::std::vector<u32>
+MANUAL main.k:106:26 c0008 param 'ids': cxx::std::vector<u32>
+MANUAL main.k:106:5 c0008 because a constructor is also reached through @create and other forwarding, which the walk does not follow
+MANUAL main.k:111:18 c0009 param 'xs': cxx::std::vector<u32>
+MANUAL main.k:133:17 c0009 because the function is used as a value
+MANUAL main.k:130:9 c0010 local 'nums': (inferred)
+MANUAL main.k:134:19 c0010 because passed to 'f', a value that is called, which the walk cannot follow
+MANUAL main.k:137:9 c0011 local 'added': (inferred)
+MANUAL main.k:139:26 c0011 because a use the walk does not model
+MANUAL main.k:141:9 c0012 local 'given': (inferred)
+MANUAL main.k:143:32 c0012 because passed to 'create' through a parameter that does not name the vector
+MANUAL main.k:147:9 c0013 local 'sizes': (inferred)
+MANUAL main.k:153:25 c0013 because passed to 'count', a value that is called, which the walk cannot follow
+MANUAL main.k:149:27 c0014 param 'xs': cxx::std::vector<u32>
+MANUAL main.k:149:21 c0014 because a closure's parameter: the calls of a closure are not followed
 
 TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
 directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
 Late.k                                     0         0         0         1         0         0         0
-main.k                                     9         0         0        11         0         0        17
-TOTAL                                      9         0         0        12         0         0        17
-classes: 3 CONVERT, 0 LLVM, 0 KEEP, 10 MANUAL
+main.k                                     9         0         0        15         0         0        17
+TOTAL                                      9         0         0        16         0         0        17
+classes: 3 CONVERT, 0 LLVM, 0 KEEP, 12 MANUAL
