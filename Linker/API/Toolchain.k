@@ -144,6 +144,9 @@ pub class Toolchain {
     pub var rt_dir:    string
     pub var rt_suffix: string ///< "" per-target layout, "-<arch>" old layout
     pub var builtins:  string
+    /// The sanitizer runtime archives (LinkerOptions::sanitizers), in link
+    /// order; empty when no sanitizer is on or the output is a shared library.
+    pub var sanitizer_rt: [string]
 
     pub var emulation:      string ///< ELF, MinGW (i386pep ...), Wasm (wasm32 | wasm64)
     pub var dynamic_linker: string ///< ELF
@@ -341,6 +344,10 @@ pub class Toolchain {
             }
         } else if self.rtlib == "compiler-rt" {
             self._find_compiler_rt(t, &msgs)
+        }
+
+        if !o->sanitizers.empty() {
+            self._find_sanitizer_rt(t, o, &msgs)
         }
 
         if self.native_bundle.is_empty() {
@@ -1067,6 +1074,124 @@ pub class Toolchain {
         self.rt_suffix = suffix.copy()
         self.builtins  = a.copy()
         return true
+    }
+
+    /// The compiler-rt runtime of each sanitizer in `o`, the archives clang
+    /// links into an executable for it: AddressSanitizer is asan_static (when
+    /// the directory has one), asan and asan_cxx; ThreadSanitizer is tsan and
+    /// tsan_cxx. All come from the first directory holding the main archive,
+    /// by its per-target name (libclang_rt.asan.a) or the old one
+    /// (libclang_rt.asan-<arch>.a). --sanitizer-runtime-dir is the only
+    /// directory searched when given, so a missing runtime there is an error
+    /// and not a silent pick from elsewhere; without it, the resource
+    /// directories the builtins come from. A shared library links none: the
+    /// executable that loads it carries the runtime.
+    priv fn _find_sanitizer_rt(self,
+                               t:           *TargetOptions,
+                               o:           *LinkerOptions,
+                               @inout msgs: cxx::std::vector<LinkMessage>) {
+        if o->sanitizers.size() > 1 {
+            msgs.push_back(
+                LinkDiag::make(
+                    LinkSeverity::Error,
+                    "-fsanitize-address and -fsanitize-thread cannot be combined: their runtimes each take over the program's memory map",
+                ),
+            )
+
+            return
+        }
+
+        var flag  = o->sanitizers[0].copy()
+        var title = if (flag == "thread") => ("ThreadSanitizer") else => "AddressSanitizer"
+        var main  = if (flag == "thread") => ("tsan") else => "asan"
+
+        // compiler-rt builds these runtimes for glibc Linux, and neither
+        // runs in a static executable: each needs the dynamic loader to
+        // place its interceptors in front of libc.
+        var linux = self.format == ObjectFormat::Elf
+            && LinkText::starts_with(self.os.copy(), "linux")
+        if !linux || self.libc != "glibc" {
+            msgs.push_back(
+                LinkDiag::make(
+                    LinkSeverity::Error,
+                    f"-fsanitize-{flag}: the {title} runtime needs a dynamically linked glibc Linux target, and {self.triple} is not one; pass --target=x86_64-linux-gnu (or another <arch>-linux-gnu)",
+                ),
+            )
+
+            return
+        }
+
+        if o->static_link || self.static_only {
+            msgs.push_back(
+                LinkDiag::make(
+                    LinkSeverity::Error,
+                    f"-fsanitize-{flag}: the {title} runtime cannot be linked into a static executable; drop --static",
+                ),
+            )
+
+            return
+        }
+
+        if o->shared {
+            return
+        }
+
+        var dirs: [string]
+        if !o->sanitizer_runtime_dir.is_empty() {
+            dirs.push(LinkText::strip_slash(o->sanitizer_runtime_dir.copy()))
+        } else {
+            var osdir = Toolchain::os_dir(self.os)
+            for *root in self._rt_roots(t) {
+                var lib = LinkText::join(root->copy(), "lib")
+                for *tr in self._rt_triples(t) {
+                    dirs.push(LinkText::join(lib.copy(), tr->copy()))
+                }
+
+                if !osdir.is_empty() {
+                    dirs.push(LinkText::join(lib.copy(), osdir.copy()))
+                }
+            }
+        }
+
+        var looked = ""
+        for *d in dirs {
+            var sfx = ""
+            if !LinkFS::is_file(
+                LinkText::join(d->copy(), f"libclang_rt.{main}.a"),
+            ) {
+                sfx = f"-{self.arch}"
+            }
+
+            var a = LinkText::join(d->copy(), f"libclang_rt.{main}{sfx}.a")
+            var c = LinkText::join(d->copy(), f"libclang_rt.{main}_cxx{sfx}.a")
+            if LinkFS::is_file(a) && LinkFS::is_file(c) {
+                var s = LinkText::join(
+                    d->copy(),
+                    f"libclang_rt.{main}_static{sfx}.a",
+                )
+
+                if main == "asan" && LinkFS::is_file(s) {
+                    self.sanitizer_rt.push(s)
+                }
+
+                self.sanitizer_rt.push(a)
+                self.sanitizer_rt.push(c)
+                return
+            }
+
+            looked += f"\n  {*d}"
+        }
+
+        if looked.is_empty() {
+            looked = "\n  (nowhere: no resource directory is known)"
+        }
+
+        msgs.push_back(
+            LinkDiag::make(
+                LinkSeverity::Error,
+                f"-fsanitize-{flag}: the {title} runtime (libclang_rt.{main}.a and libclang_rt.{main}_cxx.a) for {self.triple} was not found; looked in:{looked}\n  the bundled toolchain ships no sanitizer runtimes: pass --sanitizer-runtime-dir naming a compiler-rt library directory of the same LLVM major version that holds them",
+            ),
+        )
     }
 
     priv fn _rt_triples(self, t: *TargetOptions) -> [string] {

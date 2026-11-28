@@ -1066,6 +1066,17 @@ pub class FlagTranslator {
             _fx_push2(&o, "-mllvm", (*w))
         }
 
+        // Sanitizers: the same word in cc1 and driver spelling. The link adds
+        // each one's runtime (Toolchain::_find_sanitizer_rt).
+        if cgo->f_sanitize_address == 1 {
+            _fx_push(&o, "-fsanitize=address")
+            _fx_push(&o, "-fsanitize-address-use-after-scope")
+        }
+
+        if cgo->f_sanitize_thread == 1 {
+            _fx_push(&o, "-fsanitize=thread")
+        }
+
         return o
     }
 
