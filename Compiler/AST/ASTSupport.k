@@ -72,6 +72,20 @@ pub class <T: type> FrozenList {
         }
     }
 
+    pub fn from_vec(self, v: *const [T], ctx: unsafe *ASTContext) {
+        if v->is_empty() {
+            self.count = 0
+            self.items = &null
+            return
+        }
+
+        self.count = v->size()
+        self.items = ctx->alloc_array<T>(self.count)
+        for var i: usize = 0; i < self.count; ++i {
+            self.items[i] = (*v)[i]
+        }
+    }
+
     pub fn from_buf(self, data: unsafe *T, count: usize, ctx: unsafe *ASTContext) {
         if count == 0 {
             self.count = 0

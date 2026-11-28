@@ -13,7 +13,6 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/StringMap.h"
-ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
@@ -355,7 +354,7 @@ pub class PendingQuals {
     type TypeQualifier = TypeQual<Type>
 
     pub var flags: FlagSet<TypeQualFlags, u16>
-    pub var spans: cxx::std::vector<QualSpan>
+    pub var spans: [QualSpan]
 
     fn PendingQuals(self) {
         self.spans.reserve(4)
@@ -373,7 +372,7 @@ pub class PendingQuals {
     /// - `range`: source range of the qualifier keyword.
     fn add(self, flag: Self::TypeQualifier::Flags, range: SourceRange) {
         self.flags.set(flag)
-        self.spans.push_back(QualSpan(flag as u16, range))
+        self.spans.push(QualSpan(flag as u16, range))
     }
 
     /// resets the accumulator for the next type production.
