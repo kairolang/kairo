@@ -583,7 +583,12 @@ pub class SourceManager {
 
     pub fn get_line_text(self, fid: FileID, line: u32) -> string {
         var line_start = self._line_table.get_line_offset(fid, line)
-        var line_end   = self._line_table.get_line_end_offset(fid, line)
+        var line_end = self._trim_cr(
+            fid,
+            line_start,
+            self._line_table.get_line_end_offset(fid, line),
+        )
+
         if line_start == line_end {
             return ""
         }
@@ -1043,7 +1048,24 @@ pub class SourceManager {
             return loc
         }
 
+        line_end_offset = self._trim_cr(
+            (res.fid as u32),
+            self._line_table.get_line_offset((res.fid as u32), (full_loc.line as u32)),
+            line_end_offset,
+        )
+
         return self.get_loc((res.fid as u32), line_end_offset as usize)
+    }
+
+    /// `end` (a line's end, before its `\n`) moved before a `\r` that ends
+    /// the line: the `\r` of a CRLF break is not the line's text, so a
+    /// snippet or an end-of-line fix-it is the same as in the LF copy.
+    priv fn _trim_cr(self, fid: FileID, start: u32, end: u32) -> u32 {
+        if end > start && self.get_char_at(self.get_loc(fid, (end - 1) as usize)) == 0x0D {
+            return end - 1
+        }
+
+        return end
     }
 
     /// extracts entire line containing a location.
