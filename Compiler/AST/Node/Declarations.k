@@ -2103,6 +2103,11 @@ pub class TypeAliasDecl derives Decl, TemplateParams<TypeAliasDecl>, FFILinkage<
     /// D`; interfaces.md "Associated Types"). Its bounds are its
     /// requires_clause, `N impl X && N impl Y`, as any requires clause is.
     pub var is_associated: bool = false
+    /// An imported typedef's target as clang's canonical type (opaque, in
+    /// `origin_set`'s ASTContext; live while `clang_decl` is), or null.
+    /// `int` and `long` are one Kairo type on LLP64 and two C++ types, and
+    /// member lookup through two bases tells them apart as clang does.
+    pub var cxx_target: unsafe *void = &null
 
     pub static fn create(ctx:     unsafe *ASTContext,
                          range:   SourceRange,
@@ -2115,6 +2120,7 @@ pub class TypeAliasDecl derives Decl, TemplateParams<TypeAliasDecl>, FFILinkage<
         node->name          = name
         node->aliased       = aliased
         node->is_associated = false
+        node->cxx_target    = &null
         return node
     }
 
@@ -2124,6 +2130,7 @@ pub class TypeAliasDecl derives Decl, TemplateParams<TypeAliasDecl>, FFILinkage<
         node->recovery_kind = DeclKind::TypeAliasDecl
         node->range         = range
         node->aliased       = &null
+        node->cxx_target    = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }

@@ -1712,9 +1712,14 @@ pub class DeclImport {
                     ft->getTemplateParameters(),
                 )
             } case clang::Decl::Typedef, clang::Decl::TypeAlias {
+                var under = llvm::cast<clang::TypedefNameDecl>(d)->getUnderlyingType()
                 cast<Declarations::TypeAliasDecl>(kd)->aliased = ti->_import(
-                    llvm::cast<clang::TypedefNameDecl>(d)->getUnderlyingType(),
+                    under,
                 )
+
+                cast<Declarations::TypeAliasDecl>(
+                    kd,
+                )->cxx_target = under.getCanonicalType().getAsOpaquePtr()
             } case clang::Decl::TypeAliasTemplate {
                 var unsafe *at_ = llvm::cast<clang::TypeAliasTemplateDecl>(d)
                 var unsafe *td  = cast<Declarations::TypeAliasDecl>(kd)

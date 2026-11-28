@@ -105,20 +105,36 @@ def parse_script(text):
     return steps
 
 
+def read_kept(p):
+    """The file's text with its line breaks as they are (CRLF stays CRLF)."""
+    with open(p, encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+def write_kept(p, text):
+    with open(p, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
 def apply(root, edits):
+    # The same edits --incr-replay makes in its buffers: `replace` takes the
+    # script's line breaks as CRLF in a CRLF file, `write` and `append` write
+    # them as given.
     for op, f, a, b in edits:
         p = root / f
         if op == "aside":
             continue  # tried and taken back: see main
         if op == "replace":
-            cur = p.read_text()
+            cur = read_kept(p)
+            if "\r\n" in cur:
+                a, b = a.replace("\n", "\r\n"), b.replace("\n", "\r\n")
             if cur.count(a) != 1:
                 die(f"{f}: old text occurs {cur.count(a)} times, need exactly 1")
-            p.write_text(cur.replace(a, b))
+            write_kept(p, cur.replace(a, b))
         elif op == "write":
-            p.write_text(a)
+            write_kept(p, a)
         elif op == "append":
-            p.write_text(p.read_text() + a)
+            write_kept(p, read_kept(p) + a)
         else:
             p.unlink()
 

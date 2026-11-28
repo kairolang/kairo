@@ -4326,10 +4326,27 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var unsafe *ta = self._member_type_of(a)
         var unsafe *tb = self._member_type_of(b)
         if ta != &null && tb != &null {
-            return ta == tb
+            return ta == tb && self._same_cxx_target(a, b)
         }
 
         return self._names_record(ta, b) || self._names_record(tb, a)
+    }
+
+    /// Two imported typedefs of one Kairo type also name one C++ type, when
+    /// both come from one header set (whose canonical types are unique).
+    /// Unknown counts as the same.
+    priv fn _same_cxx_target(self, a: unsafe *Decl, b: unsafe *Decl) -> bool {
+        if !isa<Declarations::TypeAliasDecl>(a) || !isa<Declarations::TypeAliasDecl>(b) {
+            return true
+        }
+
+        var unsafe *da = cast<Declarations::TypeAliasDecl>(a)
+        var unsafe *db = cast<Declarations::TypeAliasDecl>(b)
+        if da->cxx_target == &null || db->cxx_target == &null || da->origin_set != db->origin_set {
+            return true
+        }
+
+        return da->cxx_target == db->cxx_target
     }
 
     /// `t` is the record type of `d`.

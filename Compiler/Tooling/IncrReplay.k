@@ -119,12 +119,12 @@ fn replay_edit(const cmd: string) -> ReplayEdit {
 }
 
 /// `\n` (two characters) becomes a line break.
-fn replay_unescape(const s: string) -> string {
+fn replay_unescape(const s: string, const nl: string = "\n") -> string {
     var out       = ""
     var i:  usize = 0
     while i < s.size() {
         if s.data()[i] == (92 as u8) && i + 1 < s.size() && s.data()[i + 1] == ('n' as u8) {
-            out += "\n"
+            out += nl
             i += 2
             continue
         }
@@ -253,8 +253,15 @@ fn replay_apply(const line: string, touched: *[string], bufs: *ReplayBuffers) ->
             return "cannot read " + f[0]
         }
 
+        // A file with CRLF breaks (a Windows checkout) takes the script's
+        // line breaks as CRLF, in <old> and in <new>.
+        var nl: string = "\n"
+        if find(text, "\r\n", 0) != usize::MAX {
+            nl = "\r\n"
+        }
+
         // An empty <old> is in no file.
-        var old_ = replay_unescape(f[1])
+        var old_ = replay_unescape(f[1], nl)
         var at = if (old_.is_empty()) => (usize::MAX) else => find(text, old_, 0)
         if at == usize::MAX {
             return "the old text is not in " + f[0]
@@ -264,7 +271,7 @@ fn replay_apply(const line: string, touched: *[string], bufs: *ReplayBuffers) ->
             return "the old text occurs more than once in " + f[0]
         }
 
-        var next = text.subslice(0, at) + replay_unescape(f[2]) + text.subslice(
+        var next = text.subslice(0, at) + replay_unescape(f[2], nl) + text.subslice(
             at + old_.size(),
             text.size() - at - old_.size(),
         )
@@ -525,7 +532,13 @@ pub fn incr_replay_main(argc:         i32,
             e += 1
         }
 
-        var line = text.subslice(at, e - at)
+        // A CRLF script (a Windows checkout) ends each line with `\r`.
+        var le = e
+        if le > at && text.data()[le - 1] == (13 as u8) {
+            le -= 1
+        }
+
+        var line = text.subslice(at, le - at)
         var last = e >= text.size()
         var arg  = ""
         var cmd  = replay_command(line, &arg)

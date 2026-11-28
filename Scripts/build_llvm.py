@@ -18,6 +18,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from pathlib import Path
 
@@ -98,7 +99,11 @@ def fresh_copy(src: Path, dst: Path) -> None:
 
 def host_arch() -> str:
     if HOST == "Windows":
-        a = os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE", "")
+        # Without either variable (a test's environment may not carry them)
+        # the interpreter's own platform answers: win-amd64 / win-arm64.
+        a = os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE") or platform.machine()
+        if not a:
+            a = sysconfig.get_platform().rpartition("-")[2]
     else:
         a = platform.machine()
     a = a.lower()
