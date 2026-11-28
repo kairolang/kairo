@@ -713,7 +713,7 @@ fn format_one_file(ci:          unsafe *CompilerInstance,
 ///
 /// Kairo.k's init_runtime: see there for why the guard is returned
 /// rather than kept in a static.
-fn init_runtime(argc: i32, argv: unsafe *(unsafe *c_char)) -> unsafe *llvm::InitLLVM {
+fn init_runtime(@inout argc: i32, @inout argv: unsafe *(unsafe *c_char)) -> unsafe *llvm::InitLLVM {
     var unsafe *init_llvm = @cxx::new llvm::InitLLVM(&argc, &argv)
     llvm::InitializeAllTargetInfos()
     llvm::InitializeAllTargets()
@@ -770,7 +770,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     }
 
     kairo::Logger::init(kairo::Logger::Level::Warn)
-    var unsafe *llvm_init = init_runtime(argc, argv)
+    var unsafe *llvm_init = init_runtime(&argc, &argv)
 
     finally {
         kairo::Logger::shutdown()

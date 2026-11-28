@@ -110,7 +110,7 @@ fn ksys_opt(const args: [string], @inout i: usize, const name: string, @inout va
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     // The probe asks LLVM's TargetRegistry for the backend, so every target
     // must be registered, as in kairo.
-    var unsafe *llvm_init = init_runtime(argc, argv)
+    var unsafe *llvm_init = init_runtime(&argc, &argv)
     finally {
         @cxx::delete llvm_init
     }

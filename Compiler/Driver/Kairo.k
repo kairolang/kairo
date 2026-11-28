@@ -164,7 +164,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         {
             var _t_rt = TimeRegion("Runtime")
             kairo::Logger::init(kairo::Logger::Level::Trace)
-            llvm_init = init_runtime(argc, argv)
+            llvm_init = init_runtime(&argc, &argv)
         }
 
         {

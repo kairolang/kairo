@@ -175,7 +175,7 @@ import std::io
 
 /// The same process setup `kairo` and `kfmt` do: the worker IS the compiler,
 /// and clang needs its targets registered before the first header is read.
-fn init_runtime(argc: i32, argv: unsafe *(unsafe *c_char)) -> unsafe *llvm::InitLLVM {
+fn init_runtime(@inout argc: i32, @inout argv: unsafe *(unsafe *c_char)) -> unsafe *llvm::InitLLVM {
     var unsafe *init_llvm = @cxx::new llvm::InitLLVM(&argc, &argv)
     llvm::InitializeAllTargetInfos()
     llvm::InitializeAllTargets()
@@ -243,7 +243,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
     if (args.size() > 0) && (args[0] == WA_WORKER) {
         kairo::Logger::init(kairo::Logger::Level::Warn)
-        var unsafe *llvm_init = init_runtime(argc, argv)
+        var unsafe *llvm_init = init_runtime(&argc, &argv)
         finally {
             kairo::Logger::shutdown()
             GlobalRecycler::shutdown_allocator_runtime()

@@ -1255,7 +1255,19 @@ extend EmitIR {
                 )
             }
 
+            var size_alias = self._size_alias_spelling(f, p, a)
+            if size_alias.size() > 0 {
+                self._cg->sink->spell(
+                    a->range,
+                    "static_cast<" + size_alias + ">(",
+                )
+            }
+
             self._arg(a, p, inst, f)
+            if size_alias.size() > 0 {
+                self._cg->sink->spell(a->range, ")")
+            }
+
             if alias.size() > 0 {
                 self._cg->sink->spell(a->range, ")")
             }
@@ -1318,6 +1330,76 @@ extend EmitIR {
         }
 
         return f->cxx_param_spellings[k].copy()
+    }
+
+    /// The imported by-value parameter's own C++ spelling when a `usize` /
+    /// `isize` argument `a` binds a C integer alias (ParamDecl::cxx_int_alias),
+    /// or "". OverloadResolution picks such a parameter where size_t is the
+    /// alias of its width (Darwin's `unsigned long`); the argument converted
+    /// to the Kairo type of the parameter would be the natural spelling
+    /// (`unsigned long long`), and C++ would call the other overload.
+    priv fn _size_alias_spelling(self,
+                                 f: unsafe *FunctionDecl,
+                                 p: unsafe *ParamDecl,
+                                 a: unsafe *Expr) -> string {
+        // A clang builtin has one signature (and spells size_t `__size_t`,
+        // which names nothing in the TU).
+        if f == &null
+            || p == &null
+            || a == &null
+            || !p->cxx_int_alias
+            || p->cxx_alias_ptr
+            || p->is_self
+            || p->is_pack
+            || a->type_ == &null
+            || f->ffi_builtin_id != 0 {
+            return ""
+        }
+
+        var unsafe *at = canon_unqual(a->type_)
+        if at == &null || !isa<BuiltinType>(at) {
+            return ""
+        }
+
+        var k = cast<BuiltinType>(at)->builtin
+        if k != BuiltinKind::USize && k != BuiltinKind::ISize {
+            return ""
+        }
+
+        // Where size_t is the natural type of its width, the conversion to
+        // the parameter's Kairo type already spells it.
+        var unsafe *ci = self._cg->ctx->ci
+        if ci == &null
+            || (if (k == BuiltinKind::ISize) => (ci->target.isize_is_fixed)
+                else => ci->target.usize_is_fixed) {
+            return ""
+        }
+
+        var k_: usize = 0
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var unsafe *q = f->params[i]
+            if q == p {
+                break
+            }
+
+            if q != &null && !q->is_self {
+                k_ += 1
+            }
+        }
+
+        if k_ >= f->cxx_param_spellings.size() {
+            return ""
+        }
+
+        // A reference parameter binds its own type; only a value is cast.
+        var sp = f->cxx_param_spellings[k_].copy()
+        for var j: usize = 0; j < sp.size(); ++j {
+            if sp.data()[j] == ('&' as u8) || sp.data()[j] == ('*' as u8) {
+                return ""
+            }
+        }
+
+        return sp
     }
 
     /// Element `k` of a type pack's run. Under an instance a forwarding
