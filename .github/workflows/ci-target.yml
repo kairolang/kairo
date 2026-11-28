@@ -129,6 +129,11 @@ jobs:
             for t in FileCheck not count; do
               cp "build/cross-llvm/${{ inputs.triple }}/llvm/bin/$t${{ inputs.exe }}" build/rel/test-tools/
             done
+            # Tests that import llvm/ADT read the fork's headers and this
+            # target's generated ones; the lit jobs clone neither.
+            mkdir -p build/rel/test-tools/llvm-include build/rel/test-tools/llvm-gen-include
+            cp -r Lib/llvm-runtimes/llvm/include/. build/rel/test-tools/llvm-include/
+            cp -r "build/cross-llvm/${{ inputs.triple }}/llvm/include/." build/rel/test-tools/llvm-gen-include/
             # obj/ is build scratch the tests never read.
             tar -czf out-kairo.tar.gz --exclude=rel/obj -C build rel
           else
@@ -209,6 +214,36 @@ jobs:
           for a in x86_64 i386; do
             head -2 "/proc/sys/fs/binfmt_misc/qemu-$a"
           done
+
+      # Some tests read what a local checkout has beside the sources: the LLVM
+      # fork's headers in Lib/llvm-runtimes (a submodule the lit jobs do not
+      # clone) and build/llvm, the host LLVM build (its generated headers, its
+      # clang resource dir, and the llvm-objdump Scripts/stage_tree.py runs).
+      # Stand-ins from the tree under test.
+      - name: Lay out the checkout's LLVM pieces the tests read
+        run: |
+          set -euo pipefail
+          mkdir -p Lib/llvm-runtimes/llvm/include build/llvm/include build/llvm/lib/clang build/llvm/bin
+          cp -r rel/test-tools/llvm-include/. Lib/llvm-runtimes/llvm/include/
+          cp -r rel/test-tools/llvm-gen-include/. build/llvm/include/
+          cp -r rel/lib/clang/. build/llvm/lib/clang/
+          cp "rel/bin/llvm-objdump${{ inputs.exe }}" build/llvm/bin/
+
+      # On Linux the compiler searches the host's include dirs after its
+      # sysroot, and the parity oracle (Tests/parity_check.py) asks clang for
+      # the host's libc++. A developer's machine has both from its LLVM and
+      # libc++ packages; here they come from the tree: LLVM's headers in
+      # /usr/local/include, and the glibc sysroot's libc++ as
+      # /usr/include/c++/v1, the libc++ the compiler parses.
+      - name: Install LLVM's headers and libc++ as the host's
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo cp -r rel/test-tools/llvm-include/. /usr/local/include/
+          sudo cp -r rel/test-tools/llvm-gen-include/llvm/. /usr/local/include/llvm/
+          sudo mkdir -p /usr/include/c++
+          sudo ln -sfn "$PWD/rel/sysroot/$(uname -m)-linux-gnu-glibc2.31/include/c++/v1" /usr/include/c++/v1
+          ls /usr/include/c++/v1/__config_site /usr/local/include/llvm/ADT/DenseMap.h /usr/local/include/llvm/Config/llvm-config.h
 
       # --timeout (needs psutil) turns a hung test into TIMEOUT; --max-time
       # stops the shard before the job limit, so its results are written.
