@@ -1820,6 +1820,9 @@ def main() -> int:
         # The compiler's Win32 calls: the only file that includes <windows.h>,
         # compiled into every binary; it is empty off Windows.
         win32 = src / "Compiler" / "Native" / "Win32.cpp"
+        # clang's real file system with no mapped reads (Native/UnmappedFS.hh);
+        # its classes stay out of the header Kairo imports (UnmappedFS.cpp says why).
+        unmapped_fs = src / "Compiler" / "Native" / "UnmappedFS.cpp"
         if not (a.print_jobs or a.print_command) and not check_only:
             # No version define: cc1as_main.cpp does not read it, and it would key this
             # object per tool and per day.
@@ -1828,7 +1831,7 @@ def main() -> int:
             cc1as = native_object(kairo, cc1as, nargs, nargs, llvm_lib,
                                   ROOT / "build" / ".native-objs" / tree_triple, prog,
                                   cache_root / "native")
-        argv = [str(kairo), str(src / entry), str(meta), str(reg_o), str(cc1as), str(win32),
+        argv = [str(kairo), str(src / entry), str(meta), str(reg_o), str(cc1as), str(win32), str(unmapped_fs),
                 "-o", str(out / "bin" / f"{t}{target_exe(a.target)}"), *roots,
                 # The version is in the meta object (write_meta), not a define on every
                 # TU: the tools share one object cache (below), and a per-tool define is

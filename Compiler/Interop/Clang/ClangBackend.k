@@ -76,6 +76,7 @@ ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "llvm/TargetParser/Triple.h"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "Native/LlvmCompat.hh" // feature_key
+ffi "c++" import "Native/UnmappedFS.hh" // unmapped_real_fs
 ffi "c++" import "vector"
 ffi "c++" import "memory"
 ffi "c++" import "string"
@@ -720,8 +721,11 @@ pub class ClangBackend {
     /// write off it (Native/SharedVFS.k), else a fresh one for this
     /// call.
     pub fn codegen_vfs(self, m: *CodegenMounts) -> llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem> {
+        // Files are read, never mapped (Native/UnmappedFS.hh): clang holds a
+        // header's buffer to the end, and a mapping would keep the file from
+        // being rewritten on Windows.
         var overlay = llvm::makeIntrusiveRefCnt<llvm::vfs::OverlayFileSystem>(
-            llvm::vfs::getRealFileSystem(),
+            kairo::native::unmapped_real_fs(),
         )
 
         if m->state() == MountState::Released {
@@ -1426,8 +1430,11 @@ pub class ClangBackend {
         llvm::InitializeNativeTarget()
         llvm::InitializeNativeTargetAsmPrinter()
 
+        // Files are read, never mapped (Native/UnmappedFS.hh): clang holds a
+        // header's buffer to the end, and a mapping would keep the file from
+        // being rewritten on Windows.
         var overlay = llvm::makeIntrusiveRefCnt<llvm::vfs::OverlayFileSystem>(
-            llvm::vfs::getRealFileSystem(),
+            kairo::native::unmapped_real_fs(),
         )
 
         self._mem = llvm::makeIntrusiveRefCnt<llvm::vfs::InMemoryFileSystem>()

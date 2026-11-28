@@ -1,0 +1,6 @@
+# Two edits of a C header the session has read, made while it holds it
+# (Tests/cli/windows_compiler/header_rewrite_while_held.k).
+step header
+replace s/hdr.h:::return 2;:::return 1 + 1;
+step header_again
+replace s/hdr.h:::return 1 + 1;:::return 2;
