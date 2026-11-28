@@ -72,8 +72,8 @@ fn main() -> i32 {
 // `__kairo_fn`'s call operator is always-inline and noexcept, so nothing in
 // the program references __clang_call_terminate at all -- which also keeps
 // libc++abi's catch machinery out of the link. `oom` makes the handler's
-// indirect call itself (one per representation: heap lambda, plain
-// function), no out-of-line wrapper. Counts, with no scope open: k_create
+// indirect call itself (one, through the value's first word, whatever it
+// holds), no out-of-line wrapper. Counts, with no scope open: k_create
 // 12 (the push/pop pair is the stack alignment for the non-tail call to
 // mi_malloc_small, not a TLS spill), k_destroy 3, k_create_in 9,
 // k_destroy_in 1, k_create_bump 11 with no call. System is mimalloc
