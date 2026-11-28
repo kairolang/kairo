@@ -20,7 +20,6 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// XFAIL: *
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe %t.o2.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
