@@ -57,6 +57,7 @@ ffi "c++" import "clang/Frontend/FrontendOptions.h"
 ffi "c++" import "clang/FrontendTool/Utils.h"
 ffi "c++" import "clang/Lex/HeaderSearch.h"
 ffi "c++" import "clang/Lex/Preprocessor.h"
+ffi "c++" import "clang/Lex/PPCallbacks.h"
 ffi "c++" import "clang/Lex/Token.h"
 ffi "c++" import "clang/AST/ASTConsumer.h"
 ffi "c++" import "Native/ClangSemaAgree.hh"
@@ -67,6 +68,10 @@ ffi "c++" import "optional"
 ffi "c++" import "utility"
 
 import Interop::Clang::ClangInstance::parse_llvm_args
+import Interop::Clang::HostInclude::{
+    HostIncludeCallbacks,
+    HostIncludeCheck,
+}
 
 /// Where a hook gets a .k file's tokens: the driver, which owns the
 /// Kairo build the file is part of (Driver/KairoIncludes.k). Here so
@@ -128,7 +133,10 @@ pub class KairoIncludeHook {
     /// header that includes a .k is a Kairo error the set reports itself
     /// (R070): clang must not read the Kairo text as C++, and an error in
     /// clang's own engine would fail the set and lose the rest of the header.
-    pub var  refuse:   bool                                     = false
+    pub var refuse: bool = false
+    /// Records the includes a host dir supplied in place of a named root
+    /// (HostInclude.k), when set and active; the caller reports them.
+    pub var  host:     unsafe *HostIncludeCheck                 = &null
     priv var _ci:      unsafe *clang::CompilerInstance          = &null
     priv var _streams: [unsafe *cxx::std::vector<clang::Token>]         ///< owned
     /// Streams made on a file's first entry and held for its second, from
@@ -153,6 +161,15 @@ pub class KairoIncludeHook {
                 },
             ),
         )
+
+        if self.host != &null && self.host->active() {
+            var cb = cxx::std::make_unique<HostIncludeCallbacks>()
+            cb->check = self.host
+            cb->csm   = unsafe &ci.getSourceManager()
+            ci.getPreprocessor().addPPCallbacks(
+                cxx::std::unique_ptr<clang::PPCallbacks>(cb.release()),
+            )
+        }
     }
 
     fn tokens(self, fid: clang::FileID) -> cxx::std::optional<llvm::ArrayRef<clang::Token>> {
@@ -572,7 +589,9 @@ pub class KairoHostPCH derives clang::GeneratePCHAction {
 }
 
 /// runs one cc1 job like clang::ExecuteCompilerInvocation, with the
-/// include hook installed when its action is one of the above.
+/// include hook installed when its action is one of the above; `host`,
+/// when not null, records the includes a host dir supplied in place of
+/// a named root.
 ///
 /// The prologue is ExecuteCompilerInvocation's, minus what a
 /// driver-planned job never carries (-help, -version, the
@@ -580,7 +599,8 @@ pub class KairoHostPCH derives clang::GeneratePCHAction {
 /// puts on this line and nowhere else (-masm=intel becomes
 /// `-mllvm -x86-asm-syntax=intel`).
 pub fn execute_with_kairo_includes(ci:     unsafe *clang::CompilerInstance,
-                                   source: unsafe *KairoIncludeSource) -> bool {
+                                   source: unsafe *KairoIncludeSource,
+                                   host:   unsafe *HostIncludeCheck = &null) -> bool {
     var *fo = &ci->getFrontendOpts()
     var wrapped = ci->getLangOpts().HLSL != 0
         || fo->FixAndRecompile != 0
@@ -625,30 +645,37 @@ pub fn execute_with_kairo_includes(ci:     unsafe *clang::CompilerInstance,
     if pa == clang::frontend::EmitObj {
         var act = KairoHostObj()
         act.hook.source = source
+        act.hook.host   = host
         ok              = ci->ExecuteAction(&act)
     } else if pa == clang::frontend::EmitAssembly {
         var act = KairoHostAsm()
         act.hook.source = source
+        act.hook.host   = host
         ok              = ci->ExecuteAction(&act)
     } else if pa == clang::frontend::EmitLLVM {
         var act = KairoHostLLVM()
         act.hook.source = source
+        act.hook.host   = host
         ok              = ci->ExecuteAction(&act)
     } else if pa == clang::frontend::EmitBC {
         var act = KairoHostBC()
         act.hook.source = source
+        act.hook.host   = host
         ok              = ci->ExecuteAction(&act)
     } else if pa == clang::frontend::ParseSyntaxOnly {
         var act = KairoHostSyntax()
         act.hook.source = source
+        act.hook.host   = host
         ok              = ci->ExecuteAction(&act)
     } else if pa == clang::frontend::PrintPreprocessedInput {
         var act = KairoHostPreprocess()
         act.hook.source = source
+        act.hook.host   = host
         ok              = ci->ExecuteAction(&act)
     } else {
         var act = KairoHostPCH()
         act.hook.source = source
+        act.hook.host   = host
         ok              = ci->ExecuteAction(&act)
     }
 

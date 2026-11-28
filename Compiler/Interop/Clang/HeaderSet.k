@@ -101,6 +101,11 @@ import Interop::Clang::ClangInstance::{
     setup_diagnostics,
     setup_target,
 }
+import Interop::Clang::HostInclude::{
+    HostHeaderHit,
+    HostIncludeCheck,
+    IncludeSite,
+}
 import Interop::Clang::KairoInclude::KairoIncludeHook
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
@@ -169,29 +174,6 @@ pub struct IncludeEdge {
     pub var from_path: string ///< "" for the injected main (a direct import).
     pub var to_path:   string
     pub var c_linkage: bool   = false ///< a direct import written `ffi "c"`: phase B re-wraps it in extern "C".
-}
-
-/// Where an `#include` line sits, for a report (HeaderSet::_include_site).
-pub struct IncludeSite {
-    /// The header whose line it is, "" when the set's own buffer holds it
-    /// (the import names the file itself).
-    pub var header:    string
-    pub var offset:    u32         = 0 ///< the file name's byte offset in `header`.
-    pub var length:    u32         = 1
-    pub var nested:    bool        = false ///< `header` is not the one the import names, but reached from it.
-    pub var import_at: SourceRange ///< the `ffi import` string that reached it; invalid when unknown.
-}
-
-/// One `#include` that clang resolved through a host system directory
-/// (ClangBackendConfig::after_dirs) where an include root the user named
-/// was meant to supply it (HeaderSet::record_host_include). The set
-/// reports it at drain as P012W.
-pub struct HostHeaderHit {
-    pub var spelled: string ///< as written in the include: "llvm/ADT/StringRef.h".
-    pub var dir:     string ///< the host directory clang found it in.
-    pub var missing: cxx::std::vector<string> ///< named roots that are not directories.
-    pub var holding: cxx::std::vector<string> ///< named roots that hold the first path component.
-    pub var site:    IncludeSite
 }
 
 /// One `#include` of a Kairo source file that the set's first build met
@@ -333,14 +315,11 @@ pub class HeaderSet {
     /// emptied by drain_diags. Written by the first build only (pool thread,
     /// before the build group joins), so it needs no lock.
     pub var kairo_includes: cxx::std::vector<KairoIncludeHit>
-    /// The includes the first build found only in a host system directory
-    /// (record_host_include); reported and emptied by drain_diags, written
-    /// as kairo_includes is.
-    pub var host_includes: cxx::std::vector<HostHeaderHit>
-    /// The backend's host system dirs and the include roots the user named,
-    /// taken before the first build's parse; read on its thread only.
-    priv var _host_dirs:   cxx::std::vector<string>
-    priv var _named_roots: cxx::std::vector<string>
+    /// The backend's host system dirs and named include roots, taken
+    /// before the first build's parse, and the includes that build found
+    /// only in a host dir (record_host_include); reported and emptied by
+    /// drain_diags, written as kairo_includes is.
+    priv var _host: HostIncludeCheck
     /// clang::Sema is single-threaded. Recursive because a foreign fill can
     /// nest: importing one instance's members resolves a type path into
     /// another instance of the same set, and the outer fill still holds this.
@@ -1016,8 +995,8 @@ pub class HeaderSet {
         }
 
         if self.state() == HeaderSetState::Building {
-            self._host_dirs   = be->host_after_dirs()
-            self._named_roots = be->named_include_roots()
+            self._host.host_dirs   = be->host_after_dirs()
+            self._host.named_roots = be->named_include_roots()
         }
 
         // Own invocation: a COPY of the backend's, so LangOpts/target/header
@@ -1205,7 +1184,7 @@ pub class HeaderSet {
     /// thread, after the build joined. Idempotent: the buffer drains empty.
     pub fn drain_diags(self, engine: unsafe *DiagEngine, sm: unsafe *SourceManager) {
         self._report_kairo_includes(engine, sm)
-        self._report_host_includes(engine, sm)
+        self._host.report(engine, sm)
         self.diag_buf.drain_into(engine, sm)
     }
 
@@ -1214,7 +1193,7 @@ pub class HeaderSet {
     pub fn discard_diags(self) {
         self.diag_buf.discard()
         self.kairo_includes.clear()
-        self.host_includes.clear()
+        self._host.hits.clear()
     }
 
     /// records the `#include` of the Kairo file `file`, written at
@@ -1322,215 +1301,40 @@ pub class HeaderSet {
         return site
     }
 
-    /// the include line `site` names, in the Kairo SourceManager;
-    /// invalid when its header cannot be loaded.
-    priv static fn _site_range(sm: unsafe *SourceManager, const site: IncludeSite) -> SourceRange {
-        var none: u32 = u32::MAX
-        var kf        = sm->load_file(Path(site.header))
-        if kf == none {
-            return SourceRange::invalid()
-        }
-
-        // load_file builds the line index on the pool: a diagnostic
-        // rendered before it is done reads line 0, column 0.
-        sm->wait_for_line_index(kf)
-        return sm->get_range(kf, site.offset as usize, site.length as usize)
-    }
-
     /// records an `#include` that clang resolved through one of the
-    /// host's system directories (`_host_dirs`, searched after every
-    /// sysroot root in the default Linux build) when
-    ///
-    /// an include root the user named is not a directory, or holds the
-    /// include's first path component but not the include: the root
-    /// meant to supply the header did not, and the host's copy,
-    /// possibly of another version, stood in. A header the host alone
-    /// provides (zlib.h), with no named root claiming its directory, is
-    /// the floor working as documented and is not recorded, whatever
-    /// roots are named; nor is an include written in a host header.
-    /// First build only, as record_kairo_include.
+    /// host's system directories where a named include root was meant to
+    /// supply it (HostIncludeCheck::judge), with the `ffi import` that
+    /// reached it. First build only, as record_kairo_include.
     pub fn record_host_include(self,
                                csm:            unsafe *clang::SourceManager,
                                hash_loc:       clang::SourceLocation,
                                filename_range: clang::CharSourceRange,
                                file_name:      llvm::StringRef,
                                search_path:    llvm::StringRef) {
-        if self._host_dirs.empty() || self._named_roots.empty() {
+        if self.state() != HeaderSetState::Building || !self._host.active() {
             return
         }
 
-        if self.state() != HeaderSetState::Building {
-            return
-        }
-
-        var dir = HeaderSet::_trim_slash(
+        var hit = HostHeaderHit{}
+        var ok = self._host.judge(
+            string(
+                unsafe ((file_name.data() as unsafe *const u8) as *const u8),
+                file_name.size(),
+            ),
             string(
                 unsafe ((search_path.data() as unsafe *const u8) as *const u8),
                 search_path.size(),
             ),
+            HostIncludeCheck::file_of(csm, hash_loc),
+            &hit,
         )
 
-        if !self._is_host_dir(dir) {
+        if !ok {
             return
         }
 
-        var from_fid = csm->getFileID(hash_loc)
-        var fe       = csm->getFileEntryRefForID(from_fid)
-        if fe.has_value() {
-            var fnm = fe->getName()
-            var from = string(
-                unsafe ((fnm.data() as unsafe *const u8) as *const u8),
-                fnm.size(),
-            )
-
-            for *d in self._host_dirs {
-                if from.starts_with(HeaderSet::_trim_slash(d->copy()) + "/") {
-                    return
-                }
-            }
-        }
-
-        var hit = HostHeaderHit{}
-        hit.spelled = string(
-            unsafe ((file_name.data() as unsafe *const u8) as *const u8),
-            file_name.size(),
-        )
-
-        // A named root that is itself a host dir is searched as one (clang
-        // drops an -I that duplicates a system dir), and a root that holds
-        // the whole path (a wrapper that #include_next's the host's copy)
-        // supplied it: neither is a root that lacks the header. "." and
-        // ".." are in every directory, so they claim nothing.
-        var first  = HeaderSet::_first_component(hit.spelled)
-        var claims = first != "." && first != ".."
-        for *r in self._named_roots {
-            if self._is_host_dir(*r) {
-                continue
-            }
-
-            if !llvm::sys::fs::is_directory(llvm::Twine(kairo::sref(*r))) {
-                hit.missing.push_back(r->copy())
-            } else if claims
-                && !llvm::sys::fs::exists(
-                    llvm::Twine(kairo::sref(r->copy() + "/" + hit.spelled)),
-                )
-                && llvm::sys::fs::exists(
-                    llvm::Twine(kairo::sref(r->copy() + "/" + first)),
-                ) {
-                hit.holding.push_back(r->copy())
-            }
-        }
-
-        if hit.missing.empty() && hit.holding.empty() {
-            return
-        }
-
-        hit.dir  = dir.copy()
         hit.site = self._include_site(csm, hash_loc, filename_range)
-        for *k in self.host_includes {
-            if k->site.header == hit.site.header
-                && k->site.offset == hit.site.offset
-                && k->spelled == hit.spelled {
-                return
-            }
-        }
-
-        self.host_includes.push_back(hit)
-    }
-
-    /// `root` names one of the host's system dirs (`_host_dirs`).
-    priv fn _is_host_dir(self, const root: string) -> bool {
-        var r = HeaderSet::_trim_slash(root.copy())
-        for *d in self._host_dirs {
-            if HeaderSet::_trim_slash(d->copy()) == r {
-                return true
-            }
-        }
-
-        return false
-    }
-
-    priv static fn _trim_slash(s: string) -> string {
-        if s.size() > 1 && s.ends_with("/") {
-            return s.subslice(0, s.size() - 1)
-        }
-
-        return s
-    }
-
-    /// "llvm" for "llvm/ADT/StringRef.h"; a name with no directory is
-    /// its own first component.
-    priv static fn _first_component(const s: string) -> string {
-        for var i: usize = 0; i < s.size(); ++i {
-            if s.data()[i] == ('/' as u8) {
-                return s.subslice(0, i)
-            }
-        }
-
-        return s.copy()
-    }
-
-    /// P012W for each host_includes entry, then the list emptied.
-    priv fn _report_host_includes(self, engine: unsafe *DiagEngine, sm: unsafe *SourceManager) {
-        for *hit in self.host_includes {
-            var imported = ""
-            if hit->site.import_at.is_valid() {
-                imported = HeaderSet::unquote(sm->get_text(hit->site.import_at))
-            }
-
-            var at = hit->site.import_at
-            if !hit->site.header.is_empty() {
-                at = HeaderSet::_site_range(sm, hit->site)
-            }
-
-            var b = engine->report(
-                DiagCode(DiagID::P012W),
-                at.start,
-                f"'{hit->spelled}' was found only in the host's system directory '{hit->dir}', not in an include root",
-            )
-
-            if at.is_valid() {
-                b.first(at)
-            }
-
-            if !hit->site.header.is_empty() && hit->site.import_at.is_valid() {
-                var msg = f"'{imported}' is imported here"
-                if hit->site.nested {
-                    msg = f"'{imported}' is imported here, and its includes reach '{Path::filename_of(hit->site.header)}'"
-                }
-
-                b.note(hit->site.import_at.start, msg)
-            }
-
-            var first = HeaderSet::_first_component(hit->spelled)
-            for *r in hit->missing {
-                b.note(f"the include root '{(*r)}' does not exist")
-            }
-
-            for *r in hit->holding {
-                b.note(
-                    f"the include root '{(*r)}' has '{first}' but not '{hit->spelled}'",
-                )
-            }
-
-            var roots = ""
-            for *r in self._named_roots {
-                if !roots.is_empty() {
-                    roots += ", "
-                }
-
-                roots += r->copy()
-            }
-
-            b.note(
-                DiagCode(DiagID::P012N),
-                f"searched the include roots {roots} and the sysroot before the host's system directories, which come last in the default Linux build; pass the root that holds this header, or build with --target or --sysroot, which never search the host",
-            )
-
-            b.emit()
-        }
-
-        self.host_includes.clear()
+        self._host.add(hit)
     }
 
     /// R070 for each kairo_includes entry, then the list emptied. Driver
@@ -1583,7 +1387,7 @@ pub class HeaderSet {
                 why = " (it is already part of this compilation)"
             }
 
-            var at_line = HeaderSet::_site_range(sm, hit->site)
+            var at_line = HostIncludeCheck::site_range(sm, hit->site)
 
             var b = engine->report(
                 DiagCode(DiagID::R070E),
