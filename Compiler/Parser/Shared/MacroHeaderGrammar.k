@@ -25,24 +25,22 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "vector"
-
 import Diagnostic::Registry::DiagID
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
 pub struct MacroHeaderParam {
-    pub var name:         Token ///< for variadic-unnamed: the `...` token (range only)
-    pub var variadic:     u8                      = 0 ///< 0 none / 1 named (`x...`) / 2 unnamed (`...`)
-    pub var has_default:  bool                    = false
-    pub var default_toks: cxx::std::vector<Token> ///< copied run; empty unless has_default
+    pub var name:         Token           ///< for variadic-unnamed: the `...` token (range only)
+    pub var variadic:     u8      = 0     ///< 0 none / 1 named (`x...`) / 2 unnamed (`...`)
+    pub var has_default:  bool    = false
+    pub var default_toks: [Token]         ///< copied run; empty unless has_default
 }
 
 pub struct MacroHeader {
     pub var name:           Token
-    pub var params:         cxx::std::vector<MacroHeaderParam>
-    pub var accepts_params: bool                               = false
-    pub var ok:             bool                               = false
+    pub var params:         [MacroHeaderParam]
+    pub var accepts_params: bool               = false
+    pub var ok:             bool               = false
 }
 
 // TODO(DUCK-GENERIC): T uses ig_bump, ig_bump_nl, ig_eof, ig_err, ig_kind, ig_tok. Stage 0 was duck-typed; bound it or keep `: type`.
@@ -143,7 +141,7 @@ pub class <T: type> MacroHeaderGrammar {
                     p.variadic = 2 // unnamed: `...`
                 }
 
-                hdr.params.push_back(p)
+                hdr.params.push(p)
                 seen_variadic = true
                 continue
             }
@@ -195,7 +193,7 @@ pub class <T: type> MacroHeaderGrammar {
 
                 p.has_default = true
                 seen_default  = true
-                hdr.params.push_back(p)
+                hdr.params.push(p)
                 continue
             }
 
@@ -210,7 +208,7 @@ pub class <T: type> MacroHeaderGrammar {
                 return hdr
             }
 
-            hdr.params.push_back(p)
+            hdr.params.push(p)
         }
 
         self.mhd()->ig_err(
@@ -256,7 +254,7 @@ pub class <T: type> MacroHeaderGrammar {
                 break
             }
 
-            p->default_toks.push_back(self.mhd()->ig_tok())
+            p->default_toks.push(self.mhd()->ig_tok())
             count += 1
             self.mhd()->ig_bump()
         }
