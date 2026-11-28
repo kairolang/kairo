@@ -125,6 +125,7 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     FixedArrayType,
+    FunctionPointerType,
     PointerType,
 }
 import AST::Visitor::ASTWriter::{
@@ -1595,6 +1596,17 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                     e->type_,
                     Expressions::CastMode::Default,
                 )
+            }
+
+            // Consumed, the local is read once: a `fn` value or an ADT is
+            // moved on, as a record is (_moved). A `fn` value holding a
+            // closure with a MOVE capture traps when copied. A payload-free
+            // enum is an `enum class`, read as it is.
+            var unsafe *fp = if (pc != &null) => (dyn_cast<FunctionPointerType>(pc)) else => &null
+            if consumed
+                && (fp != &null && !fp->is_raw || self.synth.is_class_value(pc))
+                && !isa<CXXLValueRefType>(e->type_) {
+                return self.synth.rref(e->range, du, e->type_)
             }
 
             return du
