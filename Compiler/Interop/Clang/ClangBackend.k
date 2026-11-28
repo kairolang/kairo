@@ -138,10 +138,6 @@ pub struct ClangBackendConfig {
     /// clang word: HeaderSet::record_host_include reads them to tell a
     /// header the host alone provides from one a named root lacks.
     pub var named_roots: cxx::std::vector<string>
-    /// The part of `named_roots` named with --ffi-include or --cxx-include,
-    /// which are clang's alone: a header an `ffi import` names that none of
-    /// them holds is reported even when the host has it.
-    pub var clang_roots: cxx::std::vector<string>
     /// Hermetic (--target): the C/C++ input driver line drops the dirs
     /// clang's driver takes from CPATH, C_INCLUDE_PATH and
     /// CPLUS_INCLUDE_PATH itself (ClangJobs), as Kairo's own line never
@@ -188,7 +184,6 @@ pub fn copy_backend_config(const src: ClangBackendConfig) -> ClangBackendConfig 
     c.framework_dirs   = copy_strings(src.framework_dirs)
     c.after_dirs       = copy_strings(src.after_dirs)
     c.named_roots      = copy_strings(src.named_roots)
-    c.clang_roots      = copy_strings(src.clang_roots)
     c.strip_env        = src.strip_env
     c.defines          = copy_strings(src.defines)
     c.cxx_std          = src.cxx_std.copy()
@@ -471,11 +466,6 @@ pub class ClangBackend {
     /// The include roots the user named (ClangBackendConfig::named_roots).
     pub fn named_include_roots(self) -> cxx::std::vector<string> {
         return copy_strings(self._cfg.named_roots)
-    }
-
-    /// The clang-only include roots (ClangBackendConfig::clang_roots).
-    pub fn clang_include_roots(self) -> cxx::std::vector<string> {
-        return copy_strings(self._cfg.clang_roots)
     }
 
     /// The Kairo passes --disable-kairo-pass turned off, by name.

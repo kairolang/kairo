@@ -321,13 +321,10 @@ group = "target"
     the dirs `NIX_CFLAGS_COMPILE` names) after every root of the bundled sysroot, so a header no
     root provides, such as `zlib.h`, still resolves. It is reported when a root you named was
     meant to supply the header and did not, so the host's copy, possibly of another version, was
-    used:
-
-    - a header an `ffi import` names, when `--cxx-include` or `--ffi-include` named a root and
-      none holds it;
-    - any header, when an include root named with `-I`, `--ffi-include` or `--cxx-include` does
-      not exist, or holds the header's first directory (`llvm/` for `llvm/ADT/StringRef.h`) but
-      not the header.
+    used: an include root named with `-I`, `--ffi-include` or `--cxx-include` does not exist, or
+    holds the header's first directory (`llvm/` for `llvm/ADT/StringRef.h`) but not the header.
+    A header only the host provides, with no named root holding its first directory, is not
+    reported, whatever other roots are named.
 
     Roots that `--pkg-config` added and a named root that is itself a host system directory
     (`-I /usr/include`) do not count, and an include written inside a host header is not
