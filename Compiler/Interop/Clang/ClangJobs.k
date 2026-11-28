@@ -72,6 +72,7 @@ import API::HostSystem::HostSystem
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
 import Interop::Clang::ClangBackend::ClangBackend
+import Interop::Clang::HostInclude::HostIncludeCheck
 import Interop::Clang::KairoInclude::{
     KairoIncludeSource,
     execute_with_kairo_includes,
@@ -94,6 +95,10 @@ pub class ClangJobs {
     /// Answers `#include "foo.k"` in a C++ input (KairoInclude.k); null
     /// leaves such an include to fail with the reason.
     pub var includes: unsafe *KairoIncludeSource = &null
+    /// The includes the cc1 jobs found only in a host dir where a named
+    /// root was meant to supply them (HostInclude.k), until the caller
+    /// reports them. Inactive until the caller fills its dirs and roots.
+    pub var host: HostIncludeCheck
 
     pub fn ClangJobs(self, be: unsafe *ClangBackend, const clang_exe: string) {
         self._be        = be
@@ -420,7 +425,12 @@ pub class ClangJobs {
             return false
         }
 
-        var ok = execute_with_kairo_includes(ci, self.includes)
+        var ok = execute_with_kairo_includes(
+            ci,
+            self.includes,
+            unsafe &self.host,
+        )
+
         // The CLIENT's count, as ExecuteAction's own verdict: under -verify
         // the client is clang's VerifyDiagnosticConsumer, which keeps the
         // expected errors from counting, while the engine counted them all.

@@ -326,6 +326,10 @@ group = "target"
     A header only the host provides, with no named root holding its first directory, is not
     reported, whatever other roots are named.
 
+    The check covers the headers an `ffi import` reaches and the includes of the C, C++ and
+    Objective-C inputs that `kairo` and `kcc` compile (where `kcc -I` is an include root), each
+    reported at its include line.
+
     Roots that `--pkg-config` added and a named root that is itself a host system directory
     (`-I /usr/include`) do not count, and an include written inside a host header is not
     reported.
@@ -338,6 +342,7 @@ group = "target"
 
     ```
     kairo main.k --cxx-include /opt/llvm/include   # /opt/llvm/include is missing
+    kcc -c lib.cc -I /opt/llvm/include             # the same, for a C++ input
     ```
 
     ## how to fix

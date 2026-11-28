@@ -485,6 +485,8 @@ extend CompilerInstance {
         if self._jobs == &null {
             var exe = Path::join_str(Path::parent_of(env::exe_path()), "clang")
             self._jobs = unsafe (@create ClangJobs(self._backend, exe) as unsafe *ClangJobs)
+            self._jobs->host.host_dirs   = self._backend->host_after_dirs()
+            self._jobs->host.named_roots = self._backend->named_include_roots()
             self._kincludes = unsafe (@create DriverIncludeSource(
                 self._sm,
                 self._g_scope,
@@ -541,6 +543,11 @@ extend CompilerInstance {
         var unsafe *jobs = self._native_jobs()
         var        ok    = jobs->run(words)
         jobs->diags.drain_into(
+            unsafe (self._diag as unsafe *DiagEngine),
+            unsafe (self._sm as unsafe *SourceManager),
+        )
+
+        jobs->host.report(
             unsafe (self._diag as unsafe *DiagEngine),
             unsafe (self._sm as unsafe *SourceManager),
         )
