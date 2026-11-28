@@ -481,7 +481,34 @@ extend Speller {
             }
         }
 
+        // A function's own `derives` bounds: C++ selects among overloads by
+        // the same clauses Kairo did (`requires T derives B` beside
+        // `!(T derives B)` or `T derives C`), so they are two templates rather than
+        // one redefined. A record's stay off its head (mixin_bound_asserts).
         var unsafe *fd = dyn_cast<Declarations::FunctionDecl>(d)
+        if fd != &null {
+            var ds = cxx::std::vector<unsafe *ConstraintExpr>()
+            Speller::derives_bounds(fd->requires_clause, unsafe &ds)
+            for var i: usize = 0; i < ds.size(); ++i {
+                var unsafe *gp  = Speller::_bound_param(ds[i])
+                var        mine = false
+                for var k: usize = 0; k < tps.size(); ++k {
+                    if gp != &null && tps[k] == gp {
+                        mine = true
+                        break
+                    }
+                }
+
+                var t = if (mine) => (self.derives_text(ds[i])) else => ""
+                if t.size() == 0 {
+                    continue
+                }
+
+                s += if (s.size() == 0) => (" requires (") else => " && "
+                s += t
+            }
+        }
+
         if fd != &null && self.fn_preds_in_head(fd) {
             var vps = cxx::std::vector<unsafe *Expr>()
             Speller::value_predicates(fd->requires_clause, unsafe &vps)
@@ -1216,11 +1243,39 @@ extend Speller {
         return self.qual_name(target) + "<" + s + ">()"
     }
 
+    /// `P derives B` as `__is_base_of(B, P)`, for a class bound on a
+    /// template parameter; "" for anything else (an `impl` test, a pack).
+    /// `B` itself satisfies the bound, as it does in Kairo.
+    fn derives_text(self, c: unsafe *ConstraintExpr) -> string {
+        if c == &null || !c->is_derives() || c->rhs == &null || c->rhs->canonical == &null {
+            return ""
+        }
+
+        var unsafe *gp = Speller::_bound_param(c)
+        if gp == &null || gp->is_pack || gp->owner == &null {
+            return ""
+        }
+
+        var base = self._type(c->rhs, self.pred_subst)
+        if base.size() == 0 {
+            return ""
+        }
+
+        return "__is_base_of(" + base + ", " + self.tparam_name(
+            gp,
+            Speller::rep(gp->owner),
+        ) + ")"
+    }
+
     /// `P impl I<A...>` as `::ns::I_c<P, A...>`, for an interface bound on a
-    /// template parameter; "" for anything else (a `derives` test, a
-    /// pack).
+    /// template parameter, and `P derives B` as derives_text; "" for
+    /// anything else (a pack).
     priv fn _concept_text(self, c: unsafe *ConstraintExpr) -> string {
-        if c->is_derives() || c->rhs == &null || c->rhs->canonical == &null {
+        if c->is_derives() {
+            return self.derives_text(c)
+        }
+
+        if c->rhs == &null || c->rhs->canonical == &null {
             return ""
         }
 
@@ -1485,6 +1540,27 @@ extend Speller {
 
         var unsafe *c = dyn_cast<ConstraintExpr>(e)
         if c != &null && !c->is_derives() {
+            out->push_back(c)
+        }
+    }
+
+    /// The `derives` conjuncts of requires clause `e`, in clause order.
+    static fn derives_bounds(e:   unsafe *Expr,
+                             out: unsafe *cxx::std::vector<unsafe *ConstraintExpr>) {
+        if e == &null {
+            return
+        }
+
+        var unsafe *b = dyn_cast<BinaryOperatorExpr>(e)
+        if b != &null
+            && (b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd) {
+            Speller::derives_bounds(b->lhs, out)
+            Speller::derives_bounds(b->rhs, out)
+            return
+        }
+
+        var unsafe *c = dyn_cast<ConstraintExpr>(e)
+        if c != &null && c->is_derives() {
             out->push_back(c)
         }
     }
