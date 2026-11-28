@@ -92,11 +92,11 @@ pub fn closer_only_line(out: string) -> bool {
 /// flat. A null `doc` is the literal `lit`; a `lit` of "\n" is a line break
 /// the renderer itself decided (a List or Table row).
 pub struct Cmd {
-    var ind: i32         = 0
-    var pad: i32         = 0
-    var brk: bool        = true
-    var doc: unsafe *Doc = &null
-    var lit: string      = ""
+    var ind: i32    = 0
+    var pad: i32    = 0
+    var brk: bool   = true
+    var doc: *Doc?  = null
+    var lit: string = ""
 }
 
 extend Cmd {
@@ -192,7 +192,7 @@ pub class Renderer {
     }
 
     /// Width of `doc` printed flat; unfittable when it holds a hard break.
-    static fn flat_width(doc: unsafe *Doc) -> i32 {
+    static fn flat_width(doc: *Doc) -> i32 {
         if doc->hard {
             return Renderer::unfittable()
         }
@@ -215,7 +215,7 @@ pub class Renderer {
                 return 0
             }
 
-            return Renderer::flat_width(unsafe &doc->children[1])
+            return Renderer::flat_width(&doc->children[1])
         }
 
         if k == DocKind::List || k == DocKind::Group {
@@ -223,12 +223,12 @@ pub class Renderer {
                 return 0
             }
 
-            return Renderer::flat_width(unsafe &doc->children[0])
+            return Renderer::flat_width(&doc->children[0])
         }
 
         var w: i32 = 0
         for var i: usize = 0; i < doc->children.size(); ++i {
-            w += Renderer::flat_width(unsafe &doc->children[i])
+            w += Renderer::flat_width(&doc->children[i])
             if w >= Renderer::unfittable() {
                 return Renderer::unfittable()
             }
@@ -237,7 +237,7 @@ pub class Renderer {
         return w
     }
 
-    static fn render(doc: unsafe *Doc, set: Settings) -> string {
+    static fn render(doc: *Doc, set: Settings) -> string {
         var pen = Pen()
         pen.set = set
         var width        = line_width()
@@ -254,12 +254,12 @@ pub class Renderer {
                     // line suffixes go out before the break that ends their line
                     if !sfx.is_empty() {
                         stack.push(c)
-                        Renderer::_drain(unsafe &stack, unsafe &sfx)
+                        Renderer::_drain(&stack, &sfx)
                         continue
                     }
 
                     // rule 14.4: a blank line after a line of closers only
-                    if c.doc != &null
+                    if c.doc != null
                         && c.doc->kind == DocKind::GapLine
                         && !pen.bol
                         && closer_only_line(pen.out.copy()) {
@@ -267,7 +267,7 @@ pub class Renderer {
                     }
 
                     // a literal line's text is the literal's own: no indent of ours
-                    if c.doc != &null && c.doc->kind == DocKind::LiteralLine {
+                    if c.doc != null && c.doc->kind == DocKind::LiteralLine {
                         pen.newline(0, 0)
                     } else {
                         pen.newline(c.ind, c.pad)
@@ -276,13 +276,13 @@ pub class Renderer {
                     continue
                 }
 
-                if c.doc == &null {
+                if c.doc == null {
                     pen.put(c.lit)
                     continue
                 }
 
-                var unsafe *d = c.doc
-                var        k  = d->kind
+                var d: *Doc = c.doc
+                var k       = d->kind
 
                 if k == DocKind::Text {
                     pen.put(d->txt)
@@ -298,7 +298,7 @@ pub class Renderer {
                                 ind: c.ind,
                                 pad: c.pad,
                                 brk: c.brk,
-                                doc: unsafe &d->children[i],
+                                doc: &d->children[i],
                                 lit: "",
                             },
                         )
@@ -317,7 +317,7 @@ pub class Renderer {
                             ind: c.ind + 1,
                             pad: c.pad,
                             brk: c.brk,
-                            doc: unsafe &d->children[0],
+                            doc: &d->children[0],
                             lit: "",
                         },
                     )
@@ -332,13 +332,7 @@ pub class Renderer {
 
                     var pad = pen.at() - c.ind * pen.level_cols()
                     stack.push(
-                        Cmd {
-                            ind: c.ind,
-                            pad: pad,
-                            brk: c.brk,
-                            doc: unsafe &d->children[0],
-                            lit: "",
-                        },
+                        Cmd { ind: c.ind, pad: pad, brk: c.brk, doc: &d->children[0], lit: "" },
                     )
 
                     continue
@@ -349,10 +343,10 @@ pub class Renderer {
                         continue
                     }
 
-                    var unsafe *child = unsafe &d->children[0]
-                    var flat = Cmd { ind: c.ind, pad: c.pad, brk: false, doc: child, lit: "" }
-                    var ok   = !c.brk
-                    if !ok && !d->hard && Renderer::_fits(flat, unsafe &stack, width - pen.at()) {
+                    var *child = &d->children[0]
+                    var flat   = Cmd { ind: c.ind, pad: c.pad, brk: false, doc: child, lit: "" }
+                    var ok     = !c.brk
+                    if !ok && !d->hard && Renderer::_fits(flat, &stack, width - pen.at()) {
                         ok = d->num <= 0 || pen.at() + Renderer::flat_width(child) <= d->num
                     }
 
@@ -360,8 +354,7 @@ pub class Renderer {
                         stack.push(flat)
                     } else {
                         // a choice breaks into its second child
-                        var unsafe *bd = if d->children.size() > 1 => unsafe &d->children[1]
-                                         else => child
+                        var *bd = if d->children.size() > 1 => &d->children[1] else => child
                         stack.push(
                             Cmd { ind: c.ind, pad: c.pad, brk: true, doc: bd, lit: "" },
                         )
@@ -383,13 +376,7 @@ pub class Renderer {
 
                     var arm: usize = if c.brk => 0 else => 1
                     stack.push(
-                        Cmd {
-                            ind: c.ind,
-                            pad: c.pad,
-                            brk: c.brk,
-                            doc: unsafe &d->children[arm],
-                            lit: "",
-                        },
+                        Cmd { ind: c.ind, pad: c.pad, brk: c.brk, doc: &d->children[arm], lit: "" },
                     )
 
                     continue
@@ -401,25 +388,19 @@ pub class Renderer {
                     }
 
                     sfx.push(
-                        Cmd {
-                            ind: c.ind,
-                            pad: c.pad,
-                            brk: false,
-                            doc: unsafe &d->children[0],
-                            lit: "",
-                        },
+                        Cmd { ind: c.ind, pad: c.pad, brk: false, doc: &d->children[0], lit: "" },
                     )
 
                     continue
                 }
 
                 if k == DocKind::List {
-                    Renderer::_list(unsafe &stack, d, c, unsafe &pen, width)
+                    Renderer::_list(&stack, d, c, &pen, width)
                     continue
                 }
 
                 if k == DocKind::Table {
-                    Renderer::_table(unsafe &stack, d, c)
+                    Renderer::_table(&stack, d, c)
                     continue
                 }
 
@@ -430,7 +411,7 @@ pub class Renderer {
                 break
             }
 
-            Renderer::_drain(unsafe &stack, unsafe &sfx)
+            Renderer::_drain(&stack, &sfx)
         }
 
         if !pen.bol {
@@ -441,7 +422,7 @@ pub class Renderer {
     }
 
     priv static fn _is_newline(const c: Cmd) -> bool {
-        if c.doc == &null {
+        if c.doc == null {
             return c.lit == "\n"
         }
 
@@ -457,7 +438,7 @@ pub class Renderer {
         return false
     }
 
-    priv static fn _drain(stack: unsafe *[Cmd], sfx: unsafe *[Cmd]) {
+    priv static fn _drain(stack: *[Cmd], sfx: *[Cmd]) {
         var i = sfx->size()
         while i > 0 {
             i -= 1
@@ -471,7 +452,7 @@ pub class Renderer {
     /// `seq`, in print order, onto the stack (which pops from the back).
     ///
     /// The commands are moved: `seq` is left holding emptied ones.
-    priv static fn _push_seq(stack: unsafe *[Cmd], seq: unsafe *[Cmd]) {
+    priv static fn _push_seq(stack: *[Cmd], seq: *[Cmd]) {
         var i = seq->size()
         while i > 0 {
             i -= 1
@@ -481,25 +462,21 @@ pub class Renderer {
     }
 
     priv static fn _lit(ind: i32, pad: i32, s: string) -> Cmd {
-        return Cmd { ind: ind, pad: pad, brk: false, doc: &null, lit: s.copy() }
+        return Cmd { ind: ind, pad: pad, brk: false, doc: null, lit: s.copy() }
     }
 
     priv static fn _nl(ind: i32, pad: i32) -> Cmd {
-        return Cmd { ind: ind, pad: pad, brk: true, doc: &null, lit: "\n" }
+        return Cmd { ind: ind, pad: pad, brk: true, doc: null, lit: "\n" }
     }
 
     /// Rule 4.1. Flat when it fits (and, for a call, ends by its cap);
     /// otherwise the grid, aligned or block form, where the list allows it.
-    priv static fn _list(stack: unsafe *[Cmd],
-                         d:     unsafe *Doc,
-                         c:     Cmd,
-                         pen:   unsafe *Pen,
-                         width: i32) {
-        var        open  = d->seps[0].copy()
-        var        close = d->seps[1].copy()
-        var        n     = (d->children.size() - 1) / 2
-        var unsafe *flat = unsafe &d->children[0]
-        var        set   = pen->set
+    priv static fn _list(stack: *[Cmd], d: *Doc, c: Cmd, pen: *Pen, width: i32) {
+        var open  = d->seps[0].copy()
+        var close = d->seps[1].copy()
+        var n     = (d->children.size() - 1) / 2
+        var *flat = &d->children[0]
+        var set   = pen->set
 
         if n == 0 {
             stack->push(Renderer::_lit(c.ind, c.pad, open.copy() + close))
@@ -530,10 +507,10 @@ pub class Renderer {
         var vw:         i32 = 0
         var short_cells     = true
         for var i: usize = 0; i < n; ++i {
-            var unsafe *key = unsafe &d->children[1 + 2 * i]
-            var unsafe *val = unsafe &d->children[2 + 2 * i]
-            var        k    = Renderer::flat_width(key)
-            var        v    = Renderer::flat_width(val)
+            var *key = &d->children[1 + 2 * i]
+            var *val = &d->children[2 + 2 * i]
+            var k    = Renderer::flat_width(key)
+            var v    = Renderer::flat_width(val)
             if k > kw {
                 kw = k
             }
@@ -584,18 +561,18 @@ pub class Renderer {
                     seq.push(Renderer::_nl(c.ind, pad))
                 }
 
-                Renderer::_item(unsafe &seq, d, i, c.ind, pad, keys, kw)
+                Renderer::_item(&seq, d, i, c.ind, pad, keys, kw)
             }
 
             seq.push(Renderer::_lit(c.ind, pad, close.copy()))
-            Renderer::_push_seq(stack, unsafe &seq)
+            Renderer::_push_seq(stack, &seq)
             return
         }
 
         var trail = (d->flags & LIST_NOTRAIL()) == 0
         for var i: usize = 0; i < n; ++i {
             seq.push(Renderer::_nl(c.ind + 1, c.pad))
-            Renderer::_item(unsafe &seq, d, i, c.ind + 1, c.pad, keys, kw)
+            Renderer::_item(&seq, d, i, c.ind + 1, c.pad, keys, kw)
             if i + 1 < n || trail {
                 seq.push(Renderer::_lit(c.ind + 1, c.pad, ","))
             }
@@ -603,19 +580,13 @@ pub class Renderer {
 
         seq.push(Renderer::_nl(c.ind, c.pad))
         seq.push(Renderer::_lit(c.ind, c.pad, close.copy()))
-        Renderer::_push_seq(stack, unsafe &seq)
+        Renderer::_push_seq(stack, &seq)
     }
 
     /// One list item: its key padded to `kw` (when `keys`), then its value.
-    priv static fn _item(seq:  unsafe *[Cmd],
-                         d:    unsafe *Doc,
-                         i:    usize,
-                         ind:  i32,
-                         pad:  i32,
-                         keys: bool,
-                         kw:   i32) {
-        var unsafe *key = unsafe &d->children[1 + 2 * i]
-        var unsafe *val = unsafe &d->children[2 + 2 * i]
+    priv static fn _item(seq: *[Cmd], d: *Doc, i: usize, ind: i32, pad: i32, keys: bool, kw: i32) {
+        var *key = &d->children[1 + 2 * i]
+        var *val = &d->children[2 + 2 * i]
         if !key->is_empty() {
             seq->push(Cmd { ind: ind, pad: pad, brk: false, doc: key, lit: "" })
 
@@ -634,15 +605,10 @@ pub class Renderer {
     /// as many columns (at most grid_max_cols) as fit at the list's indent;
     /// the last cell of a row is not padded. Scripts/import_lint.py's
     /// grid_rows is the same layout.
-    priv static fn _grid(stack: unsafe *[Cmd],
-                         d:     unsafe *Doc,
-                         c:     Cmd,
-                         pen:   unsafe *Pen,
-                         width: i32,
-                         n:     usize) {
+    priv static fn _grid(stack: *[Cmd], d: *Doc, c: Cmd, pen: *Pen, width: i32, n: usize) {
         var cw: [i32]
         for var i: usize = 0; i < n; ++i {
-            cw.push(Renderer::flat_width(unsafe &d->children[2 + 2 * i]) + 1)
+            cw.push(Renderer::flat_width(&d->children[2 + 2 * i]) + 1)
         }
 
         var lead = (c.ind + 1) * pen->level_cols() + c.pad
@@ -703,7 +669,7 @@ pub class Renderer {
                     ind: c.ind + 1,
                     pad: c.pad,
                     brk: false,
-                    doc: unsafe &d->children[2 + 2 * i],
+                    doc: &d->children[2 + 2 * i],
                     lit: "",
                 },
             )
@@ -724,7 +690,7 @@ pub class Renderer {
 
         seq.push(Renderer::_nl(c.ind, c.pad))
         seq.push(Renderer::_lit(c.ind, c.pad, d->seps[1].copy()))
-        Renderer::_push_seq(stack, unsafe &seq)
+        Renderer::_push_seq(stack, &seq)
     }
 
     /// Rule 8.4's `case` grid: the first row continues the
@@ -732,15 +698,10 @@ pub class Renderer {
     /// its widest `item,`; as many columns (at most grid_max_cols) as fit;
     /// row-major, only the last row short; no `,` after the last item. The
     /// last row also leaves room for the ` {` / ` =>` that follows it.
-    priv static fn _case_grid(stack: unsafe *[Cmd],
-                              d:     unsafe *Doc,
-                              c:     Cmd,
-                              pen:   unsafe *Pen,
-                              width: i32,
-                              n:     usize) {
+    priv static fn _case_grid(stack: *[Cmd], d: *Doc, c: Cmd, pen: *Pen, width: i32, n: usize) {
         var cw: [i32]
         for var i: usize = 0; i < n; ++i {
-            var w = Renderer::flat_width(unsafe &d->children[2 + 2 * i]) + 1
+            var w = Renderer::flat_width(&d->children[2 + 2 * i]) + 1
             if i + 1 == n {
                 w += 2
             }
@@ -816,13 +777,7 @@ pub class Renderer {
             }
 
             seq.push(
-                Cmd {
-                    ind: c.ind,
-                    pad: pad,
-                    brk: false,
-                    doc: unsafe &d->children[2 + 2 * i],
-                    lit: "",
-                },
+                Cmd { ind: c.ind, pad: pad, brk: false, doc: &d->children[2 + 2 * i], lit: "" },
             )
 
             if i + 1 == n {
@@ -833,19 +788,19 @@ pub class Renderer {
             if last {
                 seq.push(Renderer::_lit(c.ind, pad, ","))
             } else {
-                var iw = Renderer::flat_width(unsafe &d->children[2 + 2 * i]) + 1
+                var iw = Renderer::flat_width(&d->children[2 + 2 * i]) + 1
                 seq.push(
                     Renderer::_lit(c.ind, pad, "," + spaces(widths[k] - iw + 1)),
                 )
             }
         }
 
-        Renderer::_push_seq(stack, unsafe &seq)
+        Renderer::_push_seq(stack, &seq)
     }
 
     /// Section 11: one row per line, each column padded to its widest cell.
     /// A row stops at its last non-empty cell, so nothing trails it.
-    priv static fn _table(stack: unsafe *[Cmd], d: unsafe *Doc, c: Cmd) {
+    priv static fn _table(stack: *[Cmd], d: *Doc, c: Cmd) {
         var cols = d->num as usize
         if cols == 0 {
             return
@@ -860,7 +815,7 @@ pub class Renderer {
 
         for var r: usize = 0; r < rows; ++r {
             for var k: usize = 0; k < cols; ++k {
-                var cw = Renderer::flat_width(unsafe &d->children[r * cols + k])
+                var cw = Renderer::flat_width(&d->children[r * cols + k])
                 if cw > w[k] {
                     w[k] = cw
                 }
@@ -881,8 +836,8 @@ pub class Renderer {
             }
 
             for var k: usize = 0; k <= last; ++k {
-                var unsafe *cell        = unsafe &d->children[r * cols + k]
-                var        sep:  string = ""
+                var *cell        = &d->children[r * cols + k]
+                var sep:  string = ""
                 if k > 0 && w[k] > 0 {
                     sep = d->seps[k].copy()
                 }
@@ -919,12 +874,12 @@ pub class Renderer {
             }
         }
 
-        Renderer::_push_seq(stack, unsafe &seq)
+        Renderer::_push_seq(stack, &seq)
     }
 
     /// Does `next` fit in `rem0` columns, followed by the rest of its line?
     /// The rest is the pending stack, read from the top down in its own modes.
-    priv static fn _fits(const next: Cmd, stack: unsafe *[Cmd], rem0: i32) -> bool {
+    priv static fn _fits(const next: Cmd, stack: *[Cmd], rem0: i32) -> bool {
         var rem         = rem0
         var rest        = stack->size()
         var work: [Cmd]
@@ -947,7 +902,7 @@ pub class Renderer {
 
             var c = work.remove(work.size() - 1)
 
-            if c.doc == &null {
+            if c.doc == null {
                 if c.lit == "\n" {
                     return true
                 }
@@ -956,8 +911,8 @@ pub class Renderer {
                 continue
             }
 
-            var unsafe *d = c.doc
-            var        k  = d->kind
+            var d: *Doc = c.doc
+            var k       = d->kind
 
             if k == DocKind::Text {
                 rem -= width_of(d->txt)
@@ -969,13 +924,7 @@ pub class Renderer {
                 while i > 0 {
                     i -= 1
                     work.push(
-                        Cmd {
-                            ind: c.ind,
-                            pad: c.pad,
-                            brk: c.brk,
-                            doc: unsafe &d->children[i],
-                            lit: "",
-                        },
+                        Cmd { ind: c.ind, pad: c.pad, brk: c.brk, doc: &d->children[i], lit: "" },
                     )
                 }
 
@@ -990,7 +939,7 @@ pub class Renderer {
                 var b          = c.brk || k == DocKind::Group && d->hard
                 var arm: usize = if b && d->children.size() > 1 => 1 else => 0
                 work.push(
-                    Cmd { ind: c.ind, pad: c.pad, brk: b, doc: unsafe &d->children[arm], lit: "" },
+                    Cmd { ind: c.ind, pad: c.pad, brk: b, doc: &d->children[arm], lit: "" },
                 )
 
                 continue
@@ -1004,13 +953,7 @@ pub class Renderer {
                 }
 
                 work.push(
-                    Cmd {
-                        ind: c.ind,
-                        pad: c.pad,
-                        brk: false,
-                        doc: unsafe &d->children[0],
-                        lit: "",
-                    },
+                    Cmd { ind: c.ind, pad: c.pad, brk: false, doc: &d->children[0], lit: "" },
                 )
 
                 continue
@@ -1046,13 +989,7 @@ pub class Renderer {
                 }
 
                 work.push(
-                    Cmd {
-                        ind: c.ind,
-                        pad: c.pad,
-                        brk: c.brk,
-                        doc: unsafe &d->children[0],
-                        lit: "",
-                    },
+                    Cmd { ind: c.ind, pad: c.pad, brk: c.brk, doc: &d->children[0], lit: "" },
                 )
 
                 continue
@@ -1065,13 +1002,7 @@ pub class Renderer {
 
                 var arm: usize = if c.brk => 0 else => 1
                 work.push(
-                    Cmd {
-                        ind: c.ind,
-                        pad: c.pad,
-                        brk: c.brk,
-                        doc: unsafe &d->children[arm],
-                        lit: "",
-                    },
+                    Cmd { ind: c.ind, pad: c.pad, brk: c.brk, doc: &d->children[arm], lit: "" },
                 )
 
                 continue

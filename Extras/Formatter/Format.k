@@ -155,7 +155,7 @@ pub struct ImportInfo {
 }
 
 /// Lexes `fid` on its own, comments and newlines included.
-pub fn lex_file(ci: unsafe *CompilerInstance, fid: u32, out: unsafe *[RawTok]) -> bool {
+pub fn lex_file(ci: unsafe *CompilerInstance, fid: u32, out: *[RawTok]) -> bool {
     var unsafe *imm = unsafe (@create ImmediateTable() as unsafe *ImmediateTable)
     imm->initialize(ci->sm())
     // No thread pool: a whole-file lex of one file needs none (the pool only
@@ -389,7 +389,7 @@ pub class Formatter {
             }
         }
 
-        if !lex_file(self.ci, self.fid, unsafe &self.toks) {
+        if !lex_file(self.ci, self.fid, &self.toks) {
             return false
         }
 
@@ -599,9 +599,9 @@ pub class Formatter {
 
             match item->get_kind() {
                 case TopLevelKind::Decl {
-                    self._push_decl(item->as_decl(), unsafe &els)
+                    self._push_decl(item->as_decl(), &els)
                 } case TopLevelKind::Stmt {
-                    self._push_stmt(item->as_stmt(), unsafe &els)
+                    self._push_stmt(item->as_stmt(), &els)
                 } case TopLevelKind::Expr {
                     var unsafe *e = item->as_expr()
                     if e != &null {
@@ -613,8 +613,8 @@ pub class Formatter {
             }
         }
 
-        var l   = self._list(self.base, self.base + self.size, 0, unsafe &els)
-        var out = Renderer::render(unsafe &l.body, self.set)
+        var l   = self._list(self.base, self.base + self.size, 0, &els)
+        var out = Renderer::render(&l.body, self.set)
         // 3.5: the renderer writes LF; with the rule off a CRLF file keeps CRLF
         if !rules().crlf_to_lf && find_str(self.src, "\r\n") < self.src.size() {
             var crlf: string = ""
@@ -1102,7 +1102,7 @@ pub class Formatter {
     /// Returns the index of the token that closes the list, or toks.size()
     /// when the list does not close (a `<` list ended by `>>` counts as
     /// unclosed: its colons are still collected).
-    priv fn _list_colons(self, o: usize, out: unsafe *[usize]) -> usize {
+    priv fn _list_colons(self, o: usize, out: *[usize]) -> usize {
         var n          = self.toks.size()
         var angle      = self.toks[o].kind == TokenKind::OpLess
         var depth: i32 = 0
@@ -1143,7 +1143,7 @@ pub class Formatter {
 
         var j = self._sig_after(self.toks[i].end)
         if j < n && self.toks[j].start < b && self.toks[j].kind == TokenKind::OpLess {
-            var z = self._list_colons(j, unsafe &out)
+            var z = self._list_colons(j, &out)
             if z >= n {
                 return out
             }
@@ -1152,7 +1152,7 @@ pub class Formatter {
         }
 
         if params && j < n && self.toks[j].start < b && self.toks[j].kind == TokenKind::OpLParen {
-            self._list_colons(j, unsafe &out)
+            self._list_colons(j, &out)
         }
 
         return out
@@ -1273,7 +1273,7 @@ pub class Formatter {
                     }
                 }
 
-                if !self._read_kairo_import(j, &im, unsafe &j) {
+                if !self._read_kairo_import(j, &im, &j) {
                     continue
                 }
             }
@@ -1304,7 +1304,7 @@ pub class Formatter {
 
     /// `import [anchor::]a::b[::{x, y} | ::* | as z]`, from the `import` at
     /// `i`. `last` gets the index of its last token.
-    priv fn _read_kairo_import(self, i: usize, im: *ImportInfo, last: unsafe *usize) -> bool {
+    priv fn _read_kairo_import(self, i: usize, im: *ImportInfo, last: *usize) -> bool {
         var j  = self._next_tok(i)
         var k0 = self._kind_at(j)
         if (k0 == TokenKind::KwSelf || k0 == TokenKind::KwModule)
@@ -1335,7 +1335,7 @@ pub class Formatter {
 
             if kn == TokenKind::OpLBrace {
                 im->braced = true
-                if !self._read_items(nx, im, unsafe &end) {
+                if !self._read_items(nx, im, &end) {
                     return false
                 }
 
@@ -1371,7 +1371,7 @@ pub class Formatter {
     }
 
     /// The items of `{ ... }` opening at `open`; `last` gets the `}`.
-    priv fn _read_items(self, open: usize, im: *ImportInfo, last: unsafe *usize) -> bool {
+    priv fn _read_items(self, open: usize, im: *ImportInfo, last: *usize) -> bool {
         var j           = self._next_code(open)
         var cur: string = ""
         while j < self.toks.size() {
@@ -1499,7 +1499,7 @@ pub class Formatter {
     fn import_items(self, const im: ImportInfo) -> [string] {
         var xs = im.items.copy()
         if rules().import_sort_items {
-            sort_strings(unsafe &xs)
+            sort_strings(&xs)
         }
 
         return xs
@@ -1619,7 +1619,7 @@ pub class Formatter {
     //  Lists: statements, members, items, enum variants, match cases
     // ----------------------------------------------------------------------
 
-    priv fn _push_decl(self, d: unsafe *Decl, els: unsafe *[Elem]) {
+    priv fn _push_decl(self, d: unsafe *Decl, els: *[Elem]) {
         if d == &null || d->range.is_invalid() {
             return
         }
@@ -1629,7 +1629,7 @@ pub class Formatter {
         )
     }
 
-    priv fn _push_stmt(self, s: unsafe *Stmt, els: unsafe *[Elem]) {
+    priv fn _push_stmt(self, s: unsafe *Stmt, els: *[Elem]) {
         if s == &null || s->range.is_invalid() {
             return
         }
@@ -1648,7 +1648,7 @@ pub class Formatter {
         els->push(Elem { start: a, end: s->range.end.raw(), stmt: s })
     }
 
-    priv fn _push_dc(self, dc: unsafe *DeclContext, els: unsafe *[Elem]) {
+    priv fn _push_dc(self, dc: unsafe *DeclContext, els: *[Elem]) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             self._push_decl(*dc->dc_decls.get(i), els)
         }
@@ -1680,7 +1680,7 @@ pub class Formatter {
         return a
     }
 
-    priv fn _sort(self, els: unsafe *[Elem]) {
+    priv fn _sort(self, els: *[Elem]) {
         for var i: usize = 1; i < els->size(); ++i {
             var j = i
             while j > 0 && (*els)[j - 1].start > (*els)[j].start {
@@ -1695,7 +1695,7 @@ pub class Formatter {
     /// Lays out the elements of the region [lo, hi), with everything between
     /// them: comments, blank lines (rule 14.1), imports, and code no element
     /// covers. `opener` is the line of the region's `{`, or 0 at file scope.
-    priv fn _list(self, lo: u32, hi: u32, opener: usize, els: unsafe *[Elem]) -> ListOut {
+    priv fn _list(self, lo: u32, hi: u32, opener: usize, els: *[Elem]) -> ListOut {
         self._sort(els)
 
         var r            = ListOut{}
@@ -1757,7 +1757,7 @@ pub class Formatter {
                 continue
             }
 
-            self._between(cur, st, opener, unsafe &es, &r)
+            self._between(cur, st, opener, &es, &r)
 
             var e    = Entry{}
             var core = self._core_end(st, en)
@@ -1765,7 +1765,7 @@ pub class Formatter {
             if verb {
                 e.doc = self._v(st, core)
             } else {
-                self._entry(el, st, en, core, unsafe &e)
+                self._entry(el, st, en, core, &e)
             }
 
             e.first = self._line(st)
@@ -1779,10 +1779,10 @@ pub class Formatter {
             done = en
         }
 
-        self._between(cur, hi, opener, unsafe &es, &r)
+        self._between(cur, hi, opener, &es, &r)
         r.empty = es.is_empty()
-        r.body  = self._layout(unsafe &es)
-        self._oneline_members(unsafe &es, &r)
+        r.body  = self._layout(&es)
+        self._oneline_members(&es, &r)
         return r
     }
 
@@ -1810,7 +1810,7 @@ pub class Formatter {
     }
 
     /// Comments, imports and uncovered code in [a, b).
-    priv fn _between(self, a: u32, b: u32, opener: usize, es: unsafe *[Entry], r: *ListOut) {
+    priv fn _between(self, a: u32, b: u32, opener: usize, es: *[Entry], r: *ListOut) {
         var n       = self.toks.size()
         var i       = self._lb(a)
         var on      = false
@@ -1904,7 +1904,7 @@ pub class Formatter {
         }
     }
 
-    priv fn _gap(self, a: u32, b: u32, es: unsafe *[Entry], const cmt: string) {
+    priv fn _gap(self, a: u32, b: u32, es: *[Entry], const cmt: string) {
         var e = Entry{}
         e.doc       = self._v(a, b)
         e.first     = self._line(a)
@@ -1939,7 +1939,7 @@ pub class Formatter {
         return Doc::concat2(d, s)
     }
 
-    priv fn _blank_lines(self, parts: unsafe *[Doc], prev: usize, next: usize) {
+    priv fn _blank_lines(self, parts: *[Doc], prev: usize, next: usize) {
         if next <= prev + 1 {
             return
         }
@@ -1954,7 +1954,7 @@ pub class Formatter {
         }
     }
 
-    priv fn _layout(self, es: unsafe *[Entry]) -> Doc {
+    priv fn _layout(self, es: *[Entry]) -> Doc {
         var parts: [Doc]
         var n            = es->size()
         var i:     usize = 0
@@ -1984,7 +1984,7 @@ pub class Formatter {
                     parts.push(Doc::gap_line())
                 } else {
                     parts.push(Doc::hardline())
-                    self._blank_lines(unsafe &parts, p->last, q->first)
+                    self._blank_lines(&parts, p->last, q->first)
                 }
             }
 
@@ -2025,7 +2025,7 @@ pub class Formatter {
     /// run only when it sits directly above an import of it (no blank line),
     /// so a comment the run would carry off is never orphaned: it ends the
     /// run instead.
-    priv fn _import_run(self, es: unsafe *[Entry], i: usize) -> usize {
+    priv fn _import_run(self, es: *[Entry], i: usize) -> usize {
         var n   = es->size()
         var j   = i
         var end = i
@@ -2079,7 +2079,7 @@ pub class Formatter {
     /// The run [i, j) rebuilt: ffi imports first in their order, one blank
     /// line, then the Kairo imports sorted (Scripts/import_lint.py's layout).
     /// Comment lines directly above an import travel with it.
-    priv fn _import_block(self, es: unsafe *[Entry], i: usize, j: usize) -> Doc {
+    priv fn _import_block(self, es: *[Entry], i: usize, j: usize) -> Doc {
         var ffis: [usize] // import entry indices
         var kai:  [usize]
         var lead: [usize] // per entry: index of its first lead comment
@@ -2126,13 +2126,7 @@ pub class Formatter {
         var parts: [Doc]
         var first        = true
         for var x: usize = 0; x < ffis.size(); ++x {
-            self._import_unit(
-                es,
-                lead[ffis[x] - i],
-                ffis[x],
-                unsafe &parts,
-                first,
-            )
+            self._import_unit(es, lead[ffis[x] - i], ffis[x], &parts, first)
 
             first = false
         }
@@ -2142,13 +2136,7 @@ pub class Formatter {
         }
 
         for var x: usize = 0; x < kai.size(); ++x {
-            self._import_unit(
-                es,
-                lead[kai[x] - i],
-                kai[x],
-                unsafe &parts,
-                first,
-            )
+            self._import_unit(es, lead[kai[x] - i], kai[x], &parts, first)
 
             first = false
         }
@@ -2156,12 +2144,7 @@ pub class Formatter {
         return Doc::concat(parts)
     }
 
-    priv fn _import_unit(self,
-                         es:    unsafe *[Entry],
-                         from:  usize,
-                         at:    usize,
-                         parts: unsafe *[Doc],
-                         first: bool) {
+    priv fn _import_unit(self, es: *[Entry], from: usize, at: usize, parts: *[Doc], first: bool) {
         for var k = from; k <= at; ++k {
             if !first || k > from {
                 parts->push(Doc::hardline())
@@ -2197,7 +2180,7 @@ pub class Formatter {
                 w += width_of(seps[k])
             }
 
-            w += Renderer::flat_width(unsafe (c as unsafe *Doc))
+            w += Renderer::flat_width(c)
         }
 
         return w + width_of(self._semi_of(e))
@@ -2222,7 +2205,7 @@ pub class Formatter {
     /// Past the end of the alignment run starting at `i` (rules 11.1, 11.2,
     /// 7.4). A run is one-line rows of one kind on consecutive source lines,
     /// each of which fits flat; then trimmed so every row also fits padded.
-    priv fn _run(self, es: unsafe *[Entry], i: usize) -> usize {
+    priv fn _run(self, es: *[Entry], i: usize) -> usize {
         if !self.set.align {
             return i
         }
@@ -2271,7 +2254,7 @@ pub class Formatter {
                     lim = self.set.call_width - (line_width() - room)
                 }
 
-                if self._padded_width(e, unsafe &w) > lim {
+                if self._padded_width(e, &w) > lim {
                     bad = r
                     break
                 }
@@ -2291,7 +2274,7 @@ pub class Formatter {
         return j
     }
 
-    priv fn _col_widths(self, es: unsafe *[Entry], i: usize, j: usize) -> [i32] {
+    priv fn _col_widths(self, es: *[Entry], i: usize, j: usize) -> [i32] {
         var w: [i32]
         for var k: usize = 0; k < ROW_COLS(); ++k {
             w.push(0)
@@ -2299,7 +2282,7 @@ pub class Formatter {
 
         for var r = i; r < j; ++r {
             for var k: usize = 0; k < ROW_COLS(); ++k {
-                var cw = Renderer::flat_width(unsafe &(*es)[r].cells[k])
+                var cw = Renderer::flat_width(&(*es)[r].cells[k])
                 if cw > w[k] {
                     w[k] = cw
                 }
@@ -2310,7 +2293,7 @@ pub class Formatter {
     }
 
     /// The row's width once its columns are padded to `w`, up to its value.
-    priv fn _padded_width(self, e: *Entry, w: unsafe *[i32]) -> i32 {
+    priv fn _padded_width(self, e: *Entry, w: *[i32]) -> i32 {
         var seps        = Formatter::_row_seps()
         var last: usize = 0
         for var k: usize = 0; k < ROW_COLS(); ++k {
@@ -2328,14 +2311,14 @@ pub class Formatter {
             if k < last {
                 t += (*w)[k]
             } else {
-                t += Renderer::flat_width(unsafe &e->cells[k])
+                t += Renderer::flat_width(&e->cells[k])
             }
         }
 
         return t + width_of(self._semi_of(e))
     }
 
-    priv fn _row_table(self, es: unsafe *[Entry], i: usize, j: usize) -> Doc {
+    priv fn _row_table(self, es: *[Entry], i: usize, j: usize) -> Doc {
         var cells: [Doc]
         var cmts         = self._aligned_comments(es, i, j)
         for var r = i; r < j; ++r {
@@ -2379,7 +2362,7 @@ pub class Formatter {
 
     /// Rule 11.4 inside a row run: align the trailing comments when every
     /// row with one still fits the width with it.
-    priv fn _aligned_comments(self, es: unsafe *[Entry], i: usize, j: usize) -> bool {
+    priv fn _aligned_comments(self, es: *[Entry], i: usize, j: usize) -> bool {
         if !rules().align_trailing_comments {
             return false
         }
@@ -2388,7 +2371,7 @@ pub class Formatter {
         var w           = self._col_widths(es, i, j)
         var widest: i32 = 0
         for var r = i; r < j; ++r {
-            var pw = self._padded_width(&(*es)[r], unsafe &w)
+            var pw = self._padded_width(&(*es)[r], &w)
             if pw > widest {
                 widest = pw
             }
@@ -2414,7 +2397,7 @@ pub class Formatter {
 
     /// Rule 11.4 outside row runs: past the end of a run of one-line entries
     /// on consecutive lines, each ending with a trailing comment.
-    priv fn _comment_run(self, es: unsafe *[Entry], i: usize) -> usize {
+    priv fn _comment_run(self, es: *[Entry], i: usize) -> usize {
         if !self.set.align || !rules().align_trailing_comments {
             return i
         }
@@ -2433,9 +2416,7 @@ pub class Formatter {
                 break
             }
 
-            var w = Renderer::flat_width(unsafe &e->doc) + width_of(
-                self._semi_of(e),
-            )
+            var w = Renderer::flat_width(&e->doc) + width_of(self._semi_of(e))
 
             if w >= Renderer::unfittable() || w > room {
                 break
@@ -2465,7 +2446,7 @@ pub class Formatter {
         return j
     }
 
-    priv fn _comment_table(self, es: unsafe *[Entry], i: usize, j: usize) -> Doc {
+    priv fn _comment_table(self, es: *[Entry], i: usize, j: usize) -> Doc {
         var cells: [Doc]
         for var r = i; r < j; ++r {
             var *e = &(*es)[r]
@@ -2486,7 +2467,7 @@ pub class Formatter {
 
     /// The members of a body written on one line, joined on one line, when
     /// every member is a one-line field or variant with no comment.
-    priv fn _oneline_members(self, es: unsafe *[Entry], r: *ListOut) {
+    priv fn _oneline_members(self, es: *[Entry], r: *ListOut) {
         if es->is_empty() {
             return
         }
@@ -2515,7 +2496,7 @@ pub class Formatter {
         r->can_oneline = true
     }
 
-    priv fn _entry(self, el: Elem, st: u32, en: u32, core: u32, e: unsafe *Entry) {
+    priv fn _entry(self, el: Elem, st: u32, en: u32, core: u32, e: *Entry) {
         if el.decl != &null {
             e->doc = self._decl(el.decl, st, core, e)
             e->member = (isa<FieldDecl>(el.decl) || isa<VariableDecl>(el.decl))
@@ -2600,7 +2581,7 @@ pub class Formatter {
             var        sa  = s0->range.start.raw()
             var        se  = s0->range.end.raw()
             // the one statement's `;` is redundant before the `}` (13.1)
-            var sd = self._stmt(s0, sa, self._core_end(sa, se), &null)
+            var sd = self._stmt(s0, sa, self._core_end(sa, se), null)
             var one = Doc::concat3(
                 Doc::text("{"),
                 Doc::indent(Doc::concat2(Doc::line(), sd)),
@@ -2616,7 +2597,7 @@ pub class Formatter {
 
         var els: [Elem]
         for var i: usize = 0; i < b->body.size(); ++i {
-            self._push_stmt(b->body[i], unsafe &els)
+            self._push_stmt(b->body[i], &els)
         }
 
         var d = self._braced(
@@ -2624,7 +2605,7 @@ pub class Formatter {
             lo,
             hi,
             self._line(self.toks[o].start),
-            unsafe &els,
+            &els,
             false,
         )
 
@@ -2640,7 +2621,7 @@ pub class Formatter {
                     lo:      u32,
                     hi:      u32,
                     opener:  usize,
-                    els:     unsafe *[Elem],
+                    els:     *[Elem],
                     oneline: bool) -> Doc {
         self._depth += 1
         var l = self._list(lo, hi, opener, els)
@@ -2795,14 +2776,14 @@ pub class Formatter {
     // ----------------------------------------------------------------------
 
     /// `e`, when given, is filled for alignment (section 11).
-    priv fn _stmt(self, s: unsafe *Stmt, st: u32, en: u32, e: unsafe *Entry) -> Doc {
+    priv fn _stmt(self, s: unsafe *Stmt, st: u32, en: u32, e: *Entry?) -> Doc {
         if isa<CompoundStmt>(s) {
             return self._block(cast<CompoundStmt>(s))
         }
 
         if isa<ExpressionStmt>(s) {
             var unsafe *x = cast<ExpressionStmt>(s)->expr
-            if e != &null
+            if e != null
                 && x != &null
                 && isa<AssignOperatorExpr>(x)
                 && !self._comment_in(st, en)
@@ -2953,7 +2934,7 @@ pub class Formatter {
 
             return Doc::concat2(
                 Doc::text(self._tok(l->label) + ": "),
-                self._stmt(_in, ia, self._core_end(ia, ie), &null),
+                self._stmt(_in, ia, self._core_end(ia, ie), null),
             )
         }
 
@@ -3105,7 +3086,7 @@ pub class Formatter {
             self.toks[o].end,
             self.toks[c].start,
             self._line(self.toks[o].start),
-            unsafe &els,
+            &els,
             false,
         )
     }
@@ -3256,7 +3237,7 @@ pub class Formatter {
     //  Declarations
     // ----------------------------------------------------------------------
 
-    priv fn _decl(self, d: unsafe *Decl, st: u32, en: u32, e: unsafe *Entry) -> Doc {
+    priv fn _decl(self, d: unsafe *Decl, st: u32, en: u32, e: *Entry?) -> Doc {
         if d == &null {
             return self._v(st, en)
         }
@@ -3297,63 +3278,63 @@ pub class Formatter {
         if isa<ClassDecl>(d) {
             var unsafe *c = cast<ClassDecl>(d)
             for var i: usize = 0; i < c->fields.size(); ++i {
-                self._push_decl(c->fields[i], unsafe &els)
+                self._push_decl(c->fields[i], &els)
             }
 
             for var i: usize = 0; i < c->methods.size(); ++i {
-                self._push_decl(c->methods[i], unsafe &els)
+                self._push_decl(c->methods[i], &els)
             }
 
-            self._push_dc(unsafe (c as unsafe *DeclContext), unsafe &els)
-            return self._aggregate(st, en, unsafe &els, true)
+            self._push_dc(unsafe (c as unsafe *DeclContext), &els)
+            return self._aggregate(st, en, &els, true)
         }
 
         if isa<StructDecl>(d) {
             var unsafe *s = cast<StructDecl>(d)
             for var i: usize = 0; i < s->fields.size(); ++i {
-                self._push_decl(s->fields[i], unsafe &els)
+                self._push_decl(s->fields[i], &els)
             }
 
             for var i: usize = 0; i < s->methods.size(); ++i {
-                self._push_decl(s->methods[i], unsafe &els)
+                self._push_decl(s->methods[i], &els)
             }
 
-            self._push_dc(unsafe (s as unsafe *DeclContext), unsafe &els)
-            return self._aggregate(st, en, unsafe &els, true)
+            self._push_dc(unsafe (s as unsafe *DeclContext), &els)
+            return self._aggregate(st, en, &els, true)
         }
 
         if isa<UnionDecl>(d) {
             var unsafe *u = cast<UnionDecl>(d)
             for var i: usize = 0; i < u->fields.size(); ++i {
-                self._push_decl(u->fields[i], unsafe &els)
+                self._push_decl(u->fields[i], &els)
             }
 
             for var i: usize = 0; i < u->methods.size(); ++i {
-                self._push_decl(u->methods[i], unsafe &els)
+                self._push_decl(u->methods[i], &els)
             }
 
-            self._push_dc(unsafe (u as unsafe *DeclContext), unsafe &els)
-            return self._aggregate(st, en, unsafe &els, true)
+            self._push_dc(unsafe (u as unsafe *DeclContext), &els)
+            return self._aggregate(st, en, &els, true)
         }
 
         if isa<InterfaceDecl>(d) {
             var unsafe *it = cast<InterfaceDecl>(d)
             for var i: usize = 0; i < it->methods.size(); ++i {
-                self._push_decl(it->methods[i], unsafe &els)
+                self._push_decl(it->methods[i], &els)
             }
 
-            self._push_dc(unsafe (it as unsafe *DeclContext), unsafe &els)
-            return self._aggregate(st, en, unsafe &els, false)
+            self._push_dc(unsafe (it as unsafe *DeclContext), &els)
+            return self._aggregate(st, en, &els, false)
         }
 
         if isa<ExtensionDecl>(d) {
             var unsafe *x = cast<ExtensionDecl>(d)
             for var i: usize = 0; i < x->methods.size(); ++i {
-                self._push_decl(x->methods[i], unsafe &els)
+                self._push_decl(x->methods[i], &els)
             }
 
-            self._push_dc(unsafe (x as unsafe *DeclContext), unsafe &els)
-            return self._aggregate(st, en, unsafe &els, false)
+            self._push_dc(unsafe (x as unsafe *DeclContext), &els)
+            return self._aggregate(st, en, &els, false)
         }
 
         if isa<EnumDecl>(d) {
@@ -3369,43 +3350,43 @@ pub class Formatter {
                 )
             }
 
-            self._push_dc(unsafe (en_ as unsafe *DeclContext), unsafe &els)
-            return self._aggregate(st, en, unsafe &els, true)
+            self._push_dc(unsafe (en_ as unsafe *DeclContext), &els)
+            return self._aggregate(st, en, &els, true)
         }
 
         if isa<ModuleDecl>(d) {
             self._push_dc(
                 unsafe (cast<ModuleDecl>(d) as unsafe *DeclContext),
-                unsafe &els,
+                &els,
             )
 
-            return self._aggregate(st, en, unsafe &els, false)
+            return self._aggregate(st, en, &els, false)
         }
 
         if isa<VisibilityGroupDecl>(d) {
             var unsafe *g = cast<VisibilityGroupDecl>(d)
             for var i: usize = 0; i < g->members.size(); ++i {
-                self._push_decl(g->members[i], unsafe &els)
+                self._push_decl(g->members[i], &els)
             }
 
-            return self._aggregate(st, en, unsafe &els, false)
+            return self._aggregate(st, en, &els, false)
         }
 
         if isa<FFIBlockDecl>(d) {
             var unsafe *fb = cast<FFIBlockDecl>(d)
             for var i: usize = 0; i < fb->body.size(); ++i {
-                self._push_decl(fb->body[i], unsafe &els)
+                self._push_decl(fb->body[i], &els)
             }
 
-            return self._aggregate(st, en, unsafe &els, false)
+            return self._aggregate(st, en, &els, false)
         }
 
         // type aliases, macro decls, eval blocks: as written
         return self._v(st, en)
     }
 
-    priv fn _fill_row(self, e: unsafe *Entry, kind: u8, c0: Doc, c1: Doc, c2: Doc, c3: Doc) {
-        if e == &null {
+    priv fn _fill_row(self, e: *Entry?, kind: u8, c0: Doc, c1: Doc, c2: Doc, c3: Doc) {
+        if e == null {
             return
         }
 
@@ -3419,12 +3400,7 @@ pub class Formatter {
 
     /// `var`/`const`/field. Rule 11.2 columns: everything before the name,
     /// `name:` (the `:` glued, 6.7), the type, the initializer.
-    priv fn _var(self,
-                 st:   u32,
-                 en:   u32,
-                 ty:   unsafe *Type,
-                 init: unsafe *Expr,
-                 e:    unsafe *Entry) -> Doc {
+    priv fn _var(self, st: u32, en: u32, ty: unsafe *Type, init: unsafe *Expr, e: *Entry?) -> Doc {
         if self._comment_in(st, en) || ty == &null && init == &null {
             return self._v(st, en)
         }
@@ -3514,7 +3490,7 @@ pub class Formatter {
                 )
             }
 
-            if e != &null {
+            if e != null {
                 e->capped = self._calls != c0
             }
 
@@ -3537,7 +3513,7 @@ pub class Formatter {
             v.copy(),
         )
 
-        if e != &null {
+        if e != null {
             e->capped = self._calls != c0
         }
 
@@ -3602,7 +3578,7 @@ pub class Formatter {
 
         var lo: [u32]
         var hi: [u32]
-        if !self._slots(o, c, starts, unsafe &lo, unsafe &hi) {
+        if !self._slots(o, c, starts, &lo, &hi) {
             return self._span(st, be)
         }
 
@@ -3678,12 +3654,7 @@ pub class Formatter {
     /// the one after it. `starts` are the items' range starts, which may sit
     /// after an attribute; the separators are the commas between them. False
     /// when the commas are not where the items say.
-    priv fn _slots(self,
-                   o:            usize,
-                   c:            usize,
-                   const starts: [u32],
-                   lo:           unsafe *[u32],
-                   hi:           unsafe *[u32]) -> bool {
+    priv fn _slots(self, o: usize, c: usize, const starts: [u32], lo: *[u32], hi: *[u32]) -> bool {
         var n = starts.size()
         if n == 0 {
             return false
@@ -3740,7 +3711,7 @@ pub class Formatter {
     /// Expression `e` in its slot [a, b): laid out when the slot holds
     /// exactly `e` and pairs of parens around it, else the slot as written
     /// (an attribute `@move x`, a comment). `ok` is cleared for the latter.
-    priv fn _slot_expr(self, e: unsafe *Expr, a: u32, b: u32, ok: unsafe *bool) -> Doc {
+    priv fn _slot_expr(self, e: unsafe *Expr, a: u32, b: u32, ok: *bool) -> Doc {
         var f = self._sig_after(a)
         var l = self._sig_before(b)
         *ok = false
@@ -3859,7 +3830,7 @@ pub class Formatter {
 
     /// class/struct/union/interface/extend/enum/module/`pub { }`/ffi block.
     /// `typebody`: a body rule 7.5 may keep on one line.
-    priv fn _aggregate(self, st: u32, en: u32, els: unsafe *[Elem], typebody: bool) -> Doc {
+    priv fn _aggregate(self, st: u32, en: u32, els: *[Elem], typebody: bool) -> Doc {
         var n          = self.toks.size()
         var o          = n
         var depth: i32 = 0
@@ -3902,7 +3873,7 @@ pub class Formatter {
         )
     }
 
-    priv fn _variant(self, v: unsafe *EnumVariantDecl, st: u32, en: u32, e: unsafe *Entry) -> Doc {
+    priv fn _variant(self, v: unsafe *EnumVariantDecl, st: u32, en: u32, e: *Entry) -> Doc {
         var unsafe *d = v->discriminant
         if d != &null && v->payload.is_empty() && !self._comment_in(st, en) {
             var eq = self._sig_before(d->range.start.raw())
@@ -4548,7 +4519,7 @@ pub class Formatter {
                 s->index,
                 self.toks[o].end,
                 self.toks[c].start,
-                unsafe &ok,
+                &ok,
             )
 
             return Doc::concat4(
@@ -4613,7 +4584,7 @@ pub class Formatter {
 
             var lo: [u32]
             var hi: [u32]
-            if !self._slots(o, c, starts, unsafe &lo, unsafe &hi) {
+            if !self._slots(o, c, starts, &lo, &hi) {
                 return self._ev(e)
             }
 
@@ -4633,7 +4604,7 @@ pub class Formatter {
                         f->value,
                         self.toks[co].end,
                         hi[i],
-                        unsafe &ok,
+                        &ok,
                     )
                 }
 
@@ -4898,7 +4869,7 @@ pub class Formatter {
             var unsafe *s0 = b->body[0]
             var        sa  = s0->range.start.raw()
             var        se  = s0->range.end.raw()
-            var        sd  = self._stmt(s0, sa, self._core_end(sa, se), &null)
+            var        sd  = self._stmt(s0, sa, self._core_end(sa, se), null)
             body = Doc::group(
                 Doc::concat3(
                     Doc::text("{"),
@@ -5240,7 +5211,7 @@ pub class Formatter {
 
         var lo: [u32]
         var hi: [u32]
-        if !self._slots(o, c, starts, unsafe &lo, unsafe &hi) {
+        if !self._slots(o, c, starts, &lo, &hi) {
             return self._ev(e)
         }
 
@@ -5251,7 +5222,7 @@ pub class Formatter {
         for var i: usize = 0; i < items.size(); ++i {
             var ok = false
             keys.push(Doc::nothing())
-            vals.push(self._slot_expr(items[i], lo[i], hi[i], unsafe &ok))
+            vals.push(self._slot_expr(items[i], lo[i], hi[i], &ok))
             if i > 0 {
                 flat.push(Doc::text(", "))
             }
@@ -5345,7 +5316,7 @@ pub class Formatter {
 
             var lo: [u32]
             var hi: [u32]
-            if !self._slots(lp, cl, starts, unsafe &lo, unsafe &hi) {
+            if !self._slots(lp, cl, starts, &lo, &hi) {
                 return self._ev(c)
             }
 
@@ -5368,7 +5339,7 @@ pub class Formatter {
                             na->value,
                             self.toks[co].end,
                             hi[i],
-                            unsafe &ok,
+                            &ok,
                         )
                     }
 
@@ -5388,7 +5359,7 @@ pub class Formatter {
                 }
 
                 keys.push(Doc::nothing())
-                vals.push(self._slot_expr(a, lo[i], hi[i], unsafe &ok))
+                vals.push(self._slot_expr(a, lo[i], hi[i], &ok))
                 flat.push(vals[i].copy())
             }
         }
@@ -5459,9 +5430,9 @@ pub class Formatter {
         if k == TokenKind::OpAmpAmp || k == TokenKind::OpPipePipe {
             var xs:  [unsafe *Expr]
             var ops: [string]
-            self._flatten(b->lhs, k, unsafe &xs, unsafe &ops)
+            self._flatten(b->lhs, k, &xs, &ops)
             ops.push(_op)
-            self._flatten(b->rhs, k, unsafe &xs, unsafe &ops)
+            self._flatten(b->rhs, k, &xs, &ops)
 
             // rule 4.6: break BEFORE every operator of the chain
             var tail: [Doc]
@@ -5499,11 +5470,7 @@ pub class Formatter {
     }
 
     /// Operands of a run of one logical operator, unparenthesized ones only.
-    priv fn _flatten(self,
-                     e:   unsafe *Expr,
-                     k:   TokenKind,
-                     xs:  unsafe *[unsafe *Expr],
-                     ops: unsafe *[string]) {
+    priv fn _flatten(self, e: unsafe *Expr, k: TokenKind, xs: *[unsafe *Expr], ops: *[string]) {
         var unsafe *b = dyn_cast<BinaryOperatorExpr>(e)
         if b != &null
             && b->op_token.kind == k
@@ -5546,7 +5513,7 @@ pub fn find_str(const hay: string, const needle: string) -> usize {
 }
 
 /// Byte-wise ascending, stable (insertion: these lists are short).
-pub fn sort_strings(xs: unsafe *[string]) {
+pub fn sort_strings(xs: *[string]) {
     for var i: usize = 1; i < xs->size(); ++i {
         var j = i
         while j > 0 && (*xs)[j] < (*xs)[j - 1] {

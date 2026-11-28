@@ -225,7 +225,7 @@ pub struct Sig {
 
 /// Comment tokens that travel with import `im` (5.4): the own-line ones
 /// directly above it, and one trailing its last line. Marked in `used`.
-fn import_comments(f: *Formatter, const im: ImportInfo, used: unsafe *[u8]) -> string {
+fn import_comments(f: *Formatter, const im: ImportInfo, used: *[u8]) -> string {
     var s: string = ""
     // above: walk back over whitespace / newlines; a comment ending on the
     // line just above, which starts its own line, is part of the import
@@ -309,7 +309,7 @@ fn import_names(const im: ImportInfo) -> string {
         xs.push(im.path.copy())
     }
 
-    sort_strings(unsafe &xs)
+    sort_strings(&xs)
     for var i: usize = 0; i < xs.size(); ++i {
         s += xs[i].copy() + ","
     }
@@ -339,7 +339,7 @@ fn signature(f: *Formatter, set: Settings) -> Sig {
             in_imp[i] = 1
         }
 
-        var cm = import_comments(f, *im, unsafe &used)
+        var cm = import_comments(f, *im, &used)
         if im->is_ffi {
             var t: string = ""
             for var i = f->_lb(im->start); i < n && f->toks[i].start < im->core; ++i {
@@ -356,7 +356,7 @@ fn signature(f: *Formatter, set: Settings) -> Sig {
         }
     }
 
-    sort_strings(unsafe &g.imps)
+    sort_strings(&g.imps)
 
     var have      = false
     var prev: u32 = 0
@@ -462,10 +462,7 @@ fn squeeze(const s: string) -> string {
     return out
 }
 
-fn same_list(const a:    [string],
-             const b:    [string],
-             const what: string,
-             why:        unsafe *string) -> bool {
+fn same_list(const a: [string], const b: [string], const what: string, why: *string) -> bool {
     var n = if a.size() < b.size() => a.size() else => b.size()
     for var i: usize = 0; i < n; ++i {
         if a[i] != b[i] {
@@ -524,8 +521,8 @@ fn verify(ci:             unsafe *CompilerInstance,
           const roots:    [string],
           const out:      string,
           set:            Settings,
-          buf:            unsafe *cxx::std::string,
-          why:            unsafe *string) -> bool {
+          buf:            *cxx::std::string,
+          why:            *string) -> bool {
     // the source manager keeps the pointer, not the bytes: `buf` belongs
     // to the caller and outlives the virtual file
     *buf = kairo::std::to_std_string(out)
@@ -660,18 +657,7 @@ fn format_one_file(ci:          unsafe *CompilerInstance,
     release_all(ci, TUStage::Lexing)
 
     var why: string = ""
-    if !verify(
-        ci,
-        name,
-        sig,
-        ta,
-        fmt.file_dir,
-        roots,
-        out,
-        set,
-        unsafe &buf,
-        unsafe &why,
-    ) {
+    if !verify(ci, name, sig, ta, fmt.file_dir, roots, out, set, &buf, &why) {
         io::eprintln(f"kfmt: {name}: refused, {why}; left unchanged")
         // A developer aid, not a knob: $KFMT_REFUSED_DIR gets the refused
         // output, so a kfmt bug can be read off a diff. Its own suffix, so
@@ -953,7 +939,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
                 found.push(std_to_string(entry.path().generic_string()))
             }
 
-            sort_strings(unsafe &found)
+            sort_strings(&found)
             files.append(found)
         } else {
             if Path::extension_of(target_path) != ".k" {

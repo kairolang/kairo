@@ -74,7 +74,9 @@ import Diagnostic::Registry::DiagID
 import Lexer::Immediate::Immediate
 import Location::SourceRange::SourceRange
 import Parser::LexicalScope::ScopeKind
+import Parser::Shared::ImportGrammar::ImportSpec
 import Parser::Shared::ImportGrammar::is_primitive_type_word
+import Parser::Shared::MacroHeaderGrammar::MacroHeader
 import Parser::Shared::StringOperand::{
     StringOperand,
     prefixed_range,
@@ -5647,7 +5649,7 @@ pub class <T: type> DeclParse {
             return self._parse_proc_macro(start)
         }
 
-        var hdr = self.dyn()->parse_macro_header()
+        var hdr: MacroHeader = self.dyn()->parse_macro_header()
         if !hdr.ok {
             self._sync_decl(Self::DeclSyncCtx::TopLevel)
             return (Declarations::MacroDecl::create_error(
@@ -5834,7 +5836,7 @@ pub class <T: type> DeclParse {
     priv fn _parse_import(self) -> unsafe *Decl {
         var start = self._cur_range()
 
-        var spec = self.dyn()->parse_import_spec()
+        var spec: ImportSpec = self.dyn()->parse_import_spec()
         if !spec.ok {
             self._sync_decl(Self::DeclSyncCtx::TopLevel)
             return (Declarations::ImportDecl::create_error(
@@ -5863,7 +5865,7 @@ pub class <T: type> DeclParse {
         if spec.has_items {
             var items: kairo::std::StackBuf<Declarations::ImportItem, 8>
             for var i: usize = 0; i < spec.items.size(); ++i {
-                var s                                   = &spec.items[i]
+                var *s                                  = &spec.items[i]
                 var item                                = Declarations::ImportItem{}
                 var sub: kairo::std::StackBuf<Token, 4>
                 for var j: usize = 0; j < s->sub_path.size(); ++j {

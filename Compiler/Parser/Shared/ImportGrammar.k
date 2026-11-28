@@ -41,8 +41,6 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "vector"
-
 import AST::Node::Declarations::ImportKind
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
@@ -53,21 +51,21 @@ import Token::TokenKind::is_annotation
 import Token::TokenKind::token_kind_to_readable_string
 
 pub struct ImportSpecItem {
-    pub var sub_path:    cxx::std::vector<Token> ///< path segments relative to base
+    pub var sub_path:    [Token] ///< path segments relative to base
     pub var alias:       Token ///< `as <name>`; meaningful iff has_alias
-    pub var has_alias:   bool                    = false
-    pub var is_macro:    bool                    = false ///< trailing `!` on the item (mac!)
-    pub var is_wildcard: bool                    = false ///< `*` inside the brace list
-    pub var range:       SourceRange             = SourceRange::invalid()
+    pub var has_alias:   bool        = false
+    pub var is_macro:    bool        = false ///< trailing `!` on the item (mac!)
+    pub var is_wildcard: bool        = false ///< `*` inside the brace list
+    pub var range:       SourceRange = SourceRange::invalid()
 }
 
 pub struct ImportSpec {
-    pub var segments:    cxx::std::vector<Token> ///< base path (RAW: includes last seg)
-    pub var items:       cxx::std::vector<ImportSpecItem>
-    pub var alias:       Token ///< top-level `as`; iff has_alias
-    pub var has_alias:   bool                             = false
-    pub var has_items:   bool                             = false
-    pub var is_wildcard: bool                             = false ///< `import Foo::*`
+    pub var segments:    [Token]                  ///< base path (RAW: includes last seg)
+    pub var items:       [ImportSpecItem]
+    pub var alias:       Token                    ///< top-level `as`; iff has_alias
+    pub var has_alias:   bool             = false
+    pub var has_items:   bool             = false
+    pub var is_wildcard: bool             = false ///< `import Foo::*`
     /// Where the path is looked for: the search roots (`import foo`), the
     /// importing file's directory (`import self::foo`) or its module root
     /// (`import module::foo`). The anchor keyword is never a segment.
@@ -223,7 +221,7 @@ pub class <T: type> ImportGrammar {
         }
 
         var last_kind = self.igd()->ig_kind() // the last segment's resolved kind
-        spec.segments.push_back(self.igd()->ig_tok())
+        spec.segments.push(self.igd()->ig_tok())
         last = self.igd()->ig_tok().range
         self.igd()->ig_bump()
 
@@ -261,7 +259,7 @@ pub class <T: type> ImportGrammar {
 
             self.igd()->ig_bump_nl() // consume `::`
             last_kind = self.igd()->ig_kind()
-            spec.segments.push_back(self.igd()->ig_tok())
+            spec.segments.push(self.igd()->ig_tok())
             last = self.igd()->ig_tok().range
             self.igd()->ig_bump()
 
@@ -331,7 +329,7 @@ pub class <T: type> ImportGrammar {
                 item.range       = self.igd()->ig_tok().range
                 *last            = item.range
                 self.igd()->ig_bump()
-                spec->items.push_back(item)
+                spec->items.push(item)
                 continue
             }
 
@@ -350,7 +348,7 @@ pub class <T: type> ImportGrammar {
             var item       = ImportSpecItem()
             var item_start = self.igd()->ig_tok().range
             var item_kind  = self.igd()->ig_kind()      // the last sub-path segment's resolved kind
-            item.sub_path.push_back(self.igd()->ig_tok())
+            item.sub_path.push(self.igd()->ig_tok())
             *last = self.igd()->ig_tok().range
             self.igd()->ig_bump()
 
@@ -358,7 +356,7 @@ pub class <T: type> ImportGrammar {
                 && is_import_path_word(self.igd()->ig_peek_kind()) {
                 self.igd()->ig_bump_nl()
                 item_kind = self.igd()->ig_kind()
-                item.sub_path.push_back(self.igd()->ig_tok())
+                item.sub_path.push(self.igd()->ig_tok())
                 *last = self.igd()->ig_tok().range
                 self.igd()->ig_bump()
             }
@@ -397,7 +395,7 @@ pub class <T: type> ImportGrammar {
             }
 
             item.range = item_start | *last
-            spec->items.push_back(item)
+            spec->items.push(item)
         }
 
         // EOF before `}`
