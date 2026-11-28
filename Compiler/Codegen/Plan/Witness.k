@@ -443,7 +443,7 @@ extend EmitPlan {
     }
 
     /// Requirement `f`'s by-value records, as a forwarder's are.
-    fn _witness_sig(self, k: usize, f: unsafe *Declarations::FunctionDecl) {
+    priv fn _witness_sig(self, k: usize, f: unsafe *Declarations::FunctionDecl) {
         self._witness_dep(k, f->return_type)
         if f->panic_result != &null {
             self._witness_dep(k, f->panic_result)
@@ -469,7 +469,7 @@ extend EmitPlan {
     /// The by-reference parameters of requirement `f`, which a native
     /// witness's inline body calls members of: Complete dependencies of
     /// witness `k` (_witness_sig declares them only).
-    fn _native_witness_params(self, k: usize, f: unsafe *Declarations::FunctionDecl) {
+    priv fn _native_witness_params(self, k: usize, f: unsafe *Declarations::FunctionDecl) {
         for var j: usize = 0; j < f->params.size(); ++j {
             var unsafe *p = f->params[j]
             if p != &null && !p->is_self && p->mode != ParamMode::Value {
@@ -482,7 +482,7 @@ extend EmitPlan {
     /// interface (the requirement's own `Self`) is spelled as Self, never laid
     /// out; an imported record is the header's. `T?` is its record to C++
     /// (NullableTypeLowering), held by value.
-    fn _witness_dep(self, k: usize, t: unsafe *Type) {
+    priv fn _witness_dep(self, k: usize, t: unsafe *Type) {
         if t == &null || t->canonical == &null {
             return
         }
@@ -556,7 +556,7 @@ extend EmitPlan {
         self._witnesses[k].deps.push_back(o)
     }
 
-    fn _witness_scope(self, k: usize, x: unsafe *Declarations::ExtensionDecl) {
+    priv fn _witness_scope(self, k: usize, x: unsafe *Declarations::ExtensionDecl) {
         var s = self._scope_for(x, true)
         for var i: usize = 0; i < self._witnesses[k].scopes.size(); ++i {
             if self._witnesses[k].scopes[i] == s {

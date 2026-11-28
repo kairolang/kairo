@@ -144,32 +144,32 @@ pub class Lexer {
         Exhausted, ///< TkEof emitted, next() returns false forever
     }
 
-    var _imm_tbl:     unsafe *ImmediateTable   = &null //< a pointer to another lexers imm table for calling lex_slice() on a sub-lexer.
-    var _file_buffer: MemoryBuffer
-    var _sm:          unsafe *SourceManager
-    var cached_data:  kairo::std::ConstPtr<u8> = &null // used for lex_slice to avoid repeated file_data() calls
-    var _pool:        unsafe *ThreadPool       = &null
-    var _diag:        unsafe *DiagEngine       = &null
-    var _cursor:      usize                    = 0 // last pos is always file_size - 1
-    var _size:        usize                    = 0 ///< effective end of the stream: the
+    priv var _imm_tbl:     unsafe *ImmediateTable   = &null //< a pointer to another lexers imm table for calling lex_slice() on a sub-lexer.
+    priv var _file_buffer: MemoryBuffer
+    priv var _sm:          unsafe *SourceManager
+    var      cached_data:  kairo::std::ConstPtr<u8> = &null // used for lex_slice to avoid repeated file_data() calls
+    priv var _pool:        unsafe *ThreadPool       = &null
+    priv var _diag:        unsafe *DiagEngine       = &null
+    priv var _cursor:      usize                    = 0 // last pos is always file_size - 1
+    priv var _size:        usize                    = 0 ///< effective end of the stream: the
     ///  sub-range for a lex_slice sub-lexer,
     ///  else the whole buffer.
-    var _fid:      u32 = 0
-    var _loc_base: u32 = 0 ///< raw SourceLocation of offset 0 in _fid;
+    priv var _fid:      u32 = 0
+    priv var _loc_base: u32 = 0 ///< raw SourceLocation of offset 0 in _fid;
     ///  see get_source_location.
-    var _err_base: u32 = 0 ///< shared-DiagEngine error count at lex() entry;
+    priv var _err_base: u32 = 0 ///< shared-DiagEngine error count at lex() entry;
     ///  error_count() reports the per-run delta.
-    var _last_kind: LastTokenKind     = LastTokenKind::None
-    var _state:     Self::StreamState = Self::StreamState::Closed
+    priv var _last_kind: LastTokenKind     = LastTokenKind::None
+    priv var _state:     Self::StreamState = Self::StreamState::Closed
     // ideally this should be gated to test runner only but fine for now stage2 problems
     // PORT(stage2)
-    var _test_buff: unsafe *TokenBuffer<512> = &null
+    priv var _test_buff: unsafe *TokenBuffer<512> = &null
 
     /// kind of the most recent symbol token, when `_last_kind == Symbol`.
     /// `_last_kind` collapses `)` `]` `+` `,` into one bucket, but the
     /// `.`-is-member-access test needs to tell a closing bracket from an
     /// operator. Written once per symbol token; not read in any scan loop.
-    var _last_sym: TokenKind = TokenKind::TkError
+    priv var _last_sym: TokenKind = TokenKind::TkError
 
     /// ## Pass timing (--time-passes)
     ///
@@ -189,8 +189,8 @@ pub class Lexer {
     ///   and therefore per-file and per-thread: a shared one would put a
     ///   contended cache line in the token loop.
 
-    var _t_lex:      unsafe *KTimeRecord = &null
-    var _lex_sample: u32                 = 0
+    priv var _t_lex:      unsafe *KTimeRecord = &null
+    priv var _lex_sample: u32                 = 0
 
     const PFX_FORMAT: u8 = 1 << 0
     const PFX_RAW:    u8 = 1 << 1
@@ -204,7 +204,7 @@ pub class Lexer {
 
     /// lex_text is lexing a segment after the first of a chain of adjacent
     /// string literals: the head's loop links the next one, not the segment.
-    var _in_chain: bool = false
+    priv var _in_chain: bool = false
 
     /// transient context for string / char lexing
     ///

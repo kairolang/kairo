@@ -207,7 +207,7 @@ extend EmitPlan {
     /// instantiates the primary for it ([temp.expl.spec]/7, no diagnostic
     /// required). A Complete primary admits them Complete so an instance
     /// selected into a partial is laid out by it.
-    fn _admit_specs(self, c: unsafe *Decl, need: PlanNeed) {
+    priv fn _admit_specs(self, c: unsafe *Decl, need: PlanNeed) {
         // A function specialization is declared after its primary, which a
         // file that specializes an imported one may otherwise never name.
         if Speller::is_fn_spec(c) {
@@ -256,7 +256,7 @@ extend EmitPlan {
         }
     }
 
-    fn _admit_member_specs(self, c: unsafe *Decl) {
+    priv fn _admit_member_specs(self, c: unsafe *Decl) {
         var unsafe *cd = dyn_cast<Declarations::ClassDecl>(c)
         if cd == &null {
             return
@@ -285,7 +285,7 @@ extend EmitPlan {
     /// `Box<Foo>`: the primary at `need`, each argument at `need` only
     /// where the primary stores it by value, else Fwd; the instance itself
     /// recorded for tier 3.
-    fn _admit_instance(self, e: unsafe *InstanceEntry, need: PlanNeed) {
+    priv fn _admit_instance(self, e: unsafe *InstanceEntry, need: PlanNeed) {
         var unsafe *prim = Speller::rep(e->primary)
         // clang instantiates it from the PCH, but its arguments are spelled in
         // THIS TU's text: `std::vector<Loc::File::File *>` in a foreign class's
@@ -607,7 +607,7 @@ extend EmitPlan {
 
     /// # Closure
 
-    fn _close(self) {
+    priv fn _close(self) {
         var outer = self._in_body
         while self._queue.size() > 0 {
             var at = self._queue[self._queue.size() - 1]
@@ -621,7 +621,7 @@ extend EmitPlan {
         self._in_body = outer
     }
 
-    fn _expand(self, d: unsafe *Decl, need: PlanNeed) {
+    priv fn _expand(self, d: unsafe *Decl, need: PlanNeed) {
         if isa<Declarations::FunctionDecl>(d) {
             self._expand_fn(cast<Declarations::FunctionDecl>(d))
             return
@@ -667,7 +667,7 @@ extend EmitPlan {
     /// a call needs the thunk's return type COMPLETE, whatever the shape of the
     /// parameter: a signature alone only names it. Function templates carry
     /// no C++ default (their friend line declares them first), so they add nothing.
-    fn _admit_default_returns(self, n: unsafe *Declarations::FunctionDecl) {
+    priv fn _admit_default_returns(self, n: unsafe *Declarations::FunctionDecl) {
         if Speller::template_params(unsafe (n as unsafe *Decl)).size() > 0 {
             return
         }
@@ -711,7 +711,7 @@ extend EmitPlan {
     /// extension members that will be named as friends. An ADT is defined as
     /// its layout record (adt_record): its fields, role functions, nested tag
     /// enum and payload structs, and the friends written on it.
-    fn _expand_type(self, d: unsafe *Decl) {
+    priv fn _expand_type(self, d: unsafe *Decl) {
         // A value parameter's class (Compiler/Spec/Eval.md#eval-classes) is part of the template's head.
         var gps = DeclFacts::decl_generic_params(d)
         for var i: usize = 0; i < gps.size(); ++i {
@@ -797,7 +797,7 @@ extend EmitPlan {
         self._admit_friends(rec)
     }
 
-    fn _bases(self, bases: *FrozenList<Declarations::InheritEdge>) {
+    priv fn _bases(self, bases: *FrozenList<Declarations::InheritEdge>) {
         for var i: usize = 0; i < bases->size(); ++i {
             var unsafe *e = bases->get(i)
             if e == &null {
@@ -808,7 +808,7 @@ extend EmitPlan {
         }
     }
 
-    fn _fields(self, fields: *FrozenList<unsafe *Declarations::FieldDecl>) {
+    priv fn _fields(self, fields: *FrozenList<unsafe *Declarations::FieldDecl>) {
         for var i: usize = 0; i < fields->size(); ++i {
             var unsafe *f = *fields->get(i)
             if f == &null {
@@ -828,7 +828,7 @@ extend EmitPlan {
         }
     }
 
-    fn _methods(self, methods: *FrozenList<unsafe *Declarations::FunctionDecl>) {
+    priv fn _methods(self, methods: *FrozenList<unsafe *Declarations::FunctionDecl>) {
         for var i: usize = 0; i < methods->size(); ++i {
             var unsafe *m = *methods->get(i)
             if m == &null {
@@ -854,7 +854,7 @@ extend EmitPlan {
     /// Strength only, never ORDER: _needs_complete reads bases and fields, so a
     /// method returning a type that returns this one is two definitions in
     /// either order, not a tier-1 cycle.
-    fn _expand_member_sig(self, n: unsafe *Declarations::FunctionDecl) {
+    priv fn _expand_member_sig(self, n: unsafe *Declarations::FunctionDecl) {
         self._witness_bounds(unsafe (n as unsafe *Decl)) // a bounded member template's head.
         self._admit_default_returns(n)
         for var i: usize = 0; i < n->params.size(); ++i {
@@ -877,7 +877,7 @@ extend EmitPlan {
     /// definition's friend struct (Compiler/Spec/Generics.md#partial-selection), so it must be declared
     /// before it. Touched, not reached. Found by walking that file's program;
     /// an extension index lives in sema and codegen keeps no second one.
-    fn _collect_same_file_extensions(self, d: unsafe *Decl) {
+    priv fn _collect_same_file_extensions(self, d: unsafe *Decl) {
         var unsafe *tu = Speller::tu_of(d)
         if tu == &null || tu->program == &null {
             return
@@ -894,7 +894,7 @@ extend EmitPlan {
         }
     }
 
-    fn _collect_ext_in(self, cand: unsafe *Decl, target: unsafe *Decl) {
+    priv fn _collect_ext_in(self, cand: unsafe *Decl, target: unsafe *Decl) {
         if cand == &null {
             return
         }
@@ -977,7 +977,7 @@ extend EmitPlan {
     /// Fwd. A record instance as a type naming it does (_admit: an interface's
     /// is its witness, an imported one clang's), Complete: its explicit
     /// instantiation lays it out.
-    fn _admit_reached(self, e: unsafe *InstanceEntry) {
+    priv fn _admit_reached(self, e: unsafe *InstanceEntry) {
         var rs = cxx::std::vector<unsafe *InstanceEntry>()
         self._cg->instances->reached_of(e, unsafe &rs)
         for var i: usize = 0; i < rs.size(); ++i {

@@ -100,8 +100,8 @@ pub class PrintOptions {
 pub class Painter {
     pub var out: string = ""
 
-    pub var _opts:  PrintOptions
-    pub var _stack: [u8]         ///< per-ancestor: was that level a last child?
+    priv var _opts:  PrintOptions
+    priv var _stack: [u8]         ///< per-ancestor: was that level a last child?
 
     fn Painter(self) = default
 

@@ -2506,7 +2506,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// The VALUE conjuncts of requires clause `e` (not `T impl I` / `T
     /// derives B`), as _check_requires splits them.
-    static fn _value_preds(e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
+    priv static fn _value_preds(e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
         if e == &null || e->is_poisoned() {
             return
         }

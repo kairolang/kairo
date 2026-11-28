@@ -259,7 +259,7 @@ extend InterfaceEmitter {
 
     /// True when some record the plan defines has a split constructor, or
     /// a body returns out of an expansion copy (EmitPlan::needs_ef_slot).
-    prot fn _needs_ctor_slots(self) -> bool {
+    priv fn _needs_ctor_slots(self) -> bool {
         if self._plan->needs_ef_slot {
             return true
         }
@@ -331,7 +331,7 @@ extend InterfaceEmitter {
     /// ends. Every member reads the value through `__v()`, which picks the
     /// arm. The run-time arm is unchanged and never sees `__p`; clang emits
     /// no code for the compile-time one.
-    prot fn _ctor_slot_helpers(self, header: bool) {
+    priv fn _ctor_slot_helpers(self, header: bool) {
         var at = self._tu_at()
         if header {
             self._cg->sink->directive(
@@ -477,7 +477,7 @@ extend InterfaceEmitter {
     /// and traps on a capturing closure, which has none. No library header:
     /// `new`/`delete` of a lambda need none, and `__builtin_trap` and
     /// `__builtin_memcpy` are clang's.
-    prot fn _fn_value_helper(self, header: bool) {
+    priv fn _fn_value_helper(self, header: bool) {
         var at = self._tu_at()
         var fv = LowerTargets::fn_value()
         if header {
@@ -699,7 +699,7 @@ extend InterfaceEmitter {
     /// With `only_dynamic`, only the definitions the interface PCH leaves
     /// to the TU (_dynamic_static): a TU under the PCH writes those for
     /// each record whose definition the PCH holds (pch_static_owners).
-    prot fn _static_defs(self, d: unsafe *Decl, only_dynamic: bool = false) {
+    priv fn _static_defs(self, d: unsafe *Decl, only_dynamic: bool = false) {
         if !self._has_statics(d) {
             return
         }
@@ -738,7 +738,7 @@ extend InterfaceEmitter {
 
     /// `d` or a record nested in it has a static the interface PCH leaves
     /// to the TU (_dynamic_static).
-    prot fn _has_dynamic_statics(self, d: unsafe *Decl) -> bool {
+    priv fn _has_dynamic_statics(self, d: unsafe *Decl) -> bool {
         if !self._has_statics(d) {
             return false
         }

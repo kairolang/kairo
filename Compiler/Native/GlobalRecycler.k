@@ -102,9 +102,9 @@ pub class GlobalRecycler {
         var capacity: usize
     }
 
-    var bins_:      [unsafe *Self::Node; 3] = [&null, &null, &null] // plain pointers, mutex protects them
-    var bin_bytes_: [usize; 3]              = [0, 0, 0] // retained bytes, per bin
-    var _mu:        kairo::std::Mutex
+    var      bins_:      [unsafe *Self::Node; 3] = [&null, &null, &null] // plain pointers, mutex protects them
+    var      bin_bytes_: [usize; 3]              = [0, 0, 0] // retained bytes, per bin
+    priv var _mu:        kairo::std::Mutex
 
     static fn bin_index(size: usize) -> usize {
         for var i: usize = 0; i < NUM_BINS; ++i {

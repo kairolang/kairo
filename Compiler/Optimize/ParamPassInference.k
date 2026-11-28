@@ -1528,7 +1528,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// # -Wconst-self: pointee levels (SC360W)
 
     /// No use limits a level: more than any pointer has.
-    static fn _pl_all() -> u32 {
+    priv static fn _pl_all() -> u32 {
         return 1000
     }
 

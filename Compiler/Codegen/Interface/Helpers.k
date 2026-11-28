@@ -52,7 +52,7 @@ extend InterfaceEmitter {
     ///   `__kairo_type_id<E>`    the id, read off the specialization;
     ///   `__kairo_unit`, `__kairo_nv<T>`   T, or an empty struct for void;
     ///   `__kairo_max_align<P...>(f)`      max(f, alignof(P)...).
-    prot fn _panic_helpers(self, en: unsafe *Declarations::EnumDecl) {
+    priv fn _panic_helpers(self, en: unsafe *Declarations::EnumDecl) {
         var u  = builtin_info(BuiltinKind::U32)->cxx.copy()
         var at = self._tu_at()
         var ti = LowerTargets::type_id_trait()
@@ -195,7 +195,7 @@ extend InterfaceEmitter {
     /// its own placement `new`, so no <new>), read once by `__kairo_take()`,
     /// which moves the value out and destroys the box: from there the value
     /// is an ordinary local, which every exit destroys.
-    prot fn _raw_slot_helpers(self, header: bool) {
+    priv fn _raw_slot_helpers(self, header: bool) {
         // Written with the Panic helpers or alone (a C++ arm's slot), once
         // per C++ TU: its own guard in a header, either way.
         if self.written.has(HelperBlock::RawSlot) {
@@ -245,7 +245,7 @@ extend InterfaceEmitter {
     /// destructive (ClassDecl::destructive) specializes it beside its
     /// definition (_dm_specs). A template body or a helper that skips a
     /// moved-from object's destructor asks it, never its own predicate.
-    prot fn _dm_trait_helper(self, header: bool) {
+    priv fn _dm_trait_helper(self, header: bool) {
         if self.written.has(HelperBlock::DmTrait) {
             return
         }
@@ -302,7 +302,7 @@ extend InterfaceEmitter {
     ///     where its function type is `R(A...)`, else a function of that
     ///     type that calls it, which is the case at an instance where the
     ///     `fn` type passes `T&&` and `f` keeps its parameter by value.
-    prot fn _value_param_helpers(self, header: bool) {
+    priv fn _value_param_helpers(self, header: bool) {
         if self.written.has(HelperBlock::ValueParam) {
             return
         }
@@ -424,7 +424,7 @@ extend InterfaceEmitter {
     /// accepts no template (it never instantiates one named there) and no
     /// qualified name as a cleanup function, so the one function it names
     /// calls the type's `__drop` through the hook.
-    prot fn _union_local_helpers(self, header: bool) {
+    priv fn _union_local_helpers(self, header: bool) {
         if self.written.has(HelperBlock::UnionLocal) {
             return
         }
@@ -589,7 +589,7 @@ extend InterfaceEmitter {
 
     /// `struct __kairo_panic_site`, the record of the panic site table, once
     /// per C++ TU (a header guards it).
-    prot fn _site_type(self, header: bool) {
+    priv fn _site_type(self, header: bool) {
         if self.written.has(HelperBlock::SiteType) {
             return
         }
@@ -643,7 +643,7 @@ extend InterfaceEmitter {
     /// into every TU that includes it); one id at two places is printed
     /// whole, ` | `-separated. what() is built ONCE, when the exception is
     /// constructed, into a reference-counted buffer the copies share.
-    prot fn _panic_api(self, en: unsafe *Declarations::EnumDecl, header: bool) {
+    priv fn _panic_api(self, en: unsafe *Declarations::EnumDecl, header: bool) {
         var at = self._tu_at()
         var u = builtin_info(BuiltinKind::U32)->cxx.copy()
         var sz = "decltype(sizeof(0))"
@@ -880,7 +880,7 @@ extend InterfaceEmitter {
     /// is false but for a Panic instance (_panic_api specializes it). Once
     /// per C++ TU (a header: under its own guard): a duck body needs it whether or not
     /// its TU defines Panic.
-    prot fn _nopanic_helpers(self) {
+    priv fn _nopanic_helpers(self) {
         if self.written.has(HelperBlock::Nopanic) {
             return
         }
@@ -953,7 +953,7 @@ extend InterfaceEmitter {
     /// after the scope's definition. A generic target's member is a
     /// template, which no specialization of one type can name: left out
     /// (what() falls back to the type name).
-    prot fn _scope_panic_msg(self, sc: unsafe *ExtScope) {
+    priv fn _scope_panic_msg(self, sc: unsafe *ExtScope) {
         for var i: usize = 0; i < sc->members.size(); ++i {
             var unsafe *m = sc->members[i]
             if !m->is_operator
@@ -997,7 +997,7 @@ extend InterfaceEmitter {
 
     /// The Panic lang item, when a plan entry defines it here: an ADT with
     /// a lang item's layout knobs (as _needs_pack_union asks).
-    prot fn _panic_enum_defined(self) -> unsafe *Declarations::EnumDecl {
+    priv fn _panic_enum_defined(self) -> unsafe *Declarations::EnumDecl {
         var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
@@ -1028,7 +1028,7 @@ extend InterfaceEmitter {
     /// answer (`__kairo_niche_count`, its `(__kairo_np, i)` constructor and
     /// `__kairo_niche_test`). A plain enum's is specialized after it
     /// (_enum_niche_trait). EnumLayoutQuery::niche_of is the same table.
-    prot fn _niche_helpers(self, header: bool) {
+    priv fn _niche_helpers(self, header: bool) {
         var at = self._tu_at()
         var w  = builtin_info(BuiltinKind::U64)->cxx.copy()
         var nt = LowerTargets::niche_trait()
@@ -1081,7 +1081,7 @@ extend InterfaceEmitter {
 
     /// An enum is defined here: a plain one with a niche trait, or any ADT.
     /// A header skips what it includes, as run() does.
-    prot fn _needs_niche_helpers(self) -> bool {
+    priv fn _needs_niche_helpers(self) -> bool {
         var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
@@ -1111,7 +1111,7 @@ extend InterfaceEmitter {
 
     /// An ADT with a pack-expanded variant is defined here (as
     /// _needs_niche_helpers asks).
-    prot fn _needs_pack_union(self) -> bool {
+    priv fn _needs_pack_union(self) -> bool {
         var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]

@@ -970,7 +970,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
     /// What the frame `msg` instantiates: "member function 'X::f'" of
     /// "in instantiation of member function 'X::f' requested here".
-    static fn _frame_entity(const msg: string) -> string {
+    priv static fn _frame_entity(const msg: string) -> string {
         var pre = "in instantiation of "
         var suf = " requested here"
         if msg.starts_with(pre) {
@@ -988,7 +988,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// `msg` is one of clang's instantiation-context notes: the stack of
     /// template instantiations, default arguments, substitutions and
     /// implicit members that leads from the use to the error.
-    static fn _is_frame(const msg: string) -> bool {
+    priv static fn _is_frame(const msg: string) -> bool {
         return msg.starts_with("in instantiation of ")
             || msg.starts_with("while substituting ")
             || msg.starts_with("while checking ")
@@ -1186,7 +1186,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         return SourceRange::invalid()
     }
 
-    static fn _std(const s: cxx::std::string) -> string {
+    priv static fn _std(const s: cxx::std::string) -> string {
         return string(
             unsafe ((s.c_str() as unsafe *const u8) as *const u8),
             s.size(),

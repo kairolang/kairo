@@ -56,7 +56,7 @@ import Codegen::Spell::Spell::Speller
 extend EmitPlan {
     /// # Ordering
 
-    fn _order(self) {
+    priv fn _order(self) {
         self._early()
         // Tier 0: forward declarations. Namespace-scope types only; a nested
         // type cannot be forward-declared outside its owner.
@@ -408,7 +408,7 @@ extend EmitPlan {
         return true
     }
 
-    fn _entry(self, d: unsafe *Decl, need: PlanNeed, tier: PlanTier) -> PlanEntry {
+    priv fn _entry(self, d: unsafe *Decl, need: PlanNeed, tier: PlanTier) -> PlanEntry {
         var e = PlanEntry()
         e.decl = d
         e.need = need
@@ -429,7 +429,7 @@ extend EmitPlan {
     }
 
     /// (file rank, offset) ascending. Insertion sort: tens of entries, stable.
-    fn _sort(self, @inout v: cxx::std::vector<PlanEntry>) {
+    priv fn _sort(self, @inout v: cxx::std::vector<PlanEntry>) {
         for var i: usize = 1; i < v.size(); ++i {
             var j = i
             while j > 0 {
@@ -467,7 +467,7 @@ extend EmitPlan {
     /// untaken needs replaces the rescan: asking them per round was n^3 calls,
     /// the single biggest cost of codegen's serial pre-pass on a large graph.
     /// Same picks in the same order as the rescanning form.
-    fn _toposort(self, @inout v: cxx::std::vector<PlanEntry>) {
+    priv fn _toposort(self, @inout v: cxx::std::vector<PlanEntry>) {
         var n = v.size()
         if n < 2 {
             return
@@ -543,7 +543,7 @@ extend EmitPlan {
 
     /// True when entry `who` must follow entry `dep`. A scope follows its
     /// deps; nothing waits on a scope (a friend line needs only tier 0).
-    fn _entry_needs(self, who: unsafe *PlanEntry, dep: unsafe *PlanEntry) -> bool {
+    priv fn _entry_needs(self, who: unsafe *PlanEntry, dep: unsafe *PlanEntry) -> bool {
         if who->eval_item != &null || dep->eval_item != &null {
             if who->witness != &null
                 || who->scope != &null
@@ -634,7 +634,7 @@ extend EmitPlan {
     /// a type among the conformer's arguments, or a partial one over such a
     /// type's template. A generic row waits on no row and an argument is a
     /// smaller type than the record naming it, so the edges close no cycle.
-    fn _row_needs_row(self, who: unsafe *WitnessPiece, dep: unsafe *WitnessPiece) -> bool {
+    priv fn _row_needs_row(self, who: unsafe *WitnessPiece, dep: unsafe *WitnessPiece) -> bool {
         if who->row == &null || who->std_hash || dep->std_hash {
             return false
         }
@@ -654,11 +654,11 @@ extend EmitPlan {
     /// True when `part` is a generic argument of record `whole`, at any
     /// depth; with `by_template`, when an argument is an instance of
     /// `part`'s template (`Gen<i32>` for a generic row's `Gen<T>`).
-    fn _type_names_arg(self,
-                       whole:       unsafe *Type,
-                       part:        unsafe *Type,
-                       by_template: bool,
-                       depth:       u32) -> bool {
+    priv fn _type_names_arg(self,
+                            whole:       unsafe *Type,
+                            part:        unsafe *Type,
+                            by_template: bool,
+                            depth:       u32) -> bool {
         if whole == &null || part == &null || depth > 32 {
             return false
         }
@@ -697,7 +697,7 @@ extend EmitPlan {
     }
 
     /// The template a record decl is an instance of, or the decl itself.
-    fn _template_of(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _template_of(self, d: unsafe *Decl) -> unsafe *Decl {
         return Speller::rep(DeclFacts::decl_pattern(Speller::rep(d)))
     }
 
@@ -706,7 +706,7 @@ extend EmitPlan {
     /// the primary's declaration: C++ rejects a specialization of an
     /// undeclared template. Each such entry moves to just after its primary;
     /// everything else keeps its place.
-    fn _specs_after_primary(self, @inout v: cxx::std::vector<PlanEntry>) {
+    priv fn _specs_after_primary(self, @inout v: cxx::std::vector<PlanEntry>) {
         var moved        = true
         var guard: usize = 0
         while moved && guard < v.size() + 1 {
@@ -751,7 +751,7 @@ extend EmitPlan {
     /// True when `who`'s definition requires `dep`'s definition first. An
     /// ADT's definition is its layout record's (adt_record); LayoutSpine sees
     /// through its anonymous union and payload structs.
-    fn _needs_complete(self, who: unsafe *Decl, dep: unsafe *Decl) -> bool {
+    priv fn _needs_complete(self, who: unsafe *Decl, dep: unsafe *Decl) -> bool {
         if who == &null || dep == &null {
             return false
         }
@@ -779,7 +779,7 @@ extend EmitPlan {
     /// do; an Entry reached only through a template argument (`vector<Entry>`)
     /// or not at all would otherwise leave the outer record ahead of a field
     /// type it needs complete. Its row is folded in.
-    fn _need_row(self, who: unsafe *Decl) -> usize {
+    priv fn _need_row(self, who: unsafe *Decl) -> usize {
         var key = (who as usize as u64)
         var hit = self._need_memo.find(key)
         if hit != self._need_memo.end() {

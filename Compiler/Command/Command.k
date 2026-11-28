@@ -84,7 +84,7 @@ pub class Command {
     // collects the entire run of characters as one flag name, then splits for
     // a joined value.  This is how -Wall, -O2, -fsanitize, -march=... work.
 
-    static fn _build_long_flag_table() -> [bool] {
+    priv static fn _build_long_flag_table() -> [bool] {
         var t: [bool] = [bool]::filled(256, false)
 
         t[('W' as u8) as usize] = true // -Wall  -Wextra  -Wno-...         (warnings)

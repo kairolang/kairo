@@ -1652,7 +1652,7 @@ extend CompilerInstance {
     /// The warnings _discover_roots and _check_sysroot queued, reported once
     /// the run is really compiling: --help, --version, --explain and the
     /// info queries never reach initialize(), and do not need the roots.
-    prot fn _report_root_warnings(self) {
+    priv fn _report_root_warnings(self) {
         for var i: usize = 0; i + 1 < self._root_warnings.size(); i += 2 {
             self._diag->report(DiagID::P008W, self._root_warnings[i].copy()).emit()
             self._diag->report(DiagID::P008N, self._root_warnings[i + 1].copy()).emit()
@@ -1670,7 +1670,7 @@ extend CompilerInstance {
     /// Maps invocation fields to live subsystem setters. Called once after
     /// the invocation is built. Fields whose subsystem does not yet exist are
     /// silently accepted, and stored in the invocation for future use.
-    prot fn _apply_invocation(self) {
+    priv fn _apply_invocation(self) {
         var *d  = &self.invocation()->diag
         var *fe = &self.invocation()->frontend
 
@@ -2220,7 +2220,7 @@ extend CompilerInstance {
 /// clang gives the C++ type it lowers to. The rows left 0 (F80, which
 /// long_double_align covers, and the builtins lowered to Kairo classes) keep
 /// the width rule.
-fn _fill_builtin_align(t: *TargetOptions, ti: unsafe *clang::TargetInfo) {
+priv fn _fill_builtin_align(t: *TargetOptions, ti: unsafe *clang::TargetInfo) {
     var n  = (BuiltinKind::COUNT as u8 as usize)
     var a  = cxx::std::vector<usize>(n, 0)
     var ch = (ti->getCharAlign() as usize)

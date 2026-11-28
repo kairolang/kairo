@@ -92,9 +92,9 @@ import std::io
 ///
 /// ### Returns
 /// true if timing should be armed.
-pub fn _scan_timing_flags(argc:      i32,
-                          argv:      unsafe *(unsafe *c_char),
-                          trace_out: unsafe *bool) -> bool {
+priv fn _scan_timing_flags(argc:      i32,
+                           argv:      unsafe *(unsafe *c_char),
+                           trace_out: unsafe *bool) -> bool {
     var on = false
     *trace_out = false
 
@@ -135,7 +135,7 @@ pub fn _scan_timing_flags(argc:      i32,
 ///
 /// --stats-file. The report engine takes any FILE*; the Kairo
 /// wrapper (time_print) only knows stderr, hence the direct call.
-pub fn _time_print_to(const path: string) -> bool {
+priv fn _time_print_to(const path: string) -> bool {
     var        p  = path.copy()
     var        ok = false
     var unsafe *f = cxx::std::fopen(p.c_str(), r"wb")

@@ -1338,7 +1338,7 @@ pub class Substitution {
     /// type Item = I::Item }`) is written over the extension's parameters,
     /// not the record's: each one the extension's target names as a bare
     /// argument (`D<I>`) is `x`'s argument in that position.
-    fn _bind_extension_args(self, ta: unsafe *TypeAliasDecl, x: unsafe *RecordType) {
+    priv fn _bind_extension_args(self, ta: unsafe *TypeAliasDecl, x: unsafe *RecordType) {
         self.bind_extension_of(unsafe (ta as unsafe *Decl), x)
     }
 
@@ -1762,11 +1762,11 @@ pub class Substitution {
     /// defaults is null too: which one applies would depend on the path
     /// (interfaces.md, "Associated types and inheritance"), so neither does,
     /// and the conformance fails with derived_defaults' reason.
-    fn _derived_default(self,
-                        x:     unsafe *Type,
-                        req:   unsafe *Decl,
-                        ml:    unsafe *MemberLookup,
-                        homes: unsafe *[unsafe *Decl]) -> unsafe *Type {
+    priv fn _derived_default(self,
+                             x:     unsafe *Type,
+                             req:   unsafe *Decl,
+                             ml:    unsafe *MemberLookup,
+                             homes: unsafe *[unsafe *Decl]) -> unsafe *Type {
         var tys   = cxx::std::vector<unsafe *Type>()
         var nodes = cxx::std::vector<unsafe *Type>()
         var ins   = cxx::std::vector<unsafe *Decl>()

@@ -230,9 +230,9 @@ pub class ASTParse
     pub var imm:   unsafe *ImmediateTable     ///< table for resolving macro expansion metadata.
 
     // Source-of-truth pointers into span private
-    var _prev:    unsafe *Token = &null ///< the token immediately preceding the cursor.
-    var _current: unsafe *Token = &null ///< the token at the current cursor position.
-    var _peek:    unsafe *Token = &null ///< the token one position ahead of the cursor.
+    priv var _prev:    unsafe *Token = &null ///< the token immediately preceding the cursor.
+    priv var _current: unsafe *Token = &null ///< the token at the current cursor position.
+    priv var _peek:    unsafe *Token = &null ///< the token one position ahead of the cursor.
 
     /// # Output
 
@@ -260,14 +260,14 @@ pub class ASTParse
     /// Set by _parse_top_decl / _parse_top_stmt when the item they parsed is
     /// a recovery node: with no error reported for it, the top-level loop
     /// reports one.
-    pub var _top_item_failed: bool = false
+    priv var _top_item_failed: bool = false
     /// TypeParse::parse_bound_type: a rooted type path `::m::I` is legal.
-    pub var rooted_type_ok:     bool             = false
-    pub var error_count_base:   u32              = 0 ///< error count recorded at parse start.
-    pub var nl_depth:           u32              = 0 ///< if non-zero, the parser ignores newlines.
-    pub var _no_comment_skip:   bool             = false
-    pub var _pending_trailing:  [PendingComment]
-    pub var _last_exp_diag_loc: u32              = 0 ///< raw loc of the last expansion-site diagnostic;
+    pub var  rooted_type_ok:     bool             = false
+    pub var  error_count_base:   u32              = 0 ///< error count recorded at parse start.
+    pub var  nl_depth:           u32              = 0 ///< if non-zero, the parser ignores newlines.
+    priv var _no_comment_skip:   bool             = false
+    priv var _pending_trailing:  [PendingComment]
+    priv var _last_exp_diag_loc: u32              = 0 ///< raw loc of the last expansion-site diagnostic;
     ///  collapses repeated backtraces for one invocation.
 
     /// # Index mode (merged indexer)
@@ -316,8 +316,8 @@ pub class ASTParse
         return self.mode == Self::ParseMode::Full
     }
 
-    var _index_path: cxx::std::vector<string> ///< named-scope path for hoisted inserts (index mode only).
-    var _sym_tables: [unsafe *SymbolTable] ///< tables created by _build_symbols; frozen at parse exit.
+    priv var _index_path: cxx::std::vector<string> ///< named-scope path for hoisted inserts (index mode only).
+    priv var _sym_tables: [unsafe *SymbolTable] ///< tables created by _build_symbols; frozen at parse exit.
 
 
     /// a speculative parse with its diagnostics suppressed, rolled
@@ -1017,7 +1017,7 @@ pub class ASTParse
     /// lookup covers them. A missing trie node for a hoisted-eligible
     /// type is an indexer/parser disagreement; we stay silent here and
     /// let sema's resolve-or-error path surface it with context.
-    fn _wire_scopes(self) {
+    priv fn _wire_scopes(self) {
         var unsafe *root = self.ctx->hoisted->root()
         self.tu->set_scope(root)
         self._wire_dc_children(unsafe (self.tu as unsafe *DeclContext), root)
@@ -1111,7 +1111,7 @@ pub class ASTParse
     /// - after the walk, every created table is frozen. FROZEN
     /// MEANS FROZEN: later phases grow overlays, node links, or
     /// registries never these tables.
-    fn _build_symbols(self) {
+    priv fn _build_symbols(self) {
         var unsafe *tu_dc = unsafe (self.tu as unsafe *DeclContext)
         self._collect_symbols(tu_dc, tu_dc, u32::MAX)
 
@@ -1810,7 +1810,7 @@ pub class ASTParse
     /// node: has_type_params() || spec_kind == Primary. Explicit and
     /// Partial specializations therefore never mark a name generic
     /// on their own.
-    fn _index_hoist_decl(self, d: unsafe *Decl, foreign: bool) {
+    priv fn _index_hoist_decl(self, d: unsafe *Decl, foreign: bool) {
         if d == &null {
             return
         }
@@ -2200,13 +2200,13 @@ pub class ASTParse
 
     /// # private helpers
 
-    inline fn _skip_nl_fwd(self) {
+    priv inline fn _skip_nl_fwd(self) {
         while self.current().kind == TokenKind::TkNewLine {
             self._advance()
         }
     }
 
-    inline fn _skip_nl_bwd(self) {
+    priv inline fn _skip_nl_bwd(self) {
         while self.current().kind == TokenKind::TkNewLine {
             self.retreat()
         }
@@ -2252,7 +2252,7 @@ pub class ASTParse
         }
     }
 
-    inline fn _advance(self) {
+    priv inline fn _advance(self) {
         self._prev = self._current
 
         if self.c_idx + 1 < self.span.size() {
@@ -2286,7 +2286,7 @@ pub class ASTParse
         }
     }
 
-    inline fn _retreat(self) {
+    priv inline fn _retreat(self) {
         if self.c_idx == 0 {
             return
         }
@@ -2300,7 +2300,7 @@ pub class ASTParse
     /// syncs `_current` and `_peek` from c_idx.
     ///
     /// **Note:** must be called after any direct mutation of `c_idx`.
-    inline fn _sync_cursor(self) {
+    priv inline fn _sync_cursor(self) {
         self._current = if (self.c_idx < self.span.size()) => (self.span.get(
                             self.c_idx,
                         ))
@@ -2496,7 +2496,7 @@ pub class ASTParse
     ///
     /// A TkError recovery token reports S063E and answers the kind
     /// recovery expected (its imm).
-    inline fn _checked_kind(self, tok: unsafe *Token, out: *TokenKind) -> bool {
+    priv inline fn _checked_kind(self, tok: unsafe *Token, out: *TokenKind) -> bool {
         if tok == &null {
             return false
         }
@@ -2869,7 +2869,7 @@ pub class ASTParse
     /// own, which attaches to whatever follows (`@always_inline` NL
     /// `fn`). Only a plain name: the expression grammar reads no
     /// `a::b` attribute path. The guard rolls back unconditionally.
-    pub fn _attr_opens_expr_stmt(self) -> bool {
+    priv fn _attr_opens_expr_stmt(self) -> bool {
         var t            = Self::TentativeGuard(&self)
         var destroy_call = false
         while self.check(TokenKind::OpAt) {
@@ -3025,7 +3025,7 @@ pub class ASTParse
 
     /// true at `@set_global_allocator (`. The guard rolls back
     /// unconditionally.
-    pub fn _global_alloc_ahead(self) -> bool {
+    priv fn _global_alloc_ahead(self) -> bool {
         var t = Self::TentativeGuard(&self)
         if !self.check(TokenKind::OpAt) {
             return false
@@ -3483,7 +3483,7 @@ pub class ASTParse
         }
     }
 
-    pub fn _stash_comment(self, tok: unsafe *Token) {
+    priv fn _stash_comment(self, tok: unsafe *Token) {
         if tok == &null {
             return
         }
@@ -4159,7 +4159,7 @@ pub class ASTParse
     /// outer statement loop forever (the original --cmax-scope-depth hang).
     /// The cursor stays on the refusing token so callers that read
     /// current_ptr()->range for their error node never see null.
-    fn _abort_to_eof(self) {
+    priv fn _abort_to_eof(self) {
         self._depth_aborted = true
     }
 

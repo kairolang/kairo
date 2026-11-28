@@ -4693,7 +4693,7 @@ pub class FrontendAction {
     }
 
     // not priv: _codegen's pool tasks call it.
-    fn _tu_is_empty(self, fid: u32) -> bool {
+    priv fn _tu_is_empty(self, fid: u32) -> bool {
         var unsafe *ctx = self._global_scope->get_context(fid)
         if ctx == &null || ctx->tu == &null {
             return false
@@ -6209,8 +6209,8 @@ pub class ImportGroups {
 
 /// `tu` defines, out of line, a member of a type declared in a file
 /// outside its import group (N attached it there: `semantic_dc`).
-fn _defines_foreign_members(tu:          unsafe *TranslationUnit,
-                            const group: cxx::std::vector<unsafe *Sema>) -> bool {
+priv fn _defines_foreign_members(tu:          unsafe *TranslationUnit,
+                                 const group: cxx::std::vector<unsafe *Sema>) -> bool {
     if tu == &null {
         return false
     }
@@ -6247,7 +6247,8 @@ fn _defines_foreign_members(tu:          unsafe *TranslationUnit,
 /// build and hold the declaration), while an extension is not a reason to
 /// refuse: it is collected into `exts`, and the file of the record it
 /// extends joins the set (FrontendAction::refresh_extends).
-fn _refresh_specs(dc: unsafe *DeclContext, exts: unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
+priv fn _refresh_specs(dc:   unsafe *DeclContext,
+                       exts: unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
     if dc == &null {
         return false
     }
@@ -6263,7 +6264,7 @@ fn _refresh_specs(dc: unsafe *DeclContext, exts: unsafe *cxx::std::vector<unsafe
     return found
 }
 
-fn _decl_refresh_specs(d: unsafe *Decl, exts: unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
+priv fn _decl_refresh_specs(d: unsafe *Decl, exts: unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
     if isa<Declarations::VisibilityGroupDecl>(d) {
         var unsafe *g    = cast<Declarations::VisibilityGroupDecl>(d)
         var        found = false
@@ -6312,7 +6313,7 @@ fn _decl_refresh_specs(d: unsafe *Decl, exts: unsafe *cxx::std::vector<unsafe *D
 
 /// DeclId -> the interface hashes under it (joined), from `f`'s plan
 /// lines (`id, scope, name, I, ...`), added to `at` / `vals`.
-fn _fid_in(set: *cxx::std::vector<u32>, fid: u32) -> bool {
+priv fn _fid_in(set: *cxx::std::vector<u32>, fid: u32) -> bool {
     for var i: usize = 0; i < set->size(); ++i {
         if (*set)[i] == fid {
             return true
@@ -6323,7 +6324,7 @@ fn _fid_in(set: *cxx::std::vector<u32>, fid: u32) -> bool {
 }
 
 /// A second owner of one finding: the record has no copy() of its own.
-fn _copy_agree_finding(const f: *AgreeFinding) -> AgreeFinding {
+priv fn _copy_agree_finding(const f: *AgreeFinding) -> AgreeFinding {
     var r = AgreeFinding{}
     r.kind  = f->kind.copy()
     r.at    = f->at
@@ -6340,7 +6341,9 @@ fn _copy_agree_finding(const f: *AgreeFinding) -> AgreeFinding {
     return r
 }
 
-fn _facts_hashes(f: unsafe *FileFacts, at: unsafe *llvm::StringMap<u32>, vals: unsafe *[string]) {
+priv fn _facts_hashes(f:    unsafe *FileFacts,
+                      at:   unsafe *llvm::StringMap<u32>,
+                      vals: unsafe *[string]) {
     for var k: usize = 0; k < f->plain_decls.size(); ++k {
         var l            = f->plain_decls[k].copy()
         var cut: [usize]
@@ -6366,7 +6369,7 @@ fn _facts_hashes(f: unsafe *FileFacts, at: unsafe *llvm::StringMap<u32>, vals: u
     }
 }
 
-fn _declares_specs(dc: unsafe *DeclContext) -> bool {
+priv fn _declares_specs(dc: unsafe *DeclContext) -> bool {
     if dc == &null {
         return false
     }
@@ -6390,7 +6393,7 @@ fn _declares_specs(dc: unsafe *DeclContext) -> bool {
     return false
 }
 
-fn _decl_declares_specs(d: unsafe *Decl) -> bool {
+priv fn _decl_declares_specs(d: unsafe *Decl) -> bool {
     if isa<Declarations::VisibilityGroupDecl>(d) {
         var unsafe *g = cast<Declarations::VisibilityGroupDecl>(d)
         for var i: usize = 0; i < g->members.size(); ++i {
@@ -6442,7 +6445,7 @@ fn _decl_declares_specs(d: unsafe *Decl) -> bool {
 pub
 const IFACE_PCH_MIN_BYTES: usize = 1048576
 
-pub fn _overlay_kind_str(k: OverlayTargetKind) -> string {
+priv fn _overlay_kind_str(k: OverlayTargetKind) -> string {
     if k == OverlayTargetKind::FunctionSet {
         return "fn-set"
     }
@@ -6458,7 +6461,7 @@ pub fn _overlay_kind_str(k: OverlayTargetKind) -> string {
     return "?"
 }
 
-pub fn _overlay_vis_str(v: OverlayVisibility) -> string {
+priv fn _overlay_vis_str(v: OverlayVisibility) -> string {
     if v == OverlayVisibility::Public {
         return "pub"
     }
@@ -6474,14 +6477,14 @@ pub fn _overlay_vis_str(v: OverlayVisibility) -> string {
     return "?"
 }
 
-fn _json_bool(b: bool) -> string {
+priv fn _json_bool(b: bool) -> string {
     return if (b) => ("true") else => "false"
 }
 
 /// The anchor an import path was written with: "" (the search roots),
 /// "self" or "module". The JSON's `path` never carries it, so a tool that
 /// rewrites imports has to put it back.
-fn _import_anchor(imp: unsafe *Declarations::ImportDecl) -> string {
+priv fn _import_anchor(imp: unsafe *Declarations::ImportDecl) -> string {
     if imp->import_kind == Declarations::ImportKind::SelfRelative {
         return "self"
     }
@@ -6499,11 +6502,11 @@ fn _import_anchor(imp: unsafe *Declarations::ImportDecl) -> string {
 /// indistinguishable in the dump. Append the specialization args (`<i32>`) or,
 /// for a generic primary, the parameter list (`<T>`), rendered through the
 /// same type/token printers the AST dump uses. Non-generic decls get "".
-pub fn _sym_spec_suffix(ctx:                  unsafe *ASTContext,
-                        opts:                 PrintOptions,
-                        spec_kind:            Declarations::SpecKind,
-                        const spec_args:      FrozenList<unsafe *Type>,
-                        const generic_params: FrozenList<unsafe *Declarations::GenericParamDecl>) -> string {
+priv fn _sym_spec_suffix(ctx:                  unsafe *ASTContext,
+                         opts:                 PrintOptions,
+                         spec_kind:            Declarations::SpecKind,
+                         const spec_args:      FrozenList<unsafe *Type>,
+                         const generic_params: FrozenList<unsafe *Declarations::GenericParamDecl>) -> string {
     // Specialization: render the post-name `<...>` argument pattern.
     if spec_kind == Declarations::SpecKind::Explicit
         || spec_kind == Declarations::SpecKind::Partial {

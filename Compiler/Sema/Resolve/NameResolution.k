@@ -430,8 +430,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
     var cur_dc: unsafe *DeclContext = &null ///< table-owning scope cursor.
     /// The declaration the innermost DeclStmt holds, while it is walked.
-    var _stmt_var: unsafe *Decl = &null
-    var locals:    [LocalScope]         ///< executable-scope stack.
+    priv var _stmt_var: unsafe *Decl = &null
+    var      locals:    [LocalScope]         ///< executable-scope stack.
 
     /// `self` lexes as KwSelf, not LitIdentifier, so ASTContext::
     /// get_ident_imm rejects it. We intern the spelling once and key both

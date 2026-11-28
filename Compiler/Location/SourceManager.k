@@ -72,12 +72,12 @@ pub type FileID = u32
 ///   - computing line/column (`get_line_col`)
 ///   - fetching views, buffers, and metadata
 pub class SourceManager {
-    pub  var _line_table: SourceLineTable            ///< global line mapping table
-    priv var _files:      [unsafe *SourceFile]       ///< all loaded files
-    priv var _pool:       unsafe *ThreadPool         ///< background worker pool
-    priv var _vfile_mgr:  unsafe *VirtualFileManager ///< underlying virtual filesystem
-    priv var _load_mu:    kairo::std::Mutex          ///< mutex for synchronizing file loads
-    priv var _diag:       unsafe *DiagEngine         ///< diagnostic engine for reporting errors
+    priv  var _line_table: SourceLineTable            ///< global line mapping table
+    priv var  _files:      [unsafe *SourceFile]       ///< all loaded files
+    priv var  _pool:       unsafe *ThreadPool         ///< background worker pool
+    priv var  _vfile_mgr:  unsafe *VirtualFileManager ///< underlying virtual filesystem
+    priv var  _load_mu:    kairo::std::Mutex          ///< mutex for synchronizing file loads
+    priv var  _diag:       unsafe *DiagEngine         ///< diagnostic engine for reporting errors
 
     /// constructs a new SourceManager with pool and vfile manager.
     ///

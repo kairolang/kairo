@@ -1167,7 +1167,7 @@ pub class TypeExport {
         return self.reg != &null && self.psym != &null && self.instances != &null
     }
 
-    static fn _vec_of(l: FrozenList<unsafe *Type>) -> [unsafe *Type] {
+    priv static fn _vec_of(l: FrozenList<unsafe *Type>) -> [unsafe *Type] {
         var v: [unsafe *Type]
         for var i: usize = 0; i < l.size(); ++i {
             v.push(*l.get(i))
@@ -1291,7 +1291,7 @@ pub class TypeExport {
         return true
     }
 
-    static fn _canon_of(fd: unsafe *FieldDecl) -> unsafe *Type {
+    priv static fn _canon_of(fd: unsafe *FieldDecl) -> unsafe *Type {
         if fd == &null || fd->type_ == &null {
             return &null
         }
@@ -1623,7 +1623,7 @@ pub class TypeExport {
     }
 
     /// `m`'s source parameter (the first after `self`) is `const`.
-    static fn _const_source(m: unsafe *FunctionDecl) -> bool {
+    priv static fn _const_source(m: unsafe *FunctionDecl) -> bool {
         for var j: usize = 0; j < m->params.size(); ++j {
             var unsafe *q = m->params[j]
             if q == &null || q->is_self {

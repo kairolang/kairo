@@ -176,7 +176,7 @@ pub class TypeImport {
     /// `::std::map`: a template-template argument's identity (see _args).
     /// Rooted, redundant inline namespaces dropped (the policy default), so
     /// the name is the same however the argument was written.
-    fn _template_name(self, d: unsafe *const clang::NamedDecl) -> string {
+    priv fn _template_name(self, d: unsafe *const clang::NamedDecl) -> string {
         var pol = clang::PrintingPolicy(self.cctx->getLangOpts())
         pol.FullyQualifiedName     = (true as u32)
         pol.SuppressUnwrittenScope = (true as u32)
@@ -211,7 +211,8 @@ pub class TypeImport {
     /// it. The ODRHash of those parts goes on the end: it hashes by name,
     /// not by node, so every header set that sees one template agrees on
     /// it. Templates with neither keep the bare USR.
-    static fn _tpl_discriminator(d: unsafe *const clang::Decl, @inout buf: llvm::SmallString<128>) {
+    priv static fn _tpl_discriminator(d:          unsafe *const clang::Decl,
+                                      @inout buf: llvm::SmallString<128>) {
         var unsafe *ftd = llvm::dyn_cast<clang::FunctionTemplateDecl>(d)
         if ftd == &null {
             var unsafe *fd = llvm::dyn_cast<clang::FunctionDecl>(d)
@@ -1153,7 +1154,7 @@ pub class TypeImport {
 
     /// The Kairo decl a clang decl was imported as. Through the canonical
     /// decl's USR, so redeclarations and instances of one entity agree.
-    fn _decl_for(self, d: unsafe *const clang::Decl) -> unsafe *Decl {
+    priv fn _decl_for(self, d: unsafe *const clang::Decl) -> unsafe *Decl {
         if d == &null {
             return &null
         }
@@ -1319,7 +1320,7 @@ pub class TypeImport {
     /// The Kairo type of C++'s character types without a keyword: `char`
     /// (Char_S or Char_U by the target's signedness), `wchar_t` (likewise),
     /// `char16_t`, `char8_t`. COUNT for every other kind.
-    static fn _c_character(bt: unsafe *const clang::BuiltinType) -> BuiltinKind {
+    priv static fn _c_character(bt: unsafe *const clang::BuiltinType) -> BuiltinKind {
         var k = bt->getKind()
         if k == clang::BuiltinType::Char_S || k == clang::BuiltinType::Char_U {
             return BuiltinKind::CChar

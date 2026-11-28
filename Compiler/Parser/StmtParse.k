@@ -131,7 +131,7 @@ pub class <T: type> StmtParse {
     /// statements are newline-terminated; an explicit `;` is also
     /// accepted. Multiple blank lines collapse. Never errors: absence
     /// of a terminator before `}` or EOF is legal.
-    inline fn _consume_terminator(self) {
+    priv inline fn _consume_terminator(self) {
         while self.dyn()->_is_terminator_tok(self.dyn()->current_ptr()) {
             self.dyn()->advance_raw()
         }
@@ -141,7 +141,7 @@ pub class <T: type> StmtParse {
     ///
     /// used by parse_stmt to route into the decl parser. Mirrors
     /// ExprParse::_is_decl_keyword but is the positive dispatch gate.
-    inline fn _starts_decl(self, k: TokenKind) -> bool {
+    priv inline fn _starts_decl(self, k: TokenKind) -> bool {
         return k == TokenKind::KwFn
             || k == TokenKind::KwClass
             || k == TokenKind::KwStruct
@@ -788,10 +788,12 @@ pub class <T: type> StmtParse {
     ///
     /// ### Returns
     /// true if the spec parsed and closed cleanly.
-    fn _parse_binding_spec(self,
-                           out:              unsafe *kairo::std::StackBuf<Statements::Binding, 4>,
-                           ctx_range:        SourceRange,
-                           keyword_required: bool = true) -> bool {
+    priv fn _parse_binding_spec(
+        self,
+        out:              unsafe *kairo::std::StackBuf<Statements::Binding, 4>,
+        ctx_range:        SourceRange,
+        keyword_required: bool = true,
+    ) -> bool {
         // `for @move y in`: taken before the keyword probe, which would not
         // recognise `@` as a binding start. _parse_binding asks again; the
         // mode is consumed here, so it is never reported twice.
@@ -1759,7 +1761,7 @@ pub class <T: type> StmtParse {
     /// becomes ExpressionStmt(MatchExpr) and the expression-form rules
     /// (mandatory exhaustiveness included) apply to it in sema. Both:
     /// S075E, with a note at the first arm of the other form.
-    pub fn _parse_match(self) -> unsafe *Stmt {
+    priv fn _parse_match(self) -> unsafe *Stmt {
         var start_range = self.dyn()->current_ptr()->range
 
         var core = self._parse_match_core(start_range)
@@ -2836,7 +2838,7 @@ pub class <T: type> StmtParse {
     /// closer that belongs to a nested construct. Stops at depth 0 on
     /// a statement terminator (newline / `;`), a `}` (end of block), a
     /// statement lead-in keyword, or EOF. Capped at MAX_SYNC tokens.
-    fn _sync_stmt(self, ctx: Self::StmtSyncCtx, paren_depth: i32) {
+    priv fn _sync_stmt(self, ctx: Self::StmtSyncCtx, paren_depth: i32) {
         var   balance_paren:   i32 = paren_depth
         var   balance_square:  i32 = 0
         var   balance_brace:   i32 = 0

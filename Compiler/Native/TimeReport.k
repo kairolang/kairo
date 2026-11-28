@@ -667,7 +667,7 @@ pub class TimeReport {
     /// Scoped region. Checks the enable flag once at construction; when off
     /// it costs one relaxed load and reads no clock.
     pub class Scope {
-        var _f: TimeReport::Frame = TimeReport::Frame()
+        priv var _f: TimeReport::Frame = TimeReport::Frame()
 
         pub inline fn Scope(self, rec: unsafe *TimeReport::Record) {
             if !TimeReport::enabled() {
@@ -716,7 +716,7 @@ pub class TimeReport {
     /// Worker below unless the task's own time should not be billed
     /// anywhere.
     pub class ThreadRoot {
-        var _b: TimeReport::RootBox = TimeReport::RootBox()
+        priv var _b: TimeReport::RootBox = TimeReport::RootBox()
 
         pub inline fn ThreadRoot(self, parent: unsafe *TimeReport::Record) {
             self._b = TimeReport::root_enter(parent)
@@ -735,7 +735,7 @@ pub class TimeReport {
 
     /// A pool task doing a slice of `rec`. Open this FIRST in the task.
     pub class Worker {
-        var _w: TimeReport::WorkerBox = TimeReport::WorkerBox()
+        priv var _w: TimeReport::WorkerBox = TimeReport::WorkerBox()
 
         pub inline fn Worker(self, rec: unsafe *TimeReport::Record) {
             self._w = TimeReport::worker_enter(rec)

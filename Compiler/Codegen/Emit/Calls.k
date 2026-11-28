@@ -1476,7 +1476,7 @@ extend EmitIR {
     /// `p` null: a callee Sema bound to no declaration (a `fn` value, a
     /// call clang resolves per instance), `pt` its parameter type when
     /// known. True when it emitted.
-    prot fn _value_arg(self,
+    priv fn _value_arg(self,
                        a:    unsafe *Expr,
                        p:    unsafe *ParamDecl,
                        f:    unsafe *FunctionDecl,

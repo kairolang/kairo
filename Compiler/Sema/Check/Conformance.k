@@ -3914,7 +3914,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// The binary operators a predicate in a C++ head is spelled with
     /// (Speller::_pred_op).
-    static fn _head_binary_op(k: TokenKind) -> bool {
+    priv static fn _head_binary_op(k: TokenKind) -> bool {
         return k == TokenKind::OpPlus
             || k == TokenKind::OpMinus
             || k == TokenKind::OpStar

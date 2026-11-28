@@ -24,8 +24,8 @@ pub class PreprocessorSymbolTable {
     /// resolve() hands out a pointer and drops the lock, and the wave tasks
     /// intern concurrently, so a `vec::<string>` regrowing under a writer
     /// would move the string out from under a reader mid-copy.
-    var symbols: [unsafe *string]
-    var _mu:     kairo::std::SharedMutex ///< mutex for synchronizing access
+    var      symbols: [unsafe *string]
+    priv var _mu:     kairo::std::SharedMutex ///< mutex for synchronizing access
 
     pub fn intern(self, name: string) -> SymbolID {
         {

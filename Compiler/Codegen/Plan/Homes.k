@@ -105,7 +105,9 @@ extend EmitPlan {
 
     /// Whether module `from` imports `to`, transitively (set_graph's
     /// edges); `memo` holds each asked module's marks.
-    static fn _reaches(memo: *cxx::std::vector<cxx::std::vector<u8>>, from: u32, to: u32) -> bool {
+    priv static fn _reaches(memo: *cxx::std::vector<cxx::std::vector<u8>>,
+                            from: u32,
+                            to:   u32) -> bool {
         while memo->size() <= (from as usize) {
             memo->push_back(cxx::std::vector<u8>())
         }
@@ -140,7 +142,7 @@ extend EmitPlan {
         return (to as usize) < mk->size() && (*mk)[to as usize] != (0 as u8)
     }
 
-    static fn _is_mod(f: u32) -> bool {
+    priv static fn _is_mod(f: u32) -> bool {
         return (f as usize) < _G_IS_MOD.size() && _G_IS_MOD[f as usize] != (0 as u8)
     }
 
@@ -178,7 +180,7 @@ extend EmitPlan {
         return ((2 as u64) << 32) + (fid as u64)
     }
 
-    fn _rank_walk(self) {
+    priv fn _rank_walk(self) {
         self._ranked = true
         var next: u32 = 0
         var roots     = cxx::std::vector<u32>()
@@ -235,7 +237,7 @@ extend EmitPlan {
 
     /// One step of GraphPhase, which only runs forward from `from`: a
     /// fact set out of order is read by plans that assume the ones before it.
-    static fn _graph_step(from: GraphPhase, to: GraphPhase) {
+    priv static fn _graph_step(from: GraphPhase, to: GraphPhase) {
         eval if defined!(DEBUG) {
             if _G_PHASE != from {
                 kairo::std::ice_fail(

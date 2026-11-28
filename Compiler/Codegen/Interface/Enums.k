@@ -717,7 +717,7 @@ extend InterfaceEmitter {
     /// `__kairo_niche<E>` for plain enum `en` (EnumNiche): the values past
     /// its variants. At global scope, where the trait is, so the enum is
     /// spelled qualified.
-    prot fn _enum_niche_trait(self, en: unsafe *Declarations::EnumDecl) {
+    priv fn _enum_niche_trait(self, en: unsafe *Declarations::EnumDecl) {
         var at = self._at(en)
         var e  = self._spell->qual_name(en)
         var w  = builtin_info(BuiltinKind::U64)->cxx.copy()

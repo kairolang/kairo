@@ -42,7 +42,7 @@ extend CompilerInstance {
     /// ones (KairoIncludeScan). After _plan_outputs: a discovered
     /// file is no output -o can name, and before _kairo_order, which
     /// loads the inputs.
-    prot fn _discover_includes(self) {
+    priv fn _discover_includes(self) {
         var scan = KairoIncludeScan(self._quote_dirs(), self._angle_dirs())
         var any  = false
         for *k in self._inputs {
@@ -185,7 +185,7 @@ extend CompilerInstance {
     /// (_input_module_path), so this order does not decide a file's
     /// identity; the importer claims the file it reaches first
     /// (claim_fid). The fid-0 placeholder below is needed either way.
-    prot fn _kairo_order(self) -> [InputKind] {
+    priv fn _kairo_order(self) -> [InputKind] {
         var nk: usize = 0
         for *k in self._inputs {
             if k->cls == InputClass::LinkInput

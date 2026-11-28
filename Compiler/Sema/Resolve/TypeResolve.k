@@ -274,7 +274,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// NameResolution::_ool_lexical; handed to NameLookup::unqualified_in_body.
     priv var _ool_lexical: unsafe *DeclContext            = &null
     var      frames:       cxx::std::vector<GenericFrame>
-    var      _selfs:       cxx::std::vector<unsafe *Type>
+    priv var _selfs:       cxx::std::vector<unsafe *Type>
     /// The local-type stack: one frame per brace scope, holding the type
     /// decls written at statement scope. They sit in no table and are not
     /// generic params, so no other lookup source finds them.
@@ -285,7 +285,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// into, so a two-link alias chain reached from inside a deep generic body
     /// would trip a budget the user set for alias depth alone. Bounded by
     /// sc->opts.max_type_alias_depth (--cmax-type-alias-depth).
-    var _alias_depth: usize = 0
+    priv var _alias_depth: usize = 0
 
     /// Counters for the driver's summary line.
     pub var n_canonical: usize = 0
@@ -4844,9 +4844,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Canonical of what `td` names, expanding through any chain of aliases,
     /// or null. Null + Errored state = diagnosed (cycle or bad target).
     /// Null + Resolved state = the target is dependent.
-    fn _expand_alias(self,
-                     td: unsafe *Declarations::TypeAliasDecl,
-                     at: SourceRange) -> unsafe *Type {
+    priv fn _expand_alias(self,
+                          td: unsafe *Declarations::TypeAliasDecl,
+                          at: SourceRange) -> unsafe *Type {
         if self._foreign(td) {
             if td->aliased == &null {
                 return &null

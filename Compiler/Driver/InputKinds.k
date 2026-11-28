@@ -131,7 +131,7 @@ pub fn input_ext(const path: string) -> string {
 
 /// Link inputs clang has no type for. (.o, .obj and .lib ARE clang types,
 /// TY_Object, and are classified through the table.)
-pub fn _is_link_ext(const ext: string) -> bool {
+priv fn _is_link_ext(const ext: string) -> bool {
     return ext == "a"
         || ext == "so"
         || ext == "dylib"
@@ -142,7 +142,7 @@ pub fn _is_link_ext(const ext: string) -> bool {
 
 /// the class of a clang type id. Ordered most specific first: a CUDA
 /// header is offload before it is a header.
-pub fn _class_of_type(k: *InputKind) {
+priv fn _class_of_type(k: *InputKind) {
     var ty = k->ty
     if ty == clang::driver::types::TY_INVALID {
         k->cls = InputClass::Unknown
@@ -190,7 +190,7 @@ pub fn _class_of_type(k: *InputKind) {
 
 /// libfoo.so.1, libfoo.so.1.2.3: a versioned shared library, whose
 /// "extension" is the last version number.
-pub fn _is_versioned_so(const path: string) -> bool {
+priv fn _is_versioned_so(const path: string) -> bool {
     var name = Path(path).filename()
     return name.contains(".so.")
 }

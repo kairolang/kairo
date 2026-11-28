@@ -434,7 +434,7 @@ pub class <T: type> CallTyping {
     /// `const &x` given to an `@inout` parameter (`what` names it): the
     /// parameter writes the variable, and `const &x` is a pointer to const.
     /// The fix-it drops `const `, leaving the `&x` marker.
-    fn _const_addr_to_inout(self, u: unsafe *UnaryOperatorExpr, what: string) {
+    priv fn _const_addr_to_inout(self, u: unsafe *UnaryOperatorExpr, what: string) {
         var inout = LangAttrs::quoted(LangAttrs::param_inout())
         var b = self.dyn()->sc->diag->report(
             DiagID::SC097E,

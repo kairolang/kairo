@@ -111,7 +111,7 @@ pub fn agree_emit(ctx: unsafe *ASTContext, const f: AgreeFinding) {
 }
 
 /// `s` on one line: a line break in it would end its record.
-fn _one_line(const s: string) -> string {
+priv fn _one_line(const s: string) -> string {
     var clean = true
     for var i: usize = 0; i < s.size(); ++i {
         if s.data()[i] == ('\n' as u8) || s.data()[i] == ('\r' as u8) {
@@ -138,7 +138,7 @@ fn _one_line(const s: string) -> string {
     return out
 }
 
-fn _base_name(const path: string) -> string {
+priv fn _base_name(const path: string) -> string {
     var at = path.size()
     while at > 0 && path.data()[at - 1] != ('/' as u8) && path.data()[at - 1] != ('\\' as u8) {
         at -= 1
@@ -148,7 +148,7 @@ fn _base_name(const path: string) -> string {
 }
 
 /// The content hash of `fid`'s bytes, "" when they are not at hand.
-fn _file_hash(sm: unsafe *SourceManager, fid: FileID) -> string {
+priv fn _file_hash(sm: unsafe *SourceManager, fid: FileID) -> string {
     var buf? = sm->get_buffer(fid)
     if buf == null || !buf.is_valid() {
         return ""
@@ -233,7 +233,7 @@ pub fn agree_text_whole(const text: string, const key: string) -> bool {
 
 /// The next word of `line` from `at`, which moves past it and the space
 /// after it.
-fn _word(const line: string, @inout at: usize) -> string {
+priv fn _word(const line: string, @inout at: usize) -> string {
     var start = at
     while at < line.size() && line.data()[at] != (' ' as u8) {
         at += 1
@@ -247,7 +247,7 @@ fn _word(const line: string, @inout at: usize) -> string {
     return w
 }
 
-fn _rest(const line: string, at: usize) -> string {
+priv fn _rest(const line: string, at: usize) -> string {
     if at >= line.size() {
         return ""
     }
@@ -258,10 +258,10 @@ fn _rest(const line: string, at: usize) -> string {
 /// The file of this run that has `size` bytes hashing to `hash` and is
 /// named as `path`'s last component: the one at `path` when several do.
 /// u32::MAX when none does.
-fn _find_file(sm:         unsafe *SourceManager,
-              size:       usize,
-              const hash: string,
-              const path: string) -> FileID {
+priv fn _find_file(sm:         unsafe *SourceManager,
+                   size:       usize,
+                   const hash: string,
+                   const path: string) -> FileID {
     var base         = _base_name(path)
     var best: FileID = u32::MAX as FileID
     var n            = sm->file_count()
@@ -290,11 +290,11 @@ fn _find_file(sm:         unsafe *SourceManager,
 
 /// The range " <file> <offset> <length>" names, read from `line` at
 /// `at`. False when it names a file `fids` does not hold.
-fn _read_place(sm:         unsafe *SourceManager,
-               const fids: cxx::std::vector<FileID>,
-               const line: string,
-               @inout at:  usize,
-               @inout out: SourceRange) -> bool {
+priv fn _read_place(sm:         unsafe *SourceManager,
+                    const fids: cxx::std::vector<FileID>,
+                    const line: string,
+                    @inout at:  usize,
+                    @inout out: SourceRange) -> bool {
     var file = _word(line, &at)
     var off  = parse_decimal(_word(line, &at)) as usize
     var len  = parse_decimal(_word(line, &at)) as usize

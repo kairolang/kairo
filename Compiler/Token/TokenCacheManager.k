@@ -59,7 +59,7 @@ pub class TokenCacheManager {
         var tokens: unsafe *TokenBuffer<512> = &null // PP output; null until Ready
     }
 
-    var _lex_mu: kairo::std::SharedMutex
+    priv var _lex_mu: kairo::std::SharedMutex
     /// fid -> its ImmediateTable, read with NO lock. get_imm_table_for_token
     /// runs for every identifier a token spells, from every worker, and took
     /// _lex_mu shared each time; libc++'s shared_mutex is a mutex + condvars, so
@@ -70,11 +70,11 @@ pub class TokenCacheManager {
     /// unlocking), so a mirror whose pages never move reads the same pointer.
     /// Written under _lex_mu wherever a slot's imm changes (_publish_imm);
     /// 1024 pages x 4096 fids, a page allocated on first use and freed with the TCM.
-    var _imm_dir: cxx::std::array<kairo::std::Atomic<unsafe *ImmPage>, 1024> = cxx::std::array<kairo::std::Atomic<unsafe *ImmPage>, 1024>()
-    var _slots: [Self::Slot]
-    var _pool:  *ThreadPool
-    var _sm:    unsafe *SourceManager
-    var _diag:  *DiagEngine
+    priv var _imm_dir: cxx::std::array<kairo::std::Atomic<unsafe *ImmPage>, 1024> = cxx::std::array<kairo::std::Atomic<unsafe *ImmPage>, 1024>()
+    priv var _slots: [Self::Slot]
+    priv var _pool:  *ThreadPool
+    priv var _sm:    unsafe *SourceManager
+    priv var _diag:  *DiagEngine
 
     fn op finally (self) {
         for var i: usize = 0; i < 1024; ++i {
