@@ -3130,7 +3130,12 @@ pub fn Test(bench: bool = false) -> i32 {
     // instead of error_count, which would zero the per-lex deltas the tests
     // assert on. effectively unlimited for the suite.
     test_diag.set_error_limit(u32::MAX)
-    var *sm   = @create SourceManager(pool, vfm, test_diag_p)
+    var *sm = @create SourceManager(
+        unsafe (pool as *ThreadPool),
+        unsafe (vfm as *VirtualFileManager),
+        unsafe (test_diag_p as *DiagEngine),
+    )
+
     var suite = Assert("Lexer Tests")
 
     // HELPER: Create a lexer from string content

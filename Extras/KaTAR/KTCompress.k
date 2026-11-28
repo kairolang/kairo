@@ -67,11 +67,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
             ).generic_wstring()
 
             table.push(
-                TableEntry {
-                    filename: to_utf8(unsafe &rel),
-                    offset:   start,
-                    length:   contents.size(),
-                },
+                TableEntry { filename: to_utf8(&rel), offset: start, length: contents.size() },
             )
 
             data_section += contents

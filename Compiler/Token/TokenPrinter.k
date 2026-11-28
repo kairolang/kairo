@@ -123,18 +123,8 @@ pub class TokenPrinter {
     priv var _color: bool                      = false
 
     /// ### Parameters
-    /// - `sm`: source manager for text resolution
-    /// - `imm_tbl`: immediate table for the file being printed (may be null)
-    fn TokenPrinter(self, tcm: unsafe *TokenCacheManager) {
-        self._tcm   = tcm
-        self._sm    = tcm->get_source_manager()
-        self._color = self._detect_tty()
-        self._sgr   = Sgr(self._color)
-    }
-
-    /// ### Parameters
-    /// - `sm`: source manager for text resolution
-    /// - `imm_tbl`: immediate table for the file being printed (may be null)
+    /// - `tcm`: token cache; supplies the source manager and each token's
+    ///   immediate table
     /// - `no_color`: honors DiagnosticOptions.no_color; when false, still
     ///   requires a TTY before emitting escapes.
     pub fn TokenPrinter(self, tcm: unsafe *TokenCacheManager, no_color: bool) {
@@ -178,11 +168,6 @@ pub class TokenPrinter {
         for var i: usize = 0; i < tokens->size(); ++i {
             self._print_token_at(i, tokens->get(i), 0)
         }
-    }
-
-    /// prints a single top-level token (depth 0).
-    fn print_token(self, idx: usize, tok: unsafe *Token) {
-        self._print_token_at(idx, tok, 0)
     }
 
     /// prints a token line plus any imm detail, at a given nesting depth.

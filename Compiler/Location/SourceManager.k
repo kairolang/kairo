@@ -23,6 +23,7 @@ import Location::SourceFile::SourceFile
 import Location::SourceLineTable::SourceLineTable
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Memory::MappedFileBuffer::MappedFileBuffer
 import Memory::MemoryBuffer::MemoryBuffer
 import Native::UTF8Decode::{
     decode_utf8_lut,
@@ -72,43 +73,19 @@ pub type FileID = u32
 ///   - computing line/column (`get_line_col`)
 ///   - fetching views, buffers, and metadata
 pub class SourceManager {
-    priv  var _line_table: SourceLineTable            ///< global line mapping table
-    priv var  _files:      [unsafe *SourceFile]       ///< all loaded files
-    priv var  _pool:       unsafe *ThreadPool         ///< background worker pool
-    priv var  _vfile_mgr:  unsafe *VirtualFileManager ///< underlying virtual filesystem
-    priv var  _load_mu:    kairo::std::Mutex          ///< mutex for synchronizing file loads
-    priv var  _diag:       unsafe *DiagEngine         ///< diagnostic engine for reporting errors
+    priv  var _line_table: SourceLineTable      ///< global line mapping table
+    priv var  _files:      [unsafe *SourceFile] ///< all loaded files
+    priv var  _pool:       *ThreadPool          ///< background worker pool
+    priv var  _vfile_mgr:  *VirtualFileManager  ///< underlying virtual filesystem
+    priv var  _load_mu:    kairo::std::Mutex    ///< mutex for synchronizing file loads
+    priv var  _diag:       *DiagEngine          ///< diagnostic engine for reporting errors
 
     /// constructs a new SourceManager with pool and vfile manager.
     ///
     /// ### Parameters
     /// - `pool`: thread pool used for background indexing.
     /// - `vfile_mgr`: virtual file manager used for mapping files.
-    ///
-    /// ### Panics
-    /// - `RuntimeError`: if either argument is null.
-    fn SourceManager(self,
-                     pool:      unsafe *ThreadPool,
-                     vfile_mgr: unsafe *VirtualFileManager,
-                     diag:      unsafe *DiagEngine) {
-        if pool == &null {
-            kairo::std::ice_fail(
-                "SourceManager: A valid ThreadPool is required",
-            )
-        }
-
-        if vfile_mgr == &null {
-            kairo::std::ice_fail(
-                "SourceManager: A valid VirtualFileManager is required",
-            )
-        }
-
-        if diag == &null {
-            kairo::std::ice_fail(
-                "SourceManager: A valid DiagEngine is required",
-            )
-        }
-
+    fn SourceManager(self, pool: *ThreadPool, vfile_mgr: *VirtualFileManager, diag: *DiagEngine) {
         self._diag      = diag
         self._pool      = pool
         self._files     = []
@@ -238,24 +215,29 @@ pub class SourceManager {
         // _segments, and a pool thread indexing it mid-reallocation read a
         // null Segment. reserve_build also counts the task before it is
         // queued, so evict()/invalidate() wait for it before unmapping.
-        var        bytes  = self._bytes_of(base_fid)
-        var unsafe *entry = self._line_table.reserve_build(base_fid)
-        if entry == &null {
+        var bytes = self._bytes_of(base_fid)
+        var entry: *SourceLineTable::FileEntry? = self._line_table.reserve_build(
+            base_fid,
+        )
+
+        if entry == null {
             return base_fid
         }
+
+        var reserved: *SourceLineTable::FileEntry = entry
 
         // A stopped pool drops what it is handed, which would strand the
         // reservation and hang every later drain. The driver destroys the
         // pool after this manager, so this only catches misuse.
         if index_now || !self._pool->is_active() {
-            self._line_table.run_reserved_build(entry, bytes)
+            self._line_table.run_reserved_build(reserved, bytes)
             return base_fid
         }
 
         self._pool->enqueue(
             kairo::SmallFunction<64>(
-                fn () |entry, bytes, self| {
-                    self._line_table.run_reserved_build(entry, bytes)
+                fn () |reserved, bytes, self| {
+                    self._line_table.run_reserved_build(reserved, bytes)
                 },
             ),
         )
@@ -295,7 +277,7 @@ pub class SourceManager {
             return
         }
 
-        self._files[fid as usize] = unsafe (@create SourceFile(path.copy(), buf) as unsafe *SourceFile)
+        self._files[fid as usize] = unsafe (@create SourceFile(path.copy(), unsafe (buf as *MappedFileBuffer)) as unsafe *SourceFile)
     }
 
     /// `fid`'s bytes as a by-value view, or an empty one.
@@ -872,7 +854,7 @@ pub class SourceManager {
         }
 
         var unsafe *file = self._files[file_id as usize]
-        if file == &null || file->buffer == &null {
+        if file == &null {
             kairo::Logger::warn(
                 kairo::Logger::Stage::Driver,
                 f"SourceManager::get_view: null file/buffer for fid {file_id}",
@@ -1143,15 +1125,15 @@ pub class SourceManager {
 
 // TODO(replace with kairo test blocks)
 pub fn Test() -> i32 {
-    var unsafe *pool = unsafe (@create ThreadPool(4) as unsafe *ThreadPool)
-    var        diag  = DiagEngine()
-    var unsafe *vfm  = unsafe (@create VirtualFileManager(&diag) as unsafe *VirtualFileManager)
-    var unsafe *sm = unsafe (@create SourceManager(pool, vfm, unsafe (&diag as unsafe *DiagEngine)) as unsafe *SourceManager)
+    var *pool = @create ThreadPool(4)
+    var diag  = DiagEngine()
+    var *vfm  = @create VirtualFileManager(&diag)
+    var *sm   = @create SourceManager(pool, vfm, &diag)
 
     finally {
-        @destroy unsafe (sm as *SourceManager)
-        @destroy unsafe (vfm as *VirtualFileManager)
-        @destroy unsafe (pool as *ThreadPool)
+        @destroy sm
+        @destroy vfm
+        @destroy pool
     }
 
     var suite = Assert("SourceManager Multi-File Tests")

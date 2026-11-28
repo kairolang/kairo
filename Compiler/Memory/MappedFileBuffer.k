@@ -127,7 +127,7 @@ pub class MappedFileBuffer {
             return
         }
 
-        self._region.attach(unsafe &parent->_region, offset, length)
+        self._region.attach(&parent->_region, offset, length)
         self._view = MemoryBuffer(self._region.data(), self._region.size())
         self._owns_region = false
     }

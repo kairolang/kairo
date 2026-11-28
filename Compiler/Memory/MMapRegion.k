@@ -246,15 +246,15 @@ pub class MMapRegion {
     /// attaches this region to a subregion of another mapping.
     ///
     /// ### Parameters
-    /// - `parent`: pointer to valid parent mapping.
+    /// - `parent`: the parent mapping.
     /// - `offset`: byte offset into parent region.
     /// - `length`: desired subrange length.
     ///
     /// - creates a lightweight view without allocating or remapping.
     /// - clamps length if it exceeds parent size.
-    /// - if parent invalid or null, marks self invalid.
-    fn attach(self, parent: unsafe *MMapRegion, offset: usize, length: usize) {
-        if parent == &null || !parent->_valid {
+    /// - if parent invalid, marks self invalid.
+    fn attach(self, parent: *MMapRegion, offset: usize, length: usize) {
+        if !parent->_valid {
             self._valid = false
             return
         }

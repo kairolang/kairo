@@ -263,23 +263,23 @@ pub class SourceLineTable {
 
     /// `fid`'s entry, or null when the table is torn down, `fid` is
     /// past its end, or its slot is empty.
-    priv inline fn _entry(self, fid: u32) -> unsafe *Self::FileEntry {
+    priv inline fn _entry(self, fid: u32) -> *Self::FileEntry? {
         var unsafe *tbl = self._file_table.load(
             kairo::std::MemoryOrder::acquire,
         )
 
         if tbl == &null || (fid as usize) >= tbl->size() {
-            return &null
+            return null
         }
 
-        return (*tbl)[fid]
+        return unsafe ((*tbl)[fid] as *Self::FileEntry?)
     }
 
     /// `fid`'s entry if its line index is published, else null.
-    priv inline fn _ready_entry(self, fid: u32) -> unsafe *Self::FileEntry {
-        var unsafe *entry = self._entry(fid)
-        if entry == &null || !entry->is_ready() {
-            return &null
+    priv inline fn _ready_entry(self, fid: u32) -> *Self::FileEntry? {
+        var entry: *Self::FileEntry? = self._entry(fid)
+        if entry == null || !entry->is_ready() {
+            return null
         }
 
         return entry
@@ -421,8 +421,8 @@ pub class SourceLineTable {
     fn invalidate(self, fid: u32, bytes: MemoryBuffer) -> bool {
         self._drain_builds()
 
-        var unsafe *entry = self._entry(fid)
-        if entry == &null {
+        var entry: *Self::FileEntry? = self._entry(fid)
+        if entry == null {
             return false
         }
 
@@ -450,8 +450,8 @@ pub class SourceLineTable {
     fn drop_file(self, fid: u32) -> bool {
         self._drain_builds()
 
-        var unsafe *entry = self._entry(fid)
-        if entry == &null {
+        var entry: *Self::FileEntry? = self._entry(fid)
+        if entry == null {
             return false
         }
 
@@ -468,8 +468,9 @@ pub class SourceLineTable {
             kairo::std::MemoryOrder::acquire,
         )
 
+        var unsafe *owned = (*tbl)[fid]
         (*tbl)[fid] = &null
-        Self::_free_entry(entry)
+        Self::_free_entry(owned)
 
         self._file_count.fetch_sub(1, kairo::std::MemoryOrder::relaxed)
         return true
@@ -489,8 +490,8 @@ pub class SourceLineTable {
 
         // Synchronous, so the claim goes straight to Building. A Ready entry
         // is the legal no-op it always was.
-        var unsafe *entry = self._entry(fid)
-        if entry == &null || !entry->try_claim(LineEntryState::Building) {
+        var entry: *Self::FileEntry? = self._entry(fid)
+        if entry == null || !entry->try_claim(LineEntryState::Building) {
             kairo::Logger::debug(
                 kairo::Logger::Stage::Driver,
                 f"SourceLineTable::build_index: entry missing or already ready, skipping",
@@ -521,19 +522,19 @@ pub class SourceLineTable {
     ///
     /// ### Returns
     /// the entry to fill, or null if there is nothing to build.
-    fn reserve_build(self, fid: u32) -> unsafe *Self::FileEntry {
+    fn reserve_build(self, fid: u32) -> *Self::FileEntry? {
         // The claim and the count go together: an entry that reads Queued is
         // always one _drain_builds waits for. Bumped before the CAS so a
         // drain on another thread can never see Queued uncounted.
-        var unsafe *entry = self._entry(fid)
-        if entry == &null {
-            return &null
+        var entry: *Self::FileEntry? = self._entry(fid)
+        if entry == null {
+            return null
         }
 
         self._builds.fetch_add(1, kairo::std::MemoryOrder::acq_rel)
         if !entry->try_claim(LineEntryState::Queued) {
             self._builds.fetch_sub(1, kairo::std::MemoryOrder::acq_rel)
-            return &null
+            return null
         }
 
         return entry
@@ -541,7 +542,7 @@ pub class SourceLineTable {
 
     /// the pool half of reserve_build(): fills `entry` from `bytes`,
     /// then releases the reservation.
-    fn run_reserved_build(self, entry: unsafe *Self::FileEntry, bytes: MemoryBuffer) {
+    fn run_reserved_build(self, entry: *Self::FileEntry, bytes: MemoryBuffer) {
         finally {
             self._builds.fetch_sub(1, kairo::std::MemoryOrder::acq_rel)
         }
@@ -562,7 +563,7 @@ pub class SourceLineTable {
     /// reads only `entry` and `buff`, never _file_table or the
     /// VirtualFileManager, so it is safe off the loader's thread. the caller
     /// accounts for _builds and has moved `entry` to Building.
-    priv fn _scan(self, entry: unsafe *Self::FileEntry, buff: MemoryBuffer) {
+    priv fn _scan(self, entry: *Self::FileEntry, buff: MemoryBuffer) {
         var fid = entry->file_id
 
         if buff.data() == &null || buff.size() == 0 {
@@ -759,14 +760,14 @@ pub class SourceLineTable {
 
     /// checks if the file entry is ready (index built).
     fn is_ready(self, fid: u32) -> bool {
-        return self._ready_entry(fid) != &null
+        return self._ready_entry(fid) != null
     }
 
     /// busy-waits until the file entry is ready, with backoff.
     fn wait_until_ready(self, fid: u32) {
         // check if fid is even registered before waiting
-        var unsafe *entry = self._entry(fid)
-        if entry == &null {
+        var entry: *Self::FileEntry? = self._entry(fid)
+        if entry == null {
             return
         }
 
@@ -827,8 +828,8 @@ pub class SourceLineTable {
     /// performs a binary search on the line offsets to find the
     /// corresponding line number and column within that line.
     fn get_line_col(self, fid: u32, offset: u32, const file_name: Path) -> FullSourceLocation {
-        var unsafe *entry = self._ready_entry(fid)
-        if entry == &null {
+        var entry: *Self::FileEntry? = self._ready_entry(fid)
+        if entry == null {
             return FullSourceLocation((fid as usize), 0, 0, file_name)
         }
 
@@ -904,8 +905,8 @@ pub class SourceLineTable {
     /// ### Returns
     /// byte offset of line start, or 0 if invalid.
     fn get_line_offset(self, fid: u32, line_num: u32) -> u32 {
-        var unsafe *entry = self._ready_entry(fid)
-        if entry == &null {
+        var entry: *Self::FileEntry? = self._ready_entry(fid)
+        if entry == null {
             return 0
         }
 
@@ -935,8 +936,8 @@ pub class SourceLineTable {
     /// ### Returns
     /// byte offset where line ends (exclusive).
     fn get_line_end_offset(self, fid: u32, line_num: u32) -> u32 {
-        var unsafe *entry = self._ready_entry(fid)
-        if entry == &null {
+        var entry: *Self::FileEntry? = self._ready_entry(fid)
+        if entry == null {
             return 0
         }
 

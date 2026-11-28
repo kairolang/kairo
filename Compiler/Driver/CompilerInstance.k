@@ -512,9 +512,9 @@ pub class CompilerInstance {
         time_set_pool_size(self._pool->get_thread_count() as i32)
 
         self._sm = @create SourceManager(
-            unsafe (self._pool as unsafe *ThreadPool),
-            unsafe (self._vfm as unsafe *VirtualFileManager),
-            unsafe &*self._diag,
+            self._pool,
+            self._vfm,
+            self._diag,
         )
 
         self._tcm = @create TokenCacheManager(

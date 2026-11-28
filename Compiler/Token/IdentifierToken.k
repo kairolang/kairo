@@ -21,11 +21,6 @@ pub class IdentifierToken {
     pub var name:  SymbolID
     pub var token: unsafe *Token ///< pointer to the original identifier token
 
-    fn IdentifierToken(self, name: SymbolID, token: unsafe *Token) {
-        self.name  = name
-        self.token = token
-    }
-
     pub fn IdentifierToken(self) = default
 
     pub fn as_string(const self, sym_table: *PreprocessorSymbolTable) -> string {

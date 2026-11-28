@@ -112,14 +112,15 @@ pub class ArenaRegion {
     var spilled_: usize      = 0
 
     /// A region of `bytes` in `arena`, which owns it and its span.
-    pub static fn carve(arena: unsafe *ArenaAllocator, bytes: usize) -> unsafe *ArenaRegion {
+    pub static fn carve(arena: *ArenaAllocator, bytes: usize) -> *ArenaRegion {
         var unsafe *r   = arena->create<ArenaRegion>()
         var unsafe *mem = unsafe (arena->alloc(bytes, ARENA_REGION_ALIGN) as unsafe *u8)
 
         r->lo  = mem
         r->hi  = mem + bytes
         r->cur = mem
-        return r
+        // create() never returns null: an arena that runs out takes a new block.
+        return unsafe (r as *ArenaRegion)
     }
 
     /// True when `p` lies in the span.
@@ -198,7 +199,8 @@ pub class ArenaRegion {
 }
 
 /// The region each slot serves on this thread, and how many scopes over it
-/// are open. A slot with no open scope is free; its pointer is stale.
+/// are open. A slot with no open scope is free; its pointer is stale, which
+/// is why the table holds raw pointers.
 thread arena_slot_region: [unsafe *ArenaRegion; ARENA_SCOPE_SLOTS]
 thread arena_slot_opens:  [usize; ARENA_SCOPE_SLOTS]
 
@@ -310,12 +312,13 @@ class ArenaRegionFrame {
     var s2:   ArenaSlotScope2? = null
     var s3:   ArenaSlotScope3? = null
 
-    fn open(self, region: unsafe *ArenaRegion) {
-        var spare = ARENA_SCOPE_SLOTS
-        var k     = ARENA_SCOPE_SLOTS
+    fn open(self, region: *ArenaRegion) {
+        var unsafe *raw  = unsafe (region as unsafe *ArenaRegion)
+        var        spare = ARENA_SCOPE_SLOTS
+        var        k     = ARENA_SCOPE_SLOTS
         for var i: usize = 0; i < ARENA_SCOPE_SLOTS; ++i {
             if arena_slot_opens[i] != 0 {
-                if arena_slot_region[i] == region {
+                if arena_slot_region[i] == raw {
                     k = i
                 }
             } else if spare == ARENA_SCOPE_SLOTS {
@@ -331,7 +334,7 @@ class ArenaRegionFrame {
             }
 
             k                    = spare
-            arena_slot_region[k] = region
+            arena_slot_region[k] = raw
         }
 
         arena_slot_opens[k] += 1
@@ -371,7 +374,7 @@ class ArenaRegionFrame {
 pub class ArenaScope {
     var frame: ArenaRegionFrame
 
-    pub fn ArenaScope(self, region: unsafe *ArenaRegion) {
+    pub fn ArenaScope(self, region: *ArenaRegion) {
         self.frame.open(region)
     }
 
@@ -403,7 +406,7 @@ pub class ArenaHold {
     var frame: ArenaRegionFrame
     var pass:  ArenaPassScope?  = null
 
-    pub fn ArenaHold(self, region: unsafe *ArenaRegion) {
+    pub fn ArenaHold(self, region: *ArenaRegion) {
         self.frame.open(region)
         arena_pass_at = region->hi
         self.pass     = ArenaPassScope()
@@ -483,21 +486,21 @@ fn arena_test_sum(const v: [i32]) -> i64 {
     return sum
 }
 
-fn arena_test_fill(v: *[i32], region: unsafe *ArenaRegion, n: i32) {
+fn arena_test_fill(v: *[i32], region: *ArenaRegion, n: i32) {
     var s = ArenaScope(region)
     for var i: i32 = 0; i < n; ++i {
         v->push(i)
     }
 }
 
-fn arena_test_release(v: *[i32], region: unsafe *ArenaRegion) {
+fn arena_test_release(v: *[i32], region: *ArenaRegion) {
     var s = ArenaScope(region)
     v->clear()
     v->shrink_to_fit()
 }
 
 /// Built, grown and dropped inside one scope.
-fn arena_test_inside(c: *ArenaScopeChecks, region: unsafe *ArenaRegion) {
+fn arena_test_inside(c: *ArenaScopeChecks, region: *ArenaRegion) {
     var before       = region->used()
     var s            = ArenaScope(region)
     var v:     [i32] = []
@@ -538,7 +541,7 @@ fn arena_test_inside(c: *ArenaScopeChecks, region: unsafe *ArenaRegion) {
 }
 
 /// Filled in one scope, grown in a later one over the same region.
-fn arena_test_reopened(c: *ArenaScopeChecks, region: unsafe *ArenaRegion) {
+fn arena_test_reopened(c: *ArenaScopeChecks, region: *ArenaRegion) {
     var v: [i32] = []
     arena_test_fill(&v, region, 4)
     c->that(
@@ -564,7 +567,7 @@ fn arena_test_reopened(c: *ArenaScopeChecks, region: unsafe *ArenaRegion) {
 }
 
 /// Grown outside the scope that filled it, under a hold.
-fn arena_test_hold(c: *ArenaScopeChecks, region: unsafe *ArenaRegion) {
+fn arena_test_hold(c: *ArenaScopeChecks, region: *ArenaRegion) {
     var hold       = ArenaHold(region)
     var g:   [i32] = []
     g.push(1)
@@ -597,7 +600,7 @@ fn arena_test_hold(c: *ArenaScopeChecks, region: unsafe *ArenaRegion) {
     )
 }
 
-fn arena_test_make_empty(region: unsafe *ArenaRegion) -> [i32] {
+fn arena_test_make_empty(region: *ArenaRegion) -> [i32] {
     var s        = ArenaScope(region)
     var v: [i32] = []
     return v
@@ -605,7 +608,7 @@ fn arena_test_make_empty(region: unsafe *ArenaRegion) -> [i32] {
 
 /// Created empty inside a scope, first filled after it: an empty vector
 /// owns no block, so the fill takes the allocator in effect then.
-fn arena_test_late_fill(c: *ArenaScopeChecks, region: unsafe *ArenaRegion) {
+fn arena_test_late_fill(c: *ArenaScopeChecks, region: *ArenaRegion) {
     var v = arena_test_make_empty(region)
     v.push(5)
     c->that(
@@ -616,8 +619,8 @@ fn arena_test_late_fill(c: *ArenaScopeChecks, region: unsafe *ArenaRegion) {
 
 fn arena_test_grow_under(c:     *ArenaScopeChecks,
                          v:     *[ArenaScopePinned],
-                         owner: unsafe *ArenaRegion,
-                         inner: unsafe *ArenaRegion) {
+                         owner: *ArenaRegion,
+                         inner: *ArenaRegion) {
     var used = inner->used()
     var s    = ArenaScope(inner)
     for var i: i32 = 0; i < 100; ++i {
@@ -633,7 +636,7 @@ fn arena_test_grow_under(c:     *ArenaScopeChecks,
 }
 
 /// Two regions nested, and one nested in itself across the other.
-fn arena_test_nested(c: *ArenaScopeChecks, outer: unsafe *ArenaRegion, inner: unsafe *ArenaRegion) {
+fn arena_test_nested(c: *ArenaScopeChecks, outer: *ArenaRegion, inner: *ArenaRegion) {
     var s                     = ArenaScope(outer)
     var v: [ArenaScopePinned] = []
     v.push(ArenaScopePinned(-1))
@@ -656,7 +659,7 @@ fn arena_test_nested(c: *ArenaScopeChecks, outer: unsafe *ArenaRegion, inner: un
 }
 
 /// A request the span cannot hold is the global allocator's.
-fn arena_test_spill(c: *ArenaScopeChecks, small: unsafe *ArenaRegion) {
+fn arena_test_spill(c: *ArenaScopeChecks, small: *ArenaRegion) {
     var s        = ArenaScope(small)
     var v: [i32] = []
     for var i: i32 = 0; i < 1000; ++i {
@@ -668,17 +671,17 @@ fn arena_test_spill(c: *ArenaScopeChecks, small: unsafe *ArenaRegion) {
     c->that(arena_test_sum(v) == 499500, "the elements survive the spill")
 }
 
-fn arena_test_take_block(other: unsafe *ArenaAllocator, region: unsafe *ArenaRegion) {
+fn arena_test_take_block(other: *ArenaAllocator, region: *ArenaRegion) {
     var s = ArenaScope(region)
     other->alloc(64, 8)
 }
 
 /// An arena that takes its first block while a scope is open, and is
 /// destroyed after the scope closed: the block's record is not the region's.
-fn arena_test_arena_inside(c: *ArenaScopeChecks, region: unsafe *ArenaRegion) {
+fn arena_test_arena_inside(c: *ArenaScopeChecks, region: *ArenaRegion) {
     var other = ArenaAllocator(64 * 1024)
     var used  = region->used()
-    arena_test_take_block(unsafe &other, region)
+    arena_test_take_block(&other, region)
     c->that(
         region->used() == used,
         "an arena that takes a block under a scope allocates nothing from the region",
@@ -686,11 +689,11 @@ fn arena_test_arena_inside(c: *ArenaScopeChecks, region: unsafe *ArenaRegion) {
 }
 
 pub fn Test() -> i32 {
-    var        checks  = ArenaScopeChecks()
-    var        arena   = ArenaAllocator(1024 * 1024)
-    var unsafe *region = ArenaRegion::carve(unsafe &arena, 256 * 1024)
-    var unsafe *second = ArenaRegion::carve(unsafe &arena, 64 * 1024)
-    var unsafe *small  = ArenaRegion::carve(unsafe &arena, 256)
+    var checks  = ArenaScopeChecks()
+    var arena   = ArenaAllocator(1024 * 1024)
+    var *region = ArenaRegion::carve(&arena, 256 * 1024)
+    var *second = ArenaRegion::carve(&arena, 64 * 1024)
+    var *small  = ArenaRegion::carve(&arena, 256)
 
     checks.that(
         region->capacity() == 256 * 1024 && arena.capacity() >= 320 * 1024,
