@@ -1,0 +1,23 @@
+CONVERT main.k:32:16 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:41:18 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:49:16 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:53:17 c0000 param 'grid': cxx::std::vector<cxx::std::vector<u32>>
+CONVERT main.k:55:9 c0000 local 'row': (inferred)
+CONVERT main.k:68:4 c0000 return 'keep': cxx::std::vector<u32>
+CONVERT main.k:68:15 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:69:9 c0000 local 'mine': (inferred)
+CONVERT main.k:74:10 c0000 param 'xs': *cxx::std::vector<u32>
+CONVERT main.k:78:4 c0000 return 'make': cxx::std::vector<u32>
+CONVERT main.k:79:9 c0000 local 'out': (inferred)
+CONVERT main.k:88:9 c0000 local 'ids': (inferred)
+CONVERT main.k:93:9 c0000 local 'grid': (inferred)
+CONVERT main.k:102:9 c0000 local 'kept': (inferred)
+CONVERT main.k:20:13 c0001 field 'items': cxx::std::vector<u32>
+CONVERT main.k:24:31 c0001 param 'seen': cxx::std::vector<u32>
+CONVERT main.k:64:16 c0001 param 'xs': cxx::std::vector<u32>
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                    17         0         0         0         0         0        45
+TOTAL                                     17         0         0         0         0         0        45
+classes: 2 CONVERT, 0 LLVM, 0 KEEP, 0 MANUAL

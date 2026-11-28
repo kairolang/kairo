@@ -1,0 +1,19 @@
+node	file:line	flow class	target	reason	confidence	action	role	kind	name	type as written	N	spellings	tool verdict	report class	report verdict
+Chain.k:63#ret	Chain.k:4	c0000	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	return	evens	cxx::std::vector<u32>		1	CONVERT	c0000	CONVERT
+Chain.k:111	Chain.k:5	c0000	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	out	(inferred)		1	CONVERT	c0000	CONVERT
+Chain.k:248	Chain.k:13	c0001	[const T;]	a const parameter that only reads its vector and keeps nothing of it; every argument is a local, a by-value parameter or a temporary of its caller	high	auto	view	param	xs	cxx::std::vector<u32>		1	CONVERT	c0000	CONVERT
+Chain.k:392	Chain.k:22	c0000	[T]	it names a vector of its class: it owns a vector that grows without a proven bound and no arena owns it	high	auto	name	param	xs	cxx::std::vector<u32>		1	CONVERT	c0000	CONVERT
+Chain.k:521	Chain.k:27	c0000	[T]	it names a vector of its class: it owns a vector that grows without a proven bound and no arena owns it	high	auto	name	param	xs	*cxx::std::vector<u32>		1	CONVERT	c0000	CONVERT
+main.k:408	main.k:16	c0005	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	store	field	items	cxx::std::vector<u32>		1	CONVERT	c0002	CONVERT
+main.k:445	main.k:17	c0005	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	store	field	rows	cxx::std::vector<cxx::std::vector<u32>>		2	CONVERT	c0002	CONVERT
+main.k:979#ret	main.k:45	c0005	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	return	all	cxx::std::vector<u32>		1	CONVERT	c0002	CONVERT
+main.k:1064	main.k:50	c0002	[const T;]	a const parameter that only reads its vector and keeps nothing of it; every argument is a local, a by-value parameter or a temporary of its caller	high	auto	view	param	grid	cxx::std::vector<cxx::std::vector<u32>>		2	CONVERT	c0001	CONVERT
+main.k:1160	main.k:52	c0002	[const T;]	it names an element of a slice parameter's vector	high	auto	binder	local	row	(inferred)		0	CONVERT	c0001	CONVERT
+main.k:1411	main.k:63	c0003	[const T;]	a const parameter that only reads its vector and keeps nothing of it; every argument is a local, a by-value parameter or a temporary of its caller	high	auto	view	param	grid	cxx::std::vector<cxx::std::vector<u32>>		2	CONVERT	c0001	CONVERT
+main.k:1502	main.k:65	c0003	[const T;]	it names an element of a slice parameter's vector	high	auto	binder	local	row	(inferred)		0	CONVERT	c0001	CONVERT
+main.k:1632	main.k:75	c0004	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	local	(inferred)		1	CONVERT	c0001	CONVERT
+main.k:1819	main.k:83	c0004	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	dup	(inferred)		0	CONVERT	c0001	CONVERT
+main.k:1945	main.k:90	c0000	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	ids	(inferred)		0	CONVERT	c0000	CONVERT
+main.k:2138	main.k:101	c0005	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	seen	(inferred)		0	CONVERT	c0002	CONVERT
+main.k:2162	main.k:103	c0004	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	grid	(inferred)		3	CONVERT	c0001	CONVERT
+main.k:2340	main.k:109	c0006	SmallVec	a local built and dropped in 'main': at most 1 element(s), from 1 push site(s), none of which is in a loop without a constant count	high	blocked: there is no SmallVec type	temp	local	bags	(inferred)	1	1	CONVERT	c0003	CONVERT
