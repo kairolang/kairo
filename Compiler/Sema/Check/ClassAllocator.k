@@ -77,7 +77,7 @@ pub class ClassAllocatorCheck derives RecursiveASTVisitor<ClassAllocatorCheck> {
             var b = self.sc->diag->report(
                 DiagID::S090E,
                 at.start,
-                "the destructor is spelled 'fn op finally(self)'; 'op delete' is no longer a destructor",
+                "the destructor is spelled 'fn op finally(self)'; 'op delete' is not a destructor",
             )
 
             b.first(at)

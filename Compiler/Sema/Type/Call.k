@@ -310,7 +310,7 @@ pub class <T: type> CallTyping {
         a.cat      = e->value_category     // set by the typer's finish (paren copies its inner).
         a.is_const = self._const_lvalue(e)
         // Passing a MOVE value moves it: the type decides, not the
-        // expression, and Kairo has no std::move to write. So a MOVE lvalue
+        // expression, and no std::move is needed. So a MOVE lvalue
         // binds as the xvalue C++ would need: `v.push_back(m)` takes
         // push_back(T&&), and MoveCheck counts the call as the move. A const
         // one cannot be moved from and stays an lvalue.

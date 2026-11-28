@@ -20,6 +20,6 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
-// CHECK: op_finally_errors.k:10:11: error [S090E]: the destructor is spelled 'fn op finally(self)'; 'op delete' is no longer a destructor
+// CHECK: op_finally_errors.k:10:11: error [S090E]: the destructor is spelled 'fn op finally(self)'; 'op delete' is not a destructor
 // CHECK-NEXT: fix-it:"{{.*}}op_finally_errors.k":{10:11-10:17}:"finally"
 // CHECK: op_finally_errors.k:14:18: error [SC149E]: a class cannot declare its own allocator ('op new'); objects are allocated with '@create' and freed with '@destroy' through the allocator in effect

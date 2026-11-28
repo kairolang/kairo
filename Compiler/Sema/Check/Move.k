@@ -73,7 +73,7 @@
 ///         `self.r` in a `const self` method, `p.r` of a `const p`), an
 ///         element reached through a C++ `T&` (never moved from), a MOVE
 ///         value reached through a pointer or a reference (`p->f`, `*p`, a
-///         reference a call returns: _unowned_move; `cxx::std::move(...)`
+///         reference a call returns: _unowned_move; `std::move(...)`
 ///         is the explicit hand-off and moves), a deleted
 ///         or constraint-dropped `@copy`, `v[i] = v[j]` of a MOVE element (a
 ///         move out of `x[i]` is not decided), and four copies the language
@@ -5745,7 +5745,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         b.first(e->range)
         b.note(
             e->range.start,
-            f"the transfer {how} would leave the object moved-from for every other reader of it; copy it, borrow it, or hand it off with 'cxx::std::move(...)'",
+            f"the transfer {how} would leave the object moved-from for every other reader of it; copy it, borrow it, or hand it off with 'std::move(...)'",
         )
 
         self._offer_copy(&b, e)
