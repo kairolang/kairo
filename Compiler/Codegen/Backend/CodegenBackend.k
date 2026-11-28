@@ -123,6 +123,25 @@ import Support::TimeReport::{
     time_clock,
 }
 
+/// Whether a TU compiled with `inv` names its (empty) main input by a path
+/// in the codegen VFS (codegen_main_path) instead of handing clang a
+/// memory buffer. A buffer gives the main FileID no FileEntry, and clang's
+/// sanitizer paths read that FileEntry unchecked
+/// (CodeGenModule::isInNoSanitizeList, for every global and function), so
+/// a TU with any sanitizer on needs the file. Without one the buffer stays:
+/// a file main input also names the debug-info compile unit after its
+/// directory and searches the working directory for the PCH's implicit
+/// includes, which only sanitized builds take on.
+fn codegen_main_is_file(inv: unsafe *clang::CompilerInvocation) -> bool {
+    return !inv->getLangOpts().Sanitize.empty()
+}
+
+/// The main input of a TU when codegen_main_is_file: an empty file that
+/// CodegenRun::mount puts in the shared in-memory layer, never on disk.
+fn codegen_main_path() -> string {
+    return f"{HeaderSet::vfs_root()}/codegen/main.cc"
+}
+
 /// One TU's codegen. Each run() compiles on a CompilerInstance of its
 /// own, with a copy of the backend's invocation, the TU's VFS, and the TU's
 /// ClangDiagAdapter as the client, so TUs run on several workers at
@@ -411,12 +430,21 @@ pub class CodegenBackend derives TokenFiller {
         )
 
         cfe->Inputs.clear()
-        cfe->Inputs.push_back(
-            clang::FrontendInputFile(
-                empty->getMemBufferRef(),
-                clang::InputKind(clang::Language::CXX),
-            ),
-        )
+        if codegen_main_is_file(inv.get()) {
+            cfe->Inputs.push_back(
+                clang::FrontendInputFile(
+                    kairo::sref(codegen_main_path()),
+                    clang::InputKind(clang::Language::CXX),
+                ),
+            )
+        } else {
+            cfe->Inputs.push_back(
+                clang::FrontendInputFile(
+                    empty->getMemBufferRef(),
+                    clang::InputKind(clang::Language::CXX),
+                ),
+            )
+        }
 
         match kind {
             case EmitKind::Asm {
@@ -659,6 +687,10 @@ pub class CodegenRun {
     /// the fan-out: after it nothing is mounted or flagged, so the workers
     /// only ever read.
     pub fn mount(self, const sets: cxx::std::vector<unsafe *HeaderSet>) {
+        if codegen_main_is_file(self.be->invocation()) {
+            self.mounts.add_text(codegen_main_path(), "")
+        }
+
         if self.merged != &null && self.merged->ok {
             self.mounts.add_pch(
                 self.merged->path,

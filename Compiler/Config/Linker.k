@@ -51,7 +51,11 @@ pub class LinkerOptions {
     pub var rtlib:           string                   = "" ///< "" = the sysroot's choice, else host detection
     pub var unwindlib:       string                   = "" ///< "" = follows rtlib / the sysroot
     pub var heaplib:         string                   = "" ///< --heaplib: "" = kairo with Kairo code in the link, else libc
-    pub var f_pie:           i32                      = -1 ///< -1 unset: on for Linux executables
+    /// The sanitizers the objects were instrumented for, by runtime name
+    /// ("address", "thread"): each one's compiler-rt runtime is linked.
+    pub var sanitizers:            cxx::std::vector<string>
+    pub var sanitizer_runtime_dir: string                   = "" ///< --sanitizer-runtime-dir: "" = the resource dir
+    pub var f_pie:                 i32                      = -1 ///< -1 unset: on for Linux executables
 
     /// # general linking
 
@@ -189,6 +193,15 @@ pub class LinkerOptions {
         o.unwindlib = args.get_string("unwindlib")
         o.heaplib   = args.get_string("heaplib")
         o.f_pie     = args.get_feature("pie")
+        if args.get_feature("sanitize-address") == 1 {
+            o.sanitizers.push_back("address")
+        }
+
+        if args.get_feature("sanitize-thread") == 1 {
+            o.sanitizers.push_back("thread")
+        }
+
+        o.sanitizer_runtime_dir = args.get_string("sanitizer-runtime-dir")
 
         /// ## general linking
         o.linker_script  = args.get_string("linker-script")

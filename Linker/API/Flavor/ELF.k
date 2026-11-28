@@ -366,6 +366,20 @@ pub class ELFArgs {
             argv.push_back(f->copy())
         }
 
+        /// # sanitizer runtimes, whole and ahead of the objects as clang
+        /// links them: their interceptors must define the libc names before
+        /// any library does, and the .syms list keeps those names exported
+        /// for the libraries the program loads.
+        for *a in tc.sanitizer_rt {
+            argv.push_back("--whole-archive")
+            argv.push_back(a->copy())
+            argv.push_back("--no-whole-archive")
+            var syms = a->copy() + ".syms"
+            if LinkFS::is_file(syms) {
+                argv.push_back(f"--dynamic-list={syms}")
+            }
+        }
+
         /// # inputs
         for *obj in job.objects {
             argv.push_back(obj->copy())
@@ -386,6 +400,16 @@ pub class ELFArgs {
 
         if !no_libs {
             ELFArgs::_default_libs(tc, want_stat, &argv, &msgs)
+            // What the sanitizer runtimes call in glibc, as clang adds it:
+            // --no-as-needed, since only the runtime's archives use them.
+            if !tc.sanitizer_rt.is_empty() {
+                argv.push_back("--no-as-needed")
+                argv.push_back("-lpthread")
+                argv.push_back("-lrt")
+                argv.push_back("-lm")
+                argv.push_back("-ldl")
+                argv.push_back("-lresolv")
+            }
         }
 
         /// # crt end

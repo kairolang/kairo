@@ -3438,6 +3438,14 @@ pub fn register_kairo_flags(cmd: unsafe *Command) {
         "",
     )
 
+    cmd->define<FlagKind::String>(
+        "sanitizer-runtime-dir",
+        "",
+        "sanitizer-runtime-dir",
+        "directory of compiler-rt sanitizer runtimes (libclang_rt.asan.a, libclang_rt.tsan.a) for -fsanitize-address / -fsanitize-thread links; when given, the only place searched (default: the toolchain's resource directory)",
+        "",
+    )
+
     //  debug info
     cmd->define<FlagKind::Bool>(
         "debug-macros",
@@ -3633,8 +3641,6 @@ pub fn register_kairo_flags(cmd: unsafe *Command) {
     cmd->mark_unimplemented("export-all")
     cmd->mark_unimplemented("coverage")
     cmd->mark_unimplemented("profile-generate")
-    cmd->mark_unimplemented("sanitize-address")
-    cmd->mark_unimplemented("sanitize-thread")
     cmd->mark_unimplemented("sanitize-memory")
     cmd->mark_unimplemented("sanitize-ub")
     cmd->mark_unimplemented("profile-use")
