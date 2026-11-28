@@ -11,7 +11,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "Native/Win32.hh" // map_readonly / unmap
+ffi "c++" import "Native/Win32.hh" // read_file / free_file
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Shims.hh" // posix_stat
 ffi "c++" import "llvm/Support/ConvertUTF.h"
@@ -22,10 +22,10 @@ import std::c_char
 /// cross-platform RAII wrapper around memory-mapped file regions.
 ///
 /// `MMapRegion` gives a file's bytes a stable address for the whole compile.
-/// On POSIX they are read into anonymous memory (`mmap` with
-/// `MAP_ANONYMOUS`), so a later write to the file does not reach them; on
-/// Windows the file is mapped (`CreateFileMappingW`), which the system keeps
-/// from being truncated while the view is open.
+/// They are read into private memory (POSIX `mmap` with `MAP_ANONYMOUS`,
+/// Win32 `VirtualAlloc`) and the file is closed, so a later write to the file
+/// does not reach them and nothing the compiler holds blocks that write (on
+/// Windows a mapped view would make every rewrite of the file fail).
 ///
 /// the class cleans up through RAII; it unmaps memory automatically
 /// when destroyed. it supports direct pointer access to mapped data and
@@ -91,8 +91,8 @@ pub class MMapRegion {
     /// ### Returns
     /// true if successfully mapped, false otherwise.
     ///
-    /// - on windows, uses `CreateFileW` and `MapViewOfFile`.
-    /// - on posix, uses `open` + `mmap`.
+    /// - on windows, uses `CreateFileW` + `ReadFile` into `VirtualAlloc` memory.
+    /// - on posix, uses `open` + `read` into anonymous `mmap` memory.
     /// - stores mapping pointer and size for later access.
     /// - closes handles/descriptors after mapping.
     ///
@@ -111,7 +111,7 @@ pub class MMapRegion {
             // module imports put every Win32 name in this module's lookup.
             var data: unsafe *u8 = &null
             var size: usize      = 0
-            if !kairo::win32::map_readonly(
+            if !kairo::win32::read_file(
                 unsafe ((path->data() as unsafe *const u8) as unsafe *const c_char),
                 path->size(),
                 unsafe &data,
@@ -120,8 +120,8 @@ pub class MMapRegion {
                 return false
             }
 
-            // An empty file is a non-null, zero-length region that is not a
-            // mapping (map_readonly's static buffer): _owns false, never unmapped.
+            // An empty file is a non-null, zero-length region that read_file
+            // did not allocate (its static buffer): _owns false, never freed.
             self._data  = data
             self._size  = size
             self._owns  = size != 0
@@ -217,7 +217,7 @@ pub class MMapRegion {
         }
 
         eval if defined!(_WIN32) {
-            kairo::win32::unmap(self._data)
+            kairo::win32::free_file(self._data)
         } else {
             munmap(self._data, self._map_len)
         }

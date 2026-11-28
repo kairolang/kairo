@@ -330,7 +330,9 @@ def main():
                                 stderr=subprocess.PIPE, timeout=args.timeout)
             if cp.returncode < 0 or cp.returncode > 1:
                 die(f"step {i} {name}: the clean run exited {cp.returncode}")
-            if cp.stderr.decode(errors="replace") != blocks.get(i, ""):
+            # The live side's text was read with universal newlines; a Windows
+            # compiler's stderr has CRLF breaks.
+            if cp.stderr.decode(errors="replace").replace("\r\n", "\n") != blocks.get(i, ""):
                 what.append("diagnostics")
                 (scratch / f"step{i}.clean.stderr").write_bytes(cp.stderr)
                 (scratch / f"step{i}.live.stderr").write_text(blocks.get(i, ""))

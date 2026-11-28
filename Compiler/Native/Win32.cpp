@@ -28,43 +28,71 @@ static std::wstring widen(const char *s, size_t len) {
     return w;
 }
 
-bool map_readonly(const char *path, size_t len, unsigned char **data, size_t *size) {
+bool read_file(const char *path, size_t len, unsigned char **data, size_t *size) {
     *data = nullptr;
     *size = 0;
     // UTF-8 -> UTF-16 for the W API; the narrow CreateFileA would read the bytes
     // in the ANSI code page.
     std::wstring w = widen(path, len);
-    HANDLE file = CreateFileW(w.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    // Every share mode: the handle lives only for the read below, and an editor
+    // or script that opens, rewrites or replaces the file meanwhile must not get
+    // a sharing violation.
+    HANDLE file = CreateFileW(w.c_str(), GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
+                              nullptr);
     if (file == INVALID_HANDLE_VALUE) { return false; }
     LARGE_INTEGER fsize;
     if (!GetFileSizeEx(file, &fsize) || fsize.QuadPart < 0
-        || static_cast<unsigned long long>(fsize.QuadPart) > static_cast<unsigned long long>(SIZE_MAX)) {
+        || static_cast<unsigned long long>(fsize.QuadPart) >= static_cast<unsigned long long>(SIZE_MAX)) {
         CloseHandle(file);
         return false;
     }
-    if (fsize.QuadPart == 0) {   // nothing to map: a static empty buffer, not a view
-        static unsigned char empty[1] = {0};
+    static unsigned char empty[1] = {0};
+    if (fsize.QuadPart == 0) {
         CloseHandle(file);
         *data = empty;
         return true;
     }
-    HANDLE map = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
-    if (map == nullptr) {
+    // Copied, not mapped: Windows refuses to truncate or overwrite a file while
+    // a view of it is open (ERROR_USER_MAPPED_FILE), so a mapping held for the
+    // whole compile would block every save of that file. VirtualAlloc memory is
+    // zero-filled, which gives the terminating byte clang's buffers require.
+    size_t want = static_cast<size_t>(fsize.QuadPart);
+    auto *mem = static_cast<unsigned char *>(
+        VirtualAlloc(nullptr, want + 1, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (mem == nullptr) {
         CloseHandle(file);
         return false;
     }
-    void *view = MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0);
-    CloseHandle(map);
+    // A file that shrank since the size was taken ends the copy early; one that
+    // grew is cut at that size.
+    size_t got = 0;
+    while (got < want) {
+        size_t left = want - got;
+        DWORD chunk = left > (1u << 30) ? (1u << 30) : static_cast<DWORD>(left);
+        DWORD n = 0;
+        if (!ReadFile(file, mem + got, chunk, &n, nullptr)) {
+            VirtualFree(mem, 0, MEM_RELEASE);
+            CloseHandle(file);
+            return false;
+        }
+        if (n == 0) { break; }
+        got += n;
+    }
     CloseHandle(file);
-    if (view == nullptr) { return false; }
-    *data = static_cast<unsigned char *>(view);
-    *size = static_cast<size_t>(fsize.QuadPart);
+    if (got == 0) {
+        VirtualFree(mem, 0, MEM_RELEASE);
+        *data = empty;
+        return true;
+    }
+    *data = mem;
+    *size = got;
     return true;
 }
 
-void unmap(void *data) {
-    if (data) { UnmapViewOfFile(data); }
+void free_file(void *data) {
+    if (data) { VirtualFree(data, 0, MEM_RELEASE); }
 }
 
 bool move_path(const char *from, size_t flen, const char *to, size_t tlen) {

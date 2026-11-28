@@ -18,15 +18,17 @@
 
 namespace kairo::win32 {
 
-/// Maps the file at UTF-8 path \p path (\p len bytes, not NUL-terminated)
-/// read-only. On success *data / *size are the view and its length; an empty
-/// file succeeds with *size 0 and *data a static, non-null empty buffer that is
-/// NOT a mapping (never unmap it). false when the file cannot be opened, sized
-/// or mapped.
-bool map_readonly(const char *path, size_t len, unsigned char **data, size_t *size);
+/// Reads the file at UTF-8 path \p path (\p len bytes, not NUL-terminated) into
+/// private memory, followed by one zero byte, and closes it: no handle or view
+/// of the file outlives the call, so the file can be rewritten, replaced or
+/// deleted while the bytes are in use. On success *data / *size are the bytes
+/// and their count; an empty file succeeds with *size 0 and *data a static,
+/// non-null empty buffer that free_file must not be given. false when the file
+/// cannot be opened, sized or read.
+bool read_file(const char *path, size_t len, unsigned char **data, size_t *size);
 
-/// Unmaps a view map_readonly returned.
-void unmap(void *data);
+/// Frees the bytes read_file returned.
+void free_file(void *data);
 
 /// Moves \p from to \p to (UTF-8, \p flen / \p tlen bytes each), directories
 /// included, which llvm::sys::fs::rename does not do on Windows. Fails if \p to
