@@ -5409,6 +5409,7 @@ import Diagnostic::Severity::DiagSeverity;
   U023E = 875438129 /* "U023E" */,
   U024W = 883877190 /* "U024W" */,
   U025W = 884318065 /* "U025W" */,
+  U026W = 877828488 /* "U026W" */,
 }
 
 pub fn diag_meta(id: DiagID) -> DiagMeta;

@@ -423,3 +423,30 @@ group = "cli"
 
     move '-x' before the input it applies to.
     """
+
+[U026]
+brief = "--emit-headers writes no header for an input outside every search directory"
+group = "cli"
+
+    [U026.W]
+    explain = """
+    # --emit-headers writes no header for an input outside every search directory
+
+    a header is written for a file that has a module path: its path below the
+    library that holds it, or below the deepest search directory (the working
+    directory or an -I directory) that contains it. A file named on the command
+    line that lies outside all of them has no module path, so it compiles but
+    --emit-headers writes no header for it.
+
+        cd /elsewhere
+        kairo --emit-headers out --type-check-only /proj/solo.k
+        // warning: no header for '/proj/solo.k'; out/ has no solo.hh
+
+    ## how to fix
+
+    add the file's directory as a search directory, which gives the file the
+    module path of its name:
+
+        kairo -I /proj --emit-headers out --type-check-only /proj/solo.k
+        // out/solo.hh
+    """
