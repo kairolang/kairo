@@ -24,7 +24,8 @@
  *     4. __builtin_trap() if abort() ever returns.
  *
  *   Per target: POSIX (Linux, macOS, BSD) all four steps. Windows: _write,
- *   signal(SIGABRT, SIG_DFL) (no mask to clear), abort(). wasm/WASI: the
+ *   then _exit(134), the status a shell shows for SIGABRT (UCRT's abort()
+ *   would exit 3 and may raise a dialog). wasm/WASI: the
  *   write, no signals, abort() (which is a trap there).
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception

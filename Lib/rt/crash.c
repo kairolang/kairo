@@ -19,6 +19,7 @@
 
 #if defined(_WIN32)
 #include <io.h>
+#include <process.h>
 #include <signal.h>
 #define KAIRO_RT_CRASH_WIN_ 1
 #elif defined(__wasi__) || defined(__wasm__)
@@ -66,7 +67,13 @@ static void kairo_rt_crash_put_(const unsigned char *p, size_t len) {
 
 /* SIGABRT to its default action, unblocked, then abort(): a handler the
  * program installed would run Kairo code on the state that just failed.
- * If abort() somehow returns, trap. */
+ * If abort() somehow returns, trap.
+ *
+ * Windows has no signal death: UCRT's abort() would end with status 3 after
+ * possibly raising the "abort() has been called" dialog or a crash report,
+ * either of which blocks an unattended run. _exit(134) reports the status a
+ * POSIX shell shows for SIGABRT, runs no atexit handler and shows nothing;
+ * the message was written with the unbuffered _write, so nothing is pending. */
 __attribute__((noreturn)) static void kairo_rt_crash_die_(void) {
 #if defined(KAIRO_RT_CRASH_POSIX_)
     struct sigaction sa;
@@ -79,7 +86,7 @@ __attribute__((noreturn)) static void kairo_rt_crash_die_(void) {
     sigaddset(&set, SIGABRT);
     (void)sigprocmask(SIG_UNBLOCK, &set, (sigset_t *)0);
 #elif defined(KAIRO_RT_CRASH_WIN_)
-    (void)signal(SIGABRT, SIG_DFL);
+    _exit(134);
 #endif
     abort();
     __builtin_trap();

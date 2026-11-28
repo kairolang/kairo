@@ -147,7 +147,15 @@ pub class SourceManager {
     /// - avoids duplicates by checking already-loaded paths.
     /// - registers file in the VirtualFileManager and SourceLineTable.
     /// - schedules async line-index build on the thread pool.
-    pub fn load_file(self, const path: Path, skip_indexing: bool = false) -> FileID /* file_id */ {
+    ///
+    /// `index_now` builds the line index on the calling thread, under the
+    /// load lock, instead of on the pool: for a caller on a pool worker
+    /// that reads line and column at once, whose queued build could wait
+    /// behind every worker blocked the same way.
+    pub fn load_file(self,
+                     const path:    Path,
+                     skip_indexing: bool = false,
+                     index_now:     bool = false) -> FileID /* file_id */ {
         var lock  = kairo::std::LockGuard(self._load_mu) // synchronize file loading
         var known = self._vfile_mgr->fid_for_path(path)
         if known != (u32::MAX as FileID) {
@@ -239,7 +247,7 @@ pub class SourceManager {
         // A stopped pool drops what it is handed, which would strand the
         // reservation and hang every later drain. The driver destroys the
         // pool after this manager, so this only catches misuse.
-        if !self._pool->is_active() {
+        if index_now || !self._pool->is_active() {
             self._line_table.run_reserved_build(entry, bytes)
             return base_fid
         }
