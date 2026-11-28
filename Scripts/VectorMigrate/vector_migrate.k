@@ -17,7 +17,11 @@
 ///   it is read from, a fresh construction, a C++ function, or nothing the
 ///   walk can name. The facts:
 ///
-///     N  a node: kind, name, parameter mode, written type;
+///     N  a node: kind, name, parameter mode, flags, written type. The
+///        flags: `ptr` (reaches the vector through a pointer), `view` (its
+///        element is an LLVM view), `fixed` (its element cannot be moved),
+///        `dep` (generic), `triv` (its element is trivially copied and
+///        destroyed) or `own` (it is not), `unres`;
 ///     S  a place the type is spelled (a written type, or a construction
 ///        `cxx::std::vector<T>()`), as byte offsets, for its node;
 ///     E  two nodes whose values flow into each other (initialisation,
@@ -41,7 +45,8 @@
 ///        a `*x` loop binder;
 ///     C  a place of a copyable Kairo record read by value; O, H  which
 ///        record owns a node and which holds another by value or derives
-///        it: a record that gains a `[T]` field stops being copyable;
+///        it (`element`: as the element of a vector field, on the heap):
+///        a record that gains a `[T]` field stops being copyable;
 ///     Q  a function or a name the walk cannot tie to its uses: a member
 ///        reached through a receiver the front end resolves per instance,
 ///        a function used as a value, an operator, a virtual method; every
@@ -53,6 +58,19 @@
 ///        a Kairo vector (`push_back` on a `[T]`): what a conversion left
 ///        behind;
 ///     F  a file walked, with where an `ffi` import can be added;
+///     I  an element of a node's vector written in place (`v[i] = x`,
+///        `++v[i]`, `&v[i]` of storage that is not const, a member that
+///        is not `const self` called on an element);
+///     J  a node read inside a closure or a nested function it is declared
+///        outside of;
+///     K  a construction with arguments (`cxx::std::vector<T>(n, x)`), as
+///        byte offsets, for its node;
+///     L  a loop: its range, its kind and where its header ends;
+///     Z  a function or a closure: its range, name and kind;
+///     D  a Kairo record built in an arena (`plain`: no destructor ever
+///        runs; `cleanup`: the arena runs it when it is torn down) or by
+///        value; AO  a record that holds an ArenaAllocator by value;
+///     NL a pointer node compared with, or given, `&null`;
 ///     UNCHECKED  a file whose Sema stopped before its checks (no walk);
 ///     DIAG  an error the front end reported.
 ///
@@ -166,7 +184,9 @@ import Driver::TUStage::TUStage
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Sema::Check::ClassLifecycle::{
+    LifecycleTri,
     cannot_copy,
+    lifecycle_of,
     moves_on_pass,
 }
 import Sema::SemaContext::{
@@ -601,12 +621,16 @@ class Span {
 }
 
 /// A read of a local or a parameter: the declaration, where, and the
-/// field read through it ("" for the whole value).
+/// field read through it ("" for the whole value). `key` is the
+/// declaration's node and `decl_off` where it starts, for a declaration
+/// that is a node of this file.
 class Ref {
-    pub var decl:  u64    = 0
-    pub var at:    usize  = 0
-    pub var line:  u32    = 0
-    pub var field: string = ""
+    pub var decl:     u64    = 0
+    pub var at:       usize  = 0
+    pub var line:     u32    = 0
+    pub var field:    string = ""
+    pub var key:      string = ""
+    pub var decl_off: usize  = 0
 
     fn Ref(self) = default
 }
@@ -692,6 +716,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// storage. C++ hands such a pointer out as if it were to mutable
     /// storage; a Kairo vector makes it a pointer to const.
     var const_refs: {u64}
+    /// The records a `D` row already says are built by value.
+    var made: {string}
 
     fn FileWalk(self, sc: unsafe *SemaContext) {
         self.sc   = sc
@@ -824,6 +850,12 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         r.decl  = d as usize as u64
         r.at    = off(self.wctx, at)
         r.field = field.copy()
+        var o = self.decl_origin(d)
+        if o.kind == O_NODE && d->range.is_valid() && self.here(d->range.start) {
+            r.key      = o.key.copy()
+            r.decl_off = off(self.wctx, d->range.start)
+        }
+
         self.refs.push(r)
     }
 
@@ -901,6 +933,113 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         return origin(O_NONE, "")
+    }
+
+    /// The node whose element `e` names: `v[i]`, `v.back()`, or what is
+    /// reached by value through one (`v[i].f`, `v[i].cells[j]`). A step
+    /// through a pointer (`v[i]->f`) leaves the element, and names no node.
+    priv fn element_owner(self, e: unsafe *Expr) -> Origin {
+        var unsafe *x    = strip_wrap(e)
+        var        guard = 0
+        while x != &null && guard < 32 {
+            ++guard
+            var unsafe *sub = dyn_cast<SubscriptExpr>(x)
+            if sub != &null {
+                if sub->base == &null {
+                    return origin(O_NONE, "")
+                }
+
+                if vector_of(sub->base->type_, false) != &null {
+                    return self.origin_of(sub->base)
+                }
+
+                x = strip_wrap(sub->base)
+                continue
+            }
+
+            var unsafe *c = dyn_cast<CallExpr>(x)
+            if c != &null {
+                if self.is_place(x) {
+                    return self.call_origin(c)
+                }
+
+                return origin(O_NONE, "")
+            }
+
+            var unsafe *ch = dyn_cast<ChainExpr>(x)
+            if ch == &null || ch->base == &null {
+                return origin(O_NONE, "")
+            }
+
+            for var i: usize = 0; i < ch->steps.size(); ++i {
+                var unsafe *st = ch->steps.get(i)
+                if st->access_kind != ChainExpr::AccessKind::Dot
+                    || st->resolved_decl == &null
+                    || !isa<FieldDecl>(st->resolved_decl) {
+                    return origin(O_NONE, "")
+                }
+            }
+
+            x = strip_wrap(ch->base)
+        }
+
+        return origin(O_NONE, "")
+    }
+
+    /// An element of a node's vector is written in place by `e` (`how`:
+    /// assigned, stepped, address, called).
+    priv fn writes(self, e: unsafe *Expr, const how: string) {
+        if e == &null {
+            return
+        }
+
+        var o = self.element_owner(e)
+        if o.kind == O_NODE {
+            self.rows.push(
+                f"I\t{o.key}\t{loc_row(self.wctx, e->range.start)}\t{how}",
+            )
+        }
+    }
+
+    /// A Kairo record is built in an arena (`family`: plain, cleanup) or by
+    /// value (`value`).
+    priv fn made_row(self, rt: unsafe *RecordType, const family: string, at: SourceLocation) {
+        if rt == &null || rt->decl == &null || decl_is_imported(rt->decl) {
+            return
+        }
+
+        var rk = key_of(self.wctx, rt->decl)
+        if rk.size() == 0 {
+            return
+        }
+
+        // Every place a record is built in an arena is a row; the places it
+        // is built by value are many, and one of them says it all.
+        if family == "value" {
+            if self.made.contains(rk) {
+                return
+            }
+
+            self.made.insert(rk.copy())
+        }
+
+        self.rows.push(f"D\t{rk}\t{family}\t{loc_row(self.wctx, at)}")
+    }
+
+    /// A loop: its range, and where its header ends (the start of its body).
+    priv fn loop_row(self, r: SourceRange, const kind: string, body: unsafe *CompoundStmt) {
+        var s = self.span_of(r)
+        self.loops.push(self.span_of(r))
+        if s.end == 0 {
+            return
+        }
+
+        var hdr: usize = 0
+        if body != &null && body->range.is_valid() && self.here(body->range.start) {
+            hdr = off(self.wctx, body->range.start)
+        }
+
+        self.rows.push(f"L\t{self.file}\t{s.start}\t{s.end}\t{kind}\t{hdr}")
     }
 
     /// `e` is kept past the statement that takes it (`how`: stored,
@@ -1070,6 +1209,22 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// dead: C++ leaves a moved-from vector empty and usable, a Kairo
     /// vector is unusable until it is assigned again.
     pub fn finish(self) {
+        // A node read inside a closure or a nested function that does not
+        // hold its declaration: the closure keeps the value past the call
+        // that made it.
+        var captured: {string}
+        for *r in self.refs {
+            if r->key.size() == 0 || captured.contains(r->key) {
+                continue
+            }
+
+            var f = self.innermost(self.fns, r->at)
+            if f.end != 0 && (r->decl_off < f.start || r->decl_off >= f.end) {
+                captured.insert(r->key.copy())
+                self.rows.push(f"J\t{r->key}\t{self.file}\t{r->at}")
+            }
+        }
+
         for *m in self.moves {
             var cs          = off(self.wctx, m->call->range.start)
             var ce          = off(self.wctx, m->call->range.end)
@@ -1583,6 +1738,16 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         var unsafe *p = peel(t, true)
         if p != &null && (p->is_dependent() || p->is_instantiation_dependent()) {
             flags += "dep,"
+        } else if rt != &null && rt->args.size() > 0 {
+            // What an arena container needs of an element: FrozenList
+            // copies bytes, and nothing destroys what a plain arena holds.
+            var lf = lifecycle_of(self.sc)->facts_of_type(*rt->args.get(0))
+            if lf.trivially_copyable == LifecycleTri::Yes && lf.trivial_dtor == LifecycleTri::Yes {
+                flags += "triv,"
+            } else if lf.trivially_copyable == LifecycleTri::No
+                || lf.trivial_dtor == LifecycleTri::No {
+                flags += "own,"
+            }
         }
 
         var w = 0
@@ -1702,6 +1867,21 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     priv fn ctor_site(self, const key: string, c: unsafe *CallExpr, name_end: usize) {
         var unsafe *ch   = cast<ChainExpr>(strip_parens(c->callee))
         var unsafe *last = ch->steps.get(ch->steps.size() - 1)
+        if c->args.size() != 0
+            && self.here(c->range.start)
+            && last->generic_args.size() == 1
+            && last->generic_args.get(0)->ty != &null
+            && last->generic_args.get(0)->ty->range.is_valid() {
+            var unsafe *et = last->generic_args.get(0)->ty
+            var row = f"K\t{key}\t{loc_row(self.wctx, c->range.start)}\t{off(self.wctx, ch->range.start)}\t{off(self.wctx, et->range.start)}\t{off(self.wctx, et->range.end)}\t{off(self.wctx, c->range.end)}\t{name_end}\t{c->args.size()}"
+            for var i: usize = 0; i < c->args.size(); ++i {
+                var unsafe *a = *c->args.get(i)
+                row += f"\t{off(self.wctx, a->range.start)}\t{off(self.wctx, a->range.end)}\t{index_class(a)}"
+            }
+
+            self.rows.push(row)
+        }
+
         if c->args.size() != 0 {
             self.pin(
                 key,
@@ -1928,6 +2108,12 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         // `&null` gives a pointer to no vector: nothing flows.
         if is_null_literal(x) {
+            if dst.size() > 0 {
+                self.rows.push(
+                    f"NL\t{dst}\t{loc_row(self.wctx, x->range.start)}\t{what}",
+                )
+            }
+
             return
         }
 
@@ -2112,6 +2298,13 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// argument.
     fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
         self.fns.push(self.span_of(n->range))
+        var cs = self.span_of(n->range)
+        if cs.end != 0 {
+            self.rows.push(
+                f"Z\t{self.file}:{cs.start}\t{self.file}\t{cs.start}\t{cs.end}\tclosure\t",
+            )
+        }
+
         for var i: usize = 0; i < n->params.size(); ++i {
             var unsafe *p = *n->params.get(i)
             if p->type_ != &null && mentions(p->type_, 0) {
@@ -2156,6 +2349,20 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             self.account(n->operand)
         }
 
+        if n->op_token.kind == TokenKind::OpPlusPlus
+            || n->op_token.kind == TokenKind::OpMinusMinus {
+            self.writes(n->operand, "stepped")
+        }
+
+        // The address of an element of storage that is not const can be
+        // written through, wherever it ends up; so can an element handed
+        // to an `@inout` parameter.
+        if n->op_token.kind == TokenKind::OpAmp
+            && n->operand != &null
+            && !self.const_place(n->operand) {
+            self.writes(n->operand, "address")
+        }
+
         return true
     }
 
@@ -2169,6 +2376,19 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         if is_null_literal(n->lhs) || is_null_literal(n->rhs) {
             self.account(n->lhs)
             self.account(n->rhs)
+            var unsafe *other = n->lhs
+            if is_null_literal(n->lhs) {
+                other = n->rhs
+            }
+
+            if other != &null && other->type_ != &null && mentions(other->type_, 0) {
+                var o = self.origin_of(other)
+                if o.kind == O_NODE {
+                    self.rows.push(
+                        f"NL\t{o.key}\t{loc_row(self.wctx, other->range.start)}\tcompared",
+                    )
+                }
+            }
         }
 
         return true
@@ -2184,6 +2404,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
+        self.writes(n->lhs, "assigned")
         if n->op_token.kind != TokenKind::OpEqual || n->lhs == &null || n->rhs == &null {
             return true
         }
@@ -2246,22 +2467,22 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     fn visit_while_loop_stmt(self, n: *WhileLoopStmt) -> bool {
-        self.loops.push(self.span_of(n->range))
+        self.loop_row(n->range, "while", n->body)
         return true
     }
 
     fn visit_loop_stmt(self, n: *LoopStmt) -> bool {
-        self.loops.push(self.span_of(n->range))
+        self.loop_row(n->range, "loop", n->body)
         return true
     }
 
     fn visit_indexed_for_stmt(self, n: *IndexedForStmt) -> bool {
-        self.loops.push(self.span_of(n->range))
+        self.loop_row(n->range, "indexed", n->body)
         return true
     }
 
     fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
-        self.loops.push(self.span_of(n->range))
+        self.loop_row(n->range, "ranged", n->body)
         if n->iterable == &null || !mentions(n->iterable->type_, 0) {
             return true
         }
@@ -2369,6 +2590,14 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             kind = "global"
         }
 
+        if n->pointer_depth == 0 && n->type_ != &null {
+            self.made_row(
+                record_of(n->type_, false),
+                "value",
+                n->name.range.start,
+            )
+        }
+
         if n->type_ == &null || !mentions(n->type_, 0) {
             if n->init != &null && n->pointer_depth == 0 {
                 self.by_value("", n->init)
@@ -2449,16 +2678,26 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         // What the owner holds by value: a record, or a vector of one.
         var unsafe *rt = record_of(n->type_, false)
+        if rt != &null
+            && own.size() > 0
+            && rt->decl != &null
+            && !decl_is_imported(rt->decl)
+            && decl_name(rt->decl) == "ArenaAllocator" {
+            self.rows.push(f"AO\t{own}")
+        }
+
         if rt != &null && own.size() > 0 {
-            var unsafe *r = rt
+            var unsafe *r          = rt
+            var        how: string = ""
             if is_std_vector(rt) && rt->args.size() > 0 {
-                r = record_of(*rt->args.get(0), false)
+                r   = record_of(*rt->args.get(0), false)
+                how = "\telement"
             }
 
             if r != &null && r->decl != &null && !decl_is_imported(r->decl) {
                 var rk = key_of(self.wctx, r->decl)
                 if rk.size() > 0 {
-                    self.rows.push(f"H\t{own}\t{rk}")
+                    self.rows.push(f"H\t{own}\t{rk}{how}")
                 }
             }
         }
@@ -2576,6 +2815,18 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         self.fns.push(self.span_of(n->range))
+        var fs = self.span_of(n->range)
+        if fs.end != 0 {
+            var fkind: string = "fn"
+            if decl_is_ctor(unsafe (n as unsafe *FunctionDecl), self.wctx) {
+                fkind = "ctor"
+            }
+
+            self.rows.push(
+                f"Z\t{k}\t{self.file}\t{fs.start}\t{fs.end}\t{fkind}\t{decl_name(d)}",
+            )
+        }
+
         var ret: string = ""
         if n->return_type != &null && !mentions(n->return_type, 0) {
             self.unresolved(
@@ -2829,6 +3080,69 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         if ch != &null && vector_of(self.receiver_type(ch), true) != &null {
             self.member_call(c, ch)
             return true
+        }
+
+        if c->ctor_decl != &null {
+            self.made_row(record_of(c->type_, false), "value", c->range.start)
+        }
+
+        if ch != &null && ch->steps.size() > 0 {
+            var unsafe *ls = ch->steps.get(ch->steps.size() - 1)
+            var unsafe *on = record_of(self.receiver_type(ch), true)
+
+            // `ctx->alloc<T>()`, `arena.alloc_init<T>(..)`: a T that lives
+            // in the arena. The `_cleanup` forms register its destructor;
+            // the others never run it.
+            if ls->name != &null
+                && ls->generic_args.size() > 0
+                && ls->generic_args.get(0)->ty != &null
+                && on != &null
+                && on->decl != &null
+                && !decl_is_imported(on->decl) {
+                var an    = ls->name->ctx->get_spelling(ls->name->name)
+                var owner = decl_name(on->decl)
+                if an.starts_with("alloc") && (owner == "ASTContext" || owner == "ArenaAllocator") {
+                    var family: string = "plain"
+                    if an.ends_with("_cleanup") {
+                        family = "cleanup"
+                    }
+
+                    self.made_row(
+                        record_of(ls->generic_args.get(0)->ty, false),
+                        family,
+                        c->range.start,
+                    )
+                }
+            }
+
+            // A member called on an element reached by value, unless it is
+            // `const self`: it may write the element.
+            if ls->name != &null
+                && ls->access_kind == ChainExpr::AccessKind::Dot
+                && ch->base != &null {
+                var plain = true
+                for var i: usize = 0; i + 1 < ch->steps.size(); ++i {
+                    var unsafe *st = ch->steps.get(i)
+                    if st->access_kind != ChainExpr::AccessKind::Dot
+                        || st->resolved_decl == &null
+                        || !isa<FieldDecl>(st->resolved_decl) {
+                        plain = false
+                    }
+                }
+
+                var        reads = false
+                var unsafe *md   = ls->resolved_decl
+                if md != &null && isa<FunctionDecl>(md) {
+                    var unsafe *mf = cast<FunctionDecl>(md)
+                    reads = mf->params.size() > 0
+                        && (*mf->params.get(0))->is_self
+                        && (*mf->params.get(0))->is_const
+                }
+
+                if plain && !reads {
+                    self.writes(ch->base, "called")
+                }
+            }
         }
 
         if ch != &null && self.receiver_type(ch) != &null {
@@ -3133,7 +3447,7 @@ class Observer derives SemaObserver {
 
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     kairo::Logger::init(kairo::Logger::Level::Warn)
-    var unsafe *llvm_init = init_runtime(argc, argv)
+    var unsafe *llvm_init = init_runtime(&argc, &argv)
     finally {
         @cxx::delete llvm_init
     }

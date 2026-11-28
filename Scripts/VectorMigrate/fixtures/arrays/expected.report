@@ -1,0 +1,20 @@
+MANUAL main.k:29:14 c0000 param 'xs': cxx::std::vector<u32>
+MANUAL main.k:39:9 c0000 local 'table': (inferred)
+MANUAL main.k:42:9 c0000 local 'zeros': (inferred)
+MANUAL main.k:44:9 c0000 local 'typed': cxx::std::vector<u32>
+MANUAL main.k:39:17 c0000 because a vector constructed with arguments
+MANUAL main.k:42:17 c0000 because a vector constructed with arguments
+MANUAL main.k:44:40 c0000 because a vector constructed with arguments
+MANUAL main.k:46:9 c0001 local 'grown': (inferred)
+MANUAL main.k:46:17 c0001 because a vector constructed with arguments
+MANUAL main.k:50:9 c0002 local 'sized': (inferred)
+MANUAL main.k:50:23 c0002 because a vector constructed with arguments
+MANUAL main.k:16:13 c0003 field 'cells': cxx::std::vector<u32>
+MANUAL main.k:20:20 c0003 because resize(n) needs an element with a default value
+CONVERT main.k:17:13 c0004 field 'marks': cxx::std::vector<u8>
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     1         0         0         7         0         0         2
+TOTAL                                      1         0         0         7         0         0         2
+classes: 1 CONVERT, 0 LLVM, 0 KEEP, 4 MANUAL

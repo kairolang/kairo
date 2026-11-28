@@ -1,0 +1,3 @@
+node	file:line	flow class	target	reason	confidence	action	role	kind	name	type as written	N	spellings	tool verdict	report class	report verdict
+inner/Store.k:53	inner/Store.k:4	c0000	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	store	field	ids	cxx::std::vector<u32>		1	CONVERT	c0000	CONVERT
+inner/Store.k:94	inner/Store.k:5	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	manual: declared or used outside the roots (main.k) (main.k:16:25)	store	field	names	cxx::std::vector<u32>		1	KEEP	c0001	KEEP

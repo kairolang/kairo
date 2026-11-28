@@ -1,0 +1,21 @@
+node	file:line	flow class	target	reason	confidence	action	role	kind	name	type as written	N	spellings	tool verdict	report class	report verdict
+main.k:398	main.k:10	c0000	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	store	field	items	cxx::std::vector<u32>		1	CONVERT	c0000	CONVERT
+main.k:468#ret	main.k:14	c0000	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	return	take	cxx::std::vector<u32>		1	CONVERT	c0000	CONVERT
+main.k:517	main.k:15	c0000	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	x	(inferred)		0	CONVERT	c0000	CONVERT
+main.k:562#ret	main.k:20	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	return	echo	cxx::std::vector<u32>		1	CONVERT	c0001	CONVERT
+main.k:570	main.k:20	c0001	[T]	it names a vector of its class: it owns a vector that grows without a proven bound and no arena owns it	high	auto	name	param	xs	cxx::std::vector<u32>		1	CONVERT	c0001	CONVERT
+main.k:647#ret	main.k:24	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	return	twice	cxx::std::vector<u32>		1	CONVERT	c0001	CONVERT
+main.k:656	main.k:24	c0001	[T]	it names a vector of its class: it owns a vector that grows without a proven bound and no arena owns it	high	auto	name	param	xs	cxx::std::vector<u32>		1	CONVERT	c0001	CONVERT
+main.k:720	main.k:25	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	held	(inferred)		0	CONVERT	c0001	CONVERT
+main.k:764	main.k:29	c0001	[const T;]	a parameter taken by value that only reads its vector and keeps nothing of it: a slice; which writes it makes is a heuristic for a parameter that is not const. Its class: [T]	low	manual: the tool writes a slice only for a 'const' parameter it can prove safe; it converts with its class meanwhile	view	param	xs	cxx::std::vector<u32>		1	CONVERT	c0001	CONVERT
+main.k:897#ret	main.k:34	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	return	pass	cxx::std::vector<u32>		1	CONVERT	c0001	CONVERT
+main.k:905	main.k:34	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	param	xs	cxx::std::vector<u32>		1	CONVERT	c0001	CONVERT
+main.k:1046	main.k:41	c0000	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	t	(inferred)		0	CONVERT	c0000	CONVERT
+main.k:1067	main.k:42	c0000	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	u	(inferred)		0	CONVERT	c0000	CONVERT
+main.k:1089	main.k:44	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	l	(inferred)		1	CONVERT	c0001	CONVERT
+main.k:1144	main.k:46	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	e	(inferred)		0	CONVERT	c0001	CONVERT
+main.k:1164	main.k:47	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	d	(inferred)		0	CONVERT	c0001	CONVERT
+main.k:1206	main.k:49	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	p	(inferred)		0	CONVERT	c0001	CONVERT
+main.k:1227	main.k:51	c0002	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	manual: a by-value loop binder copies each vector it visits, and a Kairo vector's binder borrows it read-only (main.k:55:13)	temp	local	r	(inferred)		1	MANUAL	c0002	MANUAL
+main.k:1282	main.k:53	c0002	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	manual: a by-value loop binder copies each vector it visits, and a Kairo vector's binder borrows it read-only (main.k:55:13)	temp	local	grid	(inferred)		2	MANUAL	c0002	MANUAL
+main.k:1369	main.k:55	c0002	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	manual: a by-value loop binder copies each vector it visits, and a Kairo vector's binder borrows it read-only (main.k:55:13)	temp	local	row	(inferred)		0	MANUAL	c0002	MANUAL

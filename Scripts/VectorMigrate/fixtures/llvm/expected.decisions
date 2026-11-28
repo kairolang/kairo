@@ -1,0 +1,4 @@
+node	file:line	flow class	target	reason	confidence	action	role	kind	name	type as written	N	spellings	tool verdict	report class	report verdict
+main.k:155	main.k:6	c0000	keep LLVM	its element is an LLVM view (main.k:6:17): llvm::SmallVector, as build.py writes it	high	keep	name	param	names	cxx::std::vector<llvm::StringRef>		1	LLVM	c0000	LLVM
+main.k:536	main.k:20	c0000	keep LLVM	its element is an LLVM view (main.k:6:17): llvm::SmallVector, as build.py writes it	high	keep	temp	local	names	(inferred)		1	LLVM	c0000	LLVM
+main.k:755	main.k:26	c0001	keep LLVM	passed to 'ArrayRef' as an LLVM range (main.k:29:36): llvm::SmallVector, as build.py writes it	high	keep	temp	local	ids	(inferred)		1	LLVM	c0001	LLVM

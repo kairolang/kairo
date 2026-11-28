@@ -55,6 +55,8 @@ from collections import defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import targets  # noqa: E402  (the five-way stage, beside this file)
 ROOT = HERE.parents[1]
 ENTRY = HERE / "vector_migrate.k"
 TOOLS = ["kairo", "kcc", "kld", "ksys", "kfmt", "kals", "kunit"]
@@ -243,6 +245,14 @@ class Model:
         self.unclaimed, self.files, self.unchecked, self.diags, self.forwarders = [], {}, [], [], []
         self.fn_of, self.asked_fns, self.asked_names = {}, {}, {}
         self.borrows, self.moves, self.refers = defaultdict(list), defaultdict(list), set()
+        # What the five-way stage (targets.py) reads: element writes, nodes a closure
+        # captures, constructions with arguments, loops and functions per file, how each
+        # record is built, the records that hold an arena, pointers that may be null.
+        self.writes, self.captured, self.ctor_args = defaultdict(list), set(), defaultdict(list)
+        self.loops, self.fns = defaultdict(list), defaultdict(list)
+        self.made, self.made_at, self.arena_owners = defaultdict(set), {}, set()
+        self.nullable, self.held_as_element = defaultdict(list), set()
+        self.type_spans, self.pin_at, self.made_sites = {}, defaultdict(dict), defaultdict(list)
         # What the walk reported per file, as byte ranges and offsets: a vector spelled
         # outside all of them is one the walk missed.
         self.ranges, self.marks = defaultdict(list), defaultdict(list)
@@ -258,6 +268,7 @@ class Model:
                 self.ranges[self.rel(f[3])].append((int(f[4]), int(f[7])))
             elif k == "T":
                 self.ranges[self.rel(f[2])].append((int(f[3]), int(f[4])))
+                self.type_spans.setdefault(self.rel_key(f[1]), (self.rel(f[2]), int(f[3]), int(f[4])))
             elif k == "R":
                 self.refers.add(self.rel_key(f[1]))
             elif k == "A":
@@ -275,6 +286,7 @@ class Model:
             elif k == "P":
                 self.pins[self.rel_key(f[1])].append((f[2], self.rel(f[3]), int(f[5]), int(f[6]), f[7]))
                 self.marks[self.rel(f[3])].append(int(f[4]))
+                self.pin_at[self.rel(f[3])].setdefault(int(f[4]), self.rel_key(f[1]))
             elif k == "M":
                 args = [(int(f[i]), int(f[i + 1]), f[i + 2]) for i in range(17, len(f) - 2, 3)]
                 self.members[self.rel_key(f[1])].append(dict(
@@ -293,6 +305,8 @@ class Model:
                 self.owners[self.rel_key(f[1])] = self.rel_key(f[2])
             elif k == "H":
                 self.holds[self.rel_key(f[2])].add(self.rel_key(f[1]))
+                if len(f) > 3 and f[3] == "element":
+                    self.held_as_element.add((self.rel_key(f[1]), self.rel_key(f[2])))
             elif k == "G":
                 self.fn_of[self.rel_key(f[1])] = (self.rel_key(f[2]), f[3])
             elif k == "Q":
@@ -306,6 +320,31 @@ class Model:
                 self.marks[self.rel(f[1])].append(int(f[2]))
             elif k == "F":
                 self.files[self.rel(f[1])] = (int(f[2]), f[3] if len(f) > 3 else "")
+            elif k == "I":
+                self.writes[self.rel_key(f[1])].append((self.rel(f[2]), int(f[3]), int(f[4]), f[6]))
+            elif k == "J":
+                self.captured.add(self.rel_key(f[1]))
+            elif k == "K":
+                args = [(int(f[i]), int(f[i + 1]), f[i + 2]) for i in range(12, len(f) - 2, 3)]
+                self.ctor_args[self.rel_key(f[1])].append(dict(
+                    file=self.rel(f[2]), line=int(f[4]), col=int(f[5]), cs=int(f[6]), es=int(f[7]),
+                    ee=int(f[8]), ce=int(f[9]), name_end=int(f[10]), args=args))
+                self.marks[self.rel(f[2])].append(int(f[3]))
+            elif k == "L":
+                self.loops[self.rel(f[1])].append((int(f[2]), int(f[3]), f[4], int(f[5])))
+            elif k == "Z":
+                self.fns[self.rel(f[2])].append((int(f[3]), int(f[4]), self.rel_key(f[1]), f[5],
+                                                 f[6] if len(f) > 6 else ""))
+            elif k == "D":
+                rk = self.rel_key(f[1])
+                self.made[rk].add(f[2])
+                self.made_at.setdefault((rk, f[2]), f"{self.rel(f[3])}:{f[5]}:{f[6]}")
+                if f[2] != "value":
+                    self.made_sites[rk].append((self.rel(f[3]), int(f[4])))
+            elif k == "AO":
+                self.arena_owners.add(self.rel_key(f[1]))
+            elif k == "NL":
+                self.nullable[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), f[6] if len(f) > 6 else ""))
             elif k == "UNCHECKED":
                 self.unchecked.append(self.rel(f[1]))
             elif k == "DIAG":
@@ -469,6 +508,7 @@ def deferred_for(node: Node, deferred: dict):
 # --- deciding ------------------------------------------------------------------------------
 
 ORDER = {"KEEP": 0, "MANUAL": 1, "LLVM": 2, "CONVERT": 3}
+CTOR_ARGS = "a vector constructed with arguments"   # the walker's pin on 'cxx::std::vector<T>(n, x)'
 
 
 def member_edit(m: dict, text: bytes):
@@ -526,16 +566,24 @@ def member_edit(m: dict, text: bytes):
 
 
 class Decider:
-    def __init__(self, a, model: Model, tree: Path, walked=WALKED):
+    def __init__(self, a, model: Model, tree: Path, walked=WALKED, slices=None, arrays=None, audit=True):
+        """'slices' names the parameters that become slices ({key: "const" | "mut"}): an
+        argument does not tie its declaration to such a parameter, so each is a class of
+        its own (with the binders of the loops over it). 'arrays' names the declarations
+        that become fixed arrays ({key: {"n": count}}). 'audit': read the survey files and
+        let them change verdicts."""
         self.a, self.m, self.tree, self.walked = a, model, tree, walked
-        self.audit = load_audit(a.audit)
-        self.deferred = load_deferred(a.deferred)
+        self.slices, self.arrays = dict(slices or {}), dict(arrays or {})
+        self.audit = load_audit(a.audit if audit else None)
+        self.deferred = load_deferred(a.deferred if audit else None)
         self.roots = [r.rstrip("/") + "/" if not r.endswith(".k") else r for r in (a.roots or [])]
         self.texts = {}
         self.sets = Sets()
         for k in model.nodes:
             self.sets.find(k)
-        for x, y, *_ in model.edges:
+        for x, y, _f, _l, why, *_ in model.edges:
+            if x in self.slices and why.startswith("passed to"):
+                continue
             self.sets.join(x, y)
         for k in list(model.pins) + list(model.sites) + list(model.members):
             self.sets.find(k)
@@ -548,6 +596,7 @@ class Decider:
             for k in c:
                 self.ids[k] = i
         self.verdict, self.why, self.edits, self.disagree = {}, {}, {}, defaultdict(list)
+        self.reasons = {}   # class -> every reason found for it, by kind, whatever its verdict
         self.decide()
 
     def text(self, file: str) -> bytes:
@@ -610,7 +659,18 @@ class Decider:
                     bad.append((where, f"the bytes at offset {s} do not spell a vector type"))
                     continue
                 if form == "type":
-                    if target == "CONVERT":
+                    if target == "CONVERT" and k in self.slices and s == self.outer_site(k):
+                        # const xs: cxx::std::vector<T>  ->  xs: [const T;]
+                        const = "const " if self.slices[k] == "const" else ""
+                        edits[file] += [(s, b, "[" + const), (gt, gt + 1, ";]")]
+                        mode = self.mode_word(n)
+                        if mode is None:
+                            bad.append((where, "a slice parameter whose mode is not written 'const <name>'"))
+                        else:
+                            edits[file].append((mode[0], mode[1], ""))
+                    elif target == "CONVERT" and k in self.arrays and s == self.outer_site(k):
+                        edits[file] += [(s, b, "["), (gt, gt + 1, f"; {self.arrays[k]['n']}]")]
+                    elif target == "CONVERT":
                         edits[file] += [(s, b, "["), (gt, gt + 1, "]")]
                     elif k in self.views:
                         edits[file] += [(s, b, "llvm::ArrayRef<")]
@@ -631,10 +691,14 @@ class Decider:
                     edits[file] += [(s, b, "Vector<")]
             if target != "CONVERT":
                 continue
+            if k in self.arrays:
+                self.array_edits(k, n, edits, bad)
             for mem in m.members.get(k, []):
                 if not self.in_scope(mem["file"]):
                     bad.append((f"{mem['file']}:{mem['line']}:{mem['col']}", self.out_of_scope_why(mem["file"])))
                     continue
+                if k in self.arrays and mem["name"] == "resize":
+                    continue   # array_edits wrote it
                 r = member_edit(mem, self.text(mem["file"]))
                 if isinstance(r, str):
                     bad.append((f"{mem['file']}:{mem['line']}:{mem['col']}", r))
@@ -694,6 +758,71 @@ class Decider:
                         continue
                     edits[file].append((end, end, f'\nffi "c++" import "{header}"'))
         return edits, bad
+
+    def array_edits(self, k: str, n: Node, edits: dict, bad: list):
+        """The edits that are a fixed array's own: its construction with a count
+        ('var v = cxx::std::vector<T>(N, x)' becomes 'var v: [T; N]' and 'v[0..].fill(x)'),
+        or the one resize that sizes it. The fill goes through the array's slice: called
+        on the array itself it does not compile for every element type."""
+        m, count = self.m, self.arrays[k]["n"]
+
+        def indent(text: bytes, at: int) -> str:
+            start = text.rfind(b"\n", 0, at) + 1
+            return text[start:at][:len(text[start:at]) - len(text[start:at].lstrip())].decode()
+
+        for built in m.ctor_args.get(k, []):
+            file, where = built["file"], f"{built['file']}:{built['line']}:{built['col']}"
+            text = self.text(file)
+            b = opener_end(text, built["cs"])
+            gt = closer(text, b) if b > 0 else -1
+            if not self.in_scope(file) or gt < 0 or b"cxx::std::vector" in text[b:gt]:
+                bad.append((where, "a construction with a count that the tool cannot respell as an array"))
+                continue
+            fill = ""
+            if len(built["args"]) == 2:
+                fs, fe, _cls = built["args"][1]
+                fill = f"\n{indent(text, built['cs'])}{n.name}[0..].fill({text[fs:fe].decode()})"
+            if built["name_end"]:
+                if squeeze(text[built["name_end"]:built["cs"]].decode()) != "=":
+                    bad.append((where, "the construction is not the whole initialiser of its variable"))
+                    continue
+                elem = text[b:gt].decode().strip()
+                edits[file].append((built["name_end"], built["ce"], f": [{elem}; {count}]{fill}"))
+            else:
+                eq = text.rfind(b"=", 0, built["cs"])
+                if eq < 0 or text[eq + 1:built["cs"]].strip():
+                    bad.append((where, "the construction is not the whole initialiser of its variable"))
+                    continue
+                while text[eq - 1:eq] == b" ":
+                    eq -= 1
+                edits[file].append((eq, built["ce"], fill))
+        for mem in m.members.get(k, []):
+            if mem["name"] != "resize":
+                continue
+            file, where = mem["file"], f"{mem['file']}:{mem['line']}:{mem['col']}"
+            text = self.text(file)
+            start, end = text.rfind(b"\n", 0, mem["rs"]) + 1, text.find(b"\n", mem["ce"])
+            if not self.in_scope(file) or not mem["stmt"] or mem["sep"] != "." or text[start:mem["rs"]].strip() \
+                    or text[mem["ce"]:end].strip():
+                bad.append((where, "the resize that sizes the array is not a statement on a line of its own"))
+            elif len(mem["args"]) == 2:
+                fs, fe, _cls = mem["args"][1]
+                edits[file].append((mem["ss"], mem["ce"], f"[0..].fill({text[fs:fe].decode()})"))
+            else:
+                edits[file].append((start, end + 1, ""))
+
+    def outer_site(self, key: str):
+        """The offset of the spelling of node 'key' that no other of its spellings holds:
+        the vector itself, not one it has as an element."""
+        sites = [(s, end) for form, _f, s, _b, _e, end, _n in self.m.sites.get(key, []) if form == "type"]
+        outer = [s for s, _end in sites if not any(s2 < s < e2 for s2, e2 in sites)]
+        return outer[0] if len(outer) == 1 else None
+
+    def mode_word(self, n: Node):
+        """The byte range of 'const ' before the name of parameter 'n', or None."""
+        text = self.text(n.file)
+        at = n.off
+        return (at - 6, at) if text[at - 6:at] == b"const " and not text[at - 7:at - 6].isalnum() else None
 
     def untied(self, key: str, n: Node) -> list:
         """The reasons the walk cannot tie node 'n' to all of its uses: its function is
@@ -769,8 +898,11 @@ class Decider:
                     llvm.append((n.where(), "its element is an LLVM view"))
                 manual += self.untied(k, n)
                 for kind, file, line, col, why in m.pins.get(k, []):
+                    if k in self.arrays and why == CTOR_ARGS:
+                        continue   # array_edits writes the construction
                     {"keep": keep, "manual": manual, "llvm": llvm}[kind].append((f"{file}:{line}:{col}", why))
             manual += self.held_borrows(c)
+            self.reasons[i] = dict(keep=list(keep), manual=list(manual), llvm=list(llvm))
             if keep:
                 v, why = "KEEP", keep
             elif manual:
@@ -1020,6 +1152,12 @@ def unseen(d: Decider) -> list:
     return out
 
 
+def five_way(a, model: Model, tree: Path, walked=WALKED):
+    """The five-way stage over 'model' (targets.py): build.py itself is what it reads
+    the helpers of."""
+    return targets.Stage(sys.modules[__name__], a, model, tree, walked)
+
+
 def splice(data: bytes, edits: list) -> bytes:
     """'data' with 'edits' ((start, end, text)) applied. An insertion at an offset goes
     before a replacement that starts there. Overlapping edits are an error."""
@@ -1035,18 +1173,20 @@ def splice(data: bytes, edits: list) -> bytes:
     return b"".join(out)
 
 
-def apply(a, d: Decider, tree: Path) -> list:
+def apply(a, d, tree: Path) -> list:
+    """Writes the edits of 'd', a Decider or the five-way stage."""
     per_file = defaultdict(list)
     for i, edits in d.edits.items():
         for f, e in edits.items():
             per_file[f] += e
     root = tree.resolve()
     touched = []
+    read = d.d.text if hasattr(d, "d") else d.text
     for f, edits in sorted(per_file.items()):
         p = (tree / f).resolve()
         if root not in p.parents:
             sys.exit(f"refusing to write {p}: it is outside {root}")
-        p.write_bytes(splice(d.text(f), edits))
+        p.write_bytes(splice(read(f), edits))
         touched.append(p)
     kfmt = a.kfmt or shutil.which("kfmt")
     if kfmt and touched:
@@ -1064,8 +1204,10 @@ def apply(a, d: Decider, tree: Path) -> list:
 
 def check(a, exe: Path) -> int:
     """Each directory under fixtures/ is one program: main.k and what it imports. Its
-    report must equal expected.report, and the files --apply writes must equal the ones
-    under expected/. Both programs, before and after, must compile, link and exit 0."""
+    report must equal expected.report, its decision table (targets.py) expected.decisions,
+    and the files --apply writes must equal the ones under expected/ ('--targets' in the
+    fixture's args: the edits of the five-way stage). Both programs, before and after,
+    must compile, link and exit 0."""
     cmd = print_commands(a, ROOT, ["kparse"])["kparse"]
     kairo = a.kairo or cmd[0]
     # What a program that includes LLVM headers needs of the tool's own command: the
@@ -1077,36 +1219,44 @@ def check(a, exe: Path) -> int:
         elif x.startswith("-f"):
             # The language switches the tree is built with.
             flags.append(x)
+    # The compiler's own modules, for a fixture that builds records in its arena.
+    flags += ["-I", str(ROOT / "Compiler")]
     failed = 0
     for fx in sorted(p for p in (HERE / "fixtures").iterdir() if p.is_dir()):
+        if a.only and fx.name not in a.only:
+            continue
         work = a.out / "fixtures" / fx.name
         if work.exists():
             shutil.rmtree(work)
-        shutil.copytree(fx, work, ignore=shutil.ignore_patterns("expected", "expected.report"))
+        shutil.copytree(fx, work, ignore=shutil.ignore_patterns("expected", "expected.*"))
         args = argparse.Namespace(**vars(a))
-        args.roots, args.audit, args.deferred = None, None, None
+        args.roots, args.audit, args.deferred, args.targets = None, None, None, False
         if (work / "args").is_file():
             own = argparse.ArgumentParser()
             own.add_argument("--roots", nargs="*")
             own.add_argument("--audit")
             own.add_argument("--deferred")
+            own.add_argument("--targets", action="store_true")
             got = own.parse_args(shlex.split((work / "args").read_text()))
-            args.roots = got.roots
+            args.roots, args.targets = got.roots, got.targets
             args.audit = str(work / got.audit) if got.audit else None
             args.deferred = str(work / got.deferred) if got.deferred else None
         lines = walk(exe, [str(work / "main.k"), "-I", str(work)] + flags, work, [str(work) + "/"],
                      a.out / f"fixture-{fx.name}.txt")
-        d = Decider(args, Model([l for l in lines if "\t" in l], work), work, walked=None)
-        got = report(d)
+        model = Model([l for l in lines if "\t" in l], work)
+        d = Decider(args, model, work, walked=None)
+        stage = five_way(args, model, work, walked=None)
         problems = []
-        if a.accept:
-            (fx / "expected.report").write_text(got)
-        elif not (fx / "expected.report").is_file() or got != (fx / "expected.report").read_text():
-            problems.append("the report differs from expected.report")
-            (a.out / f"fixture-{fx.name}.report").write_text(got)
+        for name, got in (("report", report(d)), ("decisions", targets.table(stage.rows()))):
+            want = fx / f"expected.{name}"
+            if a.accept:
+                want.write_text(got)
+            elif not want.is_file() or got != want.read_text():
+                problems.append(f"the {name} differs from expected.{name}")
+                (a.out / f"fixture-{fx.name}.{name}").write_text(got)
         runs = {}
         runs["before"] = run_program(kairo, work, flags, a.out / "bin" / f"fixture-{fx.name}-before")
-        apply(a, d, work)
+        apply(a, stage if args.targets else d, work)
         runs["after"] = run_program(kairo, work, flags, a.out / "bin" / f"fixture-{fx.name}-after")
         for when, (rc, log) in runs.items():
             if rc != 0:
@@ -1120,12 +1270,13 @@ def check(a, exe: Path) -> int:
             elif not want.is_file() or want.read_bytes() != src.read_bytes():
                 problems.append(f"{relp} differs from expected/{relp} (see {src})")
         # A converted program must leave nothing for a second run to convert.
-        again = Decider(args, Model([l for l in walk(exe, [str(work / "main.k"), "-I", str(work)] + flags, work,
-                                                     [str(work) + "/"], a.out / f"fixture-{fx.name}-again.txt")
-                                     if "\t" in l], work), work, walked=None)
+        remodel = Model([l for l in walk(exe, [str(work / "main.k"), "-I", str(work)] + flags, work,
+                                         [str(work) + "/"], a.out / f"fixture-{fx.name}-again.txt")
+                         if "\t" in l], work)
+        again = five_way(args, remodel, work, walked=None) if args.targets else Decider(args, remodel, work, walked=None)
         if again.edits:
             problems.append("a second run still finds classes to convert")
-        if again.m.forwarders:
+        if remodel.forwarders:
             problems.append("the converted program calls a std-named forwarder on a Kairo vector")
         print(f"fixture {fx.name}: " + ("ok" if not problems else "FAILED\n  " + "\n  ".join(problems)), flush=True)
         failed += bool(problems)
@@ -1165,6 +1316,7 @@ def main() -> int:
     ap.add_argument("--reuse", action="store_true", help="use the facts of the last run in --out, without walking")
     ap.add_argument("--check", action="store_true", help="check the fixtures")
     ap.add_argument("--accept", action="store_true", help="with --check: write the expectations from this run")
+    ap.add_argument("--only", nargs="*", metavar="FIXTURE", help="with --check: the fixtures to check (default all)")
     ap.add_argument("--report", action="store_true", help="print the verdicts and totals")
     ap.add_argument("--apply", action="store_true", help="write the edits into --tree, then run kfmt")
     ap.add_argument("--tree", type=Path, help="the checkout to walk (default: this one); required by --apply")
@@ -1175,6 +1327,12 @@ def main() -> int:
     ap.add_argument("--audit", help="the container survey (file|type|count|role|apis|boundary|hazards|target)")
     ap.add_argument("--deferred", help="the list of uses an earlier pass left as C++, one '- ' line each")
     ap.add_argument("--save", type=Path, help="also write the report to this file")
+    ap.add_argument("--decisions", type=Path, help="write the five-way decision table (targets.py) to this "
+                    "file, tab-separated: one row per declaration with its target, reason and confidence")
+    ap.add_argument("--summary", type=Path, help="with --decisions: write the counts, the comparison with "
+                    "--audit and the sample rows to this file")
+    ap.add_argument("--targets", action="store_true", help="with --apply: write the edits of the five-way "
+                    "stage (slices and fixed arrays as well as [T]) instead of the plain report's")
     a = ap.parse_args()
     a.out = a.out.resolve()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -1185,18 +1343,30 @@ def main() -> int:
         sys.exit(f"{exe} is not built; run without --no-build first")
     if a.check:
         return check(a, exe)
-    if not (a.report or a.apply):
+    if not (a.report or a.apply or a.decisions):
         return 0
     if a.apply and not a.tree:
         sys.exit("--apply needs --tree: the checkout to convert")
     tree = (a.tree or ROOT).resolve()
-    d = Decider(a, Model(collect(a, exe, tree), tree), tree)
-    text = report(d)
-    if a.save:
-        a.save.write_text(text)
-    sys.stdout.write(text)
+    model = Model(collect(a, exe, tree), tree)
+    d = Decider(a, model, tree)
+    if a.report:
+        text = report(d)
+        if a.save:
+            a.save.write_text(text)
+        sys.stdout.write(text)
+    stage = None
+    if a.decisions or a.targets:
+        stage = five_way(a, model, tree)
+    if a.decisions:
+        rows = stage.rows()
+        a.decisions.write_text(targets.table(rows))
+        if a.summary:
+            cmp = targets.compare(stage, rows, a.audit) if a.audit else None
+            a.summary.write_text(targets.summary(stage, rows, cmp, {}))
+        print(f"decisions: {len(rows)} rows in {a.decisions}", file=sys.stderr)
     if a.apply:
-        touched = apply(a, d, tree)
+        touched = apply(a, stage if a.targets else d, tree)
         print(f"applied: {len(touched)} files written under {tree}", file=sys.stderr)
     return 0
 
