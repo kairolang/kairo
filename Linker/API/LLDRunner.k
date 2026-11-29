@@ -50,6 +50,7 @@ ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "Include/kld_drivers.hh"
 ffi "c++" import "vector"
 ffi "c++" import "string"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import API::FS::LinkFS
 import API::RunProgram::RunProgram
@@ -139,7 +140,7 @@ pub class LLDRunner {
         // them for the whole link, and argv is the caller's and outlives it.
         // Indexed, not `for a in`: a by-value loop variable would hand lld a
         // pointer into a copy that dies at the end of each iteration.
-        var cargv: cxx::std::vector<kairo::std::ConstPtr<c_char>>
+        var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         cargv.reserve(argv.size())
         for var i: usize = 0; i < argv.size(); ++i {
             cargv.push_back(argv[i].c_str())
@@ -293,7 +294,7 @@ pub class LLDRunner {
 
     priv static fn _fits(const args: [string]) -> bool {
         // Views of args' own bytes; args is not touched again while refs lives.
-        var refs: cxx::std::vector<llvm::StringRef>
+        var refs: llvm::SmallVector<llvm::StringRef, 8>
         refs.reserve(args.size())
         for var i: usize = 0; i < args.size(); ++i {
             refs.push_back(kairo::sref(args[i]))

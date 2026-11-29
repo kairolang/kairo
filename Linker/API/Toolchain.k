@@ -1575,118 +1575,114 @@ pub class Toolchain {
     }
 
     /// --print-dirs.
-    pub fn describe(self) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
-        out.push_back(f"target:          {self.triple}")
-        out.push_back(f"sysroot:         {self.sysroot} ({self.style})")
+    pub fn describe(self) -> [string] {
+        var out: [string]
+        out.push(f"target:          {self.triple}")
+        out.push(f"sysroot:         {self.sysroot} ({self.style})")
         if self.has_manifest {
-            out.push_back(f"manifest:        {self.manifest.path}")
+            out.push(f"manifest:        {self.manifest.path}")
         }
 
         if self.format == ObjectFormat::MachO {
-            out.push_back(
+            out.push(
                 f"platform:        {self.platform} {self.min_version} (SDK {self.sdk_version})",
             )
 
-            out.push_back(f"arch:            {self.darwin_arch}")
-            out.push_back(f"rtlib:           {self.rtlib}")
-            out.push_back(
+            out.push(f"arch:            {self.darwin_arch}")
+            out.push(f"rtlib:           {self.rtlib}")
+            out.push(
                 f"builtins:        {Toolchain::or_none(self.builtins.copy())}",
             )
 
-            out.push_back(
+            out.push(
                 f"toolchain lib:   {Toolchain::or_none(self.toolchain_lib.copy())}",
             )
         } else if self.format == ObjectFormat::Coff {
-            out.push_back(f"libc:            {self.libc}")
-            out.push_back(f"rtlib:           {self.rtlib}")
-            out.push_back(f"unwindlib:       {self.unwindlib}")
-            out.push_back(
+            out.push(f"libc:            {self.libc}")
+            out.push(f"rtlib:           {self.rtlib}")
+            out.push(f"unwindlib:       {self.unwindlib}")
+            out.push(
                 f"builtins:        {Toolchain::or_none(self.builtins.copy())}",
             )
 
-            out.push_back(
+            out.push(
                 f"gcc install:     {Toolchain::or_none(self.gcc_dir.copy())}",
             )
 
-            out.push_back(
+            out.push(
                 f"crt dir:         {Toolchain::or_none(self.crt_dir.copy())}",
             )
 
-            out.push_back(
+            out.push(
                 f"toolchain lib:   {Toolchain::or_none(self.toolchain_lib.copy())}",
             )
 
             if self.libc == "mingw" {
-                out.push_back(
+                out.push(
                     f"emulation:       {Toolchain::or_none(self.emulation.copy())}",
                 )
             }
         } else if self.format == ObjectFormat::Wasm {
-            out.push_back(
-                f"libc:            {Toolchain::or_none(self.libc.copy())}",
-            )
+            out.push(f"libc:            {Toolchain::or_none(self.libc.copy())}")
 
-            out.push_back(f"rtlib:           {self.rtlib}")
-            out.push_back(f"unwindlib:       {self.unwindlib}")
-            out.push_back(
+            out.push(f"rtlib:           {self.rtlib}")
+            out.push(f"unwindlib:       {self.unwindlib}")
+            out.push(
                 f"builtins:        {Toolchain::or_none(self.builtins.copy())}",
             )
 
-            out.push_back(
+            out.push(
                 f"crt dir:         {Toolchain::or_none(self.crt_dir.copy())}",
             )
 
-            out.push_back(
+            out.push(
                 f"toolchain lib:   {Toolchain::or_none(self.toolchain_lib.copy())}",
             )
 
-            out.push_back(f"emulation:       {self.emulation}")
+            out.push(f"emulation:       {self.emulation}")
         } else {
-            out.push_back(
-                f"libc:            {Toolchain::or_none(self.libc.copy())}",
-            )
+            out.push(f"libc:            {Toolchain::or_none(self.libc.copy())}")
 
-            out.push_back(f"rtlib:           {self.rtlib}")
-            out.push_back(f"unwindlib:       {self.unwindlib}")
-            out.push_back(
+            out.push(f"rtlib:           {self.rtlib}")
+            out.push(f"unwindlib:       {self.unwindlib}")
+            out.push(
                 f"builtins:        {Toolchain::or_none(self.builtins.copy())}",
             )
 
-            out.push_back(
+            out.push(
                 f"gcc install:     {Toolchain::or_none(self.gcc_dir.copy())}",
             )
 
-            out.push_back(
+            out.push(
                 f"crt dir:         {Toolchain::or_none(self.crt_dir.copy())}",
             )
 
-            out.push_back(
+            out.push(
                 f"toolchain lib:   {Toolchain::or_none(self.toolchain_lib.copy())}",
             )
 
-            out.push_back(
+            out.push(
                 f"emulation:       {Toolchain::or_none(self.emulation.copy())}",
             )
 
-            out.push_back(
+            out.push(
                 f"dynamic linker:  {Toolchain::or_none(self.dynamic_linker.copy())}",
             )
         }
 
         if !self.native_bundle.is_empty() {
-            out.push_back(f"native bundle:   {self.native_bundle}")
+            out.push(f"native bundle:   {self.native_bundle}")
         }
 
-        out.push_back("library search:")
+        out.push("library search:")
         for *d in self.lib_dirs {
-            out.push_back(f"  {*d}")
+            out.push(f"  {*d}")
         }
 
         if !self.host_lib_dirs.empty() {
-            out.push_back("host library search (after the sysroot):")
+            out.push("host library search (after the sysroot):")
             for *d in self.host_lib_dirs {
-                out.push_back(f"  {*d}")
+                out.push(f"  {*d}")
             }
         }
 

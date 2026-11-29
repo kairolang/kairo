@@ -98,8 +98,8 @@ pub class LinkDiag {
     /// lld names a source location first (an object with debug info).
     /// Mach-O's lld names the object directly. Empty when the text has no
     /// such entries (COFF's one-line form).
-    pub static fn definers(const text: string) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    pub static fn definers(const text: string) -> [string] {
+        var out: [string]
         for *line in LinkText::split_lines(text.copy()) {
             if !LinkText::starts_with(line->copy(), ">>>") {
                 continue
@@ -120,7 +120,7 @@ pub class LinkDiag {
             }
 
             if fresh {
-                out.push_back(rest)
+                out.push(rest)
                 continue
             }
 
