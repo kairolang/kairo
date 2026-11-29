@@ -156,7 +156,7 @@ pub fn agree_log_counts(t: unsafe *kairo::SemaAgreeTable, const what: string) {
 pub fn agree_finding(t:       unsafe *kairo::SemaAgreeTable,
                      i:       usize,
                      const s: AgreeSite,
-                     ctx:     unsafe *ASTContext,
+                     ctx:     *ASTContext,
                      locmap:  unsafe *ClangLocMap) -> AgreeFinding {
     var cn = kairo::std::from_std_string<string>(t->finding_clang_name(i))
     var kn = "<unnamed>"
@@ -387,7 +387,7 @@ pub class KairoInject {
     /// counts (agree_start). `path` names the TU in the INFO line that
     /// gives the walk's counts, which is logged either way.
     fn agree_report(self,
-                    ctx:        unsafe *ASTContext,
+                    ctx:        *ASTContext,
                     const path: string,
                     @inout out: cxx::std::vector<AgreeFinding>) {
         if self.agree == &null || self.sink == &null {

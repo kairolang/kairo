@@ -140,7 +140,7 @@ pub class WhereGuardRemap derives ASTWriter<WhereGuardRemap> {
     @copy fn WhereGuardRemap(self, const other: Self) = delete
     @move fn WhereGuardRemap(self, other: Self) = delete
 
-    fn WhereGuardRemap(self, ctx: unsafe *ASTContext) {
+    fn WhereGuardRemap(self, ctx: *ASTContext) {
         self.ctx = ctx
     }
 

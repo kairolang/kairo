@@ -127,7 +127,7 @@ import Token::TokenKind::TokenKind
 /// tables being built (frozen by HeaderIndex when the set is done).
 pub class HeaderTarget {
     pub var fid:    u32                     = 0
-    pub var ctx:    unsafe *ASTContext
+    pub var ctx:    *ASTContext
     pub var tu:     unsafe *TranslationUnit
     pub var frozen: bool                    = false ///< already indexed by an earlier set: read-only.
     /// qualified namespace name -> this header's ModuleDecl for it.
@@ -393,7 +393,7 @@ pub class DeclImport {
                  at:      SourceRange,
                  k:       TokenKind,
                  const s: string) -> Token {
-        var unsafe *ctx = t->ctx
+        var        *ctx = t->ctx
         var unsafe *h   = self._home_at(at)
         if h != &null {
             ctx = h->ctx
@@ -570,7 +570,7 @@ pub class DeclImport {
         var unsafe *owner = dc->owner_decl()
         var        on     = self._clang_name_of(owner)
         // Interned where _ident_key interned it: the scope's own TU.
-        var unsafe *kctx = t->ctx
+        var        *kctx = t->ctx
         var unsafe *ktu  = NameLookup::tu_of(dc)
         if ktu != &null && ktu->ctx != &null {
             kctx = ktu->ctx
@@ -1507,7 +1507,7 @@ pub class DeclImport {
                        t:       unsafe *HeaderTarget,
                        dc:      unsafe *DeclContext,
                        const s: string) -> DeclName {
-        var unsafe *ctx = t->ctx
+        var        *ctx = t->ctx
         var unsafe *tu  = NameLookup::tu_of(dc)
         if tu != &null && tu->ctx != &null {
             ctx = tu->ctx
@@ -2207,7 +2207,7 @@ pub class DeclImport {
                       k:           Declarations::SpecKind,
                       prim:        unsafe *Decl,
                       @inout args: cxx::std::vector<unsafe *Type>,
-                      ctx:         unsafe *ASTContext) {
+                      ctx:         *ASTContext) {
         decl_set_spec_kind(kd, k)
         decl_set_instantiated_from(kd, prim)
         // spec_args has no slot accessor: the one per-kind write left.

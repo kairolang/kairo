@@ -164,8 +164,8 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     priv var _g: ClangDiagGroup
     /// A re-anchored error not yet emitted: the next group re-anchored at
     /// the same Kairo place is folded into it, so one call gets one error.
-    priv var _held:    unsafe *DiagBuilder = &null ///< owned; emitted by _emit_held
-    priv var _held_at: SourceRange         = SourceRange::invalid()
+    priv var _held:    *DiagBuilder? = null                   ///< owned; emitted by _emit_held
+    priv var _held_at: SourceRange   = SourceRange::invalid()
 
     /// # clang::DiagnosticConsumer overrides
 
@@ -791,7 +791,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     priv fn _emit_held(self) {
         if self._held != &null {
             self._held->emit()
-            @destroy unsafe (self._held as *DiagBuilder)
+            @destroy self._held
             self._held    = &null
             self._held_at = SourceRange::invalid()
         }
@@ -801,12 +801,12 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// order. A Kairo record it fails to copy adds the Kairo reason and
     /// the `const` fix (_explain_copy).
     priv fn _replay(self) {
-        var unsafe *b = unsafe (@create DiagBuilder(
+        var *b = @create DiagBuilder(
             self.sink,
             self._g.code.copy(),
             self._g.at.start,
             self._g.msg.copy(),
-        ) as unsafe *DiagBuilder)
+        )
 
         b->first(self._g.at)
         for var i: usize = 0; i < self._g.hl.size(); ++i {
@@ -838,10 +838,10 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         b->emit()
-        @destroy unsafe (b as *DiagBuilder)
+        @destroy b
     }
 
-    priv fn _note_into(self, b: unsafe *DiagBuilder, i: usize) {
+    priv fn _note_into(self, b: *DiagBuilder, i: usize) {
         var *n = &self._g.notes[i]
         if n->at.is_valid() {
             b->note(n->at.start, n->msg)->child_first(n->at)
@@ -910,7 +910,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if self.cxx_chain {
                 for var i: usize = 0; i < self._g.notes.size(); ++i {
-                    self._note_into(self._held, i)
+                    self._note_into(unwrap!(self._held), i)
                 }
             }
 
@@ -927,12 +927,12 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             text = f"'{self._g.why_rec}' cannot be copied here: instantiating {what} copies it from a const object or a temporary, and {self._copy_cause()}"
         }
 
-        var unsafe *b = unsafe (@create DiagBuilder(
+        var *b = @create DiagBuilder(
             self.sink,
             code,
             at.start,
             text,
-        ) as unsafe *DiagBuilder)
+        )
 
         b->first(at)
         if explained {
@@ -1015,7 +1015,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
     /// The Kairo fix on `b`: a note at the copy constructor and, where
     /// the parameter's Kairo text is its name, `const` inserted before it.
-    priv fn _explain_copy(self, b: unsafe *DiagBuilder) {
+    priv fn _explain_copy(self, b: *DiagBuilder) {
         var p = self._g.why_param.copy()
         if self._g.why_param_at.is_valid() {
             b->insert(self._g.why_param_at.start, "const ", f"make '{p}' const")

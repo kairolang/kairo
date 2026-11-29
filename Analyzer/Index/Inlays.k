@@ -164,7 +164,7 @@ extend IndexWalker {
             return
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(d)
+        var *ctx? = NameLookup::ctx_of(d)
         if ctx == &null {
             return
         }

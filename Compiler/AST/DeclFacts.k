@@ -887,7 +887,7 @@ pub fn decl_name_tok(d: unsafe *Decl) -> Token {
 /// The ASTContext `d`'s names live in, or null when no scope of `d`
 /// reaches a file. Names are interned per file, so a decl reached through
 /// an import is spelled with this context, never the importing file's.
-pub fn decl_ctx(d: unsafe *Decl) -> unsafe *ASTContext {
+pub fn decl_ctx(d: unsafe *Decl) -> *ASTContext? {
     if d == &null {
         return &null
     }
@@ -913,7 +913,7 @@ pub fn decl_ctx(d: unsafe *Decl) -> unsafe *ASTContext {
 /// (decl_ctx), or in `fallback` when no scope of `d` reaches a file.
 /// An operator is "op " and its symbol. "<null>" for a null decl; "<decl>"
 /// for an unnamed kind and when there is no context to spell with.
-pub fn decl_name(d: unsafe *Decl, fallback: unsafe *ASTContext = &null) -> string {
+pub fn decl_name(d: unsafe *Decl, fallback: *ASTContext? = null) -> string {
     if d == &null {
         return "<null>"
     }
@@ -930,7 +930,7 @@ pub fn decl_name(d: unsafe *Decl, fallback: unsafe *ASTContext = &null) -> strin
         return "<decl>"
     }
 
-    var unsafe *ctx = decl_ctx(d)
+    var *ctx? = decl_ctx(d)
     if ctx == &null {
         ctx = fallback
     }
@@ -946,7 +946,7 @@ pub fn decl_name(d: unsafe *Decl, fallback: unsafe *ASTContext = &null) -> strin
 /// declares `d` when `ctx` is null. u32::MAX for a null decl, an
 /// operator, an unnamed kind, and a name `ctx` never interned. An imm
 /// compares only against imms of the same context.
-pub fn decl_name_imm(d: unsafe *Decl, ctx: unsafe *ASTContext = &null) -> u32 {
+pub fn decl_name_imm(d: unsafe *Decl, ctx: *ASTContext? = null) -> u32 {
     if d == &null {
         return u32::MAX
     }
@@ -960,7 +960,7 @@ pub fn decl_name_imm(d: unsafe *Decl, ctx: unsafe *ASTContext = &null) -> u32 {
         return u32::MAX
     }
 
-    var unsafe *c = ctx
+    var *c? = ctx
     if c == &null {
         c = decl_ctx(d)
     }
@@ -1245,8 +1245,7 @@ pub fn decl_context(d: unsafe *Decl) -> unsafe *DeclContext {
 /// imms of different files do not compare. A transfer constructor
 /// (`@copy` / `@move`) and an enum variant's constructor (`adt_role`) are
 /// constructors here; a caller that excludes them tests that itself.
-pub fn decl_is_ctor(f:        unsafe *Declarations::FunctionDecl,
-                    fallback: unsafe *ASTContext = &null) -> bool {
+pub fn decl_is_ctor(f: unsafe *Declarations::FunctionDecl, fallback: *ASTContext? = null) -> bool {
     if f == &null || f->is_operator || !f->is_method() {
         return false
     }
@@ -1261,12 +1260,12 @@ pub fn decl_is_ctor(f:        unsafe *Declarations::FunctionDecl,
         return false
     }
 
-    var unsafe *fc = decl_ctx(f)
+    var *fc? = decl_ctx(f)
     if fc == &null {
         fc = fallback
     }
 
-    var unsafe *oc = decl_ctx(dc->dc_owner)
+    var *oc? = decl_ctx(dc->dc_owner)
     if oc == &null {
         oc = fallback
     }
@@ -1285,7 +1284,7 @@ pub fn decl_is_ctor(f:        unsafe *Declarations::FunctionDecl,
 /// subscript, as for a `@move` parameter. The name is spelled as
 /// decl_name does.
 pub fn decl_is_cxx_handoff(f:        unsafe *Declarations::FunctionDecl,
-                           fallback: unsafe *ASTContext = &null) -> bool {
+                           fallback: *ASTContext? = null) -> bool {
     if f == &null || !decl_is_imported(f) || f->params.size() != 1 {
         return false
     }

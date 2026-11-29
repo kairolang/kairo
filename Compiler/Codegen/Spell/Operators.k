@@ -197,7 +197,7 @@ extend Speller {
     /// The operator's symbol as C++ spells it: word operators mapped, and
     /// `l`/`r` dropped from `++`/`--` (fixity is op_is_postfix's).
     priv fn _op_symbol(self, f: unsafe *Declarations::FunctionDecl) -> string {
-        var unsafe *ctx = Speller::tu_of(unsafe (f as unsafe *Decl))->ctx
+        var *ctx = Speller::tu_of(unsafe (f as unsafe *Decl))->ctx
         var marked = f->op_token.size() == 2
             && f->op_token[0].kind == TokenKind::LitIdentifier
             && (f->op_token[1].kind == TokenKind::OpPlusPlus
@@ -347,8 +347,8 @@ extend Speller {
             return false
         }
 
-        var unsafe *ctx = Speller::tu_of(unsafe (f as unsafe *Decl))->ctx
-        var        s    = ctx->get_spelling(f->op_token[0])
+        var *ctx = Speller::tu_of(unsafe (f as unsafe *Decl))->ctx
+        var s    = ctx->get_spelling(f->op_token[0])
         return s.size() > 0 && s.data()[0] == ('r' as u8)
     }
 
@@ -452,7 +452,7 @@ extend Speller {
     }
 
     /// `t` as C++ spells it: a keyword form's symbol, any other token's own text.
-    priv fn _op_sym(self, t: Token, ctx: unsafe *ASTContext) -> string {
+    priv fn _op_sym(self, t: Token, ctx: *ASTContext) -> string {
         var s = OperatorFacts::cxx_symbol(t.kind)
         if s.size() > 0 {
             return s

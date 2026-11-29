@@ -98,7 +98,7 @@ pub class DeclContext {
 
     pub fn init_dc(self,
                    kind:   DeclContextKind,
-                   ctx:    unsafe *ASTContext,
+                   ctx:    *ASTContext,
                    parent: unsafe *DeclContext,
                    owner:  unsafe *Decl) {
         self.dc_kind   = kind

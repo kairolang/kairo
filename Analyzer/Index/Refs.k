@@ -116,7 +116,7 @@ extend IndexWalker {
             return &null
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(d)
+        var *ctx? = NameLookup::ctx_of(d)
         if ctx == &null {
             return &null
         }
@@ -542,7 +542,7 @@ extend IndexWalker {
             return false
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(d)
+        var *ctx? = NameLookup::ctx_of(d)
         if ctx == &null {
             return false
         }

@@ -738,7 +738,7 @@ pub class OperatorFacts {
     /// ctx_of's walk, restated here because the AST layer cannot import
     /// Sema: the function's own scope chain first, then its semantic and
     /// lexical parents for a decl whose own chain is not linked.
-    priv static fn _ctx(f: unsafe *FunctionDecl) -> unsafe *ASTContext {
+    priv static fn _ctx(f: unsafe *FunctionDecl) -> *ASTContext? {
         if f == &null {
             return &null
         }
@@ -782,7 +782,7 @@ pub class OperatorFacts {
             return false
         }
 
-        var unsafe *c = OperatorFacts::_ctx(f)
+        var *c? = OperatorFacts::_ctx(f)
         if c == &null {
             return false
         }
@@ -842,7 +842,7 @@ pub class OperatorFacts {
             return if (f->op_token[1].kind == TokenKind::OpPlusPlus) => ("++") else => "--"
         }
 
-        var unsafe *c = OperatorFacts::_ctx(f)
+        var *c? = OperatorFacts::_ctx(f)
         if c == &null {
             return "<op>"
         }
@@ -1033,7 +1033,7 @@ pub class OperatorFacts {
             return t.kind
         }
 
-        var unsafe *c = OperatorFacts::_ctx(f)
+        var *c? = OperatorFacts::_ctx(f)
         if c == &null {
             return t.kind
         }
@@ -1168,7 +1168,7 @@ pub class OperatorFacts {
             return false
         }
 
-        var unsafe *c = OperatorFacts::_ctx(f)
+        var *c? = OperatorFacts::_ctx(f)
         if c == &null || c->get_imm_table() == &null {
             return false
         }

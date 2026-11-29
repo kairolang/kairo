@@ -2915,7 +2915,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return &null
         }
 
-        var unsafe *c = self.sc->g->get_context(fid)
+        var *c? = self.sc->g->get_context(fid)
         if c == &null {
             return &null
         }

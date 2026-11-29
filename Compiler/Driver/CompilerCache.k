@@ -540,7 +540,7 @@ extend CompilerInstance {
         var unsafe *action = unsafe (@create FrontendAction(
             entry,
             ModulePath(),
-            unsafe &*self._g_scope,
+            &*self._g_scope,
             unsafe (self._imp as *ImportResolver),
             unsafe &self,
         ) as unsafe *FrontendAction)

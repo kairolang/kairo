@@ -456,7 +456,7 @@ pub class GenericParamDecl derives Decl {
     pub var ffi_has_default: bool = false
     pub var index:           u32  = 0     ///< position in the param list.
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          name:  Token,
                          index: u32) -> unsafe *GenericParamDecl {
@@ -575,7 +575,7 @@ pub class ParamDecl derives Decl {
         return self.mode == ParamMode::Move
     }
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
                          type_:  unsafe *Type,
@@ -601,7 +601,7 @@ pub class ParamDecl derives Decl {
     }
 
     /// `self` parameter: no type (resolved to the enclosing type by sema).
-    pub static fn create_self(ctx:   unsafe *ASTContext,
+    pub static fn create_self(ctx:   *ASTContext,
                               range: SourceRange,
                               name:  Token) -> unsafe *ParamDecl {
         var unsafe *node = ctx->alloc<ParamDecl>()
@@ -944,7 +944,7 @@ pub class FunctionDecl
         return self.where_clause != &null
     }
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
                          parent: unsafe *DeclContext) -> unsafe *FunctionDecl {
@@ -985,7 +985,7 @@ pub class FunctionDecl
     /// node, so every field holds its declared default, with a block body
     /// (`body_kind`; the caller sets `body_block`). Scopes, visibility,
     /// parameters and the rest are the caller's to fill.
-    pub static fn create_synth(ctx:    unsafe *ASTContext,
+    pub static fn create_synth(ctx:    *ASTContext,
                                range:  SourceRange,
                                name:   Token,
                                parent: unsafe *DeclContext) -> unsafe *FunctionDecl {
@@ -994,8 +994,7 @@ pub class FunctionDecl
         return node
     }
 
-    pub static fn create_error(ctx:   unsafe *ASTContext,
-                               range: SourceRange) -> unsafe *FunctionDecl {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *FunctionDecl {
         var unsafe *node = ctx->alloc<FunctionDecl>()
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::FunctionDecl
@@ -1230,7 +1229,7 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl> {
     /// moved-from object is not destroyed. Empty for every other local.
     pub var moved_parts: FrozenList<unsafe *FieldDecl>
 
-    pub static fn create(ctx:     unsafe *ASTContext,
+    pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          name:    Token,
                          storage: StorageClass) -> unsafe *VariableDecl {
@@ -1367,7 +1366,7 @@ pub class FieldDecl derives Decl {
     /// `init_fold` Elems: the thunk of each element, in order.
     pub var init_elems: FrozenList<unsafe *Decl>
 
-    pub static fn create(ctx:     unsafe *ASTContext,
+    pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          name:    Token,
                          storage: StorageClass,
@@ -1481,7 +1480,7 @@ pub class StructDecl
     /// NameResolution::fill_lang_items.
     pub var is_null_type: bool = false
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
                          parent: unsafe *DeclContext) -> unsafe *StructDecl {
@@ -1502,7 +1501,7 @@ pub class StructDecl
         return node
     }
 
-    pub static fn create_error(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *StructDecl {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *StructDecl {
         var unsafe *node = ctx->alloc<StructDecl>()
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::StructDecl
@@ -1572,7 +1571,7 @@ pub class ClassDecl
     /// hides by this. One writer: DeclImport.
     pub var ffi_usings: cxx::std::vector<string>
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
                          parent: unsafe *DeclContext) -> unsafe *ClassDecl {
@@ -1590,7 +1589,7 @@ pub class ClassDecl
         return node
     }
 
-    pub static fn create_error(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *ClassDecl {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ClassDecl {
         var unsafe *node = ctx->alloc<ClassDecl>()
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::ClassDecl
@@ -1671,7 +1670,7 @@ pub class InterfaceDecl
     /// in progress (a cycle reaching it again is an error), 2 done.
     pub var compose_state: u8 = 0
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
                          parent: unsafe *DeclContext) -> unsafe *InterfaceDecl {
@@ -1688,8 +1687,7 @@ pub class InterfaceDecl
         return node
     }
 
-    pub static fn create_error(ctx:   unsafe *ASTContext,
-                               range: SourceRange) -> unsafe *InterfaceDecl {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *InterfaceDecl {
         var unsafe *node = ctx->alloc<InterfaceDecl>()
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::InterfaceDecl
@@ -1760,7 +1758,7 @@ pub class ExtensionDecl
     /// paths its `requires` clause asks about are declared.
     pub var gate: unsafe *ExtensionGate = &null
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          target: unsafe *Type,
                          parent: unsafe *DeclContext) -> unsafe *ExtensionDecl {
@@ -1773,8 +1771,7 @@ pub class ExtensionDecl
         return node
     }
 
-    pub static fn create_error(ctx:   unsafe *ASTContext,
-                               range: SourceRange) -> unsafe *ExtensionDecl {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ExtensionDecl {
         var unsafe *node = ctx->alloc<ExtensionDecl>()
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::ExtensionDecl
@@ -1840,7 +1837,7 @@ pub class EnumVariantDecl derives Decl {
     /// and codegen never emits the enum.
     pub var value: IntConst
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          name:  Token,
                          index: u32) -> unsafe *EnumVariantDecl {
@@ -1957,7 +1954,7 @@ pub class EnumDecl
     pub var adt_tag_member: unsafe *FieldDecl = &null
     pub var adt_prefix_tag: unsafe *FieldDecl = &null
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
                          parent: unsafe *DeclContext) -> unsafe *EnumDecl {
@@ -1983,7 +1980,7 @@ pub class EnumDecl
         return node
     }
 
-    pub static fn create_error(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *EnumDecl {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *EnumDecl {
         var unsafe *node = ctx->alloc<EnumDecl>()
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::EnumDecl
@@ -2051,7 +2048,7 @@ pub class UnionDecl
     /// one writer: EnumLayoutLowering, for an ADT's payload storage.
     pub var is_anonymous: bool = false
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
                          parent: unsafe *DeclContext) -> unsafe *UnionDecl {
@@ -2066,7 +2063,7 @@ pub class UnionDecl
         return node
     }
 
-    pub static fn create_error(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *UnionDecl {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *UnionDecl {
         var unsafe *node = ctx->alloc<UnionDecl>()
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::UnionDecl
@@ -2109,7 +2106,7 @@ pub class TypeAliasDecl derives Decl, TemplateParams<TypeAliasDecl>, FFILinkage<
     /// member lookup through two bases tells them apart as clang does.
     pub var cxx_target: unsafe *void = &null
 
-    pub static fn create(ctx:     unsafe *ASTContext,
+    pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          name:    Token,
                          aliased: unsafe *Type) -> unsafe *TypeAliasDecl {
@@ -2213,7 +2210,7 @@ pub class ModuleDecl
     /// the qualified name read this field or the DC parent chain.
     pub var module_path: ModulePath
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
                          parent: unsafe *DeclContext) -> unsafe *ModuleDecl {
@@ -2227,7 +2224,7 @@ pub class ModuleDecl
         return node
     }
 
-    pub static fn create_error(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *ModuleDecl {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ModuleDecl {
         var unsafe *node = ctx->alloc<ModuleDecl>()
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::ModuleDecl
@@ -2342,7 +2339,7 @@ pub class ImportDecl derives Decl, FFILinkage<ImportDecl> {
     /// stage (no-PP tooling mode). Keeping it in pp_alloc is still the safe
     /// direction there: the node outlives the AST that references it, which
     /// leaks until release(Preprocessing) rather than dangling.
-    pub static fn create(ctx:         unsafe *ASTContext,
+    pub static fn create(ctx:         *ASTContext,
                          range:       SourceRange,
                          import_kind: ImportKind) -> unsafe *ImportDecl {
         var unsafe *node = ctx->alloc_pp<ImportDecl>()
@@ -2434,7 +2431,7 @@ pub class EvalBlockDecl derives Decl {
     pub var body: FrozenList<unsafe *Decl>
     pub var stmt: unsafe *Stmt             = &null
 
-    pub static fn create(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *EvalBlockDecl {
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *EvalBlockDecl {
         var unsafe *node = ctx->alloc<EvalBlockDecl>()
         node->kind  = DeclKind::EvalBlockDecl
         node->range = range
@@ -2472,7 +2469,7 @@ pub class TestDecl derives Decl, DeclContext {
     pub var label: unsafe *Expr         = &null ///< StringLiteralExpr label.
     pub var body:  unsafe *CompoundStmt = &null
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          parent: unsafe *DeclContext) -> unsafe *TestDecl {
         var unsafe *node = ctx->alloc<TestDecl>()
@@ -2483,7 +2480,7 @@ pub class TestDecl derives Decl, DeclContext {
         return node
     }
 
-    pub static fn create_error(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *TestDecl {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *TestDecl {
         var unsafe *node = ctx->alloc<TestDecl>()
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::TestDecl
@@ -2529,9 +2526,7 @@ pub class MacroDecl derives Decl {
     pub var is_variadic:    bool                       = false ///< `macro f!(...args)`.
     pub var accepts_params: bool                       = false ///< `macro f!(x, y) { ... }` vs `macro f! { ... }`.
 
-    pub static fn create(ctx:   unsafe *ASTContext,
-                         range: SourceRange,
-                         name:  Token) -> unsafe *MacroDecl {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, name: Token) -> unsafe *MacroDecl {
         var unsafe *node = ctx->alloc_pp<MacroDecl>()
         node->kind  = DeclKind::MacroDecl
         node->range = range
@@ -2573,7 +2568,7 @@ pub class ProcedureMacroDecl derives Decl, DeclContext {
     pub var params: FrozenList<unsafe *ParamDecl>
     pub var body:   unsafe *CompoundStmt          = &null
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
                          parent: unsafe *DeclContext) -> unsafe *ProcedureMacroDecl {
@@ -2586,8 +2581,7 @@ pub class ProcedureMacroDecl derives Decl, DeclContext {
         return node
     }
 
-    pub static fn create_error(ctx:   unsafe *ASTContext,
-                               range: SourceRange) -> unsafe *ProcedureMacroDecl {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ProcedureMacroDecl {
         var unsafe *node = ctx->alloc<ProcedureMacroDecl>()
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::ProcedureMacroDecl

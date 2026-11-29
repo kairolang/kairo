@@ -51,11 +51,11 @@ pub class EmitSink {
     /// The context an ICE reports through (CodegenICE). Bound by the
     /// CodegenContext that adopts the sink; null before that, which only
     /// costs the ICE its source location.
-    pub var ice_ctx: unsafe *ASTContext = &null
+    pub var ice_ctx: *ASTContext? = null
 
     /// ICE naming the Kairo source at `at` (CodegenICE).
     fn ice_at(self, at: SourceRange, const msg: string) {
-        codegen_ice(self.ice_ctx, at, msg)
+        codegen_ice(unwrap!(self.ice_ctx), at, msg)
     }
 
     /// # Primitives: every sink implements these

@@ -61,14 +61,14 @@ import AST::Serialize::TypeIO::io_generic_args
 import Lexer::Immediate::Immediate
 import Token::Token::Token
 
-fn <T: type> new_expr(ar: unsafe *ASTArchive) -> unsafe *Expr {
+fn <T: type> new_expr(ar: *ASTArchive) -> unsafe *Expr {
     var unsafe *n = ar->ctx->alloc<T>()
     n->init_annotations(unsafe &ar->ctx->ast_alloc)
     return unsafe (n as unsafe *Expr)
 }
 
 /// Reads an expression's kind and allocates an object of its class.
-pub fn expr_alloc(ar: unsafe *ASTArchive) -> unsafe *Expr {
+pub fn expr_alloc(ar: *ASTArchive) -> unsafe *Expr {
     var kind = ExprKind::RecoveryExpr
     ar->en<ExprKind>(&kind)
     var cls = kind
@@ -187,7 +187,7 @@ pub fn expr_alloc(ar: unsafe *ASTArchive) -> unsafe *Expr {
     return e
 }
 
-fn io_expr_base(ar: unsafe *ASTArchive, e: unsafe *Expr) {
+fn io_expr_base(ar: *ASTArchive, e: unsafe *Expr) {
     if !ar->reading() {
         ar->en<ExprKind>(&e->kind)
         if e->kind == ExprKind::RecoveryExpr {
@@ -219,7 +219,7 @@ fn io_expr_base(ar: unsafe *ASTArchive, e: unsafe *Expr) {
 //  structs held by value
 
 /// The `name: value` fields of a named or anonymous initializer.
-fn io_init_fields(ar: unsafe *ASTArchive, @inout l: FrozenList<Expressions::InitField>) {
+fn io_init_fields(ar: *ASTArchive, @inout l: FrozenList<Expressions::InitField>) {
     var n = ar->list<Expressions::InitField>(&l)
     for var i: usize = 0; i < n; ++i {
         var unsafe *f = l.get(i)
@@ -237,7 +237,7 @@ fn io_init_fields(ar: unsafe *ASTArchive, @inout l: FrozenList<Expressions::Init
 /// A literal node's `imm` points at its token's payload slot, in the table
 /// of the file that wrote the literal. It is not stored: the token is, and
 /// the slot is found from it exactly as the node's factory finds it.
-fn io_integer_literal_expr(ar: unsafe *ASTArchive, n: unsafe *IntegerLiteralExpr) {
+fn io_integer_literal_expr(ar: *ASTArchive, n: unsafe *IntegerLiteralExpr) {
     ar->tok(&n->token)
     var has = n->imm != &null
     ar->flag(&has)
@@ -263,7 +263,7 @@ fn io_integer_literal_expr(ar: unsafe *ASTArchive, n: unsafe *IntegerLiteralExpr
     }
 }
 
-fn io_floating_literal_expr(ar: unsafe *ASTArchive, n: unsafe *FloatingLiteralExpr) {
+fn io_floating_literal_expr(ar: *ASTArchive, n: unsafe *FloatingLiteralExpr) {
     ar->tok(&n->token)
     var has = n->imm != &null
     ar->flag(&has)
@@ -290,7 +290,7 @@ fn io_floating_literal_expr(ar: unsafe *ASTArchive, n: unsafe *FloatingLiteralEx
     }
 }
 
-fn io_string_literal_expr(ar: unsafe *ASTArchive, n: unsafe *StringLiteralExpr) {
+fn io_string_literal_expr(ar: *ASTArchive, n: unsafe *StringLiteralExpr) {
     ar->tok(&n->token)
     ar->num8(&n->string_kind.bits)
     var has = n->imm != &null
@@ -335,10 +335,10 @@ fn io_string_literal_expr(ar: unsafe *ASTArchive, n: unsafe *StringLiteralExpr) 
     }
 }
 
-fn io_character_literal_expr(ar: unsafe *ASTArchive, n: unsafe *CharacterLiteralExpr) {
+fn io_character_literal_expr(ar: *ASTArchive, n: unsafe *CharacterLiteralExpr) {
     ar->tok(&n->token)
     if ar->reading() {
-        n->ctx = unsafe (ar->ctx as *ASTContext)
+        n->ctx = ar->ctx
     }
 
     eval if defined!(DEBUG) {
@@ -347,15 +347,15 @@ fn io_character_literal_expr(ar: unsafe *ASTArchive, n: unsafe *CharacterLiteral
     }
 }
 
-fn io_boolean_literal_expr(ar: unsafe *ASTArchive, n: unsafe *BooleanLiteralExpr) {
+fn io_boolean_literal_expr(ar: *ASTArchive, n: unsafe *BooleanLiteralExpr) {
     ar->flag(&n->value)
 }
 
-fn io_null_literal_expr(ar: unsafe *ASTArchive, n: unsafe *NullLiteralExpr) {
+fn io_null_literal_expr(ar: *ASTArchive, n: unsafe *NullLiteralExpr) {
     ar->flag(&n->is_ref)
 }
 
-fn io_named_ident_expr(ar: unsafe *ASTArchive, n: unsafe *NamedIdentExpr) {
+fn io_named_ident_expr(ar: *ASTArchive, n: unsafe *NamedIdentExpr) {
     ar->tok(&n->name)
     io_generic_args(ar, &n->generic_args)
     ar->en<TypeKind>(&n->container_head)
@@ -376,7 +376,7 @@ fn io_named_ident_expr(ar: unsafe *ASTArchive, n: unsafe *NamedIdentExpr) {
     }
 }
 
-fn io_chain_expr(ar: unsafe *ASTArchive, n: unsafe *ChainExpr) {
+fn io_chain_expr(ar: *ASTArchive, n: unsafe *ChainExpr) {
     ar->expr<Expr>(&n->base)
     if ar->reading() {
         n->ctx = ar->ctx
@@ -437,7 +437,7 @@ fn io_chain_expr(ar: unsafe *ASTArchive, n: unsafe *ChainExpr) {
 
 //  expressions
 
-fn io_call_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::CallExpr) {
+fn io_call_expr(ar: *ASTArchive, n: unsafe *Expressions::CallExpr) {
     ar->expr<Expr>(&n->callee)
     ar->expr_list<Expr>(&n->args)
     eval if defined!(DEBUG) {
@@ -463,12 +463,12 @@ fn io_call_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::CallExpr) {
     }
 }
 
-fn io_named_arg_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::NamedArgExpr) {
+fn io_named_arg_expr(ar: *ASTArchive, n: unsafe *Expressions::NamedArgExpr) {
     ar->tok(&n->name)
     ar->expr<Expr>(&n->value)
 }
 
-fn io_subscript_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::SubscriptExpr) {
+fn io_subscript_expr(ar: *ASTArchive, n: unsafe *Expressions::SubscriptExpr) {
     ar->expr<Expr>(&n->base)
     ar->expr<Expr>(&n->index)
     eval if defined!(DEBUG) {
@@ -480,7 +480,7 @@ fn io_subscript_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::SubscriptEx
     }
 }
 
-fn io_list_literal_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::ListLiteralExpr) {
+fn io_list_literal_expr(ar: *ASTArchive, n: unsafe *Expressions::ListLiteralExpr) {
     ar->expr_list<Expr>(&n->elements)
     eval if defined!(DEBUG) {
         ar->sema_is(
@@ -493,24 +493,24 @@ fn io_list_literal_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::ListLite
     }
 }
 
-fn io_init_list_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::InitListExpr) {
+fn io_init_list_expr(ar: *ASTArchive, n: unsafe *Expressions::InitListExpr) {
     ar->expr_list<Expr>(&n->elements)
 }
 
-fn io_stmt_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::StmtExpr) {
+fn io_stmt_expr(ar: *ASTArchive, n: unsafe *Expressions::StmtExpr) {
     ar->stmt<CompoundStmt>(&n->body)
     ar->flag(&n->is_jump)
 }
 
-fn io_tuple_literal_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::TupleLiteralExpr) {
+fn io_tuple_literal_expr(ar: *ASTArchive, n: unsafe *Expressions::TupleLiteralExpr) {
     ar->expr_list<Expr>(&n->elements)
 }
 
-fn io_set_literal_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::SetLiteralExpr) {
+fn io_set_literal_expr(ar: *ASTArchive, n: unsafe *Expressions::SetLiteralExpr) {
     ar->expr_list<Expr>(&n->elements)
 }
 
-fn io_map_literal_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::MapLiteralExpr) {
+fn io_map_literal_expr(ar: *ASTArchive, n: unsafe *Expressions::MapLiteralExpr) {
     var count = ar->list<Expressions::MapLiteralExpr::Entry>(&n->entries)
     for var i: usize = 0; i < count; ++i {
         var unsafe *e = n->entries.get(i)
@@ -520,7 +520,7 @@ fn io_map_literal_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::MapLitera
     }
 }
 
-fn io_named_initializer_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::NamedInitializerExpr) {
+fn io_named_initializer_expr(ar: *ASTArchive, n: unsafe *Expressions::NamedInitializerExpr) {
     ar->expr<Expr>(&n->type_expr)
     io_init_fields(ar, &n->fields)
     ar->flag(&n->is_dotted)
@@ -540,14 +540,14 @@ fn io_named_initializer_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::Nam
     }
 }
 
-fn io_anon_initializer_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::AnonInitializerExpr) {
+fn io_anon_initializer_expr(ar: *ASTArchive, n: unsafe *Expressions::AnonInitializerExpr) {
     io_init_fields(ar, &n->fields)
     if ar->reading() {
-        n->ctx = unsafe (ar->ctx as *ASTContext)
+        n->ctx = ar->ctx
     }
 }
 
-fn io_unary_operator_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::UnaryOperatorExpr) {
+fn io_unary_operator_expr(ar: *ASTArchive, n: unsafe *Expressions::UnaryOperatorExpr) {
     ar->expr<Expr>(&n->operand)
     ar->tok(&n->op_token)
     ar->en<Expressions::UnaryOperatorExpr::Fix>(&n->fix)
@@ -571,7 +571,7 @@ fn io_unary_operator_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::UnaryO
 /// with a loop, so a long one is a tree deeper than any stack. The bytes
 /// are the ones recursion would write: each node of the spine, its `lhs`
 /// reference first, then on the way back up its `rhs` and operator.
-fn io_binary_operator_expr(ar: unsafe *ASTArchive, top: unsafe *Expressions::BinaryOperatorExpr) {
+fn io_binary_operator_expr(ar: *ASTArchive, top: unsafe *Expressions::BinaryOperatorExpr) {
     var spine: [unsafe *Expressions::BinaryOperatorExpr]
     var cur                                              = top
     while true {
@@ -628,7 +628,7 @@ fn io_binary_operator_expr(ar: unsafe *ASTArchive, top: unsafe *Expressions::Bin
     }
 }
 
-fn io_assign_operator_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::AssignOperatorExpr) {
+fn io_assign_operator_expr(ar: *ASTArchive, n: unsafe *Expressions::AssignOperatorExpr) {
     ar->expr<Expr>(&n->lhs)
     ar->expr<Expr>(&n->rhs)
     ar->tok(&n->op_token)
@@ -642,7 +642,7 @@ fn io_assign_operator_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::Assig
     }
 }
 
-fn io_if_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::IfExpr) {
+fn io_if_expr(ar: *ASTArchive, n: unsafe *Expressions::IfExpr) {
     ar->expr<Expr>(&n->condition)
     ar->expr<Expr>(&n->then_expr)
 
@@ -659,14 +659,14 @@ fn io_if_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::IfExpr) {
 
 /// Minted by PanicLowering; no parsed tree has one. `elem` is a type the
 /// lowering formed, so a tree that reaches one fails in TypeIO.
-fn io_panic_op_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::PanicOpExpr) {
+fn io_panic_op_expr(ar: *ASTArchive, n: unsafe *Expressions::PanicOpExpr) {
     ar->en<Expressions::PanicOp>(&n->which)
     ar->expr<Expr>(&n->operand)
     ar->expr<Expr>(&n->slot)
     ar->type_<Type>(&n->elem)
 }
 
-fn io_try_catch_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::TryCatchExpr) {
+fn io_try_catch_expr(ar: *ASTArchive, n: unsafe *Expressions::TryCatchExpr) {
     ar->expr<Expr>(&n->try_expr)
 
     var count = ar->list<Expressions::TryCatchExpr::CatchArm>(&n->catch_arms)
@@ -690,7 +690,7 @@ fn io_try_catch_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::TryCatchExp
     }
 }
 
-fn io_match_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::MatchExpr) {
+fn io_match_expr(ar: *ASTArchive, n: unsafe *Expressions::MatchExpr) {
     ar->expr<Expr>(&n->scrutinee)
     io_match_cases(ar, &n->cases)
     eval if defined!(DEBUG) {
@@ -702,7 +702,7 @@ fn io_match_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::MatchExpr) {
     }
 }
 
-fn io_range_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::RangeExpr) {
+fn io_range_expr(ar: *ASTArchive, n: unsafe *Expressions::RangeExpr) {
     ar->expr<Expr>(&n->begin)
     ar->expr<Expr>(&n->end)
     ar->flag(&n->is_inclusive)
@@ -712,87 +712,87 @@ fn io_range_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::RangeExpr) {
     }
 }
 
-fn io_unwrap_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::UnwrapExpr) {
+fn io_unwrap_expr(ar: *ASTArchive, n: unsafe *Expressions::UnwrapExpr) {
     ar->expr<Expr>(&n->operand)
 }
 
-fn io_defined_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::DefinedExpr) {
+fn io_defined_expr(ar: *ASTArchive, n: unsafe *Expressions::DefinedExpr) {
     ar->tok(&n->name)
 }
 
-fn io_attributed_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::AttributedExpr) {
+fn io_attributed_expr(ar: *ASTArchive, n: unsafe *Expressions::AttributedExpr) {
     ar->tok(&n->name)
     ar->expr_list<Expr>(&n->args)
     ar->flag(&n->has_args)
     ar->expr<Expr>(&n->operand)
 }
 
-fn io_await_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::AwaitExpr) {
+fn io_await_expr(ar: *ASTArchive, n: unsafe *Expressions::AwaitExpr) {
     ar->expr<Expr>(&n->operand)
 }
 
-fn io_spawn_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::SpawnExpr) {
+fn io_spawn_expr(ar: *ASTArchive, n: unsafe *Expressions::SpawnExpr) {
     ar->expr<Expr>(&n->operand)
 }
 
-fn io_thread_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::ThreadExpr) {
+fn io_thread_expr(ar: *ASTArchive, n: unsafe *Expressions::ThreadExpr) {
     ar->expr<Expr>(&n->operand)
 }
 
-fn io_constraint_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::ConstraintExpr) {
+fn io_constraint_expr(ar: *ASTArchive, n: unsafe *Expressions::ConstraintExpr) {
     ar->expr<Expr>(&n->lhs)
     ar->type_<Type>(&n->rhs)
     ar->tok(&n->op_token)
 }
 
-fn io_size_of_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::SizeOfExpr) {
+fn io_size_of_expr(ar: *ASTArchive, n: unsafe *Expressions::SizeOfExpr) {
     ar->type_<Type>(&n->type_arg)
 }
 
-fn io_align_of_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::AlignOfExpr) {
+fn io_align_of_expr(ar: *ASTArchive, n: unsafe *Expressions::AlignOfExpr) {
     ar->type_<Type>(&n->type_arg)
 }
 
-fn io_type_trait_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::TypeTraitExpr) {
+fn io_type_trait_expr(ar: *ASTArchive, n: unsafe *Expressions::TypeTraitExpr) {
     ar->en<Expressions::TypeTraitKind>(&n->fact)
     ar->type_<Type>(&n->type_arg)
 }
 
-fn io_type_of_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::TypeOfExpr) {
+fn io_type_of_expr(ar: *ASTArchive, n: unsafe *Expressions::TypeOfExpr) {
     ar->expr<Expr>(&n->operand)
     eval if defined!(DEBUG) {
         ar->sema_is(n->resolved_type == &null, "TypeOfExpr::resolved_type")
     }
 }
 
-fn io_eval_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::EvalExpr) {
+fn io_eval_expr(ar: *ASTArchive, n: unsafe *Expressions::EvalExpr) {
     ar->expr<Expr>(&n->operand)
 }
 
-fn io_unsafe_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::UnsafeExpr) {
+fn io_unsafe_expr(ar: *ASTArchive, n: unsafe *Expressions::UnsafeExpr) {
     ar->expr<Expr>(&n->operand)
 }
 
-fn io_delete_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::DeleteExpr) {
+fn io_delete_expr(ar: *ASTArchive, n: unsafe *Expressions::DeleteExpr) {
     ar->expr<Expr>(&n->operand)
     ar->flag(&n->is_array)
     ar->flag(&n->is_cxx)
 }
 
-fn io_cxx_new_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::CxxNewExpr) {
+fn io_cxx_new_expr(ar: *ASTArchive, n: unsafe *Expressions::CxxNewExpr) {
     ar->expr<Expr>(&n->init)
     ar->expr<Expr>(&n->elem_size)
     ar->expr<Expr>(&n->count)
 }
 
-fn io_pack_expansion_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::PackExpansionExpr) {
+fn io_pack_expansion_expr(ar: *ASTArchive, n: unsafe *Expressions::PackExpansionExpr) {
     ar->expr<Expr>(&n->operand)
     eval if defined!(DEBUG) {
         ar->sema_false(n->reread, "PackExpansionExpr::reread")
     }
 }
 
-fn io_type_cast_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::TypeCastExpr) {
+fn io_type_cast_expr(ar: *ASTArchive, n: unsafe *Expressions::TypeCastExpr) {
     ar->expr<Expr>(&n->operand)
     ar->type_<Type>(&n->target)
     ar->flag(&n->is_unsafe)
@@ -823,22 +823,22 @@ fn io_type_cast_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::TypeCastExp
 
 /// Inserted by Sema at FFI call boundaries; no parsed tree has one. Its
 /// types are Sema's, so a tree that reaches one fails in TypeIO.
-fn io_implicit_boundary_cast_expr(ar: unsafe *ASTArchive,
+fn io_implicit_boundary_cast_expr(ar: *ASTArchive,
                                   n:  unsafe *Expressions::ImplicitBoundaryCastExpr) {
     ar->expr<Expr>(&n->original)
     ar->type_<Type>(&n->source_type)
     ar->type_<Type>(&n->target_type)
 }
 
-fn io_paren_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::ParenExpr) {
+fn io_paren_expr(ar: *ASTArchive, n: unsafe *Expressions::ParenExpr) {
     ar->expr<Expr>(&n->inner)
 }
 
-fn io_verbatim_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::VerbatimExpr) {
+fn io_verbatim_expr(ar: *ASTArchive, n: unsafe *Expressions::VerbatimExpr) {
     ar->range(&n->span)
 }
 
-fn io_closure_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::ClosureExpr) {
+fn io_closure_expr(ar: *ASTArchive, n: unsafe *Expressions::ClosureExpr) {
     var count = ar->list<Expressions::ClosureExpr::Capture>(&n->captures)
     for var i: usize = 0; i < count; ++i {
         var unsafe *c = n->captures.get(i)
@@ -887,13 +887,13 @@ fn expr_class(e: unsafe *Expr) -> ExprKind {
 }
 
 /// Writes or reads one expression: the family header, then its class.
-pub fn expr_io(ar: unsafe *ASTArchive, e: unsafe *Expr) {
+pub fn expr_io(ar: *ASTArchive, e: unsafe *Expr) {
     io_expr_base(ar, e)
     io_expr_fields(ar, e)
 }
 
 /// The fields of an expression's own class, after its header.
-fn io_expr_fields(ar: unsafe *ASTArchive, e: unsafe *Expr) {
+fn io_expr_fields(ar: *ASTArchive, e: unsafe *Expr) {
     var cls = expr_class(e)
 
     match cls {

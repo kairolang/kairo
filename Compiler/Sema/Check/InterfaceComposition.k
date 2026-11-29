@@ -103,7 +103,7 @@ struct SelfAssocUse {
 
 /// Every `Self::N` a declaration's written types name, in source order.
 pub class _SelfAssocUses derives RecursiveASTVisitor<_SelfAssocUses> {
-    pub var ctx:  unsafe *ASTContext = &null
+    pub var ctx:  *ASTContext?   = null
     pub var uses: [SelfAssocUse]
     fn _SelfAssocUses(self) { }
 
@@ -220,8 +220,8 @@ pub class InterfaceComposition {
         }
 
         if ok {
-            var unsafe *ctx = NameLookup::ctx_of(unsafe (id as unsafe *Decl))
-            var unsafe *arr = ctx->alloc_array<Requirement>(out.size())
+            var        *ctx? = NameLookup::ctx_of(unsafe (id as unsafe *Decl))
+            var unsafe *arr  = unwrap!(ctx)->alloc_array<Requirement>(out.size())
             for var i: usize = 0; i < out.size(); ++i {
                 arr[i] = out[i]
             }
@@ -1003,8 +1003,8 @@ pub class InterfaceComposition {
             return "<type>"
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(r->decl)
-        var        s    = ""
+        var *ctx? = NameLookup::ctx_of(r->decl)
+        var s     = ""
         for var i: usize = 0; i < ct->segments.size(); ++i {
             var unsafe *seg = ct->segments.get(i)
             if i > 0 {
@@ -1012,7 +1012,7 @@ pub class InterfaceComposition {
             }
 
             if seg->name != &null {
-                s += ctx->get_spelling(seg->name->name)
+                s += unwrap!(ctx)->get_spelling(seg->name->name)
             }
         }
 
@@ -1028,10 +1028,10 @@ pub class InterfaceComposition {
             return self.tu.decl_name(d)
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(d)
-        var        s    = "op "
+        var *ctx? = NameLookup::ctx_of(d)
+        var s     = "op "
         for var i: usize = 0; i < f->op_token.size(); ++i {
-            s += ctx->get_spelling(f->op_token[i])
+            s += unwrap!(ctx)->get_spelling(f->op_token[i])
         }
 
         return s

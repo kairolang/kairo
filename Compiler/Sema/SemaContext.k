@@ -334,12 +334,12 @@ pub struct LiteralCalls {
 }
 
 pub class SemaContext {
-    pub var ctx:   unsafe *ASTContext
+    pub var ctx:   *ASTContext
     pub var tu:    unsafe *TranslationUnit
-    pub var g:     unsafe *GlobalDisambigTable ///< cross-TU context access (fid -> ctx).
+    pub var g:     *GlobalDisambigTable ///< cross-TU context access (fid -> ctx).
     pub var diag:  *BufferedDiagSink
     pub var opts:  SemaOptions
-    pub var phase: SemaPhase                   = SemaPhase::Parsed
+    pub var phase: SemaPhase               = SemaPhase::Parsed
     /// The last lowering that started (Sema/Lower/LowerStep.k): written
     /// only by begin_lower / end_lowerings, in the enum's order.
     priv var _lower:    LowerStep                     = LowerStep::None
@@ -649,8 +649,6 @@ pub class SemaContext {
     /// never run against a default-constructed context the driver always
     /// assigns SemaContext(ctx, g) before scheduling any stage.
     fn SemaContext(self) {
-        self.ctx              = &null
-        self.g                = &null
         self.tu               = &null
         self.types            = &null
         self.instances        = &null
@@ -659,9 +657,9 @@ pub class SemaContext {
         self.error_count_base = 0
     }
 
-    fn SemaContext(self, ctx: unsafe *ASTContext, g: unsafe *GlobalDisambigTable) {
-        self.ctx   = ctx
-        self.g     = g
+    fn SemaContext(self, ctx: *ASTContext, g: *GlobalDisambigTable?) {
+        self.ctx = ctx
+        self.g     = unwrap!(g)
         self.tu    = ctx->tu
         self.diag  = &ctx->diag_sink
         self.phase = SemaPhase::Parsed
@@ -807,7 +805,7 @@ pub class SemaContext {
                     continue
                 }
 
-                var unsafe *c = self.g->get_context(f)
+                var *c? = self.g->get_context(f)
                 if c == &null {
                     continue
                 }
@@ -1074,7 +1072,7 @@ pub class SemaContext {
             return &null
         }
 
-        var unsafe *rctx = self.g->get_context(fid)
+        var *rctx? = self.g->get_context(fid)
         if rctx == &null || rctx->tu == &null {
             return &null
         }

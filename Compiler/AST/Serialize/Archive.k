@@ -139,14 +139,14 @@ pub enum ArchiveMode derives u8 {
 pub class ASTArchive {
     //  mode and environment
 
-    priv var _mode: ArchiveMode                 = ArchiveMode::Unbound
-    pub var  ctx:   unsafe *ASTContext          = &null
-    pub var  tu:    unsafe *TranslationUnit     = &null
-    pub var  sm:    *SourceManager?             = null
-    pub var  tcm:   *TokenCacheManager?         = null
-    pub var  psym:  *PreprocessorSymbolTable?   = null
-    pub var  gs:    unsafe *GlobalDisambigTable = &null
-    pub var  fid:   u32                         = 0
+    priv var _mode: ArchiveMode               = ArchiveMode::Unbound
+    pub var  ctx:   *ASTContext
+    pub var  tu:    unsafe *TranslationUnit   = &null
+    pub var  sm:    *SourceManager?           = null
+    pub var  tcm:   *TokenCacheManager?       = null
+    pub var  psym:  *PreprocessorSymbolTable? = null
+    pub var  gs:    *GlobalDisambigTable?     = null
+    pub var  fid:   u32                       = 0
 
     /// Raw id of this file's offset 0, and its size: a location inside
     /// [base, base + size] is this file's without asking the SourceManager.
@@ -204,9 +204,9 @@ pub class ASTArchive {
     //  hooks into the node files (set by the serializer)
 
     /// Reads a node's kind from the stream and allocates its class.
-    pub var alloc_hook: fn(unsafe *ASTArchive, u8) -> unsafe *void
+    pub var alloc_hook: fn(*ASTArchive, u8) -> unsafe *void
     /// Runs the node's `io_` function, in either direction.
-    pub var io_hook: fn(unsafe *ASTArchive, u8, unsafe *void)
+    pub var io_hook: fn(*ASTArchive, u8, unsafe *void)
     /// The DeclContext of a scope declaration.
     pub var dc_hook: fn(unsafe *Decl) -> unsafe *DeclContext
 
@@ -221,8 +221,8 @@ pub class ASTArchive {
         self.files.push(me)
     }
 
-    pub fn me(self) -> unsafe *ASTArchive {
-        return unsafe ((&self) as unsafe *ASTArchive)
+    pub fn me(self) -> *ASTArchive {
+        return (&self)
     }
 
     /// The direction every primitive takes. False while Unbound too, which
@@ -257,10 +257,7 @@ pub class ASTArchive {
 
     /// Binds the archive to one file's context. Both directions call it
     /// before anything else.
-    pub fn bind(self,
-                ctx:  unsafe *ASTContext,
-                psym: *PreprocessorSymbolTable?,
-                gs:   unsafe *GlobalDisambigTable) {
+    pub fn bind(self, ctx: *ASTContext, psym: *PreprocessorSymbolTable?, gs: *GlobalDisambigTable) {
         self.ctx          = ctx
         self.sm           = ctx->sm
         self.tcm          = ctx->tcm
@@ -549,7 +546,7 @@ pub class ASTArchive {
             return out
         }
 
-        var unsafe *fctx = self.gs->get_context(f)
+        var *fctx? = self.gs->get_context(f)
         if fctx == &null {
             return out
         }

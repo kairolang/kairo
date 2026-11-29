@@ -168,10 +168,9 @@ pub class LexicalScope {
 /// separate hoisted scope or by querying a `DeclContext` directly.
 pub class ScopeStack {
     priv var _top: unsafe *LexicalScope
-    pub var  ctx:  unsafe *ASTContext
+    pub var  ctx:  *ASTContext
 
     fn ScopeStack(self) {
-        self.ctx  = &null
         self._top = &null
     }
 
@@ -179,7 +178,7 @@ pub class ScopeStack {
     ///
     /// ### Parameters
     /// - `ctx`: the context whose arena will back new LexicalScope nodes.
-    fn set_ctx(self, ctx: unsafe *ASTContext) {
+    fn set_ctx(self, ctx: *ASTContext) {
         self.ctx = ctx
     }
 

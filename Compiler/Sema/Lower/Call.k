@@ -423,7 +423,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         // A token's spelling is read through ITS file's table, and `at` is
         // in the carrier's file: minted from another TU of an import cycle,
         // the name must be interned there, or it spells nothing in C++.
-        var unsafe *cctx = NameLookup::ctx_of(unsafe (carrier as unsafe *Decl))
+        var *cctx? = NameLookup::ctx_of(unsafe (carrier as unsafe *Decl))
         if cctx != &null && cctx != self.sc->ctx && cctx->get_imm_table() != &null {
             nt.imm = unwrap!(cctx->get_imm_table())->intern_ident_copy(name)
         }
@@ -870,8 +870,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                         n: unsafe *CallExpr,
                         f: unsafe *FunctionDecl,
                         s: *PlanSlot) -> unsafe *Expr {
-        var unsafe *th   = self._thunk_for(f, s->index)
-        var unsafe *tctx = NameLookup::ctx_of(th)
+        var unsafe *th    = self._thunk_for(f, s->index)
+        var        *tctx? = NameLookup::ctx_of(th)
         if tctx == &null {
             tctx = self.ctx
         }

@@ -89,7 +89,7 @@ pub class EmitOptions {
 }
 
 pub class CodegenContext {
-    pub var ctx:  unsafe *ASTContext
+    pub var ctx:  *ASTContext
     pub var tu:   unsafe *TranslationUnit
     pub var sink: unsafe *EmitSink
     /// PP symbol table: `module_base` segments are PP SymbolIDs, and the C++
@@ -107,7 +107,6 @@ pub class CodegenContext {
 
 
     fn CodegenContext(self) {
-        self.ctx       = &null
         self.tu        = &null
         self.sink      = &null
         self.psym      = null
@@ -116,7 +115,7 @@ pub class CodegenContext {
     }
 
     pub fn CodegenContext(self,
-                          ctx:       unsafe *ASTContext,
+                          ctx:       *ASTContext,
                           sink:      unsafe *EmitSink,
                           psym:      *PreprocessorSymbolTable?,
                           instances: unsafe *InstantiationRegistry) {

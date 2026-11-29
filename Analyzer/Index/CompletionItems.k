@@ -153,7 +153,7 @@ extend IndexWalker {
             // A class template's constructor is named with its parameters
             // (`basic_string<_CharT, _Traits, _Allocator>`).
             if cxx && (owner != &null) {
-                var unsafe *ctx = NameLookup::ctx_of(d)
+                var *ctx? = NameLookup::ctx_of(d)
                 if ctx == &null {
                     ctx = self.ast_()
                 }
@@ -244,7 +244,7 @@ extend IndexWalker {
             return
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(d)
+        var *ctx? = NameLookup::ctx_of(d)
         if ctx == &null {
             ctx = self.ast_()
         }
@@ -265,7 +265,7 @@ extend IndexWalker {
         // offer from another file. (A local has no file to be found
         // through, and is this file's: `var fn_` was not offered.)
         if name.starts_with("_") || name.ends_with("_") {
-            var unsafe *home = NameLookup::ctx_of(d)
+            var *home? = NameLookup::ctx_of(d)
             if (home != &null) && (home != self.ast_()) {
                 return
             }
@@ -653,7 +653,7 @@ extend IndexWalker {
         if isa<Declarations::ModuleDecl>(d) {
             // A file IS a module: `import std::io` binds `io` to io.k's
             // module_self, and what the file declares lives in its TU.
-            var unsafe *mctx = NameLookup::ctx_of(d)
+            var *mctx? = NameLookup::ctx_of(d)
             if (mctx != &null)
                 && (mctx->tu != &null)
                 && (unsafe (mctx->tu->module_self as unsafe *Decl) == d) {
@@ -749,7 +749,7 @@ extend IndexWalker {
 
         var fids = self.sc->g->all_fids()
         for var i: usize = 0; i < fids.size(); ++i {
-            var unsafe *ctx = self.sc->g->get_context(fids[i])
+            var *ctx? = self.sc->g->get_context(fids[i])
             if (ctx != &null)
                 && (ctx->tu != &null)
                 && (!ctx->tu->is_foreign)

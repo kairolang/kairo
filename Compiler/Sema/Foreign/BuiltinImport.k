@@ -116,7 +116,7 @@ pub class BuiltinImport {
     priv var _store:     unsafe *CanonicalTypeStore
     priv var _instances: unsafe *InstantiationRegistry
     priv var _reg:       unsafe *ForeignRegistry
-    priv var _ctx:       unsafe *ASTContext
+    priv var _ctx:       *ASTContext
     priv var _tu:        unsafe *TranslationUnit
     priv var _fid:       u32                           = 0
     /// The pseudo-header's bytes. load_virtual BORROWS them for the fid's
@@ -161,7 +161,7 @@ pub class BuiltinImport {
                 oracle: unsafe *BuiltinsSet,
                 ksm:    *SourceManager,
                 hidx:   unsafe *HeaderIndex,
-                g:      unsafe *GlobalDisambigTable,
+                g:      *GlobalDisambigTable,
                 reg:    unsafe *ForeignRegistry) -> bool {
         if self._ready {
             return true
@@ -439,7 +439,7 @@ pub class BuiltinImport {
         var        tok  = it->second
         var        at   = tok.range
         var unsafe *dc  = unsafe (self._tu as unsafe *DeclContext)
-        var unsafe *ctx = self._ctx
+        var        *ctx = self._ctx
 
         // Parented, never added: no table binds a builtin, and nothing walks
         // this TU's decls.

@@ -107,8 +107,8 @@ pub fn base_init_is_ctor(f: unsafe *FunctionDecl) -> bool {
         return false
     }
 
-    var unsafe *fc = NameLookup::ctx_of(f)
-    var unsafe *oc = NameLookup::ctx_of(dc->dc_owner)
+    var *fc? = NameLookup::ctx_of(f)
+    var *oc? = NameLookup::ctx_of(dc->dc_owner)
     if fc == &null || oc == &null {
         return false
     }
@@ -450,8 +450,8 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
     /// Judge the leading run of constructor-by-name statements of `f` and
     /// admit the good ones into _ok.
     priv fn _lead(self, f: unsafe *FunctionDecl) {
-        var unsafe *owner = base_init_owner(f)
-        var        stmts  = f->body_block->body
+        var unsafe *owner                = base_init_owner(f)
+        var        stmts                 = f->body_block->body
         var        done:  [unsafe *Decl]
         for var i: usize = 0; i < stmts.size(); ++i {
             var unsafe *n = base_init_stmt(stmts[i])

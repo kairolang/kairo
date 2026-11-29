@@ -102,7 +102,7 @@ import Token::TokenKind::{
 /// type parser would have built it: a ChainType in `ctx`, one segment per
 /// name, each with its generic arguments. Null for any other expression.
 /// It reads no parser state, so code outside the parser can call it.
-pub fn expr_as_type(ctx: unsafe *ASTContext, e: unsafe *Expr) -> unsafe *Type {
+pub fn expr_as_type(ctx: *ASTContext, e: unsafe *Expr) -> unsafe *Type {
     var segs: [ChainType::ChainSegment]
     if isa<NamedIdentExpr>(e) {
         _push_type_segment(
@@ -160,7 +160,7 @@ pub fn expr_as_type(ctx: unsafe *ASTContext, e: unsafe *Expr) -> unsafe *Type {
     return ct
 }
 
-priv fn _push_type_segment(ctx:        unsafe *ASTContext,
+priv fn _push_type_segment(ctx:        *ASTContext,
                            @inout out: [ChainType::ChainSegment],
                            name:       Token,
                            args:       FrozenList<ChainType::GenericArg>,

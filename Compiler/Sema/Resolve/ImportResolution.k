@@ -354,7 +354,7 @@ pub class ImportResolution {
             return
         }
 
-        var unsafe *src_ctx = self.sc->g->get_context(fid)
+        var *src_ctx? = self.sc->g->get_context(fid)
         if src_ctx == &null {
             return
         }
@@ -1636,7 +1636,7 @@ pub class ImportResolution {
     }
 
     priv fn _source_tu(self, fid: u32) -> unsafe *TranslationUnit {
-        var unsafe *ctx = self.sc->g->get_context(fid)
+        var *ctx? = self.sc->g->get_context(fid)
         if ctx == &null {
             return &null
         }

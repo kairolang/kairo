@@ -828,11 +828,11 @@ pub class PushBodyScan derives RecursiveASTVisitor<PushBodyScan> {
     pub var  has_return: bool                     = false
     pub var  has_yield:  bool                     = false
     pub var  blocked:    bool                     = false
-    priv var _ctx:       unsafe *ASTContext
+    priv var _ctx:       *ASTContext
     priv var _labels:    cxx::std::vector<string>
     priv var _jumps:     cxx::std::vector<string>
 
-    fn PushBodyScan(self, ctx: unsafe *ASTContext) {
+    fn PushBodyScan(self, ctx: *ASTContext) {
         self._ctx = ctx
     }
 

@@ -55,7 +55,7 @@ extend CompilerInstance {
     ///          --force-include in play, reaches every file without an edge
     ///          saying so: the run fails as today rather than guess.
     prot fn admit_past_syntax_errors(self,
-                                     gs:              unsafe *GlobalDisambigTable,
+                                     gs:              *GlobalDisambigTable,
                                      const fids:      cxx::std::vector<u32>,
                                      errors_at_start: u32) -> bool {
         if !self.invocation()->frontend.check_past_syntax {
@@ -69,7 +69,7 @@ extend CompilerInstance {
         // A live check runs Sema again in the same instance: what an earlier
         // run skipped is decided afresh.
         for var f: u32 in fids {
-            var unsafe *c = gs->get_context(f)
+            var *c? = gs->get_context(f)
             if c != &null {
                 c->syntax_skipped = false
             }
@@ -83,7 +83,7 @@ extend CompilerInstance {
                 continue
             }
 
-            var unsafe *ctx = gs->get_context(f)
+            var *ctx? = gs->get_context(f)
             if ctx == &null || ctx->tu == &null {
                 continue
             }
@@ -117,8 +117,8 @@ extend CompilerInstance {
                 continue
             }
 
-            var unsafe *ctx  = gs->get_context(f)
-            var        *segs = &ctx->module_base.segments
+            var *ctx? = gs->get_context(f)
+            var *segs = &unwrap!(ctx)->module_base.segments
             if segs->size() > 0 && (*segs)[0].name == bsym {
                 return false
             }
@@ -136,7 +136,7 @@ extend CompilerInstance {
                     return false
                 }
 
-                var unsafe *ctx = gs->get_context(f)
+                var *ctx? = gs->get_context(f)
                 if ctx == &null || ctx->tu == &null {
                     continue
                 }
@@ -162,7 +162,7 @@ extend CompilerInstance {
         // function its signature alone. Decided for all before any is dropped.
         var recovered = llvm::DenseSet<u64>()
         for var f: u32 in fids {
-            if broken.contains(f as u64) && Self::_bodies_hold_errors(gs->get_context(f)) {
+            if broken.contains(f as u64) && Self::_bodies_hold_errors(unwrap!(gs->get_context(f))) {
                 recovered.insert(f as u64)
             }
         }
@@ -184,9 +184,9 @@ extend CompilerInstance {
                     continue
                 }
 
-                var unsafe *ctx = gs->get_context(f)
-                for var j: usize = 0; j < ctx->tu->import_edges.size(); ++j {
-                    var unsafe *e = ctx->tu->import_edges.get(j)
+                var *ctx? = gs->get_context(f)
+                for var j: usize = 0; j < unwrap!(ctx)->tu->import_edges.size(); ++j {
+                    var unsafe *e = unwrap!(ctx)->tu->import_edges.get(j)
                     if e != &null && skipped.contains(e->target_fid as u64) {
                         skipped.insert(f as u64)
                         grew = true
@@ -198,7 +198,7 @@ extend CompilerInstance {
 
         for var f: u32 in fids {
             if skipped.contains(f as u64) {
-                gs->get_context(f)->syntax_skipped = true
+                unwrap!(gs->get_context(f))->syntax_skipped = true
             }
         }
 
@@ -222,8 +222,8 @@ extend CompilerInstance {
 
     /// `f`'s functions whose bodies hold its syntax errors become their
     /// signatures alone.
-    priv fn _drop_recovered_bodies(self, gs: unsafe *GlobalDisambigTable, f: u32) {
-        var unsafe *rtu = gs->get_context(f)->tu
+    priv fn _drop_recovered_bodies(self, gs: *GlobalDisambigTable, f: u32) {
+        var unsafe *rtu = unwrap!(gs->get_context(f))->tu
         for var i: usize = 0; i < rtu->recovered_bodies.size(); ++i {
             var unsafe *fd = dyn_cast<FunctionDecl>(
                 *rtu->recovered_bodies.get(i),
@@ -267,13 +267,13 @@ extend CompilerInstance {
     /// engine was handed. The builtin root and --prelude /
     /// --force-include never get here: LiveCheck refuses both.
     pub fn admit_bodies_in_place(self,
-                                 gs:         unsafe *GlobalDisambigTable,
+                                 gs:         *GlobalDisambigTable,
                                  const fids: cxx::std::vector<u32>,
                                  broken:     *cxx::std::vector<u32>,
                                  errors:     *u32) -> bool {
         *errors = 0
         for var f: u32 in fids {
-            var unsafe *ctx = gs->get_context(f)
+            var *ctx? = gs->get_context(f)
             if ctx == &null || ctx->tu == &null {
                 return false
             }
@@ -304,7 +304,7 @@ extend CompilerInstance {
     /// an out-of-line member definition (the class's ring expects it to be
     /// one), an `eval` / `const` function or an `inline` one (their bodies
     /// are part of their contract), or a `where` member (its guard is).
-    priv static fn _bodies_hold_errors(ctx: unsafe *ASTContext) -> bool {
+    priv static fn _bodies_hold_errors(ctx: *ASTContext) -> bool {
         if ctx == &null || ctx->tu == &null {
             return false
         }

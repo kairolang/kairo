@@ -1981,7 +1981,7 @@ pub class RedeclMerge {
     /// (post-extraction) a decl clang owns. Mirrors
     /// TypeResolution::_foreign: same question, same answer.
     priv fn _foreign(self, d: unsafe *Decl) -> bool {
-        var unsafe *c = NameLookup::ctx_of(d)
+        var *c? = NameLookup::ctx_of(d)
         return c != &null && c != self.sc->ctx
     }
 

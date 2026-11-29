@@ -112,7 +112,7 @@ pub class TupleRecords {
     /// this layer cannot name TranslationUnit (it imports the global table).
     fn pattern(self,
                arity:   usize,
-               ctx:     unsafe *ASTContext,
+               ctx:     *ASTContext?,
                root_dc: unsafe *DeclContext,
                types:   unsafe *CanonicalTypeStore) -> unsafe *Decl {
         if arity < 2 || arity > TUPLE_MAX_ARITY {
@@ -153,10 +153,7 @@ pub class TupleRecords {
 
     /// An identifier token whose imm is the ROOT's: the decl is spelled in
     /// its own TU (Speller::leaf reads the name through fid_of(d)).
-    priv fn _ident(self,
-                   ctx:            unsafe *ASTContext,
-                   at:             SourceRange,
-                   const spelling: string) -> Token {
+    priv fn _ident(self, ctx: *ASTContext, at: SourceRange, const spelling: string) -> Token {
         var t = Token()
         t.kind  = TokenKind::LitIdentifier
         t.range = at
@@ -167,7 +164,7 @@ pub class TupleRecords {
     /// `struct <T0, .., TN-1> TupleN { var _0: T0 .. var _N-1: TN-1 }`.
     priv fn _mint(self,
                   arity:   usize,
-                  ctx:     unsafe *ASTContext,
+                  ctx:     *ASTContext,
                   root_dc: unsafe *DeclContext,
                   types:   unsafe *CanonicalTypeStore) -> unsafe *Decl {
         // A VALID range in the root file: a decl whose range is invalid

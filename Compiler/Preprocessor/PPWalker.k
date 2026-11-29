@@ -211,7 +211,7 @@ pub class PPWalker {
     priv var _imports:          unsafe *FileImportIndex
     priv var _tracker:          unsafe *ScopeTracker
     priv var _out:              *TokenBuffer<512>?
-    priv var _ctx:              unsafe *ASTContext
+    priv var _ctx:              *ASTContext
     priv var _tu:               unsafe *TranslationUnit
     priv var _macros:           *MacroTable
     priv var _sym:              *PreprocessorSymbolTable
@@ -321,7 +321,7 @@ pub class PPWalker {
     fn PPWalker(self,
                 fid:         u32,
                 lexer:       *Lexer,
-                ctx:         unsafe *ASTContext,
+                ctx:         *ASTContext,
                 tu:          unsafe *TranslationUnit,
                 macros:      *MacroTable,
                 resolver:    unsafe *ImportResolver,

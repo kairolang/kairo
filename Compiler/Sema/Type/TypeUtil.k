@@ -1415,7 +1415,7 @@ pub class TypeUtil {
             return "<null>"
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(d)
+        var *ctx? = NameLookup::ctx_of(d)
         if ctx == &null {
             ctx = self.sc->ctx
         }
@@ -1490,7 +1490,7 @@ pub class TypeUtil {
 
     /// Spelling of a param name in the param's own interner.
     fn param_name(self, p: unsafe *Declarations::ParamDecl) -> string {
-        var unsafe *ctx = NameLookup::ctx_of(unsafe (p as unsafe *Decl))
+        var *ctx? = NameLookup::ctx_of(unsafe (p as unsafe *Decl))
         if ctx == &null {
             ctx = self.sc->ctx
         }
@@ -1499,7 +1499,7 @@ pub class TypeUtil {
     }
 
     pub fn fid_of(self, d: unsafe *Decl) -> u32 {
-        var unsafe *c = NameLookup::ctx_of(d)
+        var *c? = NameLookup::ctx_of(d)
         if c == &null {
             return self.sc->ctx->fid
         }
@@ -1508,7 +1508,7 @@ pub class TypeUtil {
     }
 
     fn is_foreign(self, d: unsafe *Decl) -> bool {
-        var unsafe *c = NameLookup::ctx_of(d)
+        var *c? = NameLookup::ctx_of(d)
         return c != &null && c != self.sc->ctx
     }
 

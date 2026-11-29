@@ -101,12 +101,26 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
-    ClassDecl,     EnumDecl,   ExtensionDecl, FieldDecl, FunctionDecl, InheritEdge,
-    InterfaceDecl, StructDecl, TypeAliasDecl, UnionDecl, VariableDecl,
+    ClassDecl,
+    EnumDecl,
+    ExtensionDecl,
+    FieldDecl,
+    FunctionDecl,
+    InheritEdge,
+    InterfaceDecl,
+    StructDecl,
+    TypeAliasDecl,
+    UnionDecl,
+    VariableDecl,
 }
 import AST::Node::Expressions::{
-    AssignOperatorExpr, BinaryOperatorExpr, CallExpr, NamedInitializerExpr, SubscriptExpr,
-    TypeCastExpr,       UnaryOperatorExpr,
+    AssignOperatorExpr,
+    BinaryOperatorExpr,
+    CallExpr,
+    NamedInitializerExpr,
+    SubscriptExpr,
+    TypeCastExpr,
+    UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -500,8 +514,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             body = decl_pattern(rd)
         }
 
-        var        fields = decl_fields(body)
-        var unsafe *fctx  = NameLookup::ctx_of(body)
+        var fields = decl_fields(body)
+        var *fctx? = NameLookup::ctx_of(body)
         if fctx == &null {
             return true
         }
@@ -1375,10 +1389,10 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return self._tu.decl_name(d)
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(d)
-        var        s    = "op "
+        var *ctx? = NameLookup::ctx_of(d)
+        var s     = "op "
         for var i: usize = 0; i < f->op_token.size(); ++i {
-            s += ctx->get_spelling(f->op_token[i])
+            s += unwrap!(ctx)->get_spelling(f->op_token[i])
         }
 
         return s

@@ -262,7 +262,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// The visitor's context, for the walker's `extend` files: an extension
     /// of a derived class is not granted the base's `prot` members (only the
     /// class body is), so they read it through here.
-    fn ast_(const self) -> unsafe *ASTContext {
+    fn ast_(const self) -> *ASTContext {
         return self.ctx
     }
 

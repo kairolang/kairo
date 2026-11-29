@@ -748,7 +748,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
 
             out.push_back(
-                unsafe (StaticAssertStmt::create(unsafe (self.sc->ctx as *ASTContext), c->range, c, &null) as unsafe *Stmt),
+                unsafe (StaticAssertStmt::create(self.sc->ctx, c->range, c, &null) as unsafe *Stmt),
             )
         }
 

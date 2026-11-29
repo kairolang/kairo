@@ -91,7 +91,7 @@ pub class TypeImport {
     pub var instances: unsafe *InstantiationRegistry
     pub var reg:       unsafe *ForeignRegistry
     pub var cctx:      unsafe *clang::ASTContext ///< the phase-A context.
-    pub var kctx:      unsafe *ASTContext ///< for opaque-name interning (any header ctx of the set).
+    pub var kctx:      *ASTContext? ///< for opaque-name interning (any header ctx of the set).
     pub var fid:       u32                           = 0 ///< home fid for registry entries.
     pub var n_opaque:  usize                         = 0
 
@@ -131,7 +131,7 @@ pub class TypeImport {
                   instances: unsafe *InstantiationRegistry,
                   reg:       unsafe *ForeignRegistry,
                   cctx:      unsafe *clang::ASTContext,
-                  kctx:      unsafe *ASTContext,
+                  kctx:      *ASTContext?,
                   fid:       u32) {
         self.store     = store
         self.instances = instances

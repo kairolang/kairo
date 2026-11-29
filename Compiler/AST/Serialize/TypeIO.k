@@ -42,13 +42,13 @@ import AST::Serialize::NodeCommon::io_annotations
 import Location::SourceRange::SourceRange
 import Token::TokenKind::TokenKind
 
-fn <T: type> new_type(ar: unsafe *ASTArchive) -> unsafe *Type {
+fn <T: type> new_type(ar: *ASTArchive) -> unsafe *Type {
     return unsafe (ar->ctx->alloc<T>() as unsafe *Type)
 }
 
 /// Reads a type's kind and allocates an object of its class, with the
 /// mixin storage every factory sets up (qualifier spans, annotations).
-pub fn type_alloc(ar: unsafe *ASTArchive) -> unsafe *Type {
+pub fn type_alloc(ar: *ASTArchive) -> unsafe *Type {
     var kind = TypeKind::RecoveryType
     ar->en<TypeKind>(&kind)
     var cls = kind
@@ -112,7 +112,7 @@ pub fn type_alloc(ar: unsafe *ASTArchive) -> unsafe *Type {
 }
 
 /// The fields of the Type base and its TypeQual mixin.
-fn io_type_base(ar: unsafe *ASTArchive, t: unsafe *Type) {
+fn io_type_base(ar: *ASTArchive, t: unsafe *Type) {
     if !ar->reading() {
         ar->en<TypeKind>(&t->kind)
         if t->kind == TypeKind::RecoveryType {
@@ -167,7 +167,7 @@ fn io_type_base(ar: unsafe *ASTArchive, t: unsafe *Type) {
     }
 }
 
-fn io_generic_arg(ar: unsafe *ASTArchive, a: unsafe *Types::ChainType::GenericArg) {
+fn io_generic_arg(ar: *ASTArchive, a: unsafe *Types::ChainType::GenericArg) {
     ar->expr<NamedIdentExpr>(&a->name)
     ar->range(&a->name_range)
     ar->type_<Type>(&a->ty)
@@ -175,14 +175,14 @@ fn io_generic_arg(ar: unsafe *ASTArchive, a: unsafe *Types::ChainType::GenericAr
 
 /// A generic argument list (`<A, B: C>`): shared with NamedIdentExpr and
 /// ChainExpr steps, which carry the same list.
-pub fn io_generic_args(ar: unsafe *ASTArchive, @inout l: FrozenList<Types::ChainType::GenericArg>) {
+pub fn io_generic_args(ar: *ASTArchive, @inout l: FrozenList<Types::ChainType::GenericArg>) {
     var n = ar->list<Types::ChainType::GenericArg>(&l)
     for var i: usize = 0; i < n; ++i {
         io_generic_arg(ar, l.get(i))
     }
 }
 
-fn io_chain_type(ar: unsafe *ASTArchive, n: unsafe *Types::ChainType) {
+fn io_chain_type(ar: *ASTArchive, n: unsafe *Types::ChainType) {
     var count = ar->list<Types::ChainType::ChainSegment>(&n->segments)
     for var i: usize = 0; i < count; ++i {
         var unsafe *s = n->segments.get(i)
@@ -198,29 +198,29 @@ fn io_chain_type(ar: unsafe *ASTArchive, n: unsafe *Types::ChainType) {
     }
 }
 
-fn io_generic_param_type(ar: unsafe *ASTArchive, n: unsafe *Types::GenericParamType) {
+fn io_generic_param_type(ar: *ASTArchive, n: unsafe *Types::GenericParamType) {
     ar->decl<Decl>(&n->owner)
     ar->expr<NamedIdentExpr>(&n->param_name)
     ar->num32(&n->param_index)
     ar->flag(&n->is_pack)
 }
 
-fn io_type_of_type(ar: unsafe *ASTArchive, n: unsafe *Types::TypeOfType) {
+fn io_type_of_type(ar: *ASTArchive, n: unsafe *Types::TypeOfType) {
     ar->expr<Expr>(&n->expr)
     eval if defined!(DEBUG) {
         ar->sema_is(n->resolved == &null, "TypeOfType::resolved")
     }
 }
 
-fn io_variadic_pack_type(ar: unsafe *ASTArchive, n: unsafe *Types::VariadicPackType) {
+fn io_variadic_pack_type(ar: *ASTArchive, n: unsafe *Types::VariadicPackType) {
     ar->type_<Types::GenericParamType>(&n->param)
 }
 
-fn io_pack_expansion_type(ar: unsafe *ASTArchive, n: unsafe *Types::PackExpansionType) {
+fn io_pack_expansion_type(ar: *ASTArchive, n: unsafe *Types::PackExpansionType) {
     ar->type_<Type>(&n->pattern)
 }
 
-fn io_pointer_type(ar: unsafe *ASTArchive, n: unsafe *Types::PointerType) {
+fn io_pointer_type(ar: *ASTArchive, n: unsafe *Types::PointerType) {
     ar->type_<Type>(&n->pointee)
     ar->flag(&n->is_unsafe)
     eval if defined!(DEBUG) {
@@ -228,7 +228,7 @@ fn io_pointer_type(ar: unsafe *ASTArchive, n: unsafe *Types::PointerType) {
     }
 }
 
-fn io_nullable_type(ar: unsafe *ASTArchive, n: unsafe *Types::NullableType) {
+fn io_nullable_type(ar: *ASTArchive, n: unsafe *Types::NullableType) {
     ar->type_<Type>(&n->inner)
     eval if defined!(DEBUG) {
         ar->sema_null<Type>(n->lowered, "NullableType::lowered")
@@ -236,11 +236,11 @@ fn io_nullable_type(ar: unsafe *ASTArchive, n: unsafe *Types::NullableType) {
     }
 }
 
-fn io_tuple_type(ar: unsafe *ASTArchive, n: unsafe *Types::TupleType) {
+fn io_tuple_type(ar: *ASTArchive, n: unsafe *Types::TupleType) {
     ar->type_list<Type>(&n->elements)
 }
 
-fn io_fixed_array_type(ar: unsafe *ASTArchive, n: unsafe *Types::FixedArrayType) {
+fn io_fixed_array_type(ar: *ASTArchive, n: unsafe *Types::FixedArrayType) {
     ar->type_<Type>(&n->element)
     ar->expr<Expr>(&n->size_expr)
     ar->flag(&n->is_incomplete)
@@ -249,20 +249,20 @@ fn io_fixed_array_type(ar: unsafe *ASTArchive, n: unsafe *Types::FixedArrayType)
     }
 }
 
-fn io_vector_type(ar: unsafe *ASTArchive, n: unsafe *Types::VectorType) {
+fn io_vector_type(ar: *ASTArchive, n: unsafe *Types::VectorType) {
     ar->type_<Type>(&n->element)
 }
 
-fn io_map_type(ar: unsafe *ASTArchive, n: unsafe *Types::MapType) {
+fn io_map_type(ar: *ASTArchive, n: unsafe *Types::MapType) {
     ar->type_<Type>(&n->key)
     ar->type_<Type>(&n->value)
 }
 
-fn io_set_type(ar: unsafe *ASTArchive, n: unsafe *Types::SetType) {
+fn io_set_type(ar: *ASTArchive, n: unsafe *Types::SetType) {
     ar->type_<Type>(&n->element)
 }
 
-fn io_function_pointer_type(ar: unsafe *ASTArchive, n: unsafe *Types::FunctionPointerType) {
+fn io_function_pointer_type(ar: *ASTArchive, n: unsafe *Types::FunctionPointerType) {
     ar->type_list<Type>(&n->params)
     ar->type_<Type>(&n->return_type)
     ar->flag(&n->is_unprototyped)
@@ -284,16 +284,16 @@ fn io_function_pointer_type(ar: unsafe *ASTArchive, n: unsafe *Types::FunctionPo
     }
 }
 
-fn io_inferred_type(ar: unsafe *ASTArchive, n: unsafe *Types::InferredType) {
+fn io_inferred_type(ar: *ASTArchive, n: unsafe *Types::InferredType) {
     ar->num32(&n->infer_id)
 }
 
-fn io_cxx_lvalue_ref_type(ar: unsafe *ASTArchive, n: unsafe *Types::CXXLValueRefType) {
+fn io_cxx_lvalue_ref_type(ar: *ASTArchive, n: unsafe *Types::CXXLValueRefType) {
     ar->type_<Type>(&n->referee)
     ar->flag(&n->ffi_spelled)
 }
 
-fn io_cxx_rvalue_ref_type(ar: unsafe *ASTArchive, n: unsafe *Types::CXXRValueRefType) {
+fn io_cxx_rvalue_ref_type(ar: *ASTArchive, n: unsafe *Types::CXXRValueRefType) {
     ar->type_<Type>(&n->referee)
     ar->flag(&n->ffi_spelled)
 }
@@ -301,7 +301,7 @@ fn io_cxx_rvalue_ref_type(ar: unsafe *ASTArchive, n: unsafe *Types::CXXRValueRef
 /// `name` is a hash of the spelling (not an imm index: OpaqueFFIType says
 /// why), so it is a plain number; the spelling's bytes are copied into the
 /// tree's arena, NUL-terminated as text() expects.
-fn io_opaque_ffi_type(ar: unsafe *ASTArchive, n: unsafe *Types::OpaqueFFIType) {
+fn io_opaque_ffi_type(ar: *ASTArchive, n: unsafe *Types::OpaqueFFIType) {
     ar->num32(&n->name)
     var sp: string
     if !ar->reading() && n->sp != &null {
@@ -330,7 +330,7 @@ fn io_opaque_ffi_type(ar: unsafe *ASTArchive, n: unsafe *Types::OpaqueFFIType) {
     }
 }
 
-fn io_type_expr(ar: unsafe *ASTArchive, n: unsafe *Types::TypeExpr) {
+fn io_type_expr(ar: *ASTArchive, n: unsafe *Types::TypeExpr) {
     ar->expr<Expr>(&n->expr)
     eval if defined!(DEBUG) {
         // The value form is the canonical store's; a written `[T; N]` or
@@ -348,7 +348,7 @@ fn io_type_expr(ar: unsafe *ASTArchive, n: unsafe *Types::TypeExpr) {
 }
 
 /// Writes or reads one type node: the family header, then its class.
-pub fn type_io(ar: unsafe *ASTArchive, t: unsafe *Type) {
+pub fn type_io(ar: *ASTArchive, t: unsafe *Type) {
     io_type_base(ar, t)
 
     var cls = t->kind

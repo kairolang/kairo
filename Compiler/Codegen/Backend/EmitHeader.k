@@ -42,7 +42,7 @@ import Support::FileIO::AtomicFile::publish_bytes
 import Support::FileIO::Path::Path
 
 pub class EmitCXXHeader {
-    priv var _ctx:       unsafe *ASTContext
+    priv var _ctx:       *ASTContext
     priv var _psym:      *PreprocessorSymbolTable
     priv var _instances: unsafe *InstantiationRegistry
 
@@ -87,7 +87,7 @@ pub class EmitCXXHeader {
     priv var _prelude_path: string = ""
 
     pub fn EmitCXXHeader(self,
-                         ctx:       unsafe *ASTContext,
+                         ctx:       *ASTContext,
                          psym:      *PreprocessorSymbolTable,
                          instances: unsafe *InstantiationRegistry) {
         self._ctx       = ctx

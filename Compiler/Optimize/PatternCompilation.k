@@ -1886,7 +1886,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     /// ## freeze
 
     priv fn _freeze(self, root: u32, automaton: bool) -> unsafe *DecisionTree {
-        var unsafe *ctx = self.sc->ctx
+        var        *ctx = self.sc->ctx
         var unsafe *t   = ctx->alloc<DecisionTree>()
         var        nb   = ListBuilder<DNode>(ctx)
         for var i: usize = 0; i < self._nodes.size(); ++i {

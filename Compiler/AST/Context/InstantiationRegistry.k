@@ -564,7 +564,7 @@ pub class InstantiationRegistry {
                         primary: unsafe *Decl,
                         args_in: unsafe *cxx::std::vector<unsafe *Type>,
                         fid:     u32,
-                        ctx:     unsafe *ASTContext) -> unsafe *InstanceEntry {
+                        ctx:     *ASTContext?) -> unsafe *InstanceEntry {
         if primary == &null || args_in == &null || ctx == &null {
             return &null
         }
@@ -2681,7 +2681,7 @@ pub class InstantiationRegistry {
                              p:    unsafe *T,
                              kind: DeclKind,
                              dck:  DeclContextKind,
-                             ctx:  unsafe *ASTContext) {
+                             ctx:  *ASTContext) {
         n->kind  = kind
         n->range = p->range
         n->name  = p->name
@@ -2708,7 +2708,7 @@ pub class InstantiationRegistry {
     /// The implicit node: the primary's DeclKind, empty body. Only the kinds
     /// that carry generic params exist here; an Interface instance is a
     /// conformance target, not a body, but it still needs an identity.
-    priv fn _new_instance(self, primary: unsafe *Decl, ctx: unsafe *ASTContext) -> unsafe *Decl {
+    priv fn _new_instance(self, primary: unsafe *Decl, ctx: *ASTContext) -> unsafe *Decl {
         if isa<ClassDecl>(primary) {
             var unsafe *p = cast<ClassDecl>(primary)
             var unsafe *n = self._alloc<ClassDecl>()

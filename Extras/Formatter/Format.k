@@ -316,7 +316,7 @@ pub struct PCtx {
 }
 
 pub class Formatter {
-    pub var ctx:      unsafe *ASTContext
+    pub var ctx:      *ASTContext
     pub var ci:       unsafe *CompilerInstance
     pub var sm:       *SourceManager
     pub var fid:      u32                      = 0
@@ -341,11 +341,7 @@ pub class Formatter {
     priv var _blk_broken:   bool         = false ///< the last _block ended in a `}` line of its own
     priv var _braced_empty: bool         = false ///< the last _braced was `{ }`
 
-    fn Formatter(self,
-                 ctx: unsafe *ASTContext,
-                 ci:  unsafe *CompilerInstance,
-                 fid: u32,
-                 set: Settings) {
+    fn Formatter(self, ctx: *ASTContext, ci: unsafe *CompilerInstance, fid: u32, set: Settings) {
         self.ctx = ctx
         self.ci  = ci
         self.sm  = ci->sm()

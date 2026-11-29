@@ -656,7 +656,7 @@ pub class SetType derives Type {
 ///  Canonical set by sema to the enclosing type.
 ///
 pub class SelfType derives Type {
-    pub static fn create(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *SelfType {
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *SelfType {
         var unsafe *node = ctx->alloc<SelfType>()
         node->kind  = TypeKind::SelfType
         node->range = range
@@ -1021,7 +1021,7 @@ pub class TypeExpr derives Type {
         return self.is_value && self.vop == ValueOp::Literal
     }
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          expr:  unsafe *Expr) -> unsafe *TypeExpr {
         var unsafe *node = ctx->alloc<TypeExpr>()
@@ -1119,7 +1119,7 @@ pub class ChainType derives Type {
     pub var segments: FrozenList<Self::ChainSegment>
 
     /// allocates a new ChainType from a temporary vector of segments.
-    pub static fn create(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *ChainType {
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *ChainType {
         var unsafe *node = ctx->alloc<ChainType>()
         node->kind  = TypeKind::ChainType
         node->range = range

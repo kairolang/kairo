@@ -737,7 +737,7 @@ fn syntax_answer(const file:   string,
     // kfmt's single-file path: preprocess this file alone, parse it, and
     // hand the parser's buffered diagnostics to the engine.
     if ci->pp()->preprocess_one(fid, ModulePath()) {
-        var unsafe *ctx = ci->global_scope()->get_context(fid)
+        var *ctx? = ci->global_scope()->get_context(fid)
         if ctx != &null {
             ci->parse_one(fid)
             ctx->diag_sink.drain_into(ci->diag(), ctx->sm)
