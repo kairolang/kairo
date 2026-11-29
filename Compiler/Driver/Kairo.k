@@ -28,6 +28,8 @@
 ///   sub-option structs, not here.
 ///
 
+ffi "c" import "stdio.h"
+ffi "c" import "string.h"
 ffi "c++" import "llvm/Support/InitLLVM.h"
 ffi "c++" import "llvm/Support/Locale.h"
 ffi "c++" import "llvm/MC/TargetRegistry.h"
@@ -44,8 +46,6 @@ ffi "c++" import "Native/Log.hh"
 ffi "c++" import "Native/Thread.hh" // execute_on_big_stack
 ffi "c++" import "locale"
 ffi "c++" import "sstream"
-ffi "c++" import "cstring"
-ffi "c++" import "cstdio"
 
 import Diagnostic::Registry::DiagID
 import Driver::BatchResult::BatchResult
@@ -104,23 +104,23 @@ priv fn _scan_timing_flags(argc:      i32,
             continue
         }
 
-        if cxx::std::strcmp(a, r"--time-passes") == 0 {
+        if strcmp(a, r"--time-passes") == 0 {
             on = true
             continue
         }
 
         // --print-stats / --stats-file reuse the --time-passes report.
-        if cxx::std::strcmp(a, r"--print-stats") == 0 {
+        if strcmp(a, r"--print-stats") == 0 {
             on = true
             continue
         }
 
-        if cxx::std::strncmp(a, r"--stats-file", 12) == 0 {
+        if strncmp(a, r"--stats-file", 12) == 0 {
             on = true
             continue
         }
 
-        if cxx::std::strncmp(a, r"--time-trace", 12) == 0 {
+        if strncmp(a, r"--time-trace", 12) == 0 {
             // --time-trace, --time-trace=PATH, --time-trace PATH
             on         = true
             *trace_out = true
@@ -138,10 +138,10 @@ priv fn _scan_timing_flags(argc:      i32,
 priv fn _time_print_to(const path: string) -> bool {
     var        p  = path.copy()
     var        ok = false
-    var unsafe *f = cxx::std::fopen(p.c_str(), r"wb")
+    var unsafe *f = fopen(p.c_str(), r"wb")
     if f != &null {
         TimeReport::print(f)
-        cxx::std::fclose(f)
+        fclose(f)
         ok = true
     }
 

@@ -16,10 +16,10 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "stdlib.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
-ffi "c++" import "cstdlib"
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
@@ -210,7 +210,7 @@ extend CompilerInstance {
 
         // For Scripts/syntax_recovery_diff.py: whether the run checked the
         // entry (fids[0]) or only what it imports, and how much it skipped.
-        if cxx::std::getenv(r"KAIRO_DEBUG_SYNTAX_RECOVERY") != &null && fids.size() > 0 {
+        if getenv(r"KAIRO_DEBUG_SYNTAX_RECOVERY") != &null && fids.size() > 0 {
             var entry = if skipped.contains(fids[0] as u64) => "skipped" else => "checked"
             io::eprintln(
                 f"syntax-recovery: entry {entry}, {skipped.size()} of {in_graph.size()} files skipped, {recovered.size()} checked without their broken bodies",
@@ -236,8 +236,7 @@ extend CompilerInstance {
             // For Scripts/syntax_recovery_diff.py: a diagnostic inside a
             // dropped body would be a cascade; one outside it is about
             // healthy code.
-            if cxx::std::getenv(r"KAIRO_DEBUG_SYNTAX_RECOVERY") != &null
-                && fd->body_block != &null {
+            if getenv(r"KAIRO_DEBUG_SYNTAX_RECOVERY") != &null && fd->body_block != &null {
                 var *sm = self.sm()
                 var a   = sm->get_line_col(fd->body_block->range.start)
                 var b   = sm->get_line_col(fd->body_block->range.end)

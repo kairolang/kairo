@@ -28,7 +28,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "cstring"
+ffi "c" import "string.h"
 ffi "c++" import "vector"
 ffi "c++" import "Native/Log.hh"
 
@@ -133,7 +133,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     for var i: i32 = 1; i < argc; ++i {
         var arg = string(
             unsafe ((argv[i] as unsafe *const u8) as *const u8),
-            cxx::std::strlen(argv[i]),
+            strlen(argv[i]),
         )
 
         if arg == "--bench" {

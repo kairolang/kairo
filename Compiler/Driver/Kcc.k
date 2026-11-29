@@ -47,6 +47,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "string.h"
 ffi "c++" import "llvm/Support/InitLLVM.h"
 ffi "c++" import "llvm/Support/TargetSelect.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
@@ -55,7 +56,6 @@ ffi "c++" import "Native/Log.hh"
 ffi "c++" import "locale"
 ffi "c++" import "sstream"
 ffi "c++" import "vector"
-ffi "c++" import "cstring"
 
 import AST::LangItems::LowerTargets
 import Command::FlagTranslator::FlagTranslator
@@ -131,7 +131,7 @@ pub fn _kcc_words(argc:       i32,
     for var i: i32 = 1; i < argc; ++i {
         var a = string::from_bytes_unchecked(
             unsafe ((argv[i] as unsafe *const u8) as *const u8),
-            cxx::std::strlen(argv[i]),
+            strlen(argv[i]),
         )
 
         if a == "-Xkairo" {
@@ -143,7 +143,7 @@ pub fn _kcc_words(argc:       i32,
             passed.push(
                 string::from_bytes_unchecked(
                     unsafe ((argv[i + 1] as unsafe *const u8) as *const u8),
-                    cxx::std::strlen(argv[i + 1]),
+                    strlen(argv[i + 1]),
                 ),
             )
 
@@ -308,7 +308,7 @@ fn _kcc_driver_mode(argc: i32, argv: unsafe *(unsafe *c_char)) -> string {
     for var i: i32 = 1; i < argc; ++i {
         var a = string::from_bytes_unchecked(
             unsafe ((argv[i] as unsafe *const u8) as *const u8),
-            cxx::std::strlen(argv[i]),
+            strlen(argv[i]),
         )
 
         if a.starts_with("--driver-mode=") {
@@ -331,7 +331,7 @@ fn _kcc_cl_mode(argc: i32, argv: unsafe *(unsafe *c_char)) -> bool {
     var name = Path::filename_of(
         string::from_bytes_unchecked(
             unsafe ((argv[0] as unsafe *const u8) as *const u8),
-            cxx::std::strlen(argv[0]),
+            strlen(argv[0]),
         ),
     )
 
@@ -373,12 +373,12 @@ fn _kcc_is_clang_query(const w: string) -> bool {
 
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     for var i: i32 = 1; i < argc; ++i {
-        if cxx::std::strcmp(argv[i], r"--help") == 0 || cxx::std::strcmp(argv[i], r"-help") == 0 {
+        if strcmp(argv[i], r"--help") == 0 || strcmp(argv[i], r"-help") == 0 {
             _kcc_usage()
             return EXIT_OK
         }
 
-        if cxx::std::strcmp(argv[i], r"-Xkairo") == 0 {
+        if strcmp(argv[i], r"-Xkairo") == 0 {
             i += 1
         }
     }

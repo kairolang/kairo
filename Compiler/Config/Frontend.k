@@ -11,7 +11,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "cstdlib"
+ffi "c" import "stdlib.h"
 ffi "c++" import "vector"
 
 import Command::FlagRegistry::{
@@ -393,7 +393,7 @@ pub class FrontendOptions {
         o.verify_ast_roundtrip = args.get_bool("verify-ast-roundtrip")
         o.ast_roundtrip        = args.get_bool("ast-roundtrip")
         if !o.ast_roundtrip {
-            var unsafe *env_rt = cxx::std::getenv(r"KAIRO_AST_ROUNDTRIP")
+            var unsafe *env_rt = getenv(r"KAIRO_AST_ROUNDTRIP")
             if env_rt != &null && (env_rt[0] as u8) == ('1' as u8) {
                 o.ast_roundtrip = true
             }

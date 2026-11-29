@@ -54,11 +54,11 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "stdio.h"
+ffi "c" import "string.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "chrono"
-ffi "c++" import "cstdio"
-ffi "c++" import "cstring"
 ffi "c++" import "Native/Shims.hh"
 
 import API::FS::*
@@ -337,7 +337,7 @@ fn replay_fg(live:       *LiveCheck,
         io::println(f"incr-replay:   detail: {live->detail}")
     }
 
-    cxx::std::fflush(kairo::std_out())
+    fflush(kairo::std_out())
     io::eprintln(f"== incr-replay {what} {n} {file}")
     var unsafe *fd = live->file_diags()
     if fd != &null && live->ci() != &null {
@@ -354,7 +354,7 @@ fn replay_fg(live:       *LiveCheck,
         }
     }
 
-    cxx::std::fflush(kairo::std_err())
+    fflush(kairo::std_err())
 }
 
 /// `aside <edit>`: the edit and its first tier in a copy of this process,
@@ -407,10 +407,10 @@ fn replay_times(const tag: string) {
         return
     }
 
-    cxx::std::fflush(kairo::std_out())
+    fflush(kairo::std_out())
     io::eprintln(f"== incr-replay times {tag}")
     time_print()
-    cxx::std::fflush(kairo::std_err())
+    fflush(kairo::std_err())
 }
 
 fn replay_report(live: *LiveCheck, n: usize, const name: string, t0: u64) {
@@ -424,7 +424,7 @@ fn replay_report(live: *LiveCheck, n: usize, const name: string, t0: u64) {
         io::println(f"incr-replay:   detail: {live->detail}")
     }
 
-    cxx::std::fflush(kairo::std_out())
+    fflush(kairo::std_out())
     io::eprintln(f"== incr-replay step {n} {name}")
     live->flush()
 }
@@ -445,7 +445,7 @@ pub fn incr_replay_main(argc:         i32,
     for var i: i32 = 1; i < argc; ++i {
         var w = string(
             unsafe ((argv[i] as unsafe *const u8) as *const u8),
-            cxx::std::strlen(argv[i]),
+            strlen(argv[i]),
         )
 
         if w == "--incr-replay-in-place" {
@@ -687,7 +687,7 @@ pub fn incr_replay_main(argc:         i32,
                     f"incr-replay:   drain {k}: {live.mode} ({live.why})",
                 )
 
-                cxx::std::fflush(kairo::std_out())
+                fflush(kairo::std_out())
             }
 
             continue

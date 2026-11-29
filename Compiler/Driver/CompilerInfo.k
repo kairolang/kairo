@@ -15,6 +15,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "string.h"
 ffi "c++" import "llvm/ADT/StringExtras.h"
 ffi "c++" import "llvm/TargetParser/Triple.h"
 ffi "c++" import "llvm/MC/TargetRegistry.h"
@@ -29,7 +30,6 @@ ffi "c++" import "vector"
 ffi "c++" import "string"
 ffi "c++" import "utility"
 ffi "c++" import "algorithm"
-ffi "c++" import "cstring"
 ffi "c++" import "optional"
 
 import API::Link::Link
@@ -223,7 +223,10 @@ extend CompilerInstance {
                 ),
             )
 
-            max_name = cxx::std::max(max_name, cxx::std::strlen(T.getName()))
+            var len: usize = strlen(T.getName())
+            if len > max_name {
+                max_name = len
+            }
         }
 
         rows.sort_by(
@@ -387,7 +390,10 @@ extend CompilerInstance {
                 string(unsafe ((key as unsafe *const u8) as *const u8)),
             )
 
-            max_cpu = cxx::std::max(max_cpu, cxx::std::strlen(key))
+            var len: usize = strlen(key)
+            if len > max_cpu {
+                max_cpu = len
+            }
         }
 
         cpu_rows.sort()
@@ -416,7 +422,10 @@ extend CompilerInstance {
                 feat_rows.push((key, ""))
             }
 
-            max_feat = cxx::std::max(max_feat, cxx::std::strlen(fk))
+            var len: usize = strlen(fk)
+            if len > max_feat {
+                max_feat = len
+            }
         }
 
         feat_rows.sort_by(

@@ -110,6 +110,7 @@
 ///     DiagEngine writes will be replaced by a per-action capture + merge step.
 ///
 
+ffi "c" import "string.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/Object/ObjectFile.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
@@ -143,14 +144,12 @@ ffi "c++" import "memory"
 ffi "c++" import "string"
 ffi "c++" import "utility"
 ffi "c++" import "algorithm"
-ffi "c++" import "cstring"
 ffi "c++" import "optional"
 ffi "c++" import "chrono"
 ffi "c++" import "system_error"
 ffi "c++" import "set"
 ffi "c++" import "atomic"
 ffi "c++" import "thread"
-ffi "c++" import "cstdlib"
 
 import API::EnvNames::EnvNames
 import API::FS::LinkFS
@@ -239,6 +238,7 @@ import Support::TimeReport::{
 import Threading::ThreadPool::ThreadPool
 import Token::IdentifierToken::IdentifierToken
 import Token::TokenCacheManager::TokenCacheManager
+import std
 import std::c_char
 import std::io
 
@@ -381,7 +381,7 @@ pub class CompilerInstance {
             self.incr_words.push(
                 string::from_bytes_unchecked(
                     unsafe ((argv[i] as unsafe *const u8) as *const u8),
-                    cxx::std::strlen(argv[i]),
+                    strlen(argv[i]),
                 ),
             )
         }
@@ -478,7 +478,7 @@ pub class CompilerInstance {
     /// both constructors.
     priv fn _adopt(self, inv: unsafe *CompilerInvocation) {
         if inv != &null {
-            *self.invocation() = cxx::std::move(*inv)
+            *self.invocation() = std::move(*inv)
         } else {
             self.invocation()->ok = false
         }

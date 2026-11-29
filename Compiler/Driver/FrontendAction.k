@@ -14,6 +14,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "stdlib.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/Object/ObjectFile.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
@@ -47,14 +48,12 @@ ffi "c++" import "memory"
 ffi "c++" import "string"
 ffi "c++" import "utility"
 ffi "c++" import "algorithm"
-ffi "c++" import "cstring"
 ffi "c++" import "optional"
 ffi "c++" import "chrono"
 ffi "c++" import "system_error"
 ffi "c++" import "set"
 ffi "c++" import "atomic"
 ffi "c++" import "thread"
-ffi "c++" import "cstdlib"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
@@ -2957,8 +2956,7 @@ pub class FrontendAction {
             // the worst point for the diagnostics: Sema done on a TU that
             // reported errors, its sink not yet drained, so the test proves
             // the ICE path flushes them.
-            if cxx::std::getenv(r"KAIRO_DEBUG_FORCE_ICE") != &null
-                && ctx->diag_sink.error_count() > 0 {
+            if getenv(r"KAIRO_DEBUG_FORCE_ICE") != &null && ctx->diag_sink.error_count() > 0 {
                 kairo::std::ice_fail(
                     "forced by KAIRO_DEBUG_FORCE_ICE (a test hook)",
                 )
