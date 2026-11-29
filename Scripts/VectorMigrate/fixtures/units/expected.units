@@ -1,0 +1,5 @@
+kind	directories	classes	edits	files
+spanning	a b	c0000	3	a/Store.k b/Tally.k
+spanning	a b	c0001 c0003	7	a/Store.k b/Tally.k
+confined	a	c0002	3	a/Store.k
+confined	b	c0004	3	b/Tally.k
