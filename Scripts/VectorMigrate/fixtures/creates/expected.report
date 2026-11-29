@@ -1,16 +1,19 @@
-MANUAL main.k:41:9 c0000 local 'other': (inferred)
-MANUAL main.k:43:34 c0000 because passed to 'create' through a parameter that does not name the vector
-CONVERT main.k:13:13 c0001 field 'ids': cxx::std::vector<u32>
-CONVERT main.k:15:26 c0001 param 'ids': cxx::std::vector<u32>
-CONVERT main.k:35:9 c0001 local 'given': (inferred)
-MANUAL main.k:21:13 c0002 field 'ids': cxx::std::vector<u32>
-MANUAL main.k:23:27 c0002 param 'ids': cxx::std::vector<u32>
-MANUAL main.k:23:5 c0002 because a constructor is also reached through @create and other forwarding, which the walk does not follow
-MANUAL main.k:27:27 c0003 param 'wide': cxx::std::vector<u64>
-MANUAL main.k:27:5 c0003 because a constructor is also reached through @create and other forwarding, which the walk does not follow
+MANUAL main.k:31:13 c0000 field 'ids': cxx::std::vector<u32>
+MANUAL main.k:33:27 c0000 param 'ids': cxx::std::vector<u32>
+MANUAL main.k:33:5 c0000 because a constructor is also reached through @create and other forwarding, which the walk does not follow
+MANUAL main.k:37:27 c0001 param 'wide': cxx::std::vector<u64>
+MANUAL main.k:37:5 c0001 because a constructor is also reached through @create and other forwarding, which the walk does not follow
+CONVERT main.k:15:13 c0002 field 'ids': cxx::std::vector<u32>
+CONVERT main.k:17:26 c0002 param 'ids': cxx::std::vector<u32>
+CONVERT main.k:45:9 c0002 local 'given': (inferred)
+CONVERT main.k:23:13 c0003 field 'ids': cxx::std::vector<u32>
+CONVERT main.k:25:21 c0003 param 'ids': cxx::std::vector<u32>
+CONVERT main.k:51:9 c0003 local 'kept': (inferred)
+MANUAL main.k:57:9 c0004 local 'other': (inferred)
+MANUAL main.k:59:34 c0004 because passed to 'create' through a parameter that does not name the vector
 
 TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
 directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
-main.k                                     3         0         0         4         0         0         8
-TOTAL                                      3         0         0         4         0         0         8
-classes: 1 CONVERT, 0 LLVM, 0 KEEP, 3 MANUAL
+main.k                                     6         0         0         4         0         0        16
+TOTAL                                      6         0         0         4         0         0        16
+classes: 2 CONVERT, 0 LLVM, 0 KEEP, 3 MANUAL

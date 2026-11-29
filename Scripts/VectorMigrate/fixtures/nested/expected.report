@@ -1,0 +1,17 @@
+CONVERT main.k:15:4 c0000 return 'copy_all': cxx::std::vector<u32>
+CONVERT main.k:15:19 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:16:9 c0000 local 'out': (inferred)
+CONVERT main.k:25:9 c0000 field 'by_dir': llvm::StringMap<cxx::std::vector<u32>>
+CONVERT main.k:29:50 c0000 param 'pin': cxx::std::vector<u32>
+CONVERT main.k:33:12 c0000 return 'get': cxx::std::vector<u32>
+CONVERT main.k:50:9 c0000 local 'v': (inferred)
+MANUAL main.k:43:13 c0001 field 'by_id': llvm::StringMap<cxx::std::vector<u32>>
+MANUAL main.k:43:36 c0001 because the vector is an argument of StringMap
+MANUAL main.k:56:5 c0001 because a use the walk does not model
+MANUAL main.k:60:12 c0001 because a use the walk does not model
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     7         0         0         1         0         0        18
+TOTAL                                      7         0         0         1         0         0        18
+classes: 1 CONVERT, 0 LLVM, 0 KEEP, 1 MANUAL

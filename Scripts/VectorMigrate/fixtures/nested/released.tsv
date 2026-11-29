@@ -1,0 +1,2 @@
+# A container read use by use: every use takes or gives the whole vector, or asks the map itself.
+Pins::by_dir	set() stores a copy, get() returns a copy, contains() asks the map
