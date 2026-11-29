@@ -13,7 +13,8 @@
 
 ffi "c++" import "Native/SmallFunction.hh"
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "utility"
+
+import std
 
 /// Represents a unit of work executed by the thread pool.
 ///
@@ -39,7 +40,7 @@ pub class Task {
     /// ### Parameters
     /// - `other`: Source task to move from. (mref! is a c++ && rvalue)
     @move fn Task(self, other: Self) {
-        self._fn    = kairo::SmallFunction<64>(cxx::std::move(other._fn))
+        self._fn    = kairo::SmallFunction<64>(std::move(other._fn))
         self._group = other._group
     }
 

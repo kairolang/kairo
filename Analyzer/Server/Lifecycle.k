@@ -13,7 +13,7 @@
 
 
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "cstdlib"
+ffi "c" import "stdlib.h"
 ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "llvm/Support/Program.h"
 ffi "c++" import "optional"
@@ -191,7 +191,7 @@ extend Server {
         // KALS_LIVE_CHECK=0 is off, =1 is on (a test suite run in one mode).
         self.live_on = (d->get(opts, OPT_LIVE_CHECK) == JSON_NONE())
             || d->get_bool(opts, OPT_LIVE_CHECK)
-        var unsafe *lenv = cxx::std::getenv(r"KALS_LIVE_CHECK")
+        var unsafe *lenv = getenv(r"KALS_LIVE_CHECK")
         if (lenv != &null) && ((lenv[0] as u8) == ('1' as u8)) {
             self.live_on = true
         }
@@ -204,7 +204,7 @@ extend Server {
         // says no (a comparison of the two ways, Dev/completion_oracle.py).
         self.index_completion = (d->get(opts, OPT_INDEX_COMPLETION) == JSON_NONE())
             || d->get_bool(opts, OPT_INDEX_COMPLETION)
-        var unsafe *ienv = cxx::std::getenv(r"KALS_INDEX_COMPLETION")
+        var unsafe *ienv = getenv(r"KALS_INDEX_COMPLETION")
         if (ienv != &null) && ((ienv[0] as u8) == ('0' as u8)) {
             self.index_completion = false
         }

@@ -73,7 +73,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "string"
 ffi "c++" import "vector"
 ffi "c++" import "chrono"
-ffi "c++" import "cstdlib"
+ffi "c" import "stdlib.h"
 ffi "c++" import "thread"
 ffi "c++" import "Native/Shims.hh"
 
@@ -1111,17 +1111,17 @@ pub fn index_server_main(const args: [string]) -> i32 {
     // The test knob of the per-run worker (Worker.k): each request takes
     // at least this long, so a test can order a change inside it.
     var        delay_ms: i32 = 0
-    var unsafe *delay        = cxx::std::getenv(r"KALS_DEBUG_INDEX_DELAY_MS")
+    var unsafe *delay        = getenv(r"KALS_DEBUG_INDEX_DELAY_MS")
     if delay != &null {
-        delay_ms = cxx::std::atoi(delay)
+        delay_ms = atoi(delay)
     }
 
     // Another: each background slice waits this long first, so a test can
     // send an edit while files are still queued.
-    var slice_delay_ms: i32 = 0
-    var unsafe *sdelay = cxx::std::getenv(r"KALS_DEBUG_LIVE_SLICE_DELAY_MS")
+    var        slice_delay_ms: i32 = 0
+    var unsafe *sdelay             = getenv(r"KALS_DEBUG_LIVE_SLICE_DELAY_MS")
     if sdelay != &null {
-        slice_delay_ms = cxx::std::atoi(sdelay)
+        slice_delay_ms = atoi(sdelay)
     }
 
     var t            = Transport()

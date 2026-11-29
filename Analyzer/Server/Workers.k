@@ -18,7 +18,7 @@ ffi "c++" import "llvm/Support/Program.h"
 ffi "c++" import "string"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "chrono"
-ffi "c++" import "cstdlib"
+ffi "c" import "stdlib.h"
 
 import API::FS::LinkFS
 import API::RunProgram::RunProgram
@@ -80,7 +80,7 @@ extend Server {
     /// Reads KALS_DEBUG_LAUNCH_FAIL (`index=1,syntax=2`): a test makes a
     /// launch fail on purpose, which no real setup does on demand.
     fn read_debug_knobs_(self) {
-        var unsafe *env = cxx::std::getenv(r"KALS_DEBUG_LAUNCH_FAIL")
+        var unsafe *env = getenv(r"KALS_DEBUG_LAUNCH_FAIL")
         if env == &null {
             return
         }
