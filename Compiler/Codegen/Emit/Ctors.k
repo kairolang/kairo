@@ -572,7 +572,7 @@ extend EmitIR {
             return r
         }
 
-        var seen = cxx::std::vector<unsafe *Decl>()
+        var seen: [unsafe *Decl]
         return self._base_edge_to(
             Speller::rep(decl_pattern(Speller::rep(r->decl))),
             want,
@@ -593,7 +593,7 @@ extend EmitIR {
             decl_pattern(Speller::rep(unwrap!(dc)->dc_owner)),
         )
 
-        var seen = cxx::std::vector<unsafe *Decl>()
+        var seen: [unsafe *Decl]
         var unsafe *t = self._base_edge_to(
             Speller::rep(owner),
             want,
@@ -614,7 +614,7 @@ extend EmitIR {
     priv fn _base_edge_to(self,
                           d:     unsafe *Decl,
                           want:  unsafe *Decl,
-                          seen:  unsafe *cxx::std::vector<unsafe *Decl>,
+                          seen:  unsafe *[unsafe *Decl],
                           depth: u32) -> unsafe *Type {
         if d == &null || depth > 64 || !isa<ClassDecl>(d) {
             return &null
@@ -626,7 +626,7 @@ extend EmitIR {
             }
         }
 
-        seen->push_back(d)
+        seen->push(d)
         var unsafe *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var unsafe *e = cd->derives_list.get(i)

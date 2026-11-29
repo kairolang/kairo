@@ -53,6 +53,7 @@ ffi "c++" import "Native/TokenArray.hh"
 ffi "c++" import "Native/ClangSemaAgree.hh"
 ffi "c++" import "memory"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::InstantiationRegistry::InstantiationRegistry
@@ -125,22 +126,22 @@ pub class InterfacePCH {
     pub var agree: unsafe *kairo::SemaAgreeTable = &null
     /// What that walk found, for a build that is `ok`. The driver hands
     /// each to the TU whose file holds the call.
-    pub var agree_found: cxx::std::vector<AgreeFinding>
+    pub var agree_found: [AgreeFinding]
     /// The table's records on the Kairo side, in its order, and for each
     /// the index of the TU whose stream wrote it.
-    priv var _agree_sites: cxx::std::vector<AgreeSite>
-    priv var _agree_tu:    cxx::std::vector<u32>
+    priv var _agree_sites: [AgreeSite]
+    priv var _agree_tu:    [u32]
     /// What the build's clang said, in Kairo terms. Drained only on
     /// request (--verbose): the TUs report the same errors.
     pub var diag: BufferedDiagSink
 
-    priv var _ctxs:   cxx::std::vector<*ASTContext>
-    priv var _fids:   cxx::std::vector<FileID>
-    priv var _ksizes: cxx::std::vector<u32>
-    priv var _plans:  cxx::std::vector<unsafe *EmitPlan>
-    priv var _psym:   *PreprocessorSymbolTable?          = null
-    priv var _insts:  unsafe *InstantiationRegistry      = &null
-    priv var _locmap: unsafe *ClangLocMap                = &null
+    priv var _ctxs:   [*ASTContext]
+    priv var _fids:   [FileID]
+    priv var _ksizes: [u32]
+    priv var _plans:  [unsafe *EmitPlan]
+    priv var _psym:   *PreprocessorSymbolTable?     = null
+    priv var _insts:  unsafe *InstantiationRegistry = &null
+    priv var _locmap: unsafe *ClangLocMap           = &null
     /// The sinks own what their tokens' locations and literals point into:
     /// alive until the parse is over.
     priv var _keep:  cxx::std::vector<unsafe *TokenSink>
@@ -184,10 +185,10 @@ pub class InterfacePCH {
     /// are most of the stream's own cost and need nothing serial, so the
     /// driver runs them on the pool first and the TU's compile reuses them.
     pub fn add(self, ctx: *ASTContext, fid: FileID, ksize: u32, plan: unsafe *EmitPlan) {
-        self._ctxs.push_back(ctx)
-        self._fids.push_back(fid)
-        self._ksizes.push_back(ksize)
-        self._plans.push_back(plan)
+        self._ctxs.push(ctx)
+        self._fids.push(fid)
+        self._ksizes.push(ksize)
+        self._plans.push(plan)
     }
 
     /// builds the PCH over every add()ed TU.
@@ -266,7 +267,7 @@ pub class InterfacePCH {
                     continue
                 }
 
-                self.agree_found.push_back(
+                self.agree_found.push(
                     agree_finding(
                         self.agree,
                         i,
@@ -378,8 +379,8 @@ pub class InterfacePCH {
                 var unsafe *s = self._keep[i]
                 agree_fill_from(self.agree, s)
                 for var k: usize = 0; k < s->agree_sites.size(); ++k {
-                    self._agree_sites.push_back(s->agree_sites[k])
-                    self._agree_tu.push_back(i as u32)
+                    self._agree_sites.push(s->agree_sites[k])
+                    self._agree_tu.push(i as u32)
                 }
             }
         }
@@ -389,7 +390,7 @@ pub class InterfacePCH {
         // the reader rebuild the predefines from them (KairoInject::begin).
         var *ppo = &ci.getPreprocessorOpts()
         var *pp  = &ci.getPreprocessor()
-        var hdrs = cxx::std::vector<string>()
+        var hdrs = llvm::SmallVector<string, 2>()
         for var s: unsafe *TokenSink in self._keep {
             for var h in s->system_headers {
                 var dup = false

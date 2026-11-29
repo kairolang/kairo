@@ -1895,10 +1895,8 @@ extend EmitIR {
 
     /// The parameters an argument list maps onto: `self` excluded only when
     /// `bound`; an extension call passes its receiver as argument zero.
-    priv fn _call_params(self,
-                         f:     unsafe *FunctionDecl,
-                         bound: bool) -> cxx::std::vector<unsafe *ParamDecl> {
-        var out = cxx::std::vector<unsafe *ParamDecl>()
+    priv fn _call_params(self, f: unsafe *FunctionDecl, bound: bool) -> [unsafe *ParamDecl] {
+        var out: [unsafe *ParamDecl]
         if f == &null {
             return out
         }
@@ -1913,7 +1911,7 @@ extend EmitIR {
                 continue
             }
 
-            out.push_back(p)
+            out.push(p)
         }
 
         return out

@@ -698,8 +698,8 @@ extend EmitIR {
             " = " + wrap + "::" + LowerTargets::fn_value_small() + "(" + cl + ")",
         )
 
-        self._dc_decl.push_back(unsafe (n as unsafe *Decl))
-        self._dc_ctx.push_back(self._closure)
+        self._dc_decl.push(unsafe (n as unsafe *Decl))
+        self._dc_ctx.push(self._closure)
         return true
     }
 

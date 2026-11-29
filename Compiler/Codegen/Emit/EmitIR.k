@@ -274,8 +274,8 @@ pub class EmitIR {
     /// closure and never rebound (EmitIR::_direct_closure), each with the
     /// closure it was declared in (null: the function itself). A call of
     /// one, written in that same closure, calls the lambda by its own name.
-    prot var _dc_decl: cxx::std::vector<unsafe *Decl>
-    prot var _dc_ctx:  cxx::std::vector<unsafe *ClosureExpr>
+    prot var _dc_decl: [unsafe *Decl]
+    prot var _dc_ctx:  [unsafe *ClosureExpr]
     /// The closure _closure_expr writes as the bare lambda, with no `fn`
     /// value around it (_direct_closure).
     prot var _dc_bare: unsafe *ClosureExpr = &null
@@ -299,8 +299,8 @@ pub class EmitIR {
     /// The type packs whose `for x in xs` bodies are open, innermost last,
     /// with each one's binding name: a pack element's witness Self
     /// (_witness_member).
-    prot var _pe_gp:   cxx::std::vector<unsafe *Type>
-    prot var _pe_name: cxx::std::vector<string>
+    prot var _pe_gp:   [unsafe *Type]
+    prot var _pe_name: [string]
     /// Eval generator iterables in the function, for unique names.
     prot var _ef_gens: usize = 0
     /// BodyMark bits by decl address (never a reserved key): the compile-time
@@ -322,10 +322,10 @@ pub class EmitIR {
     /// drops its own on the way out. Parallel: the storage (`__k_s_x`), the
     /// object as a use reads it (`__k_s_x.v`, `__k_s_x.s.v` when flagged),
     /// the sites written that end it; `_ul_row` finds the row by decl.
-    prot var _ul_decl:  cxx::std::vector<unsafe *VariableDecl>
-    prot var _ul_store: cxx::std::vector<string>
-    prot var _ul_obj:   cxx::std::vector<string>
-    prot var _ul_ends:  cxx::std::vector<usize>
+    prot var _ul_decl:  [unsafe *VariableDecl]
+    prot var _ul_store: [string]
+    prot var _ul_obj:   [string]
+    prot var _ul_ends:  [usize]
     prot var _ul_row:   llvm::DenseMap<u64, u64>
     /// The value of the `return` being written when it is a union-stored
     /// local's name: spelled as a move, since C++ moves only a returned

@@ -502,8 +502,8 @@ extend EmitIR {
             pt = canon_unqual(pd->type_->canonical)
         }
 
-        self._pe_gp.push_back(pt)
-        self._pe_name.push_back(nm)
+        self._pe_gp.push(pt)
+        self._pe_name.push(nm)
         var sd = self._ef_depth
         var sl = self._ef_loops
         self._ef_depth += 1
@@ -514,8 +514,8 @@ extend EmitIR {
 
         self._ef_depth = sd
         self._ef_loops = sl
-        self._pe_gp.pop_back()
-        self._pe_name.pop_back()
+        self._pe_gp.pop()
+        self._pe_name.pop()
         self._cg->sink->spell(at, "return true; }(")
         self.emit(n->iterable)
         self._cg->sink->spell(at, "));")

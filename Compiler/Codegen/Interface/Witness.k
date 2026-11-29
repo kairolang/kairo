@@ -162,8 +162,8 @@ pub class EmitWitness {
     /// every member list it hands out. `_dep_src` is parallel: the source
     /// type each was made for, so one leaf's requirements share an entry.
     priv var _dep_arena: llvm::SpecificBumpPtrAllocator<InstanceEntry>
-    priv var _dep_src:   cxx::std::vector<unsafe *Type>
-    priv var _dep_ent:   cxx::std::vector<*InstanceEntry>
+    priv var _dep_src:   [unsafe *Type]
+    priv var _dep_ent:   [*InstanceEntry]
 
     fn EmitWitness(self, cg: unsafe *CodegenContext, spell: unsafe *Speller) {
         self._cg    = cg
@@ -180,8 +180,8 @@ pub class EmitWitness {
     /// requirement list (and so to a row's witnesses): null for an
     /// associated type, which has no member yet. An interface never composed
     /// (poisoned upstream) gives its own methods.
-    fn members(self, idecl: unsafe *InterfaceDecl) -> cxx::std::vector<unsafe *FunctionDecl> {
-        var substs = cxx::std::vector<*InstanceEntry?>()
+    fn members(self, idecl: unsafe *InterfaceDecl) -> [unsafe *FunctionDecl] {
+        var substs: [*InstanceEntry?]
         return self.members_with(idecl, &substs)
     }
 
@@ -203,13 +203,13 @@ pub class EmitWitness {
     /// spelled through _dep_subst inside the partial specialization.
     fn members_with(self,
                     idecl:         unsafe *InterfaceDecl,
-                    @inout substs: cxx::std::vector<*InstanceEntry?>,
-                    row:           unsafe *ConformanceRow = &null) -> cxx::std::vector<unsafe *FunctionDecl> {
-        var out = cxx::std::vector<unsafe *FunctionDecl>()
+                    @inout substs: [*InstanceEntry?],
+                    row:           unsafe *ConformanceRow = &null) -> [unsafe *FunctionDecl] {
+        var out: [unsafe *FunctionDecl]
         if idecl->compose_state != (ComposeState::Done as u8) {
             for var i: usize = 0; i < idecl->methods.size(); ++i {
-                out.push_back(idecl->methods[i])
-                substs.push_back(&null)
+                out.push(idecl->methods[i])
+                substs.push(&null)
             }
 
             return out
@@ -249,8 +249,8 @@ pub class EmitWitness {
                 }
             }
 
-            out.push_back(f)
-            substs.push_back(sub)
+            out.push(f)
+            substs.push(sub)
         }
 
         return out
@@ -290,10 +290,10 @@ pub class EmitWitness {
             return true
         }
 
-        var unsafe *idecl  = cast<InterfaceDecl>(row->iface_decl)
-        var        *subst? = self._subst_of(row->iface)
-        var        subs    = cxx::std::vector<*InstanceEntry?>()
-        var        ms      = self.members_with(idecl, &subs, row)
+        var unsafe *idecl = cast<InterfaceDecl>(row->iface_decl)
+        var *subst?                   = self._subst_of(row->iface)
+        var subs:   [*InstanceEntry?]
+        var ms                        = self.members_with(idecl, &subs, row)
         for var i: usize = 0; i < ms.size(); ++i {
             var unsafe *m = ms[i]
             if m == &null { // an associated type: no member yet.
@@ -548,8 +548,8 @@ pub class EmitWitness {
             self._head(p->iface) + " struct " + self._leaf_witness(p->iface) + " {",
         )
 
-        var subs = cxx::std::vector<*InstanceEntry?>()
-        var ms   = self.members_with(idecl, &subs)
+        var subs: [*InstanceEntry?]
+        var ms                      = self.members_with(idecl, &subs)
         for var i: usize = 0; i < ms.size(); ++i {
             var unsafe *m = ms[i]
             if m == &null || m->is_poisoned() || decl_is_ctor_requirement(m) {
@@ -639,13 +639,13 @@ pub class EmitWitness {
         ) + " = "
         // No base concepts: the requirement list already holds everything
         // the interface derives (InterfaceComposition, D4).
-        var conj          = ""
-        var parms         = ""
-        var body          = ""
-        var k:      usize = 0
-        var subs          = cxx::std::vector<*InstanceEntry?>()
-        var ms            = self.members_with(idecl, &subs)
-        var saved_q       = self._spell->assoc_self_qual.copy()
+        var conj                      = ""
+        var parms                     = ""
+        var body                      = ""
+        var k:      usize             = 0
+        var subs:   [*InstanceEntry?]
+        var ms                        = self.members_with(idecl, &subs)
+        var saved_q                   = self._spell->assoc_self_qual.copy()
         self._spell->assoc_self_qual = self._spell->witness_name(p->iface) + self_args
         for var i: usize = 0; i < ms.size(); ++i {
             var unsafe *m = ms[i]
@@ -838,8 +838,8 @@ pub class EmitWitness {
             }
         }
 
-        var subs = cxx::std::vector<*InstanceEntry?>()
-        var ms   = self.members_with(idecl, &subs, row)
+        var subs: [*InstanceEntry?]
+        var ms                      = self.members_with(idecl, &subs, row)
         for var i: usize = 0; i < ms.size(); ++i {
             var unsafe *m = ms[i]
             if m == &null || m->is_poisoned() || decl_is_ctor_requirement(m) {
@@ -1514,9 +1514,9 @@ pub class EmitWitness {
             e->args.push_back(src->args[i])
         }
 
-        self._dep_src.push_back(key)
+        self._dep_src.push(key)
         var *made = unsafe (e as *InstanceEntry)
-        self._dep_ent.push_back(made)
+        self._dep_ent.push(made)
         return made
     }
 

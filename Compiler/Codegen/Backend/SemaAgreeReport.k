@@ -28,6 +28,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::ASTContext::ASTContext
 import Diagnostic::Code::DiagCode
@@ -160,9 +161,9 @@ priv fn _file_hash(sm: *SourceManager, fid: FileID) -> string {
 /// The files a TU's findings point into, each once, in the order
 /// the text lists them.
 class AgreeFiles {
-    pub var fids:  cxx::std::vector<FileID>
-    pub var lines: string                   = ""
-    pub var ok:    bool                     = true
+    pub var fids:  [FileID]
+    pub var lines: string   = ""
+    pub var ok:    bool     = true
 
     /// " <file> <offset> <length>" for `r`, the file by its index here;
     /// `-` for the file of an invalid range.
@@ -186,7 +187,7 @@ class AgreeFiles {
                 self.ok = false
             }
 
-            self.fids.push_back(fid)
+            self.fids.push(fid)
             self.lines += f"file {sm->get_file_size(fid)} {h} {_one_line(sm->get_filename(fid))}\n"
         }
 
@@ -289,7 +290,7 @@ priv fn _find_file(sm:         *SourceManager,
 /// The range " <file> <offset> <length>" names, read from `line` at
 /// `at`. False when it names a file `fids` does not hold.
 priv fn _read_place(sm:         *SourceManager,
-                    const fids: cxx::std::vector<FileID>,
+                    fids:       [const FileID;],
                     const line: string,
                     @inout at:  usize,
                     @inout out: SourceRange) -> bool {
@@ -317,7 +318,7 @@ priv fn _read_place(sm:         *SourceManager,
 pub fn agree_decode(sm:         *SourceManager,
                     const text: string,
                     @inout out: cxx::std::vector<AgreeFinding>) -> bool {
-    var fids  = cxx::std::vector<FileID>()
+    var fids  = llvm::SmallVector<FileID, 8>()
     var lines = split(text, '\n' as u8, false)
     var open  = false
     var cur   = AgreeFinding{}
@@ -342,7 +343,13 @@ pub fn agree_decode(sm:         *SourceManager,
             cur      = AgreeFinding{}
             open     = true
             cur.kind = _word(line, &at)
-            if !_read_place(sm, fids, line, &at, &cur.at) {
+            if !_read_place(
+                sm,
+                Slice<const FileID>(fids.data(), fids.size()),
+                line,
+                &at,
+                &cur.at,
+            ) {
                 return false
             }
         } else if tag == "msg" && open {
@@ -351,7 +358,13 @@ pub fn agree_decode(sm:         *SourceManager,
             cur.label = _rest(line, at)
         } else if tag == "note" && open {
             var n = AgreeNote{}
-            if !_read_place(sm, fids, line, &at, &n.at) {
+            if !_read_place(
+                sm,
+                Slice<const FileID>(fids.data(), fids.size()),
+                line,
+                &at,
+                &n.at,
+            ) {
                 return false
             }
 

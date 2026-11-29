@@ -172,8 +172,8 @@ pub class CodegenBackend derives TokenFiller {
     /// The Sema agreement pass (Compiler/Spec/SemaAgreement.md): whether a
     /// run of this TU has reported yet (a TU runs once per output kind, and
     /// again without the interface PCH), and the disagreements it found.
-    priv var _agree_said:  bool                           = false
-    priv var _agree_found: cxx::std::vector<AgreeFinding>
+    priv var _agree_said:  bool           = false
+    priv var _agree_found: [AgreeFinding]
 
     fn CodegenBackend(self,
                       be:        unsafe *ClangBackend,
@@ -290,7 +290,7 @@ pub class CodegenBackend derives TokenFiller {
         var strays: usize = 0
         // The records whose definitions the PCH holds: the TU still writes
         // their dynamic statics (InterfaceEmitter::keep_pch_statics).
-        var pch_defs = cxx::std::vector<unsafe *Decl>()
+        var pch_defs: [unsafe *Decl]
         if pch != &null {
             var kept = cxx::std::vector<PlanEntry>()
             for var i: usize = 0; i < plan->entries.size(); ++i {
@@ -304,7 +304,7 @@ pub class CodegenBackend derives TokenFiller {
                         if e->tier == PlanTier::Definitions
                             && e->scope == &null
                             && e->witness == &null {
-                            pch_defs.push_back(e->decl)
+                            pch_defs.push(e->decl)
                         }
 
                         continue
@@ -662,7 +662,7 @@ pub class CodegenBackend derives TokenFiller {
 
     /// The calls clang bound to a declaration Kairo did not choose, as
     /// the walk of this TU's first run found them.
-    fn agree_found(self) -> unsafe *cxx::std::vector<AgreeFinding> {
+    fn agree_found(self) -> unsafe *[AgreeFinding] {
         return unsafe &self._agree_found
     }
 }
@@ -842,7 +842,7 @@ pub class CodegenJob {
         // file here; this run's findings are appended after them.
         var unsafe *found = cg.agree_found()
         for var i: usize = 0; i < found->size(); ++i {
-            self.agree_found.push_back(agree_finding_copy(found->at(i)))
+            self.agree_found.push_back(agree_finding_copy((*found)[i]))
         }
 
         self.iface_used = self.iface != &null && self.iface->ok
@@ -960,12 +960,12 @@ pub class CodegenJob {
 /// CodegenJob, and the driver reads them in TU order after the join.
 pub class CodegenQueue {
     pub var  run:    *CodegenRun
-    priv var _jobs:  cxx::std::vector<unsafe *CodegenJob>
+    priv var _jobs:  [unsafe *CodegenJob]
     priv var _order: cxx::std::vector<usize>
-    priv var _next: kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(0)
+    priv var _next:  kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(0)
 
     pub fn add(self, j: unsafe *CodegenJob) {
-        self._jobs.push_back(j)
+        self._jobs.push(j)
     }
 
     /// By Kairo byte size, descending; ties in TU order. A proxy for the

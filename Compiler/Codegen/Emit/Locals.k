@@ -126,10 +126,10 @@ extend EmitIR {
         }
 
         while self._ul_decl.size() > mark {
-            self._ul_decl.pop_back()
-            self._ul_store.pop_back()
-            self._ul_obj.pop_back()
-            self._ul_ends.pop_back()
+            self._ul_decl.pop()
+            self._ul_store.pop()
+            self._ul_obj.pop()
+            self._ul_ends.pop()
         }
     }
 
@@ -137,7 +137,7 @@ extend EmitIR {
     /// its storage, else usize(-1). Inside a closure that captures it, the
     /// name is the closure's own copy (_capture_list), spelled bare.
     prot fn _ul_use(self, d: unsafe *Decl) -> usize {
-        if d == &null || self._ul_decl.empty() {
+        if d == &null || self._ul_decl.is_empty() {
             return usize::MAX
         }
 
@@ -268,10 +268,10 @@ extend EmitIR {
         var obj = if (m == LocalDtor::Flagged) => (store.copy() + ".s." + LowerTargets::union_local_obj())
                   else => store.copy() + "." + LowerTargets::union_local_obj()
         self._ul_row[n as usize as u64] = self._ul_decl.size() as u64
-        self._ul_decl.push_back(n)
-        self._ul_store.push_back(store)
-        self._ul_obj.push_back(obj)
-        self._ul_ends.push_back(0)
+        self._ul_decl.push(n)
+        self._ul_store.push(store)
+        self._ul_obj.push(obj)
+        self._ul_ends.push(0)
         return true
     }
 
