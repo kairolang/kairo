@@ -23,17 +23,10 @@ import TableEntry::*
 import std::c_char
 import std::io
 
-// The f-string formatter knows Kairo strings, not a foreign std::string or a
-// C string: given one it prints the type and address. Every name and
-// path reaches a message through these.
-fn text(const s: cxx::std::string) -> string {
-    return string(
-        unsafe ((s.data() as unsafe *const u8) as *const u8),
-        s.size(),
-    )
-}
-
-fn ctext(p: unsafe *c_char) -> string {
+// The f-string formatter knows Kairo strings, not a C string: given one it
+// prints the type and address. Every path from the command line or the
+// filesystem reaches a message through this.
+fn ctext(p: unsafe *const c_char) -> string {
     return string(unsafe ((p as unsafe *const u8) as *const u8))
 }
 
@@ -43,10 +36,11 @@ fn ctext(p: unsafe *c_char) -> string {
 // refused, never rewritten: a sanitized name would extract to a path the
 // archive did not ask for and hide that the archive is hostile. Returns the
 // reason a name is unsafe, or an empty string if it is fine.
-fn unsafe_name_reason(name: cxx::std::string) -> cxx::std::string {
-    var n: usize = name.size()
+fn unsafe_name_reason(const name: string) -> string {
+    var bytes: *const u8 = name.data()
+    var n:     usize     = name.size()
     if n == 0 {
-        return cxx::std::string("empty name")
+        return "empty name"
     }
 
     // Both separators are folded together up front because the archive may
@@ -56,29 +50,29 @@ fn unsafe_name_reason(name: cxx::std::string) -> cxx::std::string {
     var comp_start: usize = 0
     var i:          usize = 0
     while i < n {
-        var c: u8 = (name[i] as u8)
+        var c: u8 = bytes[i]
         if c == (0 as u8) {
-            return cxx::std::string("name contains a NUL byte")
+            return "name contains a NUL byte"
         }
 
         i += 1
     }
 
     // A leading separator covers '/x', '\x' and the UNC form '\\server\x'.
-    var first: u8 = (name[0] as u8)
+    var first: u8 = bytes[0]
     if first == ('/' as u8) || first == ('\\' as u8) {
-        return cxx::std::string("absolute path")
+        return "absolute path"
     }
 
     // 'C:x' is drive-relative, not absolute, so a root check alone misses it
     // yet on Windows it resolves against that drive's current directory.
     if n >= 2 {
-        var d:     u8 = (name[0] as u8)
-        var colon: u8 = (name[1] as u8)
+        var d:     u8 = bytes[0]
+        var colon: u8 = bytes[1]
         var is_alpha: bool = (d >= ('a' as u8) && d <= ('z' as u8))
             || (d >= ('A' as u8) && d <= ('Z' as u8))
         if is_alpha && colon == (':' as u8) {
-            return cxx::std::string("drive letter prefix")
+            return "drive letter prefix"
         }
     }
 
@@ -87,20 +81,20 @@ fn unsafe_name_reason(name: cxx::std::string) -> cxx::std::string {
         var at_end: bool = (i == n)
         var sep:    bool = at_end
         if (!at_end) {
-            var ch: u8 = (name[i] as u8)
+            var ch: u8 = bytes[i]
             sep = (ch == ('/' as u8)) || (ch == ('\\' as u8))
         }
 
         if sep {
             var len: usize = i - comp_start
             if len == 0 {
-                return cxx::std::string("empty path component")
+                return "empty path component"
             }
 
             if len == 2
-                && (name[comp_start] as u8) == ('.' as u8)
-                && (name[comp_start + 1] as u8) == ('.' as u8) {
-                return cxx::std::string("'..' component")
+                && bytes[comp_start] == ('.' as u8)
+                && bytes[comp_start + 1] == ('.' as u8) {
+                return "'..' component"
             }
 
             comp_start = i + 1
@@ -109,7 +103,7 @@ fn unsafe_name_reason(name: cxx::std::string) -> cxx::std::string {
         i += 1
     }
 
-    return cxx::std::string("")
+    return ""
 }
 
 // Filesystem-level confinement, run per entry right before anything is
@@ -117,29 +111,28 @@ fn unsafe_name_reason(name: cxx::std::string) -> cxx::std::string {
 // exists in the destination (a previous extraction, or a hostile pre-populated
 // folder), and writing through one lands outside the root. Returns the reason
 // the target is unsafe, or an empty string if it stays under the root.
-fn escape_reason(root: cxx::std::filesystem::path,
-                 dest: cxx::std::filesystem::path) -> cxx::std::string {
+fn escape_reason(root: cxx::std::filesystem::path, dest: cxx::std::filesystem::path) -> string {
     var ec: cxx::std::error_code
     var root_c = cxx::std::filesystem::weakly_canonical(root, &ec)
     if ec.value() != 0 {
-        return cxx::std::string("cannot resolve destination")
+        return "cannot resolve destination"
     }
 
     var dest_c = cxx::std::filesystem::weakly_canonical(dest, &ec)
     if ec.value() != 0 {
-        return cxx::std::string("cannot resolve target")
+        return "cannot resolve target"
     }
 
     var rel = dest_c.lexically_relative(root_c)
     if rel.empty() {
-        return cxx::std::string("resolves outside the destination")
+        return "resolves outside the destination"
     }
 
-    var dotdot = cxx::std::filesystem::path(cxx::std::string(".."))
+    var dotdot = cxx::std::filesystem::path(r"..")
     var cur    = root_c
     for part in rel {
         if part == dotdot {
-            return cxx::std::string("resolves outside the destination")
+            return "resolves outside the destination"
         }
 
         cur /= part
@@ -148,11 +141,11 @@ fn escape_reason(root: cxx::std::filesystem::path,
         // and create_directories would then create it; look at each link
         // itself rather than where it points.
         if cxx::std::filesystem::is_symlink(cur, &ec) {
-            return cxx::std::string("path passes through a symbolic link")
+            return "path passes through a symbolic link"
         }
     }
 
-    return cxx::std::string("")
+    return ""
 }
 
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
@@ -199,11 +192,23 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
     var entry_count_str: cxx::std::string
     cxx::std::getline(&f, &entry_count_str)
-    var entry_count: usize = (cxx::std::stoull(entry_count_str) as usize)
+    var entry_count_n? = ctext(entry_count_str.c_str()).parse<usize>()
+    if !entry_count_n? {
+        io::println("Error: malformed archive trailer")
+        return 1
+    }
+
+    var entry_count: usize = entry_count_n
 
     var table_offset_str: cxx::std::string
     cxx::std::getline(&f, &table_offset_str)
-    var table_offset: usize = (cxx::std::stoull(table_offset_str) as usize)
+    var table_offset_n? = ctext(table_offset_str.c_str()).parse<usize>()
+    if !table_offset_n? {
+        io::println("Error: malformed archive trailer")
+        return 1
+    }
+
+    var table_offset: usize = table_offset_n
 
     f.seekg(cxx::std::streampos(table_offset as i64))
 
@@ -213,19 +218,50 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     for var i : usize = 0; i < (entry_count as usize); i += 1 {
         var namelen_str: cxx::std::string
         cxx::std::getline(&f, &namelen_str)
-        var namelen: usize = (cxx::std::stoull(namelen_str) as usize)
+        var namelen_n? = ctext(namelen_str.c_str()).parse<usize>()
+        if !namelen_n? {
+            io::println("Error: malformed archive table")
+            return 1
+        }
 
-        var name: cxx::std::string
-        name.resize(namelen)
-        f.read(name.data(), namelen as isize)
+        var namelen: usize = namelen_n
+
+        // A forged length must not size the buffer.
+        if namelen > file_size {
+            io::println("Error: malformed archive table")
+            return 1
+        }
+
+        // Names are archive bytes, not necessarily UTF-8; the checks below
+        // refuse the unsafe ones, so the string only has to hold them.
+        var name_bytes: [u8]
+        name_bytes.resize(namelen)
+        var name: string
+        if namelen > 0 {
+            f.read(unsafe (&name_bytes[0] as unsafe *c_char), namelen as isize)
+
+            name = string::from_bytes_unchecked(const &name_bytes[0], namelen)
+        }
 
         var offset_str: cxx::std::string
         cxx::std::getline(&f, &offset_str)
-        var offset: usize = (cxx::std::stoull(offset_str) as usize)
+        var offset_n? = ctext(offset_str.c_str()).parse<usize>()
+        if !offset_n? {
+            io::println("Error: malformed archive table")
+            return 1
+        }
+
+        var offset: usize = offset_n
 
         var length_str: cxx::std::string
         cxx::std::getline(&f, &length_str)
-        var length: usize = (cxx::std::stoull(length_str) as usize)
+        var length_n? = ctext(length_str.c_str()).parse<usize>()
+        if !length_n? {
+            io::println("Error: malformed archive table")
+            return 1
+        }
+
+        var length: usize = length_n
 
         table.push(
             TableEntry { filename: name, offset: offset, length: length },
@@ -239,7 +275,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         var why = unsafe_name_reason(entry.filename)
         if why.size() != 0 {
             io::println(
-                f"Error: refusing unsafe entry '{text(entry.filename)}': {text(why)}",
+                f"Error: refusing unsafe entry '{entry.filename}': {why}",
             )
 
             return 1
@@ -249,7 +285,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         // would then allocate whatever length the archive claims.
         if entry.offset > file_size || entry.length > file_size - entry.offset {
             io::println(
-                f"Error: entry '{text(entry.filename)}' lies outside the archive",
+                f"Error: entry '{entry.filename}' lies outside the archive",
             )
 
             return 1
@@ -260,12 +296,16 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     cxx::std::filesystem::create_directories(output_dir)
 
     for entry in table {
-        var dest = output_dir / cxx::std::filesystem::path(entry.filename)
+        // A name with a NUL byte was refused above, so the bytes are the
+        // C string the path is made of.
+        var dest = output_dir / cxx::std::filesystem::path(
+            unsafe (entry.filename.data() as unsafe *const c_char),
+        )
 
         var escape = escape_reason(output_dir, dest)
         if escape.size() != 0 {
             io::println(
-                f"Error: refusing unsafe entry '{text(entry.filename)}': {text(escape)}",
+                f"Error: refusing unsafe entry '{entry.filename}': {escape}",
             )
 
             return 1
@@ -277,7 +317,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         escape = escape_reason(output_dir, dest)
         if escape.size() != 0 {
             io::println(
-                f"Error: refusing unsafe entry '{text(entry.filename)}': {text(escape)}",
+                f"Error: refusing unsafe entry '{entry.filename}': {escape}",
             )
 
             return 1
@@ -288,25 +328,22 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
         f.seekg(cxx::std::streampos(entry.offset as i64))
         if !f.read(contents.data(), entry.length as isize) {
-            io::println(
-                f"Error: failed to read data for '{text(entry.filename)}'",
-            )
+            io::println(f"Error: failed to read data for '{entry.filename}'")
 
             return 1
         }
 
         var out = cxx::std::ofstream(dest, cxx::std::ios::binary)
         if !out.is_open() {
-            io::println(f"Error: cannot create '{text(dest.string())}'")
+            var dest_text = dest.string()
+            io::println(f"Error: cannot create '{ctext(dest_text.c_str())}'")
             return 1
         }
 
         out.write(contents.data(), entry.length as isize)
         out.flush()
 
-        io::println(
-            f"  extracted: {text(entry.filename)} ({entry.length} bytes) ",
-        )
+        io::println(f"  extracted: {entry.filename} ({entry.length} bytes) ")
     }
 
     io::println(f"{entry_count} files written to {ctext(output_root)}.")

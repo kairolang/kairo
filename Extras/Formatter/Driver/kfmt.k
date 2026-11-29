@@ -28,11 +28,10 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "utility"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "cstdlib"
-ffi "c++" import "cstring"
+ffi "c" import "stdlib.h"
+ffi "c" import "string.h"
 ffi "c++" import "filesystem"
 ffi "c++" import "llvm/Support/InitLLVM.h"
 ffi "c++" import "llvm/Support/TargetSelect.h"
@@ -64,6 +63,7 @@ import Support::FileIO::Path::*
 import Token::TokenKind::*
 import Tooling::ParseAPI::*
 import Tooling::ToolDiagnostics::*
+import std
 import std::c_char
 import std::env
 import std::io
@@ -80,13 +80,6 @@ pub struct Parsed {
     var ctx:   unsafe *ASTContext         = &null
     var tu:    unsafe *TranslationUnit    = &null
     var diags: cxx::std::vector<ToolDiag>
-}
-
-fn std_to_string(s: cxx::std::string) -> string {
-    return string(
-        unsafe ((s.data() as unsafe *const u8) as *const u8),
-        s.size(),
-    )
 }
 
 fn diag_line(const d: ToolDiag) -> string {
@@ -130,7 +123,7 @@ fn parse_fid(ci: unsafe *CompilerInstance, fid: u32) -> Parsed {
         }
     }
 
-    u.diags = cxx::std::move(collector->diags)
+    u.diags = std::move(collector->diags)
     return u
 }
 
@@ -521,11 +514,11 @@ fn verify(ci:             unsafe *CompilerInstance,
           const roots:    [string],
           const out:      string,
           set:            Settings,
-          buf:            *cxx::std::string,
+          buf:            *string,
           why:            *string) -> bool {
     // the source manager keeps the pointer, not the bytes: `buf` belongs
     // to the caller and outlives the virtual file
-    *buf = kairo::std::to_std_string(out)
+    *buf = string::from_bytes_unchecked(out.data(), out.size())
     var vfid = ci->sm()->load_virtual(
         Path(name.copy() + ".kfmt-check.k", false),
         unsafe (buf->data() as kairo::std::ConstPtr<u8>),
@@ -582,11 +575,11 @@ fn verify(ci:             unsafe *CompilerInstance,
     var again = f2.run(v.tu->program)
     if again != out {
         *why = "not idempotent: formatting the output changes it again"
-        var unsafe *dir = cxx::std::getenv(r"KFMT_REFUSED_DIR")
+        var unsafe *dir = getenv(r"KFMT_REFUSED_DIR")
         if dir != &null {
             var d = string::from_bytes_unchecked(
                 unsafe ((dir as unsafe *const u8) as *const u8),
-                cxx::std::strlen(dir),
+                strlen(dir),
             )
 
             Path::write_file(
@@ -609,7 +602,7 @@ fn format_one_file(ci:          unsafe *CompilerInstance,
                    const roots: [string]) -> i32 {
     // the checked output's bytes: declared before the release below so they
     // outlive the virtual file that points at them
-    var buf = cxx::std::string()
+    var buf: string
     finally {
         // Per-file release: nothing is held across files.
         release_all(ci, TUStage::Lexing)
@@ -662,11 +655,11 @@ fn format_one_file(ci:          unsafe *CompilerInstance,
         // A developer aid, not a knob: $KFMT_REFUSED_DIR gets the refused
         // output, so a kfmt bug can be read off a diff. Its own suffix, so
         // pointing the variable at a source directory overwrites nothing.
-        var unsafe *dir = cxx::std::getenv(r"KFMT_REFUSED_DIR")
+        var unsafe *dir = getenv(r"KFMT_REFUSED_DIR")
         if dir != &null {
             var d = string::from_bytes_unchecked(
                 unsafe ((dir as unsafe *const u8) as *const u8),
-                cxx::std::strlen(dir),
+                strlen(dir),
             )
 
             Path::write_file(
@@ -772,7 +765,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     for var i: i32 = 1; i < argc; ++i {
         var a = string::from_bytes_unchecked(
             unsafe ((argv[i] as unsafe *const u8) as *const u8),
-            cxx::std::strlen(argv[i]),
+            strlen(argv[i]),
         )
 
         if a == "--write" {
@@ -928,15 +921,14 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
                     continue
                 }
 
-                var ext = std_to_string(
-                    entry.path().extension().generic_string(),
-                )
-
+                var ext_text = entry.path().extension().generic_string()
+                var ext      = string(ext_text.c_str())
                 if ext != ".k" {
                     continue
                 }
 
-                found.push(std_to_string(entry.path().generic_string()))
+                var path_text = entry.path().generic_string()
+                found.push(string(path_text.c_str()))
             }
 
             sort_strings(&found)
