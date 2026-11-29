@@ -170,7 +170,7 @@ fn main() -> i32 {
             bad += check(va, b, want)
             bad += check(a, vb, want)
             // A copy is equal to its source in every state.
-            var ca = va.to_owned()
+            var ca = va.view().copy()
             bad += check(ca, a, 0)
             bad += check(ca, va, 0)
             if ca.codepoints() != a.codepoints() || ca.is_ascii() != a.is_ascii() {

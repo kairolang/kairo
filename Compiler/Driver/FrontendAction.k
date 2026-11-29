@@ -6357,7 +6357,7 @@ priv fn _facts_hashes(f:    unsafe *FileFacts,
         var it = at->find(kairo::sref(id))
         if it == at->end() {
             at->try_emplace(kairo::sref(id), vals->size() as u32)
-            vals->push(ih.to_owned())
+            vals->push(ih.copy())
         } else {
             (*vals)[it->second as usize] = (*vals)[it->second as usize].copy() + "," + ih
         }

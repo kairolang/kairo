@@ -34,7 +34,7 @@ fn mk(kind: i32, const src: string) -> string {
         return src.view()
     }
 
-    return src.to_owned()
+    return src.view().copy()
 }
 
 fn for_loop_over_chars() {
@@ -275,7 +275,7 @@ fn text_to_number() panic(ParseError) {
     ck(j == 123, 79, "parse a view that has no terminator")
     var k = "-0".try_parse<i32>()
     ck(k == 0, 80, "negative zero")
-    var heap = "99".to_owned()
+    var heap = "99".view().copy()
     var l = heap.try_parse<u16>()
     ck(l == 99, 81, "parse a heap string")
 }

@@ -618,7 +618,7 @@ pub class <T> Slice {
         slice_fill<T>(self.base(), self.len, v)
     }
 
-    pub fn to_owned(const self) -> [T]   requires T impl Copyable {
+    pub fn to_vec(const self) -> [T]   requires T impl Copyable {
         var out: [T]
         out.reserve(self.len)
         var unsafe *p = self.cbase()
@@ -632,12 +632,17 @@ pub class <T> Slice {
 
         return out
     }
+
+    /// `s as [T]`: the owning copy `to_vec()` makes.
+    pub inline fn op as (const self) -> [T]   requires T impl Copyable {
+        return self.to_vec()
+    }
 }
 
 /// `[const X;]`: the partial specialization on a const element. It has the
 /// read forms only, so `s.sort()` or `s[i] = v` on a `[const X;]` is "no such
 /// member" at the call. `T` here is the element WITHOUT its const, which is
-/// what `to_owned()` returns a vector of.
+/// what `to_vec()` and `as [T]` return a vector of.
 pub class <T> Slice<const T> {
     // Invariant: as the primary's.
     priv var ptr: *const T?
@@ -721,7 +726,7 @@ pub class <T> Slice<const T> {
         return Slice<const T>(self.base(), range_to_end(r, self.len))
     }
 
-    pub fn to_owned(const self) -> [T]   requires T impl Copyable {
+    pub fn to_vec(const self) -> [T]   requires T impl Copyable {
         var out: [T]
         out.reserve(self.len)
         var unsafe *p = self.cbase()
@@ -734,6 +739,11 @@ pub class <T> Slice<const T> {
         }
 
         return out
+    }
+
+    /// `s as [T]`: the owning copy `to_vec()` makes.
+    pub inline fn op as (const self) -> [T]   requires T impl Copyable {
+        return self.to_vec()
     }
 }
 

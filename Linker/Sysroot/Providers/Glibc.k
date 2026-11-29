@@ -1419,7 +1419,7 @@ pub class GlibcProvider derives SysrootProvider {
             var ch = line.data()[i]
             if ch == (' ' as u8) || ch == ('\t' as u8) || ch == ('\r' as u8) {
                 if i > start {
-                    out.push(line[start..i].to_owned())
+                    out.push(line[start..i].copy())
                 }
 
                 start = i + 1
@@ -1427,7 +1427,7 @@ pub class GlibcProvider derives SysrootProvider {
         }
 
         if line.size() > start {
-            out.push(line[start..].to_owned())
+            out.push(line[start..].copy())
         }
 
         return out

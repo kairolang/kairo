@@ -35,7 +35,7 @@ fn mk(kind: i32, const src: string) -> string {
         return src.view()
     }
 
-    return src.to_owned()
+    return src.view().copy()
 }
 
 fn kind_name(kind: i32) -> string {
@@ -118,7 +118,7 @@ fn push_str_and_append_assign() {
         var piece = "x€😀"
         t.push_str(piece.view())
         ck(good(t, "abcdééx€😀"), b + 4, "push_str of a view")
-        var heap_rhs = "!".to_owned()
+        var heap_rhs = "!".view().copy()
         t += heap_rhs
         ck(good(t, "abcdééx€😀!"), b + 5, "+= a heap string")
         var e = mk(k, "")
@@ -139,7 +139,7 @@ fn append_numbers() {
     s.append(-17)
     s.append(1234567890123 as u64)
     ck(s == "0-171234567890123", 1, "append integers")
-    var t = "n=".to_owned()
+    var t = "n=".view().copy()
     t.append(42 as u8)
     t.append(' ')
     t.append(true)
@@ -159,7 +159,7 @@ fn concat_and_operators() {
     ck(c == "abcd" && c.is_owned() && c.size() == 4, 10, "concat")
     ck("".concat("") == "", 11, "concat of two empties")
     ck("é".concat("€") == "é€" && "é".concat("€").codepoints() == 2, 12, "concat non-ascii")
-    var left = "ab".to_owned()
+    var left = "ab".view().copy()
     var r    = left.concat(left)
     ck(r == "abab", 13, "concat with itself")
     ck(left == "ab", 14, "concat leaves its operand")
@@ -175,33 +175,33 @@ fn concat_and_operators() {
 
 fn aliasing_appends() {
     // The right side lives in the buffer the append may reallocate.
-    var s = "abc".to_owned()
+    var s = "abc".view().copy()
     s.push_str(s.view())
     ck(good(s, "abcabc"), 20, "push_str of its own view")
     s += s.view()
     ck(good(s, "abcabcabcabc"), 21, "+= its own view")
-    var t = "é€".to_owned()
+    var t = "é€".view().copy()
     t.push_str(t.view()[0..2])
     ck(good(t, "é€é"), 22, "append a prefix of itself")
     t.push_str(t.view()[2..])
     ck(good(t, "é€é€é"), 23, "append a suffix of itself")
-    var tail = "xyz".to_owned()
+    var tail = "xyz".view().copy()
     tail.reserve(3)
     tail.push_str(tail.view()[1..3])
     ck(good(tail, "xyzyz"), 24, "append into spare capacity")
-    var grow = "0123456789".to_owned()
+    var grow = "0123456789".view().copy()
     for var i = 0; i < 10; i += 1 {
         grow.push_str(grow.view())
     }
 
     ck(grow.size() == 10240 && grow[10239] == '9' && grow.codepoints() == 10240, 25, "doubling a string ten times")
-    var ins = "abc".to_owned()
+    var ins = "abc".view().copy()
     ins.insert(1, ins.view()[1..])
     ck(good(ins, "abcbc"), 26, "insert a slice of itself")
-    var ins2 = "ab".to_owned()
+    var ins2 = "ab".view().copy()
     ins2.insert(0, ins2.view())
     ck(good(ins2, "abab"), 27, "insert itself at the front")
-    var ins3 = "é€".to_owned()
+    var ins3 = "é€".view().copy()
     ins3.insert(2, ins3.view())
     ck(good(ins3, "éé€€"), 28, "insert itself in the middle")
 }
@@ -350,7 +350,7 @@ fn truncate_member() {
 }
 
 fn clear_then_reuse() {
-    var s = "héllo".to_owned()
+    var s = "héllo".view().copy()
     s.clear()
     s.push_str("é€")
     ck(good(s, "é€"), 1, "reuse after clear")
@@ -361,7 +361,7 @@ fn clear_then_reuse() {
 // A view that is modified becomes its own heap string; the text it borrowed
 // is unchanged.
 fn modified_view_leaves_source() {
-    var src = "héllo wörld".to_owned()
+    var src = "héllo wörld".view().copy()
     var v   = src[0..7].view()
     v.push('!')
     ck(v == "héllo !" && v.is_owned(), 1, "push on a view")
@@ -383,7 +383,7 @@ fn modified_view_leaves_source() {
     lv += " grows"
     ck(lv == "literal grows" && l == "literal", 7, "append to a view of a literal")
     // The owner can move while a copy of its text stays: copies do not alias.
-    var owner = "stable".to_owned()
+    var owner = "stable".view().copy()
     var copy  = owner.copy()
     owner.push_str(" and longer than before, past the old capacity")
     ck(copy == "stable", 8, "a copy survives the owner growing")
@@ -392,7 +392,7 @@ fn modified_view_leaves_source() {
 fn main(argc: i32) -> i32 {
     var kind = argc - 1
     var text = "aé€😀z" // boundaries at 0 1 3 6 10 11
-    var s    = text.to_owned()
+    var s    = text.view().copy()
     if kind == 0 {
         push_chars()
         push_str_and_append_assign()

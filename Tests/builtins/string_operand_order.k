@@ -12,7 +12,7 @@ fn put(const s: string, at: usize) -> usize {
 
 fn main() -> i32 {
     var text = "abcdef"
-    var tr   = text.to_owned()
+    var tr   = text.view().copy()
     var lo: usize = 3
     tr.truncate(lo)
     if !(tr == text[..lo]) || tr.codepoints() != len_of(tr) {

@@ -29,7 +29,7 @@ fn mk(kind: i32, const src: string) -> string {
         return src.view()
     }
 
-    return src.to_owned()
+    return src.view().copy()
 }
 
 // The codepoints by the definition: bytes that are not continuation bytes.
@@ -97,7 +97,7 @@ fn main() -> i32 {
         ck(good(t, "abcdééx"), base + 13)
         t.push_str(mixed.view())
         ck(good(t, "abcdééxaé€😀z"), base + 14)
-        var heap_rhs = "é!".to_owned()
+        var heap_rhs = "é!".view().copy()
         t += heap_rhs
         ck(good(t, "abcdééxaé€😀zé!"), base + 15)
 
@@ -180,14 +180,14 @@ fn main() -> i32 {
 
     // Self-append through a view of the whole string and of a part, with and
     // without room, and by naming the string itself.
-    var a = "abc".to_owned()
+    var a = "abc".view().copy()
     a += a.view()
     ck(good(a, "abcabc"), 400)
     a.push_str(a)
     ck(good(a, "abcabcabcabc"), 401)
     a += a[3..6]
     ck(good(a, "abcabcabcabcabc"), 402)
-    var b = "é€".to_owned()
+    var b = "é€".view().copy()
     b += b.view()
     ck(good(b, "é€é€"), 403)
     b.reserve(64)
@@ -197,7 +197,7 @@ fn main() -> i32 {
     lit += lit.view()
     ck(good(lit, "xyxy"), 405)
     // A long run of doubling appends crosses every reallocation.
-    var d = "ab".to_owned()
+    var d = "ab".view().copy()
     for var n = 0; n < 12; n += 1 {
         d += d.view()
     }
@@ -205,10 +205,10 @@ fn main() -> i32 {
     ck(d.size() == 8192 && d.codepoints() == 8192 && d[8190..] == "ab" && d[..2] == "ab", 406)
 
     // insert of a view of the string itself.
-    var s2 = "hello".to_owned()
+    var s2 = "hello".view().copy()
     s2.insert(2, s2[1..4])
     ck(good(s2, "heellllo"), 410)
-    var s3 = "aéb".to_owned()
+    var s3 = "aéb".view().copy()
     s3.insert(0, s3.view())
     ck(good(s3, "aébaéb"), 411)
 
@@ -228,7 +228,7 @@ fn main() -> i32 {
     ck(f == "��" && f.codepoints() == 2, 430)
 
     // append: the formatting primitive; a string appends itself.
-    var ap = "x=".to_owned()
+    var ap = "x=".view().copy()
     ap.append("42")
     ck(good(ap, "x=42"), 440)
 

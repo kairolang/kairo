@@ -131,7 +131,7 @@ fn random_cases(cases: usize) {
                 b = hay.size()
             }
 
-            needle = hay[a..b].to_owned()
+            needle = hay[a..b].copy()
         }
 
         var from = rng.below(hay.size() as u64 + 3)

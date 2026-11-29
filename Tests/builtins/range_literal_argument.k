@@ -3,7 +3,7 @@
 fn main() -> i32 {
     var v: [i32] = [1, 2, 3]
     var d = v.drain(0..2)
-    var s = "hello".to_owned()
+    var s = "hello".view().copy()
     s.remove_range(1..3)
     return 0
 }

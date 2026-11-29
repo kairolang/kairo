@@ -26,7 +26,7 @@ fn create_destroy(len: u64) {
         var acc: u64 = 0
         bench_tic()
         for var i: u64 = 0; i < ops; i += 1 {
-            var s = src[0..(bench_opaque(len) as usize)].to_owned()
+            var s = src[0..(bench_opaque(len) as usize)].copy()
             unsafe { bench_sink_ptr(s.data() as unsafe *const void) }
             acc += s.size() as u64
         }
@@ -68,7 +68,7 @@ fn find(n: u64) {
     var hay = letters(&rng, n, 16)
     hay.pop()
     hay.push('z')
-    var needle = hay[((n - 8) as usize)..].to_owned()
+    var needle = hay[((n - 8) as usize)..].copy()
     bench_begin(ops)
     while bench_next() {
         var acc: u64 = 0
@@ -93,7 +93,7 @@ fn eq(len: u64) {
     var b: [string]
     for var i: u64 = 0; i < pairs; i += 1 {
         var s = letters(&rng, len, 26)
-        var t = s.to_owned()
+        var t = s.copy()
         if (i & 1) != 0 {
             t.pop()
             t.push('Z')

@@ -890,9 +890,10 @@ pub class <T: type> CastTyping {
             }
         }
 
-        // 5c'. `[T;] as [U]` is no cast: it allocates and copies, which
-        //      Kairo spells `[U]::from_slice(s)` (casting.mdx). Vector's
-        //      range constructor would otherwise take it on the next rung.
+        // 5c'. A slice reaches a vector only through its own `op as` (5c),
+        //      `[T;] as [T]`. Anything else that gets here is an error:
+        //      Vector's range constructor would otherwise take it on the next
+        //      rung, with no Copyable check and no `op as` to lower.
         var unsafe *vec_target = self.dyn()->tu.strip_nullable(target)
         if self.dyn()->tu.is_slice(src) && self.dyn()->tu.is_vector_like(vec_target) {
             return self._slice_to_vector(n, src, vec_target)
@@ -1152,11 +1153,10 @@ pub class <T: type> CastTyping {
         return &null
     }
 
-    /// `s as [T]` (or `[T]?`) from a slice: SC027E. `target` is the vector,
-    /// nullable stripped. The fix-it to `[T]::from_slice(s)` is offered only
-    /// when the elements agree, since that call copies a `[const T;]`; it
-    /// spells the target as written unless the written type is the nullable.
-    /// Always null.
+    /// A slice cast to a vector that its `op as` (5c) did not take: SC027E.
+    /// `target` is the vector, nullable stripped, spelled as written unless
+    /// the written type is the nullable. A vector of other elements names
+    /// the one the slice does convert to. Always null.
     priv fn _slice_to_vector(self,
                              n:      unsafe *TypeCastExpr,
                              src:    unsafe *Type,
@@ -1171,11 +1171,11 @@ pub class <T: type> CastTyping {
         var unsafe *se = self.dyn()->tu.container_elem(src)
         var unsafe *te = self.dyn()->tu.container_elem(target)
         var same = se != &null && te != &null && canon_unqual(se) == canon_unqual(te)
-        if !same {
+        if !same && se != &null {
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC027E,
                 n->range.start,
-                f"a slice does not cast to a vector, and '{self._src_name(n->null_lift, n->operand, src)}' does not hold the elements of '{vec}'",
+                f"no conversion from '{self._src_name(n->null_lift, n->operand, src)}' to '{vec}': a slice converts only to a vector of its own elements, '[{self.dyn()->tu.str(canon_unqual(se))}]'",
             )
 
             b.first(n->range)
@@ -1184,25 +1184,7 @@ pub class <T: type> CastTyping {
             return &null
         }
 
-        var b = self.dyn()->sc->diag->report(
-            DiagID::SC027E,
-            n->range.start,
-            f"a slice does not cast to a vector; copy it with '{vec}::from_slice'",
-        )
-
-        b.first(n->range)
-        if n->operand != &null && n->operand->range.is_valid() {
-            var text = self.dyn()->sc->ctx->get_spelling(n->operand->range)
-            b.fix(
-                n->range,
-                f"{vec}::from_slice({text})",
-                f"copy the '{self._src_name(n->null_lift, n->operand, src)}' into a new '{vec}'",
-            )
-        }
-
-        b.emit()
-        n->poison()
-        return &null
+        return self._no_conversion(n, src, target, &null, false)
     }
 
     /// The error for a cast no rung converts: the bound that would grant

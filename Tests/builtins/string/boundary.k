@@ -46,7 +46,7 @@ fn mk(kind: i32, const src: string) -> string {
         return src.view()
     }
 
-    return src.to_owned()
+    return src.view().copy()
 }
 
 fn main() -> i32 {

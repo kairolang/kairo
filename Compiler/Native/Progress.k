@@ -360,7 +360,7 @@ pub class ProgressMeter {
 
         var p = string(path).replace('\\', "/")
         if p.starts_with(s->cwd) {
-            return p[s->cwd.size()..].to_owned()
+            return p[s->cwd.size()..].copy()
         }
 
         return p
@@ -420,14 +420,14 @@ pub class ProgressMeter {
         for var i: usize = 0; i < comps; ++i {
             var at? = f[0..pos].rfind('/')
             if at == null {
-                return f.to_owned()
+                return f.copy()
             }
 
             const slash: usize = at
             pos = slash
         }
 
-        return f[pos + 1..].to_owned()
+        return f[pos + 1..].copy()
     }
 
     static fn compose(s: unsafe *Self::State) -> string {

@@ -139,13 +139,13 @@ fn main() -> i32 {
     var bad = 0
     for var len: usize = 0; len <= 40; len += 1 {
         var x = string('q', len)
-        var y = x.to_owned()
+        var y = x.view().copy()
         if !(x == y) || !(x.view() == y) {
             bad += 1
         }
 
         for var pos: usize = 0; pos < len; pos += 1 {
-            var z = x[..pos].to_owned()
+            var z = x[..pos].copy()
             z.push('r')
             z += x[(pos + 1)..]
             if x == z || !(x < z) || z.size() != len {

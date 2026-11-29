@@ -3,7 +3,7 @@
 // mutating member changes the array. A const array, and one reached
 // through a const path, is viewed as `[const T;]` and keeps every member
 // that only reads. Covered: the queries, the searches and `in`, equality,
-// the mutators, the views (split_at, windows, chunks, iter), to_owned and
+// the mutators, the views (split_at, windows, chunks, iter), to_vec and
 // the pointer accessor, on a local, a const local, a `const` and an
 // `@inout` parameter, a field through `self` and through `const self`, a
 // nested array, a pointer to an array, and an array of a move-only class.
@@ -112,7 +112,7 @@ fn main() -> i32 {
         dk += f"{x.size()}"
     }
 
-    var dv = d.to_owned()
+    var dv = d.to_vec()
     var *dp? = d.data()
     var dps = (if dp? => f"{*dp}" else => "null")
     io::println(f"const views: split {dl.size()}/{dr.size()} windows {dw} chunks '{dk}' owned {dv.size()} eq {d == d2} prefix {d.starts_with(dl)} suffix {d.ends_with(dr)} data {dps}")
@@ -165,7 +165,7 @@ fn main() -> i32 {
         k += f"{x.size()}"
     }
 
-    var v = b.to_owned()
+    var v = b.to_vec()
     v.push(7)
     var e: [i32; 6] = [1, 2, 3, 4, 5, 6]
     var *p? = b.data()

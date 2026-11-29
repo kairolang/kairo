@@ -71,7 +71,7 @@ fn mk(kind: usize, const src: string) -> string {
         return src.view()
     }
 
-    return src.to_owned()
+    return src.view().copy()
 }
 
 fn hash_of(const s: string) -> u64 {
@@ -166,7 +166,7 @@ fn run(kind: usize, seed: u64, steps: i32) {
     var base = "aé€😀 text"
     var s = mk(kind, base)
     var m = model_of(s)
-    var bystander = s.to_owned()
+    var bystander = s.view().copy()
     var bm = model_of(bystander)
     for var step = 0; step < steps; step += 1 {
         var which = rng.below(10)
@@ -250,9 +250,9 @@ fn run(kind: usize, seed: u64, steps: i32) {
             c.push_str("copy")
             ck(c.size() == s.size() + 4, 5, "copy grows by itself")
         } else {
-            var to = s.to_owned()
+            var to = s.view().copy()
             to.insert(0, "x")
-            ck(to.size() == s.size() + 1, 6, "to_owned grows by itself")
+            ck(to.size() == s.size() + 1, 6, "a copy of a view grows by itself")
         }
 
         if !agrees(s, m) {

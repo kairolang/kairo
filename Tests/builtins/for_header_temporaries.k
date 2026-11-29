@@ -3,7 +3,7 @@
 // Each temporary is a local of the loop's block, so it outlives the
 // generator that reads it on every `resume`.
 fn make_heap() -> string {
-    var s = "line one\nline two".to_owned()
+    var s = "line one\nline two".view().copy()
     s += "\nline three"
     return s
 }

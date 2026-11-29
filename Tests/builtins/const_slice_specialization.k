@@ -1,7 +1,7 @@
 // `[const X;]` is the library's `Slice<const T>` specialization. A loop over
 // one reads `first_()` and `count_()` of that specialization, the members
 // clang resolves, and the instance reaches what the specialization's own
-// members name: `to_owned()` is a `[X]`, never a `Vector<const X>`.
+// members name: `to_vec()` is a `[X]`, never a `Vector<const X>`.
 fn sum(const xs: [const i32;]) -> i32 {
     var n = 0
     for x in xs {

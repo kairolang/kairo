@@ -1,6 +1,6 @@
 // fill writes a copy of the value into every element: one byte-sized
 // element through a single memory set, a string through copy(), anything
-// else by assignment; to_owned returns a vector holding a copy of every
+// else by assignment; to_vec returns a vector holding a copy of every
 // element, from a mutable and from a const-element slice, on empty and
 // non-empty slices.
 
@@ -25,13 +25,13 @@ fn main() -> i32 {
     ss.fill("zz")
     io::println(f"string {ss[0]} {ss[2]} {ss[0].size()}")
 
-    var o = ws.to_owned()
+    var o = ws.to_vec()
     o[0] = 42
     io::println(f"owned {o.size()} {o[0]} {ws[0]}")
     var cs: [const i64;] = w
-    var co = cs.to_owned()
-    var e = ws[0..0].to_owned()
-    var so = ss.to_owned()
+    var co = cs.to_vec()
+    var e = ws[0..0].to_vec()
+    var so = ss.to_vec()
     io::println(f"const {co.size()} {co[2]} empty {e.size()} strings {so.size()} {so[1]}")
     return 0
 }

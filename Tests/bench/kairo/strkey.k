@@ -31,7 +31,7 @@ fn order(len: u64, shared: bool) {
         var s = letters(&rng, len, 26)
         var t = letters(&rng, len, 26)
         if shared {
-            t = s.to_owned()
+            t = s.copy()
             t.pop()
             t.push(letter(rng.below(26)))
         }
@@ -70,7 +70,7 @@ fn eq(len: u64) {
     var b: [string]
     for var i: u64 = 0; i < pairs; i += 1 {
         var s = letters(&rng, len, 26)
-        var t = s.to_owned()
+        var t = s.copy()
         if (i & 1) != 0 {
             t.pop()
             t.push('Z')

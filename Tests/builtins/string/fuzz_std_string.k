@@ -305,7 +305,7 @@ fn run(seed: u64, steps: u64) -> bool {
                 hi = t
             }
 
-            var needle = k[lo..hi].to_owned()
+            var needle = k[lo..hi].copy()
             if rng.below(3) == 0 {
                 needle = rng.text(3)
             }
@@ -318,9 +318,10 @@ fn run(seed: u64, steps: u64) -> bool {
                 return false
             }
         } else if kind == 16 {
-            // copy and to_owned are equal and independent.
+            // A copy and a copy of a view are equal and independent; the
+            // copy of a view owns its bytes.
             var a = k.copy()
-            var b = k.to_owned()
+            var b = k.view().copy()
             if !same(a, c) || !same(b, c) || !(a == k) || (len > 0 && !b.is_owned()) {
                 io::println(f"copy differs: seed {seed} step {step}")
                 return false
@@ -404,7 +405,7 @@ fn run(seed: u64, steps: u64) -> bool {
             if kind == 22 {
                 k = piece
             } else {
-                k = piece.view().copy().to_owned()
+                k = piece.view().copy()
                 k.shrink_to_fit()
             }
         }

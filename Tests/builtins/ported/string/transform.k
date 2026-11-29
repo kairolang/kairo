@@ -43,7 +43,7 @@ fn mk(kind: i32, const src: string) -> string {
         return src.view()
     }
 
-    return src.to_owned()
+    return src.view().copy()
 }
 
 // The pieces joined, each followed by '|', so one comparison checks them all.
@@ -144,7 +144,7 @@ fn split_by_char_and_predicate() {
     ck(js("xx", 'x', usize::MAX) == "|||", 57, "split on a repeated char")
     // The pieces point into the source.
     var all = true
-    var text = "one two three".to_owned()
+    var text = "one two three".view().copy()
     var sp   = ' '
     for *p in text.split(sp) {
         if !p->is_view() || p->data() < text.data() || p->data() > text.data() + text.size() {
@@ -199,7 +199,7 @@ fn trim_members() {
         ck(mk(k, " €").trim_start() == "€", b + 14, "trim before a 3 byte char")
     }
 
-    var src = "  pad  ".to_owned()
+    var src = "  pad  ".view().copy()
     var t   = src.trim()
     ck(t.is_view() && t.data() == src.data() + 2 && t.size() == 3, 20, "trim returns a view")
 }
@@ -271,7 +271,7 @@ fn ascii_case() {
     ck("😀a".to_ascii_upper() == "😀A", 88, "upper after a 4 byte char")
     var u = "aé".to_ascii_upper()
     ck(u.is_owned() && u.codepoints() == 2 && u.size() == 3, 89, "result is sound")
-    var src = "mixed".to_owned()
+    var src = "mixed".view().copy()
     var up  = src.to_ascii_upper()
     ck(src == "mixed" && up == "MIXED", 90, "the source is untouched")
     ck("Hello".eq_ignore_ascii_case("hELLO") && !"Hello".eq_ignore_ascii_case("hell"), 91, "eq_ignore_ascii_case")

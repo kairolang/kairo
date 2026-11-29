@@ -6,7 +6,7 @@
 fn main(argc: i32) -> i32 {
     var kind = argc - 1
     var text = "aé€😀z" // boundaries at 0 1 3 6 10 11
-    var s    = text.to_owned()
+    var s    = text.view().copy()
     var n: usize = 0
 
     if kind == 0 {
