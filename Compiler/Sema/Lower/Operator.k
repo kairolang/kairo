@@ -145,8 +145,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
     /// lower_one's calls, in the order built: when set, each call
     /// _call_tokens builds is kept on `made`.
-    priv var _record: bool                               = false
-    pub var  made:    cxx::std::vector<unsafe *CallExpr>
+    priv var _record: bool                        = false
+    pub var  made:    cxx::std::vector<*CallExpr>
 
     fn OperatorLowering(self) { }
 
@@ -164,10 +164,10 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     /// operands with its own walk. The pass, run later, meets the calls
     /// this built as calls and leaves them. One instance serves a whole
     /// PanicLowering run: the names it mints stay unique within it.
-    pub fn lower_one(self, e: unsafe *Expr) -> unsafe *Expr {
+    pub fn lower_one(self, e: *Expr) -> *Expr {
         self.made.clear()
         self._record = true
-        var unsafe *out = e
+        var *out = e
         if isa<BinaryOperatorExpr>(e) {
             out = self._binary(cast<BinaryOperatorExpr>(e), e)
         } else if isa<UnaryOperatorExpr>(e) {
@@ -202,7 +202,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         self._place_fn = if (OperatorFacts::returns_place(n)) => (n) else => &null
         var out = ASTWriter<OperatorLowering>::transform_function_decl(self, n)
         if self._place_fn != &null && n->body_kind == FnBodyKind::Expr && n->body_expr != &null {
-            n->body_expr = self._place_value(n->body_expr)
+            n->body_expr = self._place_value(unwrap!(n->body_expr))
         }
 
         self._place_fn = saved
@@ -211,8 +211,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
     fn transform_return_stmt(self, n: *ReturnStmt) -> cxx::std::vector<*Stmt> {
         var out = ASTWriter<OperatorLowering>::transform_return_stmt(self, n)
-        if self._place_fn != &null && n->value != &null && !n->value->is_poisoned() {
-            n->value = self._place_value(n->value)
+        if self._place_fn != &null && n->value != &null && !unwrap!(n->value)->is_poisoned() {
+            n->value = self._place_value(unwrap!(n->value))
         }
 
         return out
@@ -220,13 +220,13 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
     /// `return &x` -> `return x`; `return p` -> `return *p`. Either way the
     /// C++ `T&` binds the object the Kairo `*T` pointed at.
-    priv fn _place_value(self, v: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *inner = v
+    priv fn _place_value(self, v: *Expr) -> *Expr {
+        var *inner = v
         while isa<ParenExpr>(inner) {
             inner = cast<ParenExpr>(inner)->inner
         }
 
-        var unsafe *u = dyn_cast<UnaryOperatorExpr>(inner)
+        var *u? = dyn_cast<UnaryOperatorExpr>(inner)
         if u != &null
             && u->resolved_op == &null
             && u->is_prefix()
@@ -241,7 +241,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             )
         }
 
-        var unsafe *d = UnaryOperatorExpr::create(
+        var *d = UnaryOperatorExpr::create(
             self.ctx,
             v->range,
             v,
@@ -254,8 +254,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         return d
     }
 
-    fn transform_binary_operator_expr(self, n: unsafe *BinaryOperatorExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<OperatorLowering>::transform_binary_operator_expr(
+    fn transform_binary_operator_expr(self, n: *BinaryOperatorExpr) -> *Expr {
+        var *out = ASTWriter<OperatorLowering>::transform_binary_operator_expr(
             self,
             n,
         )
@@ -263,7 +263,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         return self._binary(n, out)
     }
 
-    priv fn _binary(self, n: unsafe *BinaryOperatorExpr, out: unsafe *Expr) -> unsafe *Expr {
+    priv fn _binary(self, n: *BinaryOperatorExpr, out: *Expr) -> *Expr {
         // Before the builtin test: a tag `==` binds no operator either.
         if n->tag_eq {
             return self._tag_eq(n)
@@ -273,9 +273,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             return out
         }
 
-        var unsafe *f                   = self._fn(n->resolved_op)
-        var        k                    = n->op_token.kind
-        var        args: [unsafe *Expr]
+        var unsafe *f            = self._fn(n->resolved_op)
+        var        k             = n->op_token.kind
+        var        args: [*Expr]
 
         match n->op_rewrite {
             case OpRewrite::Not {
@@ -292,7 +292,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         // evaluates the receiver first; Kairo evaluates x first).
         if k == TokenKind::KwIn {
             args.push(n->lhs)
-            var unsafe *c = self._call(
+            var *c = self._call(
                 n,
                 n->rhs,
                 n->op_token,
@@ -329,8 +329,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         )
     }
 
-    fn transform_unary_operator_expr(self, n: unsafe *UnaryOperatorExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<OperatorLowering>::transform_unary_operator_expr(
+    fn transform_unary_operator_expr(self, n: *UnaryOperatorExpr) -> *Expr {
+        var *out = ASTWriter<OperatorLowering>::transform_unary_operator_expr(
             self,
             n,
         )
@@ -338,13 +338,13 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         return self._unary(n, out)
     }
 
-    priv fn _unary(self, n: unsafe *UnaryOperatorExpr, out: unsafe *Expr) -> unsafe *Expr {
+    priv fn _unary(self, n: *UnaryOperatorExpr, out: *Expr) -> *Expr {
         if n->resolved_op == &null {
             return out
         }
 
-        var unsafe *f                   = self._fn(n->resolved_op)
-        var        args: [unsafe *Expr]
+        var unsafe *f            = self._fn(n->resolved_op)
+        var        args: [*Expr]
         // C++ tells postfix from prefix by an `int` argument, `0` by
         // convention. Its type is i32: `int` on every target Kairo has.
         if OperatorFacts::is_postfix(f) {
@@ -352,7 +352,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         }
 
         return self._call(
-            unsafe (n as unsafe *Expr),
+            n,
             n->operand,
             n->op_token,
             f,
@@ -362,8 +362,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         )
     }
 
-    fn transform_assign_operator_expr(self, n: unsafe *AssignOperatorExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<OperatorLowering>::transform_assign_operator_expr(
+    fn transform_assign_operator_expr(self, n: *AssignOperatorExpr) -> *Expr {
+        var *out = ASTWriter<OperatorLowering>::transform_assign_operator_expr(
             self,
             n,
         )
@@ -371,16 +371,16 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         return self._assign(n, out)
     }
 
-    priv fn _assign(self, n: unsafe *AssignOperatorExpr, out: unsafe *Expr) -> unsafe *Expr {
+    priv fn _assign(self, n: *AssignOperatorExpr, out: *Expr) -> *Expr {
         // `x[k] = v` through the setter form of `op []=`: one call taking
         // the index and the value, in the place of the whole assignment.
-        var unsafe *st = setter_store_target(n)
+        var *st? = setter_store_target(n)
         if st != &null {
-            var sargs: [unsafe *Expr]
+            var sargs: [*Expr]
             sargs.push(st->index)
             sargs.push(n->rhs)
             return self._call_tokens(
-                unsafe (n as unsafe *Expr),
+                n,
                 st->base,
                 self._bracket_tokens(st),
                 st->resolved_op,
@@ -399,8 +399,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             return out
         }
 
-        var unsafe *f                   = self._fn(n->resolved_op)
-        var        args: [unsafe *Expr]
+        var unsafe *f            = self._fn(n->resolved_op)
+        var        args: [*Expr]
         args.push(n->rhs)
         // The type declared this compound operator: a call.
         if OperatorFacts::op_kind(f) == n->op_token.kind {
@@ -419,8 +419,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         return self._compound_from_base(n, f)
     }
 
-    fn transform_subscript_expr(self, n: unsafe *SubscriptExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<OperatorLowering>::transform_subscript_expr(
+    fn transform_subscript_expr(self, n: *SubscriptExpr) -> *Expr {
+        var *out = ASTWriter<OperatorLowering>::transform_subscript_expr(
             self,
             n,
         )
@@ -433,7 +433,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         return f != &null && OperatorFacts::is_subscript_setter(f)
     }
 
-    priv fn _subscript(self, n: unsafe *SubscriptExpr, out: unsafe *Expr) -> unsafe *Expr {
+    priv fn _subscript(self, n: *SubscriptExpr, out: *Expr) -> *Expr {
         if n->resolved_op == &null {
             return out
         }
@@ -445,16 +445,16 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         }
 
         // `op []` is two tokens; the receiver's own range anchors the step.
-        var args: [unsafe *Expr]
+        var args: [*Expr]
         args.push(n->index)
         // `a[i..j]` on an array resolved to Slice's `op []` (MemberTyping):
         // the receiver is the array's view, not the array, and an array has
         // no members to call. EmitIR spells the cast as the Slice over it.
-        var unsafe *recv = n->base
+        var        *recv = n->base
         var        tu    = TypeUtil(self.sc)
         var unsafe *view = tu.array_view(recv->type_)
         if view != &null {
-            var unsafe *c = ImplicitBoundaryCastExpr::create(
+            var *c = ImplicitBoundaryCastExpr::create(
                 self.ctx,
                 recv->range,
                 recv,
@@ -468,7 +468,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         }
 
         return self._call_tokens(
-            unsafe (n as unsafe *Expr),
+            n,
             recv,
             self._bracket_tokens(n),
             n->resolved_op,
@@ -478,8 +478,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         )
     }
 
-    fn transform_type_cast_expr(self, n: unsafe *TypeCastExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<OperatorLowering>::transform_type_cast_expr(
+    fn transform_type_cast_expr(self, n: *TypeCastExpr) -> *Expr {
+        var *out = ASTWriter<OperatorLowering>::transform_type_cast_expr(
             self,
             n,
         )
@@ -487,16 +487,16 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         if n->enum_check != &null && out != &null && isa<TypeCastExpr>(out) {
             // The enum was recorded at typing: the cast's own type may be a
             // `Null<E>` record by now (NullableTypeLowering).
-            var unsafe *oc = cast<TypeCastExpr>(out)
+            var        *oc = cast<TypeCastExpr>(out)
             var unsafe *en = dyn_cast<EnumDecl>(n->enum_check)
             oc->enum_check = &null // checked once: a later walk must not wrap it again.
             if en != &null {
-                oc->operand = self._closed_enum_operand(n, en, oc->operand)
+                oc->operand = unwrap!(self._closed_enum_operand(n, en, oc->operand))
             }
         }
 
         if n->asserting_downcast && out != &null && isa<TypeCastExpr>(out) {
-            var unsafe *oc = cast<TypeCastExpr>(out)
+            var *oc = cast<TypeCastExpr>(out)
             oc->asserting_downcast = false // checked once, as enum_check.
             return self._asserting_downcast(oc)
         }
@@ -511,7 +511,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             // handed a conversion for (I003E). The cast is a no-op that
             // yields the value, so the operand stands in for it.
             if out != &null && isa<TypeCastExpr>(out) {
-                var unsafe *oc = cast<TypeCastExpr>(out)
+                var *oc = cast<TypeCastExpr>(out)
                 // A cast to a C++ reference is not an identity: lowering writes
                 // `static_cast<T &&>(x)` to MOVE out of a nullable or a coalesce
                 // temporary, and folding it copies a move-only value (CL001E).
@@ -544,7 +544,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     }
 
     /// `x as T` through the type's `op as` -> `x.op as()`.
-    priv fn _op_cast(self, n: unsafe *TypeCastExpr) -> unsafe *Expr {
+    priv fn _op_cast(self, n: *TypeCastExpr) -> *Expr {
         var unsafe *f = self._fn(n->resolved_op)
         if !f->is_operator {
             kairo::std::ice_fail(
@@ -552,9 +552,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             )
         }
 
-        var args: [unsafe *Expr]
-        var unsafe *call = self._call_tokens(
-            unsafe (n as unsafe *Expr),
+        var args: [*Expr]
+        var *call = self._call_tokens(
+            n,
             n->operand,
             f->op_token,
             n->resolved_op,
@@ -578,8 +578,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                 tu.strip_nullable(canon_unqual(n->operand->type_)),
             )
 
-            var unsafe *cr = sb.substitute(rt)
-            var unsafe *ch = dyn_cast<ChainExpr>(cast<CallExpr>(call)->callee)
+            var unsafe *cr  = sb.substitute(rt)
+            var        *ch? = dyn_cast<ChainExpr>(cast<CallExpr>(call)->callee)
             if cr != &null && ch != &null && ch->steps.size() == 1 {
                 ch->steps.get(0)->resolved_type = cr
             }
@@ -603,9 +603,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     /// the same write-and-abort entry `unwrap!` uses (the UnwrapFailed lang
     /// item), whose message is whatever the caller built.
     priv fn _closed_enum_operand(self,
-                                 n:  unsafe *TypeCastExpr,
+                                 n:  *TypeCastExpr,
                                  en: unsafe *EnumDecl,
-                                 v:  unsafe *Expr) -> unsafe *Expr {
+                                 v:  *Expr?) -> *Expr? {
         var tu = TypeUtil(self.sc)
         if en->is_adt || en->is_open || v == &null || v->type_ == &null {
             return v
@@ -634,7 +634,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
         var stmts = self.list_builder<*Stmt>()
         var unsafe *t = self.synth.bind(at, "ecast", ut, v, unsafe &stmts)
-        var miss: unsafe *Expr = &null
+        var miss: *Expr? = null
         if dense {
             miss = self.synth.bool_binary(
                 at,
@@ -644,7 +644,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             )
 
             if builtin_info(uk)->is_signed() {
-                var unsafe *neg = self.synth.bool_binary(
+                var *neg = self.synth.bool_binary(
                     at,
                     self.synth.use_of(t, at, Expr::ValueCategory::LValue),
                     self.synth.int_literal(at, 0, uk),
@@ -663,12 +663,12 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             // a left-leaning chain: EmitIR parenthesises each operator, so a
             // chain over a registry-sized enum (thousands of variants) nests
             // that many brackets and clang stops at -fbracket-depth=2048.
-            var terms: [unsafe *Expr]
+            var terms: [*Expr]
             for var i: usize = 0; i < en->variants.size(); ++i {
                 var unsafe *ev  = en->variants[i]
-                var unsafe *lit = self.synth.int_literal(at, ev->value.mag, uk)
+                var        *lit = self.synth.int_literal(at, ev->value.mag, uk)
                 if ev->value.neg {
-                    var unsafe *m = UnaryOperatorExpr::create(
+                    var *m = UnaryOperatorExpr::create(
                         self.ctx,
                         at,
                         lit,
@@ -681,7 +681,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                     lit               = m
                 }
 
-                var unsafe *ne = self.synth.bool_binary(
+                var *ne = self.synth.bool_binary(
                     at,
                     self.synth.use_of(t, at, Expr::ValueCategory::LValue),
                     lit,
@@ -695,8 +695,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             // the depth is log2(n).
             var head: usize = 0
             while terms.size() - head > 1 {
-                var unsafe *a = terms[head]
-                var unsafe *b = terms[head + 1]
+                var *a = terms[head]
+                var *b = terms[head + 1]
                 head += 2
                 terms.push(
                     self.synth.bool_binary(at, a, b, TokenKind::OpAmpAmp),
@@ -729,13 +729,13 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     /// miss crashes (the crash family, §2.8): no set, no `try`, through
     /// the same entry as `unwrap!`, with a message built here, whole: the
     /// cast as written, the static and target types, and the site.
-    priv fn _asserting_downcast(self, n: unsafe *TypeCastExpr) -> unsafe *Expr {
+    priv fn _asserting_downcast(self, n: *TypeCastExpr) -> *Expr {
         var        tu  = TypeUtil(self.sc)
         var        at  = n->range
         var unsafe *st = n->operand->type_
         var unsafe *dt = n->type_
         if st == &null || dt == &null {
-            return unsafe (n as unsafe *Expr)
+            return n
         }
 
         var stmts = self.list_builder<*Stmt>()
@@ -747,7 +747,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             unsafe &stmts,
         )
 
-        var unsafe *dc = TypeCastExpr::create(
+        var *dc = TypeCastExpr::create(
             self.ctx,
             at,
             self.synth.use_of(s, at, Expr::ValueCategory::LValue),
@@ -761,7 +761,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         dc->dynamic_only   = true
         var unsafe *d = self.synth.bind(at, "dcd", dt, dc, unsafe &stmts)
 
-        var unsafe *nd = UnaryOperatorExpr::create(
+        var *nd = UnaryOperatorExpr::create(
             self.ctx,
             at,
             self.synth.use_of(d, at, Expr::ValueCategory::LValue),
@@ -771,7 +771,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
         nd->type_          = self.sc->builtin(BuiltinKind::Bool)
         nd->value_category = Expr::ValueCategory::RValue
-        var unsafe *miss = self.synth.bool_binary(
+        var *miss = self.synth.bool_binary(
             at,
             self.synth.use_of(s, at, Expr::ValueCategory::LValue),
             nd,
@@ -798,15 +798,12 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             ),
         )
 
-        return self.synth.stmt_expr(unsafe (n as unsafe *Expr), &stmts, dt)
+        return self.synth.stmt_expr(n, &stmts, dt)
     }
 
     /// `if miss { unwrap_failed("<message>", <len>) }`: the message names
     /// the cast as written, the enum and where.
-    priv fn _crash_if(self,
-                      n:    unsafe *TypeCastExpr,
-                      en:   unsafe *EnumDecl,
-                      miss: unsafe *Expr) -> *Stmt {
+    priv fn _crash_if(self, n: *TypeCastExpr, en: unsafe *EnumDecl, miss: *Expr?) -> *Stmt {
         var at   = n->range
         var tu   = TypeUtil(self.sc)
         var full = self.ctx->sm->get_line_col(at.start)
@@ -814,14 +811,14 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         var text = f"{self.ctx->get_spelling(at)}: the value is no variant of the closed enum '{nm}' at {self.ctx->sm->get_filename(at.start)}:{full.line}:{full.column}"
         return self.synth.crash_if(
             at,
-            miss,
+            unwrap!(miss),
             self.synth.crash_call(at, text, "OperatorLowering"),
         )
     }
 
     /// `x as T` through a converting constructor -> `T(x)`. The callee names
     /// the ctor decl; EmitIR spells the TYPE from the call's own canonical.
-    priv fn _ctor_cast(self, n: unsafe *TypeCastExpr) -> unsafe *Expr {
+    priv fn _ctor_cast(self, n: *TypeCastExpr) -> *Expr {
         var unsafe *f = self._fn(n->resolved_ctor)
         // Spelled through the decl's own context, interned into this file's.
         var *c? = NameLookup::ctx_of(unsafe (f as unsafe *Decl))
@@ -829,7 +826,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             c = self.ctx
         }
 
-        var unsafe *head = NamedIdentExpr::create(
+        var *head = NamedIdentExpr::create(
             self.ctx,
             n->range,
             self.synth.ident(n->range, c->get_spelling(f->name)),
@@ -837,11 +834,11 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
         head->resolved_decl = n->resolved_ctor
 
-        var unsafe *call = CallExpr::create(self.ctx, n->range, head)
-        var        all   = self.list_builder<unsafe *Expr>()
+        var *call = CallExpr::create(self.ctx, n->range, head)
+        var all   = self.list_builder<*Expr>()
         all.push(n->operand)
         all.freeze_into(&call->args)
-        call->adopt_sema(unsafe (n as unsafe *Expr))
+        call->adopt_sema(n)
         // It IS a constructor call, the fact X records on one it types
         // (CallExpr::ctor_decl): CallLowering and EmitIR then bind `self`
         // whatever the head's spelling. Recognised by name alone, a class
@@ -861,7 +858,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     /// primitive operator (SequenceLowering orders call arguments only). How
     /// the variant is read is the layout's (EnumLayoutQuery), never spelled
     /// here.
-    priv fn _tag_eq(self, n: unsafe *BinaryOperatorExpr) -> unsafe *Expr {
+    priv fn _tag_eq(self, n: *BinaryOperatorExpr) -> *Expr {
         var        tu = TypeUtil(self.sc)
         var unsafe *d = tu.record_decl(tu.as_value(n->lhs->type_))
         if d == &null {
@@ -884,13 +881,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             )
         }
 
-        var unsafe *cmp = q.same_variant(
-            n->range,
-            n->lhs,
-            n->rhs,
-            en,
-            n->op_token,
-        )
+        var *cmp = q.same_variant(n->range, n->lhs, n->rhs, en, n->op_token)
 
         cmp->adopt_sema(n)
         return cmp
@@ -899,13 +890,11 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     /// # derived operators
 
     /// `a != b` -> `!(a.op==(b))`.
-    priv fn _derived_ne(self,
-                        n: unsafe *BinaryOperatorExpr,
-                        f: unsafe *FunctionDecl) -> unsafe *Expr {
-        var args: [unsafe *Expr]
+    priv fn _derived_ne(self, n: *BinaryOperatorExpr, f: unsafe *FunctionDecl) -> *Expr {
+        var args: [*Expr]
         args.push(n->rhs)
-        var unsafe *eq = self._call(
-            unsafe (n as unsafe *Expr),
+        var *eq = self._call(
+            n,
             n->lhs,
             self.synth.punct(n->op_token.range, TokenKind::OpEqualEqual),
             f,
@@ -915,7 +904,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         )
 
         eq->type_ = self.synth.result_type(f) // bool, as OperatorSignatureCheck requires.
-        var unsafe *no = UnaryOperatorExpr::create(
+        var *no = UnaryOperatorExpr::create(
             self.ctx,
             n->range,
             eq,
@@ -931,13 +920,11 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     /// (`==` / `!=` from `op <=>` as well).
     /// Ordering's discriminants are -1 / 0 / 1 (Lib/builtin/lang.k), so the
     /// comparison needs no variant spelled and no lookup here.
-    priv fn _derived_cmp(self,
-                         n: unsafe *BinaryOperatorExpr,
-                         f: unsafe *FunctionDecl) -> unsafe *Expr {
-        var args: [unsafe *Expr]
+    priv fn _derived_cmp(self, n: *BinaryOperatorExpr, f: unsafe *FunctionDecl) -> *Expr {
+        var args: [*Expr]
         args.push(n->rhs)
-        var unsafe *cmp = self._call(
-            unsafe (n as unsafe *Expr),
+        var *cmp = self._call(
+            n,
             n->lhs,
             self.synth.punct(n->op_token.range, TokenKind::OpLessEqualGreater),
             f,
@@ -956,13 +943,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             && !decl_is_imported(rd)
             && (!decl_is_instance(rd) || !decl_is_imported(decl_instantiated_from(rd)))
         if !kairo_ord {
-            var unsafe *izero = self.synth.int_literal(
-                n->range,
-                0,
-                BuiltinKind::I32,
-            )
+            var *izero = self.synth.int_literal(n->range, 0, BuiltinKind::I32)
 
-            var unsafe *irel = BinaryOperatorExpr::create(
+            var *irel = BinaryOperatorExpr::create(
                 self.ctx,
                 n->range,
                 cmp,
@@ -975,11 +958,11 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         }
 
         var unsafe *_i8    = self.sc->builtin(BuiltinKind::I8)
-        var unsafe *as_int = TypeCastExpr::create(self.ctx, n->range, cmp, _i8)
+        var        *as_int = TypeCastExpr::create(self.ctx, n->range, cmp, _i8)
         as_int->type_          = _i8
         as_int->value_category = Expr::ValueCategory::RValue
-        var unsafe *zero = self.synth.int_literal(n->range, 0, BuiltinKind::I8)
-        var unsafe *rel = BinaryOperatorExpr::create(
+        var *zero = self.synth.int_literal(n->range, 0, BuiltinKind::I8)
+        var *rel = BinaryOperatorExpr::create(
             self.ctx,
             n->range,
             as_int,
@@ -996,9 +979,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     /// what makes `a + b + c` copy `a` once. The move out is explicit: a
     /// statement expression copy-initializes its result from the last
     /// expression, and `t` is an lvalue.
-    priv fn _derived_sum(self,
-                         n: unsafe *BinaryOperatorExpr,
-                         f: unsafe *FunctionDecl) -> unsafe *Expr {
+    priv fn _derived_sum(self, n: *BinaryOperatorExpr, f: unsafe *FunctionDecl) -> *Expr {
         var unsafe *lt = canon_unqual(n->type_)
         if lt == &null {
             kairo::std::ice_fail(
@@ -1008,9 +989,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
         var unsafe *vd = self.synth.local(n->range, "sum", lt, n->lhs)
 
-        var args: [unsafe *Expr]
+        var args: [*Expr]
         args.push(n->rhs)
-        var unsafe *mut = self._call(
+        var *mut = self._call(
             n,
             self.synth.use_of(vd, n->range, Expr::ValueCategory::LValue),
             self.synth.punct(
@@ -1026,7 +1007,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         mut->type_          = self.synth.result_type(f)
         mut->value_category = Expr::ValueCategory::RValue
 
-        var unsafe *mv = TypeCastExpr::create(
+        var *mv = TypeCastExpr::create(
             self.ctx,
             n->range,
             self.synth.use_of(vd, n->range, Expr::ValueCategory::LValue),
@@ -1042,22 +1023,14 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         )
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, mut))
-        stmts.push(
-            ExpressionStmt::create(
-                self.ctx,
-                n->range,
-                unsafe (mv as unsafe *Expr),
-            ),
-        )
+        stmts.push(ExpressionStmt::create(self.ctx, n->range, mv))
 
         return self.synth.stmt_expr(n, &stmts, lt)
     }
 
     /// `a += b` from `op +`:  `a = a.op+(b)`. An `a` with side effects is
     /// bound once by address: `({ var p = &a; *p = (*p).op+(b); })`.
-    priv fn _compound_from_base(self,
-                                n: unsafe *AssignOperatorExpr,
-                                f: unsafe *FunctionDecl) -> unsafe *Expr {
+    priv fn _compound_from_base(self, n: *AssignOperatorExpr, f: unsafe *FunctionDecl) -> *Expr {
         var unsafe *lt = canon_unqual(n->lhs->type_)
         if lt == &null {
             kairo::std::ice_fail(
@@ -1071,12 +1044,12 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         )
 
         var eq_tok = self.synth.punct(n->op_token.range, TokenKind::OpEqual)
-        var args: [unsafe *Expr]
+        var args: [*Expr]
         args.push(n->rhs)
 
         if LowerSynth::pure(n->lhs) {
-            var unsafe *sum = self._call(
-                unsafe (n as unsafe *Expr),
+            var *sum = self._call(
+                n,
                 n->lhs,
                 base_tok,
                 f,
@@ -1087,7 +1060,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
             sum->type_          = self.synth.result_type(f)
             sum->value_category = Expr::ValueCategory::RValue
-            var unsafe *asg = AssignOperatorExpr::create(
+            var *asg = AssignOperatorExpr::create(
                 self.ctx,
                 n->range,
                 n->lhs,
@@ -1100,7 +1073,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         }
 
         var unsafe *pt = self.sc->types->pointer(lt)
-        var unsafe *addr = UnaryOperatorExpr::create(
+        var *addr = UnaryOperatorExpr::create(
             self.ctx,
             n->lhs->range,
             n->lhs,
@@ -1110,15 +1083,10 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
         addr->type_          = pt
         addr->value_category = Expr::ValueCategory::RValue
-        var unsafe *vd = self.synth.local(
-            n->range,
-            "lhs",
-            pt,
-            unsafe (addr as unsafe *Expr),
-        )
+        var unsafe *vd = self.synth.local(n->range, "lhs", pt, addr)
 
-        var unsafe *sum = self._call(
-            unsafe (n as unsafe *Expr),
+        var *sum = self._call(
+            n,
             self.synth.deref(
                 n->range,
                 self.synth.use_of(vd, n->range, Expr::ValueCategory::LValue),
@@ -1133,7 +1101,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
         sum->type_          = self.synth.result_type(f)
         sum->value_category = Expr::ValueCategory::RValue
-        var unsafe *asg = AssignOperatorExpr::create(
+        var *asg = AssignOperatorExpr::create(
             self.ctx,
             n->range,
             self.synth.deref(
@@ -1152,19 +1120,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             DeclStmt::create(self.ctx, n->range, unsafe (vd as unsafe *Decl)),
         )
 
-        stmts.push(
-            ExpressionStmt::create(
-                self.ctx,
-                n->range,
-                unsafe (asg as unsafe *Expr),
-            ),
-        )
+        stmts.push(ExpressionStmt::create(self.ctx, n->range, asg))
 
-        return self.synth.stmt_expr(
-            unsafe (n as unsafe *Expr),
-            &stmts,
-            n->type_,
-        )
+        return self.synth.stmt_expr(n, &stmts, n->type_)
     }
 
     /// # building the call
@@ -1181,13 +1139,13 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     }
 
     priv fn _call(self,
-                  orig:     unsafe *Expr,
-                  recv:     unsafe *Expr,
+                  orig:     *Expr,
+                  recv:     *Expr,
                   _op:      Token,
                   f:        unsafe *FunctionDecl,
                   via_free: bool,
-                  args:     unsafe *[unsafe *Expr],
-                  inst:     *InstanceEntry?) -> unsafe *Expr {
+                  args:     unsafe *[*Expr],
+                  inst:     *InstanceEntry?) -> *Expr {
         var toks = self.list_builder<Token>()
         toks.push(_op)
         var fl = create_empty_frozen_list<Token>()
@@ -1205,15 +1163,15 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
     /// The call node. Member: `recv.op<toks>(args)`. Free: `op<toks>(recv, args)`.
     priv fn _call_tokens(self,
-                         orig:       unsafe *Expr,
-                         recv:       unsafe *Expr,
+                         orig:       *Expr,
+                         recv:       *Expr,
                          op_toks:    FrozenList<Token>,
                          decl:       unsafe *Decl,
                          via_free:   bool,
-                         const args: [unsafe *Expr],
-                         inst:       *InstanceEntry?) -> unsafe *Expr {
-        var callee: unsafe *Expr = &null
-        var all                  = self.list_builder<unsafe *Expr>()
+                         const args: [*Expr],
+                         inst:       *InstanceEntry?) -> *Expr {
+        var callee: *Expr? = null
+        var all            = self.list_builder<*Expr>()
 
         if via_free {
             // A free operator has no identifier; the head carries the first
@@ -1224,7 +1182,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                 )
             }
 
-            var unsafe *head = NamedIdentExpr::create(
+            var *head = NamedIdentExpr::create(
                 self.ctx,
                 op_toks[0].range,
                 op_toks[0],
@@ -1234,9 +1192,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             callee              = head
             all.push(recv)
         } else {
-            var unsafe *chain = ChainExpr::create(self.ctx, recv->range, recv)
-            var        steps  = self.list_builder<ChainExpr::Step>()
-            var        st     = ChainExpr::Step()
+            var *chain = ChainExpr::create(self.ctx, recv->range, recv)
+            var steps  = self.list_builder<ChainExpr::Step>()
+            var st     = ChainExpr::Step()
             st.name      = &null
             st.target    = ChainExpr::StepTarget::Operator
             st.op_tokens = op_toks
@@ -1253,7 +1211,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             all.push((args)[i])
         }
 
-        var unsafe *call = CallExpr::create(self.ctx, orig->range, callee)
+        var *call = CallExpr::create(self.ctx, orig->range, callee)
         all.freeze_into(&call->args)
         call->adopt_sema(orig) // type, value category, dependence, poison.
         call->instance = inst
@@ -1267,7 +1225,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
     /// `[` `]` as the operator's two tokens. SubscriptExpr keeps neither, so
     /// they are synthesized on the base's last byte and the node's last byte.
-    priv fn _bracket_tokens(self, n: unsafe *SubscriptExpr) -> FrozenList<Token> {
+    priv fn _bracket_tokens(self, n: *SubscriptExpr) -> FrozenList<Token> {
         var b = self.list_builder<Token>()
         b.push(
             self.synth.punct(

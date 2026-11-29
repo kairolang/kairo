@@ -79,7 +79,7 @@ pub class Expr derives Annotation<Expr> {
         self.type_ = t
     }
 
-    pub fn adopt_sema(self, other: unsafe *Expr) {
+    pub fn adopt_sema(self, other: *Expr?) {
         if other == &null {
             return
         }

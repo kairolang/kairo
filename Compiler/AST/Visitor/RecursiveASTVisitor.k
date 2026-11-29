@@ -88,7 +88,7 @@ import AST::Node::Types
 /// left (ExprParse::_parse_call_args documents the encoding, and
 /// CallTyping::arg_info is the other reader). One decoder, so a change to the
 /// encoding has one place to land.
-pub fn named_call_arg_value(a: unsafe *Expr) -> unsafe *Expr {
+pub fn named_call_arg_value(a: *Expr?) -> *Expr? {
     if a == &null {
         return &null
     }
@@ -838,10 +838,12 @@ pub class <D: type> RecursiveASTVisitor {
 
     /// # EXPR FAMILY
 
-    pub fn dispatch_expr(self, e: unsafe *Expr) -> unsafe *Expr {
-        if e == &null {
-            return e
+    pub fn dispatch_expr(self, en: *Expr?) -> *Expr? {
+        if en == null {
+            return null
         }
+
+        var e: *Expr = en
 
         if self.stop {
             return e
@@ -1227,7 +1229,7 @@ pub class <D: type> RecursiveASTVisitor {
     }
 
     fn traverse_named_initializer_expr(self,
-                                       n: unsafe *Expressions::NamedInitializerExpr) -> unsafe *Expressions::NamedInitializerExpr {
+                                       n: *Expressions::NamedInitializerExpr) -> *Expressions::NamedInitializerExpr {
         if self.dyn()->walkup_named_initializer_expr(n) == false {
             return n
         }
@@ -1251,7 +1253,7 @@ pub class <D: type> RecursiveASTVisitor {
     }
 
     fn traverse_anon_initializer_expr(self,
-                                      n: unsafe *Expressions::AnonInitializerExpr) -> unsafe *Expressions::AnonInitializerExpr {
+                                      n: *Expressions::AnonInitializerExpr) -> *Expressions::AnonInitializerExpr {
         if self.dyn()->walkup_anon_initializer_expr(n) == false {
             return n
         }
@@ -1270,7 +1272,7 @@ pub class <D: type> RecursiveASTVisitor {
         return n
     }
 
-    fn traverse_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *ChainExpr {
+    fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
         if self.dyn()->walkup_chain_expr(n) == false {
             return n
         }
@@ -1313,12 +1315,12 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *a = *n->args.get(i)
+            var *a = *n->args.get(i)
             // A NAMED argument is a NamedArgExpr (`label: value`). The label
             // is the callee's PARAMETER name, not a name use: only overload
             // resolution can say what it refers to, and walking it would make
             // every visitor treat it as an unbound identifier. Walk the value.
-            var unsafe *value = named_call_arg_value(a)
+            var value: *Expr? = named_call_arg_value(a)
             if value != &null {
                 self.dyn()->dispatch_expr(value)
                 continue
@@ -1525,8 +1527,7 @@ pub class <D: type> RecursiveASTVisitor {
         return n
     }
 
-    fn traverse_closure_expr(self,
-                             n: unsafe *Expressions::ClosureExpr) -> unsafe *Expressions::ClosureExpr {
+    fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
         if self.dyn()->walkup_closure_expr(n) == false {
             return n
         }
@@ -1562,7 +1563,7 @@ pub class <D: type> RecursiveASTVisitor {
 
             var unsafe *cap = n->captures.get(i)
             if cap->name != &null {
-                self.dyn()->dispatch_expr(cap->name) // discard
+                self.dyn()->dispatch_expr((cap->name as *Expr?)) // discard
             }
         }
 
@@ -1681,8 +1682,8 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *a     = *n->args.get(i)
-            var unsafe *value = named_call_arg_value(a)
+            var *a            = *n->args.get(i)
+            var value: *Expr? = named_call_arg_value(a)
             if value != &null {
                 self.dyn()->dispatch_expr(value)
                 continue
@@ -2112,7 +2113,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_if_expr(n)
     }
 
-    fn walkup_try_catch_expr(self, n: unsafe *Expressions::TryCatchExpr) -> bool {
+    fn walkup_try_catch_expr(self, n: *Expressions::TryCatchExpr) -> bool {
         if self.dyn()->visit_expr(n) == false {
             return false
         }
@@ -2136,7 +2137,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_range_expr(n)
     }
 
-    fn walkup_closure_expr(self, n: unsafe *Expressions::ClosureExpr) -> bool {
+    fn walkup_closure_expr(self, n: *Expressions::ClosureExpr) -> bool {
         if self.dyn()->visit_expr(n) == false {
             return false
         }

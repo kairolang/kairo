@@ -242,6 +242,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -511,7 +512,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// `destroy` of the base type is checked once the whole TU is walked,
     /// since a derived class may follow the call.
     priv var _plain_bases:   [unsafe *Decl]
-    priv var _destroy_calls: [unsafe *CallExpr]
+    priv var _destroy_calls: [*CallExpr]
 
     /// Unwired. Exists for the by-value member Sema::lifecycle, which is
     /// assigned the wired form once the SemaContext it borrows sits at its
@@ -548,12 +549,12 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
     /// # destroy through a base
 
-    fn visit_call_expr(self, n: unsafe *CallExpr) -> bool {
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
         if n == &null || n->args.size() != 1 {
             return true
         }
 
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(n->callee)
+        var *ni? = dyn_cast<NamedIdentExpr>(n->callee)
         if ni != &null && self._is_destroy(ni->resolved_decl) {
             self._destroy_calls.push(n)
         }
@@ -584,7 +585,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// are only unsafe at a `destroy` of the base type.
     priv fn _check_destroy_calls(self) {
         for var i: usize = 0; i < self._destroy_calls.size(); ++i {
-            var unsafe *c = self._destroy_calls[i]
+            var *c = self._destroy_calls[i]
             if c->args[0] == &null {
                 continue
             }
@@ -2051,14 +2052,14 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var from = if (fd->type_ != &null
                            && fd->type_->range.is_valid()) => (fd->type_->range.end)
                        else => fd->name.range.end
-            b.first(fd->init->range)
+            b.first(unwrap!(fd->init)->range)
             b.remove(
-                SourceRange(from, fd->init->range.end),
+                SourceRange(from, unwrap!(fd->init)->range.end),
                 "remove this default",
             )
 
             b.note(first->range.start, "the first field with a default is here")->child_first(
-                first->init->range,
+                unwrap!(first->init)->range,
             )
 
             b.emit()
@@ -3427,13 +3428,13 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
     /// `self.k` naming a const field of the record (CtorInitCheck's
     /// ctor_init_self_field, restated: this pass does not import it).
-    priv fn _is_self_const_field(self, e: unsafe *Expr) -> bool {
-        var unsafe *c = dyn_cast<ChainExpr>(e)
+    priv fn _is_self_const_field(self, e: *Expr) -> bool {
+        var *c? = dyn_cast<ChainExpr>(e)
         if c == &null || c->steps.size() != 1 {
             return false
         }
 
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(c->base)
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(c->base)
         if ni == &null || ni->resolved_decl == &null {
             return false
         }
@@ -3451,7 +3452,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// header, Assignment): an error here, in Kairo's terms, rather than
     /// clang's about a deleted operator. A definite No only. A compound
     /// operator is a user or a builtin one, never this.
-    fn visit_assign_operator_expr(self, n: unsafe *AssignOperatorExpr) -> bool {
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
         if n == &null || n->is_poisoned() {
             return true
         }

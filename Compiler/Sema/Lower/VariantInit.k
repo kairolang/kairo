@@ -112,8 +112,8 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
 
     /// # entry points: the three nodes a construction is written as
 
-    fn transform_named_initializer_expr(self, n: unsafe *NamedInitializerExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<VariantInitLowering>::transform_named_initializer_expr(
+    fn transform_named_initializer_expr(self, n: *NamedInitializerExpr) -> *Expr {
+        var *out = ASTWriter<VariantInitLowering>::transform_named_initializer_expr(
             self,
             n,
         )
@@ -122,32 +122,25 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
             return out
         }
 
-        return self._lower(
-            unsafe (n as unsafe *Expr),
-            n->variant_decl,
-            n->fields,
-        )
+        return self._lower(n, n->variant_decl, n->fields)
     }
 
-    fn transform_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<VariantInitLowering>::transform_chain_expr(
-            self,
-            n,
-        )
+    fn transform_chain_expr(self, n: *ChainExpr) -> *Expr {
+        var *out = ASTWriter<VariantInitLowering>::transform_chain_expr(self, n)
 
         if n->variant_decl == &null {
             return out
         }
 
         return self._lower(
-            unsafe (n as unsafe *Expr),
+            n,
             n->variant_decl,
             create_empty_frozen_list<InitField>(),
         )
     }
 
-    fn transform_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<VariantInitLowering>::transform_named_ident_expr(
+    fn transform_named_ident_expr(self, n: *NamedIdentExpr) -> *Expr {
+        var *out = ASTWriter<VariantInitLowering>::transform_named_ident_expr(
             self,
             n,
         )
@@ -157,7 +150,7 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
         }
 
         return self._lower(
-            unsafe (n as unsafe *Expr),
+            n,
             n->variant_decl,
             create_empty_frozen_list<InitField>(),
         )
@@ -169,10 +162,7 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
     /// it is when poisoned or untyped: a conversion checked after X typed it
     /// (a var's declared type) can poison it, and the pipeline then stops
     /// before codegen.
-    priv fn _lower(self,
-                   n:      unsafe *Expr,
-                   vd:     unsafe *Decl,
-                   fields: FrozenList<InitField>) -> unsafe *Expr {
+    priv fn _lower(self, n: *Expr, vd: unsafe *Decl, fields: FrozenList<InitField>) -> *Expr {
         if n->is_poisoned() || n->type_ == &null {
             return n
         }
@@ -188,7 +178,7 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
                 )
             }
 
-            var unsafe *id = NamedIdentExpr::create(
+            var *id = NamedIdentExpr::create(
                 self.ctx,
                 n->range,
                 self.synth.ident(n->range, self.tu.decl_name(vd)),
@@ -206,14 +196,9 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
             )
         }
 
-        var unsafe *vi = VariantInitExpr::create(
-            self.ctx,
-            n->range,
-            en,
-            idx as u32,
-        )
+        var *vi = VariantInitExpr::create(self.ctx, n->range, en, idx as u32)
 
-        var fl = self.list_builder<unsafe *Expr>()
+        var fl = self.list_builder<*Expr>()
         var ol = self.list_builder<u32>()
         for var k: usize = 0; k < np; ++k {
             var unsafe *want     = unsafe (v->payload[k] as unsafe *Decl)
@@ -231,14 +216,14 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
                 )
             }
 
-            fl.push(fields.get(at as usize)->value)
+            fl.push(unwrap!(fields.get(at as usize)->value))
             ol.push(at as u32)
         }
 
         fl.freeze_into(&vi->fields)
         ol.freeze_into(&vi->source_order)
         // A pack-expanded variant: the element X picked, and its type.
-        var unsafe *ni = dyn_cast<NamedInitializerExpr>(n)
+        var *ni? = dyn_cast<NamedInitializerExpr>(n)
         if v->is_pack_expansion {
             if ni == &null || ni->variant_pack < 0 {
                 kairo::std::ice_fail(

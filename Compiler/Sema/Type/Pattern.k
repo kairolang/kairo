@@ -76,6 +76,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -283,7 +284,7 @@ pub class <T: type> PatternTyping {
     /// An ADT that declares no `op ==` compares by variant only: `case K`
     /// would take every value of K's variant whatever its payload, so it is
     /// refused rather than widened.
-    priv fn _type_eq_test(self, p: unsafe *AstPattern, value: unsafe *Expr, st: unsafe *Type) {
+    priv fn _type_eq_test(self, p: unsafe *AstPattern, value: *Expr?, st: unsafe *Type) {
         if p->is_poisoned()
             || value == &null
             || value->is_poisoned()
@@ -311,7 +312,7 @@ pub class <T: type> PatternTyping {
             sc->ctx,
             p->range,
             col,
-            value,
+            unwrap!(value),
             sc->ctx->make_token(p->range, TokenKind::OpEqualEqual, "=="),
         )
 
@@ -456,7 +457,7 @@ pub class <T: type> PatternTyping {
                 self.dyn()->check_convertible(r->lo, st)
             }
 
-            if r->lo->is_poisoned() {
+            if unwrap!(r->lo)->is_poisoned() {
                 p->poison()
                 return
             }
@@ -468,7 +469,7 @@ pub class <T: type> PatternTyping {
                 self.dyn()->check_convertible(r->hi, st)
             }
 
-            if r->hi->is_poisoned() {
+            if unwrap!(r->hi)->is_poisoned() {
                 p->poison()
                 return
             }
@@ -513,12 +514,12 @@ pub class <T: type> PatternTyping {
         }
     }
 
-    priv fn _const_bound(self, ps: *PatternSpace, e: unsafe *Expr, is_char: bool) -> bool {
+    priv fn _const_bound(self, ps: *PatternSpace, e: *Expr?, is_char: bool) -> bool {
         if e == &null {
             return true
         }
 
-        if is_char && isa<CharacterLiteralExpr>(self.dyn()->tu.strip_parens(e)) {
+        if is_char && isa_and_present<CharacterLiteralExpr>(self.dyn()->tu.strip_parens(e)) {
             return true
         }
 
@@ -560,7 +561,7 @@ pub class <T: type> PatternTyping {
 
     priv fn _type_ctor(self,
                        p:          unsafe *AstPattern,
-                       head:       unsafe *Expr,
+                       head:       *Expr?,
                        is_dotted:  bool,
                        dotted:     Token,
                        has_parens: bool,
@@ -1051,7 +1052,7 @@ pub class <T: type> PatternTyping {
 
     /// The declaration a typed head names: an ident's binding, or a path's
     /// last step. ControlTyping classifies an initializer's head with it.
-    fn _head_decl(self, e: unsafe *Expr) -> unsafe *Decl {
+    fn _head_decl(self, e: *Expr?) -> unsafe *Decl {
         if e == &null {
             return &null
         }
@@ -1061,7 +1062,7 @@ pub class <T: type> PatternTyping {
         }
 
         if isa<ChainExpr>(e) {
-            var unsafe *ch = cast<ChainExpr>(e)
+            var *ch = cast<ChainExpr>(e)
             if ch->steps.size() == 0 {
                 return self._head_decl(ch->base)
             }
@@ -1072,7 +1073,7 @@ pub class <T: type> PatternTyping {
         return &null
     }
 
-    priv fn _head_spelling(self, e: unsafe *Expr) -> string {
+    priv fn _head_spelling(self, e: *Expr?) -> string {
         if e == &null {
             return "?"
         }

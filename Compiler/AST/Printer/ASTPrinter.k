@@ -173,10 +173,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         return self.ctx->hoisted == &null
     }
 
-    priv fn _expr_list(self,
-                       const open:  string,
-                       const close: string,
-                       xs:          FrozenList<unsafe *Expr>) {
+    priv fn _expr_list(self, const open: string, const close: string, xs: FrozenList<*Expr>) {
         self.p.paint(Color::Punct, open)
         for var i: usize = 0; i < xs.size(); ++i {
             if i > 0 {
@@ -214,7 +211,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
             var unsafe *a = args.get(i)
             if a->name != &null {
-                self.p.paint(Color::Ident, self.tok(a->name->name))
+                self.p.paint(Color::Ident, self.tok(unwrap!(a->name)->name))
                 self.p.paint(Color::Punct, ": ")
             }
 
@@ -522,7 +519,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             return
         }
 
-        self.p.paint(Color::TypeName, self.tok(ty->param_name->name))
+        self.p.paint(Color::TypeName, self.tok(unwrap!(ty->param_name)->name))
     }
 
     priv fn _t_tuple(self, ty: unsafe *Types::TupleType) {
@@ -604,7 +601,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     //  EXPRESSIONS  source-faithful
 
-    fn src_expr(self, e: unsafe *Expr) {
+    fn src_expr(self, e: *Expr?) {
         if e == &null {
             self.p.paint(Color::Error, "<error>")
             return
@@ -719,7 +716,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         if isa<Expressions::StmtExpr>(e) {
             // A `try` arm that leaves (`=> return v`) prints as written: the
             // one jump, no block around it.
-            var unsafe *se = cast<Expressions::StmtExpr>(e)
+            var *se = cast<Expressions::StmtExpr>(e)
             if se->is_jump && se->body != &null && se->body->body.size() == 1 {
                 self.src_stmt(se->body->body[0])
                 return
@@ -804,7 +801,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Expressions::PanicOpExpr>(e) {
-            var unsafe *po = cast<Expressions::PanicOpExpr>(e)
+            var *po = cast<Expressions::PanicOpExpr>(e)
             self.p.paint(
                 Color::Keyword,
                 "__panic_" + Expressions::panic_op_name(po->which),
@@ -828,7 +825,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Expressions::AttributedExpr>(e) {
-            var unsafe *ae = cast<Expressions::AttributedExpr>(e)
+            var *ae = cast<Expressions::AttributedExpr>(e)
             self.p.paint(Color::Keyword, "@" + self.tok(ae->name))
             if ae->has_args {
                 self._expr_list("(", ")", ae->args)
@@ -900,7 +897,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Expressions::NamedArgExpr>(e) {
-            var unsafe *na = cast<Expressions::NamedArgExpr>(e)
+            var *na = cast<Expressions::NamedArgExpr>(e)
             self.p.paint(Color::Ident, self.tok(na->name))
             self.p.paint(Color::Punct, ": ")
             self.src_expr(na->value)
@@ -909,7 +906,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         if isa<Expressions::VerbatimExpr>(e) {
             // The span IS the rendering: that is what verbatim means.
-            var unsafe *ve = cast<Expressions::VerbatimExpr>(e)
+            var *ve = cast<Expressions::VerbatimExpr>(e)
             if self.ctx != &null && self.ctx->sm != &null {
                 self.p.paint(Color::Ident, self.ctx->sm->get_text(ve->span))
             } else {
@@ -990,12 +987,12 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Error, "<error>")
     }
 
-    priv fn _e_ident(self, e: unsafe *NamedIdentExpr) {
+    priv fn _e_ident(self, e: *NamedIdentExpr) {
         self.p.paint(Color::Ident, self.tok(e->name))
         self._generic_args(e->generic_args)
     }
 
-    priv fn _chain(self, e: unsafe *ChainExpr) {
+    priv fn _chain(self, e: *ChainExpr) {
         if e->base != &null {
             self.src_expr(e->base)
         }
@@ -1012,7 +1009,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 // the separator is already out; the ordinal completes it (`.0`).
                 self.p.paint(Color::Literal, f"{s->index}")
             } else if s->name != &null {
-                self.p.paint(Color::Ident, self.tok(s->name->name))
+                self.p.paint(Color::Ident, self.tok(unwrap!(s->name)->name))
             } else {
                 self.p.paint(Color::Error, "<error>")
             }
@@ -1021,19 +1018,19 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _e_call(self, e: unsafe *Expressions::CallExpr) {
+    priv fn _e_call(self, e: *Expressions::CallExpr) {
         self.src_expr(e->callee)
         self._expr_list("(", ")", e->args)
     }
 
-    priv fn _e_subscript(self, e: unsafe *Expressions::SubscriptExpr) {
+    priv fn _e_subscript(self, e: *Expressions::SubscriptExpr) {
         self.src_expr(e->base)
         self.p.paint(Color::Punct, "[")
         self.src_expr(e->index)
         self.p.paint(Color::Punct, "]")
     }
 
-    priv fn _e_unary(self, e: unsafe *Expressions::UnaryOperatorExpr) {
+    priv fn _e_unary(self, e: *Expressions::UnaryOperatorExpr) {
         var opr = self.tok(e->op_token)
         if e->is_prefix() {
             if e->const_addr {
@@ -1048,7 +1045,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _e_binary(self, e: unsafe *Expressions::BinaryOperatorExpr) {
+    priv fn _e_binary(self, e: *Expressions::BinaryOperatorExpr) {
         self.src_expr(e->lhs)
         self.p.put(" ")
         self.p.paint(Color::Operator, self.tok(e->op_token))
@@ -1056,7 +1053,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_expr(e->rhs)
     }
 
-    priv fn _e_constraint(self, e: unsafe *Expressions::ConstraintExpr) {
+    priv fn _e_constraint(self, e: *Expressions::ConstraintExpr) {
         self.src_expr(e->lhs)
         self.p.put(" ")
         self.p.paint(Color::Keyword, self.tok(e->op_token))
@@ -1064,7 +1061,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_type(e->rhs)
     }
 
-    priv fn _e_assign(self, e: unsafe *Expressions::AssignOperatorExpr) {
+    priv fn _e_assign(self, e: *Expressions::AssignOperatorExpr) {
         self.src_expr(e->lhs)
         self.p.put(" ")
         self.p.paint(Color::Operator, self.tok(e->op_token))
@@ -1072,7 +1069,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_expr(e->rhs)
     }
 
-    priv fn _e_map(self, e: unsafe *Expressions::MapLiteralExpr) {
+    priv fn _e_map(self, e: *Expressions::MapLiteralExpr) {
         self.p.paint(Color::Punct, "{")
         for var i: usize = 0; i < e->entries.size(); ++i {
             if i > 0 {
@@ -1088,7 +1085,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, "}")
     }
 
-    priv fn _e_named_init(self, e: unsafe *Expressions::NamedInitializerExpr) {
+    priv fn _e_named_init(self, e: *Expressions::NamedInitializerExpr) {
         if e->is_dotted {
             self.p.paint(Color::Punct, ".")
             self.p.paint(Color::Ident, self.tok(e->dotted_name))
@@ -1115,7 +1112,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /// `Enum::Variant { f: e, .. }`, the payload in declaration order.
-    priv fn _e_variant_init(self, e: unsafe *Expressions::VariantInitExpr) {
+    priv fn _e_variant_init(self, e: *Expressions::VariantInitExpr) {
         var unsafe *en = cast<Declarations::EnumDecl>(e->en)
         var unsafe *v  = en->variants[e->variant as usize]
         self.p.paint(Color::Ident, self.tok(en->name))
@@ -1139,7 +1136,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, " }")
     }
 
-    priv fn _e_anon_init(self, e: unsafe *Expressions::AnonInitializerExpr) {
+    priv fn _e_anon_init(self, e: *Expressions::AnonInitializerExpr) {
         self.p.paint(Color::Punct, "{ ")
         for var i: usize = 0; i < e->fields.size(); ++i {
             if i > 0 {
@@ -1156,7 +1153,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, " }")
     }
 
-    priv fn _e_if(self, e: unsafe *Expressions::IfExpr) {
+    priv fn _e_if(self, e: *Expressions::IfExpr) {
         self.p.paint(Color::Keyword, "if ")
         self.src_expr(e->condition)
         self.p.paint(Color::Punct, " { ")
@@ -1177,7 +1174,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, " }")
     }
 
-    priv fn _e_try(self, e: unsafe *Expressions::TryCatchExpr) {
+    priv fn _e_try(self, e: *Expressions::TryCatchExpr) {
         self.p.paint(Color::Keyword, "try ")
         self.p.paint(Color::Punct, "{ ")
         self.src_expr(e->try_expr)
@@ -1192,7 +1189,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 }
 
                 if arm->binding != &null {
-                    self.p.paint(Color::Ident, self.tok(arm->binding->name))
+                    self.p.paint(Color::Ident, self.tok(unwrap!(arm->binding)->name))
                 }
 
                 if arm->filter != &null {
@@ -1207,7 +1204,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _e_match(self, e: unsafe *Expressions::MatchExpr) {
+    priv fn _e_match(self, e: *Expressions::MatchExpr) {
         self.p.paint(Color::Keyword, "match ")
         self.src_expr(e->scrutinee)
         self.p.paint(Color::Punct, " { ")
@@ -1256,7 +1253,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _e_range(self, e: unsafe *Expressions::RangeExpr) {
+    priv fn _e_range(self, e: *Expressions::RangeExpr) {
         if e->begin != &null {
             self.src_expr(e->begin)
         }
@@ -1268,7 +1265,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /// Source-faithful formatting facade for ClosureExpr nodes.
-    priv fn _e_closure(self, e: unsafe *Expressions::ClosureExpr) {
+    priv fn _e_closure(self, e: *Expressions::ClosureExpr) {
         self.p.paint(Color::Keyword, "fn")
 
         if !e->generic_params.is_empty() {
@@ -1312,7 +1309,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 }
 
                 if cap->name != &null {
-                    self.p.paint(Color::Ident, self.tok(cap->name->name))
+                    self.p.paint(Color::Ident, self.tok(unwrap!(cap->name)->name))
                 }
             }
 
@@ -1345,7 +1342,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _kw_operand(self, const kw: string, operand: unsafe *Expr) {
+    priv fn _kw_operand(self, const kw: string, operand: *Expr) {
         self.p.paint(Color::Keyword, kw)
         self.src_expr(operand)
     }
@@ -1357,14 +1354,14 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, ")")
     }
 
-    priv fn _e_typeof(self, e: unsafe *Expressions::TypeOfExpr) {
+    priv fn _e_typeof(self, e: *Expressions::TypeOfExpr) {
         self.p.paint(Color::Keyword, "typeof")
         self.p.paint(Color::Punct, "(")
         self.src_expr(e->operand)
         self.p.paint(Color::Punct, ")")
     }
 
-    priv fn _e_delete(self, e: unsafe *Expressions::DeleteExpr) {
+    priv fn _e_delete(self, e: *Expressions::DeleteExpr) {
         self.p.paint(Color::Keyword, (if (e->is_cxx) => ("@cxx::delete ") else => "delete "))
         if e->is_array {
             self.p.paint(Color::Punct, "[] ")
@@ -1373,7 +1370,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_expr(e->operand)
     }
 
-    priv fn _e_cxx_new(self, e: unsafe *Expressions::CxxNewExpr) {
+    priv fn _e_cxx_new(self, e: *Expressions::CxxNewExpr) {
         self.p.paint(Color::Keyword, "@cxx::new ")
         if e->is_array() {
             self.p.paint(Color::Punct, "[")
@@ -1387,7 +1384,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_expr(e->init)
     }
 
-    priv fn _e_cast(self, e: unsafe *Expressions::TypeCastExpr) {
+    priv fn _e_cast(self, e: *Expressions::TypeCastExpr) {
         self.src_expr(e->operand)
         self.p.paint(Color::Keyword, " as ")
         if e->is_unsafe {
@@ -1577,7 +1574,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         if b->is_discard {
             self.p.paint(Color::Punct, "_")
         } else if b->name != &null {
-            self.p.paint(Color::Ident, self.tok(b->name->name))
+            self.p.paint(Color::Ident, self.tok(unwrap!(b->name)->name))
         } else {
             self.p.paint(Color::Error, "<error>")
         }
@@ -1941,7 +1938,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self.p.paint(Color::Keyword, " catch")
             if arm->binding != &null {
                 self.p.put(" ")
-                self.p.paint(Color::Ident, self.tok(arm->binding->name))
+                self.p.paint(Color::Ident, self.tok(unwrap!(arm->binding)->name))
                 if arm->filter != &null {
                     self.p.paint(Color::Punct, ": ")
                     self.src_type(arm->filter)
@@ -2176,7 +2173,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, ">")
     }
 
-    priv fn _requires(self, req: unsafe *Expr) {
+    priv fn _requires(self, req: *Expr?) {
         if req == &null {
             return
         }
@@ -2185,7 +2182,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_expr(req)
     }
 
-    priv fn _where(self, wh: unsafe *Expr) {
+    priv fn _where(self, wh: *Expr?) {
         if wh == &null {
             return
         }
@@ -2288,8 +2285,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// keeps none): a child is wrapped when it mixes `&` with `+`/`-` (the
     /// form the parser warns about unparenthesized), or sits on the right of
     /// its own operator class (both are left-associative).
-    priv fn _derives_src(self, e: unsafe *Expr, parent: u8, rhs: bool) {
-        var unsafe *b = dyn_cast<Expressions::BinaryOperatorExpr>(e)
+    priv fn _derives_src(self, e: *Expr?, parent: u8, rhs: bool) {
+        var *b? = dyn_cast<Expressions::BinaryOperatorExpr>(unwrap!(e))
         if b == &null {
             self.src_expr(e)
             return
@@ -2865,14 +2862,14 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /// The interfaces of an `N impl X && N impl Y` conjunction, comma-separated.
-    priv fn _assoc_bounds(self, e: unsafe *Expr, first: bool) -> bool {
-        var unsafe *b = dyn_cast<Expressions::BinaryOperatorExpr>(e)
+    priv fn _assoc_bounds(self, e: *Expr?, first: bool) -> bool {
+        var *b? = dyn_cast<Expressions::BinaryOperatorExpr>(unwrap!(e))
         if b != &null {
             var f = self._assoc_bounds(b->lhs, first)
             return self._assoc_bounds(b->rhs, f)
         }
 
-        var unsafe *c = dyn_cast<Expressions::ConstraintExpr>(e)
+        var *c? = dyn_cast<Expressions::ConstraintExpr>(unwrap!(e))
         if c == &null {
             return first
         }
@@ -3136,7 +3133,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_type(t)
     }
 
-    priv fn _inline_expr(self, e: unsafe *Expr) {
+    priv fn _inline_expr(self, e: *Expr) {
         self.p.put(" ")
         self.src_expr(e)
     }
@@ -3238,7 +3235,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                         self.p.paint(Color::Punct, ", ")
                     }
 
-                    var unsafe *arg = *entry->args.get(i)
+                    var *arg = *entry->args.get(i)
                     self._attr_arg(arg)
                 }
 
@@ -3274,14 +3271,14 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// The colon token is synthesized with the name's range, so tok() on it is
     /// unreliable, so render the `:` literally rather than routing op_token
     /// through src_expr's spelling lookup.
-    priv fn _attr_arg(self, arg: unsafe *Expr) {
+    priv fn _attr_arg(self, arg: *Expr?) {
         if arg == &null {
             self.p.paint(Color::Error, "<error>")
             return
         }
 
         if isa<Expressions::AssignOperatorExpr>(arg) {
-            var unsafe *a = cast<Expressions::AssignOperatorExpr>(arg)
+            var *a = cast<Expressions::AssignOperatorExpr>(arg)
             if a->op_token.kind == TokenKind::OpColon {
                 // named argument: render label : value
                 self.src_expr(a->lhs)
@@ -3317,7 +3314,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /* OVERRIDE */
-    fn dispatch_expr(self, e: unsafe *Expr) -> unsafe *Expr {
+    fn dispatch_expr(self, e: *Expr?) -> *Expr? {
         var is_last = self._pending_last
         self.dump_expr_row(e, is_last)
         return e
@@ -3359,7 +3356,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.dyn()->dispatch_stmt(s)
     }
 
-    priv fn _child_expr(self, e: unsafe *Expr, is_last: bool) {
+    priv fn _child_expr(self, e: *Expr?, is_last: bool) {
         self._pending_last = is_last
         self.dyn()->dispatch_expr(e)
     }
@@ -3639,7 +3636,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._head("GenericArg", is_last)
         if arg->name != &null {
             self.p.put(" ")
-            self.p.paint(Color::Ident, self.tok(arg->name->name))
+            self.p.paint(Color::Ident, self.tok(unwrap!(arg->name)->name))
             self.p.paint(Color::Punct, ":")
         }
 
@@ -3657,7 +3654,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     //  EXPR dump row
 
-    fn dump_expr_row(self, e: unsafe *Expr, is_last: bool) {
+    fn dump_expr_row(self, e: *Expr?, is_last: bool) {
         if e == &null {
             self._head("<null-expr>", is_last)
             self.p.paint(Color::Error, " <null>")
@@ -3693,7 +3690,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         // NamedIdentExpr is a leaf row unless it carries generic arguments
         // (`foo<sizeof i32>`), which explode into walkable child rows.
         if isa<NamedIdentExpr>(e) {
-            var unsafe *ni = cast<NamedIdentExpr>(e)
+            var *ni = cast<NamedIdentExpr>(e)
             self._head(self._expr_kind_name(e), is_last)
             self._inline_expr(e)
             self.p.newline()
@@ -3923,7 +3920,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Expressions::NamedArgExpr>(e) {
-            var unsafe *na = cast<Expressions::NamedArgExpr>(e)
+            var *na = cast<Expressions::NamedArgExpr>(e)
             self._head("NamedArgExpr", is_last)
             self.p.paint(Color::Ident, f" {self.tok(na->name)}:")
             self.p.newline()
@@ -3934,7 +3931,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Expressions::VerbatimExpr>(e) {
-            var unsafe *ve = cast<Expressions::VerbatimExpr>(e)
+            var *ve = cast<Expressions::VerbatimExpr>(e)
             self._head("VerbatimExpr", is_last)
             if self.ctx != &null && self.ctx->sm != &null {
                 self.p.paint(
@@ -3948,7 +3945,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Expressions::DeleteExpr>(e) {
-            var unsafe *de = cast<Expressions::DeleteExpr>(e)
+            var *de = cast<Expressions::DeleteExpr>(e)
             self._dx_kw(
                 (if (de->is_cxx) => ("DeleteExpr @cxx") else => "DeleteExpr"),
                 de->operand,
@@ -3959,7 +3956,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Expressions::CxxNewExpr>(e) {
-            var unsafe *ne = cast<Expressions::CxxNewExpr>(e)
+            var *ne = cast<Expressions::CxxNewExpr>(e)
             self._head(
                 (if (ne->is_array()) => ("CxxNewExpr []") else => "CxxNewExpr"),
                 is_last,
@@ -4048,7 +4045,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.newline()
     }
 
-    priv fn _dx_chain(self, e: unsafe *ChainExpr, is_last: bool) {
+    priv fn _dx_chain(self, e: *ChainExpr, is_last: bool) {
         self._head("ChainExpr", is_last)
         self.p.put(" '")
         self.src_expr(e)
@@ -4078,7 +4075,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.paint(Color::Literal, f"{s->index}")
                 self._dim(" tuple-index")
             } else if s->name != &null {
-                self.p.paint(Color::Ident, self.tok(s->name->name))
+                self.p.paint(Color::Ident, self.tok(unwrap!(s->name)->name))
             } else {
                 self.p.paint(Color::Error, "<error>")
             }
@@ -4090,7 +4087,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_call(self, e: unsafe *Expressions::CallExpr, is_last: bool) {
+    priv fn _dx_call(self, e: *Expressions::CallExpr, is_last: bool) {
         self._head("CallExpr", is_last)
         self._dim(f"({e->args.size()} args)")
         self._instance(e->instance)
@@ -4118,7 +4115,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._dim(f"instance({ie->args.size()} args)")
     }
 
-    priv fn _dx_subscript(self, e: unsafe *Expressions::SubscriptExpr, is_last: bool) {
+    priv fn _dx_subscript(self, e: *Expressions::SubscriptExpr, is_last: bool) {
         self._head("SubscriptExpr", is_last)
         self.p.newline()
         self.p.enter(is_last)
@@ -4127,7 +4124,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_unary(self, e: unsafe *Expressions::UnaryOperatorExpr, is_last: bool) {
+    priv fn _dx_unary(self, e: *Expressions::UnaryOperatorExpr, is_last: bool) {
         self._head("UnaryOperatorExpr", is_last)
         self.p.put(" ")
         self.p.paint(Color::Dim, (if (e->is_prefix()) => ("prefix ") else => "postfix "))
@@ -4149,10 +4146,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// The rows come out in the order the recursion printed them: every
     /// node's head on the way down, then each right operand and `leave` on
     /// the way back.
-    priv fn _dx_binop(self, e: unsafe *Expressions::BinaryOperatorExpr, is_last: bool) {
-        var        spine: [unsafe *Expressions::BinaryOperatorExpr]
-        var unsafe *cur                                             = e
-        var        last                                             = is_last
+    priv fn _dx_binop(self, e: *Expressions::BinaryOperatorExpr, is_last: bool) {
+        var spine: [*Expressions::BinaryOperatorExpr]
+        var *cur                                      = e
+        var last                                      = is_last
         while true {
             self._head("BinaryOperatorExpr", last)
             self.p.put(" ")
@@ -4193,7 +4190,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _dx_constraint(self, e: unsafe *Expressions::ConstraintExpr, is_last: bool) {
+    priv fn _dx_constraint(self, e: *Expressions::ConstraintExpr, is_last: bool) {
         self._head("ConstraintExpr", is_last)
         self.p.put(" ")
         self.p.paint(Color::Keyword, self.tok(e->op_token))
@@ -4204,7 +4201,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_assign(self, e: unsafe *Expressions::AssignOperatorExpr, is_last: bool) {
+    priv fn _dx_assign(self, e: *Expressions::AssignOperatorExpr, is_last: bool) {
         self._head("AssignOperatorExpr", is_last)
         self.p.put(" ")
         self.p.paint(Color::Operator, self.tok(e->op_token))
@@ -4216,7 +4213,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_string_literal(self, e: unsafe *StringLiteralExpr, is_last: bool) {
+    priv fn _dx_string_literal(self, e: *StringLiteralExpr, is_last: bool) {
         self._head("StringLiteralExpr", is_last)
         self._inline_expr(e)
         // The prefix is not part of the literal's token; `b` changes what
@@ -4258,7 +4255,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_expr_seq(self, const kind: string, xs: FrozenList<unsafe *Expr>, is_last: bool) {
+    priv fn _dx_expr_seq(self, const kind: string, xs: FrozenList<*Expr>, is_last: bool) {
         self._head(kind, is_last)
         self._dim(f"({xs.size()})")
         self.p.newline()
@@ -4273,7 +4270,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// A list literal, with the storage X chose for a slice-typed one: an
     /// Extended backing array is a declaration this dump would not otherwise
     /// show, because ListLiteralLowering mints it later.
-    priv fn _dx_list_literal(self, e: unsafe *Expressions::ListLiteralExpr, is_last: bool) {
+    priv fn _dx_list_literal(self, e: *Expressions::ListLiteralExpr, is_last: bool) {
         self._head("ListLiteralExpr", is_last)
         self._dim(f"({e->elements.size()})")
         if e->storage == Expressions::ListStorage::Extended {
@@ -4289,7 +4286,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_map(self, e: unsafe *Expressions::MapLiteralExpr, is_last: bool) {
+    priv fn _dx_map(self, e: *Expressions::MapLiteralExpr, is_last: bool) {
         self._head("MapLiteralExpr", is_last)
         self._dim(f"({e->entries.size()} entries)")
         self.p.newline()
@@ -4308,7 +4305,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_named_init(self, e: unsafe *Expressions::NamedInitializerExpr, is_last: bool) {
+    priv fn _dx_named_init(self, e: *Expressions::NamedInitializerExpr, is_last: bool) {
         self._head("NamedInitializerExpr", is_last)
         // The dotted form has no head expression: its name is on the row.
         if e->is_dotted {
@@ -4340,7 +4337,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// `VariantInitExpr Enum::Variant fields=N`, then the fields in
     /// declaration order.
-    priv fn _dx_variant_init(self, e: unsafe *Expressions::VariantInitExpr, is_last: bool) {
+    priv fn _dx_variant_init(self, e: *Expressions::VariantInitExpr, is_last: bool) {
         var unsafe *en = cast<Declarations::EnumDecl>(e->en)
         var unsafe *v  = en->variants[e->variant as usize]
         self._head("VariantInitExpr", is_last)
@@ -4360,7 +4357,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_anon_init(self, e: unsafe *Expressions::AnonInitializerExpr, is_last: bool) {
+    priv fn _dx_anon_init(self, e: *Expressions::AnonInitializerExpr, is_last: bool) {
         self._head("AnonInitializerExpr", is_last)
         self.p.newline()
         self.p.enter(is_last)
@@ -4379,7 +4376,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_if(self, e: unsafe *Expressions::IfExpr, is_last: bool) {
+    priv fn _dx_if(self, e: *Expressions::IfExpr, is_last: bool) {
         self._head("IfExpr", is_last)
         self.p.newline()
         self.p.enter(is_last)
@@ -4415,7 +4412,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_try(self, e: unsafe *Expressions::TryCatchExpr, is_last: bool) {
+    priv fn _dx_try(self, e: *Expressions::TryCatchExpr, is_last: bool) {
         self._head("TryCatchExpr", is_last)
         self._dim(f"({e->catch_arms.size()} arms)")
         self.p.newline()
@@ -4432,7 +4429,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                     self.p.paint(Color::Keyword, "const ")
                 }
 
-                self.p.paint(Color::Ident, self.tok(arm->binding->name))
+                self.p.paint(Color::Ident, self.tok(unwrap!(arm->binding)->name))
             }
 
             if arm->filter != &null {
@@ -4448,7 +4445,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_match(self, e: unsafe *Expressions::MatchExpr, is_last: bool) {
+    priv fn _dx_match(self, e: *Expressions::MatchExpr, is_last: bool) {
         self._head("MatchExpr", is_last)
         self._dim(f"({e->cases.size()} cases)")
         self.p.newline()
@@ -4493,7 +4490,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_range(self, e: unsafe *Expressions::RangeExpr, is_last: bool) {
+    priv fn _dx_range(self, e: *Expressions::RangeExpr, is_last: bool) {
         self._head("RangeExpr", is_last)
         self.p.put(" ")
         self.p.paint(Color::Operator, (if (e->is_inclusive) => ("..=") else => ".."))
@@ -4511,7 +4508,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /// Renders the structure hierarchy of ClosureExpr nodes for tree dumps.
-    priv fn _dx_closure(self, e: unsafe *Expressions::ClosureExpr, is_last: bool) {
+    priv fn _dx_closure(self, e: *Expressions::ClosureExpr, is_last: bool) {
         self._head("ClosureExpr", is_last)
         if ((e->modifiers as u16) & (Declarations::FnModifier::IsPanic as u16)) != 0 {
             self._panic_spec(e->panic_set)
@@ -4576,7 +4573,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 }
 
                 if cap->name != &null {
-                    self.p.paint(Color::Ident, self.tok(cap->name->name))
+                    self.p.paint(Color::Ident, self.tok(unwrap!(cap->name)->name))
                 }
 
                 self.p.newline()
@@ -4592,7 +4589,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_cast(self, e: unsafe *Expressions::TypeCastExpr, is_last: bool) {
+    priv fn _dx_cast(self, e: *Expressions::TypeCastExpr, is_last: bool) {
         self._head("TypeCastExpr", is_last)
         if e->is_unsafe {
             self.p.put(" ")
@@ -4613,7 +4610,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_boundary(self, e: unsafe *Expressions::ImplicitBoundaryCastExpr, is_last: bool) {
+    priv fn _dx_boundary(self, e: *Expressions::ImplicitBoundaryCastExpr, is_last: bool) {
         self._head("ImplicitBoundaryCastExpr", is_last)
         self.p.put(" ")
         self.src_type(e->source_type)
@@ -4625,7 +4622,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dx_kw(self, const kind: string, operand: unsafe *Expr, is_last: bool) {
+    priv fn _dx_kw(self, const kind: string, operand: *Expr, is_last: bool) {
         self._head(kind, is_last)
         self.p.newline()
         self.p.enter(is_last)
@@ -4634,7 +4631,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /// `AttributedExpr @name (N args)`: the arguments, then the operand.
-    priv fn _dx_attributed(self, e: unsafe *Expressions::AttributedExpr, is_last: bool) {
+    priv fn _dx_attributed(self, e: *Expressions::AttributedExpr, is_last: bool) {
         self._head("AttributedExpr", is_last)
         self.p.put(" ")
         self.p.paint(Color::Keyword, "@" + self.tok(e->name))
@@ -4659,7 +4656,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /// `PanicOpExpr <op>`, then the slot and the operand it has.
-    priv fn _dx_panic_op(self, e: unsafe *Expressions::PanicOpExpr, is_last: bool) {
+    priv fn _dx_panic_op(self, e: *Expressions::PanicOpExpr, is_last: bool) {
         self._head("PanicOpExpr", is_last)
         self.p.put(" " + Expressions::panic_op_name(e->which))
         self.p.newline()
@@ -4676,7 +4673,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /// One child, and it is a block: the value is its last statement.
-    priv fn _dx_stmt_expr(self, n: unsafe *Expressions::StmtExpr, is_last: bool) {
+    priv fn _dx_stmt_expr(self, n: *Expressions::StmtExpr, is_last: bool) {
         self._head(
             if (n->is_jump) => ("StmtExpr (jump)") else => "StmtExpr",
             is_last,
@@ -5002,11 +4999,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.newline()
     }
 
-    priv fn _ds_assert(self,
-                       const kind: string,
-                       cond:       unsafe *Expr,
-                       msg:        unsafe *Expr,
-                       is_last:    bool) {
+    priv fn _ds_assert(self, const kind: string, cond: *Expr, msg: *Expr?, is_last: bool) {
         self._head(kind, is_last)
         self.p.newline()
         self.p.enter(is_last)
@@ -5163,7 +5156,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self._head("catch", last)
             if arm->binding != &null {
                 self.p.put(" ")
-                self.p.paint(Color::Ident, self.tok(arm->binding->name))
+                self.p.paint(Color::Ident, self.tok(unwrap!(arm->binding)->name))
             }
 
             if arm->filter != &null {
@@ -5229,7 +5222,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _ds_one_expr(self, const kind: string, e: unsafe *Expr, is_last: bool) {
+    priv fn _ds_one_expr(self, const kind: string, e: *Expr, is_last: bool) {
         self._head(kind, is_last)
         self.p.newline()
         self.p.enter(is_last)
@@ -6129,7 +6122,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.dyn()->dispatch_type(ty)
     }
 
-    fn dump_expr(self, e: unsafe *Expr, is_last: bool) {
+    fn dump_expr(self, e: *Expr, is_last: bool) {
         self._pending_last = is_last
         self.dyn()->dispatch_expr(e)
     }
@@ -6151,7 +6144,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     //  NODE-KIND NAMES
 
-    priv fn _expr_kind_name(self, e: unsafe *Expr) -> string {
+    priv fn _expr_kind_name(self, e: *Expr) -> string {
         return self._expr_kind_name_of(e->kind)
     }
 

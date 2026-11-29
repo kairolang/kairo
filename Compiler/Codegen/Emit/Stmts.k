@@ -113,19 +113,19 @@ const ASSERT_TEXT_MAX: usize = 4096
 /// literal: the constructor call StringLowering made of it, spanning the
 /// literal alone, whose bytes argument is that literal. A call that merely
 /// takes a literal argument (`f("x")`) spans more than the literal.
-fn _literal_message(m: unsafe *Expr) -> bool {
-    var unsafe *call = dyn_cast<CallExpr>(m)
+fn _literal_message(m: *Expr?) -> bool {
+    var *call? = dyn_cast<CallExpr>(unwrap!(m))
     if call == &null || call->args.size() == 0 {
         return false
     }
 
-    var unsafe *a = *call->args.get(0)
-    var unsafe *c = dyn_cast<TypeCastExpr>(a)
+    var *a  = *call->args.get(0)
+    var *c? = dyn_cast<TypeCastExpr>(a)
     if c != &null {
         a = c->operand
     }
 
-    var unsafe *lit = dyn_cast<StringLiteralExpr>(a)
+    var *lit? = dyn_cast<StringLiteralExpr>(a)
     return lit != &null && lit->range == call->range
 }
 
@@ -150,8 +150,8 @@ extend EmitIR {
             } case StmtKind::ReturnStmt {
                 self._return(cast<ReturnStmt>(s))
             } case StmtKind::ExpressionStmt {
-                var        *n          = cast<ExpressionStmt>(s)
-                var unsafe *saved_stmt = self._stmt_node
+                var *n           = cast<ExpressionStmt>(s)
+                var *saved_stmt? = self._stmt_node
                 self._stmt_node = n->expr
                 self.emit(n->expr)
                 self._stmt_node = saved_stmt
@@ -395,9 +395,9 @@ extend EmitIR {
         // In a closure: the lambda's own return, to the closure's type.
         if self._closure != &null {
             self._cg->sink->synth(self._return_kw_at(n), clang::tok::kw_return)
-            var unsafe *crt = self._closure->return_type
-            if self._closure->panic_result != &null {
-                crt = self._closure->panic_result
+            var unsafe *crt = unwrap!(self._closure)->return_type
+            if unwrap!(self._closure)->panic_result != &null {
+                crt = unwrap!(self._closure)->panic_result
             }
 
             if n->value != &null {
@@ -530,8 +530,8 @@ extend EmitIR {
 
     /// `v` under its parens when it is a plain name, else null: the value
     /// C++ moves out of a `return` on its own (_ret_move).
-    priv fn _returned_name(self, v: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *x = v
+    priv fn _returned_name(self, v: *Expr?) -> *Expr? {
+        var *x? = v
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
@@ -633,13 +633,13 @@ extend EmitIR {
     /// binds: the form returns `*const T`, or it is a `self` form on a
     /// receiver const by its root (`self.items[0]` in a `const self`
     /// generator), where C++ picks the `const` overload instead.
-    priv fn _const_place_call(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = e
+    priv fn _const_place_call(self, e: *Expr) -> bool {
+        var *x = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
 
-        var unsafe *c = dyn_cast<CallExpr>(x)
+        var *c? = dyn_cast<CallExpr>(x)
         if c == &null || c->callee == &null {
             return false
         }
@@ -663,7 +663,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(c->callee)
+        var *ch? = dyn_cast<ChainExpr>(c->callee)
         return ch != &null && ch->base != &null && place_has_const_root(ch->base)
     }
 
@@ -693,8 +693,8 @@ extend EmitIR {
         self.emit(n->condition)
         // StringLowering has already replaced the message with a `string`
         // construction, so its source text is what is read.
-        if n->message != &null && n->message->range.is_valid() {
-            var t = self._cg->ctx->sm->get_text(n->message->range)
+        if n->message != &null && unwrap!(n->message)->range.is_valid() {
+            var t = self._cg->ctx->sm->get_text(unwrap!(n->message)->range)
             if t.size() >= 3 && t.data()[0] == 0x22 {
                 self._cg->sink->spell(n->range, ", " + t)
             } else if t.size() >= 4 && t.data()[0] == 0x72 && t.data()[1] == 0x22 {
@@ -749,7 +749,7 @@ extend EmitIR {
             ")) [&]() __attribute__((cold, noinline)) noexcept { const auto& __kairo_am = (",
         )
 
-        self.emit(n->message)
+        self.emit(unwrap!(n->message))
         var sd   = LangMembers::string_data(tw)
         var sl   = LangMembers::string_size(tw)
         var body = "); "
@@ -857,8 +857,8 @@ extend EmitIR {
             )
         }
 
-        var unsafe *saved_cond = self._if_cond
-        var unsafe *cx         = n->cond
+        var *saved_cond? = self._if_cond
+        var *cx          = n->cond
         while cx != &null && isa<ParenExpr>(cx) {
             cx = cast<ParenExpr>(cx)->inner
         }

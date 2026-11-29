@@ -39,10 +39,10 @@ import AST::Node::Expressions::ConstraintExpr
 /// set is an index, not a copy. The owning decl is recorded so downstream
 /// passes can key back to it.
 pub class ConstraintSet {
-    pub var owner:               unsafe *Decl                             = &null
-    pub var impl_constraints:    cxx::std::vector<unsafe *ConstraintExpr>
-    pub var derives_constraints: cxx::std::vector<unsafe *ConstraintExpr>
-    pub var value_predicates:    cxx::std::vector<unsafe *Expr>
+    pub var owner:               unsafe *Decl                      = &null
+    pub var impl_constraints:    cxx::std::vector<*ConstraintExpr>
+    pub var derives_constraints: cxx::std::vector<*ConstraintExpr>
+    pub var value_predicates:    cxx::std::vector<*Expr>
 
     /// Default ctor: the bound table's map needs one to materialize a slot.
     fn ConstraintSet(self) { }

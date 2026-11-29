@@ -501,7 +501,7 @@ pub class GenericParamDecl derives Decl {
 pub class ParamDecl derives Decl {
     pub var name:        Token ///< parameter name.
     pub var type_:       unsafe *Type ///< declared type (never inferred for params).
-    pub var default_val: unsafe *Expr = &null ///< default value expr; null if none.
+    pub var default_val: *Expr?       = null ///< default value expr; null if none.
     pub var is_self:     bool         = false ///< true for the `self` parameter.
     pub var is_const:    bool         = false ///< true for a `const` parameter; on `const self` it also marks the method FnModifier::IsConst.
     pub var index:       u32          = 0 ///< position in the parameter list.
@@ -733,15 +733,15 @@ pub class FunctionDecl
     /// copy; an instance at which the value cannot be copied is the
     /// use-after-move the pattern could not see (ConformanceChecking::
     /// _check_reuse). Recorded at the definition, in its own TU.
-    pub var move_reuse_site: FrozenList<unsafe *Expr>
-    pub var move_reuse_read: FrozenList<unsafe *Expr>
+    pub var move_reuse_site: FrozenList<*Expr>
+    pub var move_reuse_read: FrozenList<*Expr>
     /// A generic body's writes to a plain binder whose mode its instance
     /// decides (VariableDecl::borrow_inst): `binder_write_site[i]` changes
     /// or gives away the binder `binder_write_of[i]`, parallel. An instance
     /// at which the binder's type cannot be copied binds it read-only, and
     /// reports each (ConformanceChecking::_check_reuse). Recorded by
     /// MoveCheck at the definition, in its own TU.
-    pub var binder_write_site: FrozenList<unsafe *Expr>
+    pub var binder_write_site: FrozenList<*Expr>
     pub var binder_write_of:   FrozenList<unsafe *Decl>
     /// What a call leaves moved-from in the caller's storage (MoveCheck):
     /// one MoveOut per part, `move_out_path` their paths, `move_out_panic`
@@ -755,7 +755,7 @@ pub class FunctionDecl
     pub var move_out_state: MoveOutState             = MoveOutState::None
     pub var body_kind:      FnBodyKind               = FnBodyKind::None
     pub var body_block:     *CompoundStmt?           = null ///< when body_kind == Block.
-    pub var body_expr:      unsafe *Expr             = &null ///< when body_kind == Expr.
+    pub var body_expr:      *Expr?                   = null ///< when body_kind == Expr.
     /// --check-past-syntax-errors only (Driver/CompilerRecovery.k): the
     /// block body had syntax errors and was dropped before Sema, so the
     /// function is its signature alone. Nothing may be inferred from the
@@ -804,9 +804,9 @@ pub class FunctionDecl
     /// function to agree on it and an attribute may be written on only one
     /// of them. A function X never types (one a lowering mints) stays
     /// false, on its declaration and definition alike.
-    pub var no_unwind:    bool         = false
-    pub var qualifier:    unsafe *Expr = &null ///< out-of-line `Class::` path (ChainExpr); null otherwise.
-    pub var where_clause: unsafe *Expr = &null ///< `where <expr>` runtime-dispatch guard; functions only, null otherwise.
+    pub var no_unwind:    bool   = false
+    pub var qualifier:    *Expr? = null ///< out-of-line `Class::` path (ChainExpr); null otherwise.
+    pub var where_clause: *Expr? = null ///< `where <expr>` runtime-dispatch guard; functions only, null otherwise.
     /// The function a `where` dispatch group is called through, stamped on
     /// every member of the group (itself included), null on every other
     /// function. A group is the same-signature overloads of one name in one
@@ -1101,7 +1101,7 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl> {
     pub var name:      Token
     pub var storage:   StorageClass = StorageClass::Var
     pub var type_:     unsafe *Type = &null ///< null => inferred from init.
-    pub var init:      unsafe *Expr = &null ///< initializer; null for `var x: T` default-init.
+    pub var init:      *Expr?       = null ///< initializer; null for `var x: T` default-init.
     pub var is_thread: bool         = false ///< `thread` (or `static thread`): thread_local storage; `storage` is Static.
     /// The value clang computed for an imported `constexpr` integer or
     /// enumeration variable (`ffi_constexpr`); `ok` is false for any other
@@ -1329,7 +1329,7 @@ pub class FieldDecl derives Decl {
     pub var name:          Token
     pub var storage:       StorageClass = StorageClass::Var
     pub var type_:         unsafe *Type = &null ///< field type; null only in recovery.
-    pub var init:          unsafe *Expr = &null ///< at-decl default; null if none, or once FieldInitLowering has consumed it.
+    pub var init:          *Expr?       = null ///< at-decl default; null if none, or once FieldInitLowering has consumed it.
     pub var is_mutable:    bool         = false ///< `mutable var` escapes const-self.
     pub var is_thread:     bool         = false ///< `thread` (or `static thread`): thread_local storage; `storage` is Static.
     pub var const_binding: bool         = false ///< `static const` member; see VariableDecl::const_binding.
@@ -1633,7 +1633,7 @@ pub struct Requirement {
     pub var decl:       unsafe *Decl ///< the ORIGINAL member: a FunctionDecl, or an associated TypeAliasDecl.
     pub var source:     unsafe *Type ///< the canonical interface instance it came through (`Y<i32>`); its own interface's for an own member.
     pub var leaf:       u32 ///< the derives_list index it came through (provenance); u32(-1) for an own member.
-    pub var bounds:     unsafe *Expr ///< an associated type's bounds after `+` / `&` merged them (requires-style `&&`); else its own clause.
+    pub var bounds:     *Expr? ///< an associated type's bounds after `+` / `&` merged them (requires-style `&&`); else its own clause.
     pub var default_ty: unsafe *Type ///< an associated type's kept default, or null.
 }
 
@@ -1653,7 +1653,7 @@ pub class InterfaceDecl
     /// source order, is `derives_list[i]`'s type: the leaves are resolved
     /// as types there, and nothing walks this tree but InterfaceComposition.
     /// Null for no `derives`.
-    pub var derives_expr: unsafe *Expr = &null
+    pub var derives_expr: *Expr? = null
     /// The clause uses `-` or `&`: not a plain union. Until composition is
     /// compiled such an interface is rejected (InterfaceComposition).
     pub var derives_composed: bool = false
@@ -1816,7 +1816,7 @@ pub struct IntConst {
 ///
 pub class EnumVariantDecl derives Decl {
     pub var name:          Token
-    pub var discriminant:  unsafe *Expr                  = &null ///< `= <const expr>`; null if implicit.
+    pub var discriminant:  *Expr?                        = null ///< `= <const expr>`; null if implicit.
     pub var payload:       FrozenList<unsafe *FieldDecl> ///< ADT fields; empty for plain variants.
     pub var index:         u32                           = 0 ///< declaration order.
     pub var adt_member:    unsafe *FieldDecl             = &null ///< the union member holding this variant's payload; null when it has none or before EnumLayoutLowering.
@@ -2466,7 +2466,7 @@ pub class EvalBlockDecl derives Decl {
 ///  test "should add correctly" { assert 1 + 1 == 2, "" }
 ///
 pub class TestDecl derives Decl, DeclContext {
-    pub var label: unsafe *Expr   = &null ///< StringLiteralExpr label.
+    pub var label: *Expr?         = null ///< StringLiteralExpr label.
     pub var body:  *CompoundStmt? = null
 
     pub static fn create(ctx:    *ASTContext,

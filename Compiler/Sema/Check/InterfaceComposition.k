@@ -239,10 +239,10 @@ pub class InterfaceComposition {
     /// order, leaf i being derives_list[i] (the parser's contract).
     priv fn _eval(self,
                   id:         unsafe *InterfaceDecl,
-                  e:          unsafe *Expr,
+                  e:          *Expr?,
                   leaf:       unsafe *usize,
                   @inout out: [Requirement]) -> bool {
-        var unsafe *b = dyn_cast<BinaryOperatorExpr>(e)
+        var *b? = dyn_cast<BinaryOperatorExpr>(unwrap!(e))
         if b != &null {
             var l: [Requirement]
             var r: [Requirement]
@@ -440,9 +440,9 @@ pub class InterfaceComposition {
 
         // The bounds of both, as one requires-style conjunction: no list, no
         // new predicate form (D9). A bound both already state is not repeated.
-        var add: [unsafe *ConstraintExpr]
+        var add: [*ConstraintExpr]
         constraint_conjuncts(b->bounds, unsafe &add)
-        var have: [unsafe *ConstraintExpr]
+        var have: [*ConstraintExpr]
         constraint_conjuncts(a->bounds, unsafe &have)
         for var i: usize = 0; i < add.size(); ++i {
             if self._has_bound(have, add[i]) {
@@ -450,7 +450,7 @@ pub class InterfaceComposition {
             }
 
             if a->bounds == &null {
-                a->bounds = unsafe (add[i] as unsafe *Expr)
+                a->bounds = add[i]
                 continue
             }
 
@@ -460,7 +460,13 @@ pub class InterfaceComposition {
                 "&&",
             )
 
-            a->bounds = unsafe (BinaryOperatorExpr::create(self.sc->ctx, at, a->bounds, unsafe (add[i] as unsafe *Expr), and_tok) as unsafe *Expr)
+            a->bounds = BinaryOperatorExpr::create(
+                self.sc->ctx,
+                at,
+                a->bounds,
+                unsafe (add[i] as *Expr),
+                and_tok,
+            )
         }
 
         return true
@@ -473,18 +479,18 @@ pub class InterfaceComposition {
             a->default_ty = &null
         }
 
-        var mine: [unsafe *ConstraintExpr]
+        var mine: [*ConstraintExpr]
         constraint_conjuncts(a->bounds, unsafe &mine)
-        var theirs: [unsafe *ConstraintExpr]
+        var theirs: [*ConstraintExpr]
         constraint_conjuncts(b->bounds, unsafe &theirs)
-        var kept: unsafe *Expr = &null
+        var kept: *Expr? = null
         for var i: usize = 0; i < mine.size(); ++i {
             if !self._has_bound(theirs, mine[i]) {
                 continue
             }
 
             if kept == &null {
-                kept = unsafe (mine[i] as unsafe *Expr)
+                kept = mine[i]
                 continue
             }
 
@@ -494,7 +500,13 @@ pub class InterfaceComposition {
                 "&&",
             )
 
-            kept = unsafe (BinaryOperatorExpr::create(self.sc->ctx, mine[i]->range, kept, unsafe (mine[i] as unsafe *Expr), and_tok) as unsafe *Expr)
+            kept = BinaryOperatorExpr::create(
+                self.sc->ctx,
+                mine[i]->range,
+                kept,
+                unsafe (mine[i] as *Expr),
+                and_tok,
+            )
         }
 
         a->bounds = kept
@@ -540,7 +552,7 @@ pub class InterfaceComposition {
     priv fn _req(self,
                  d:      unsafe *Decl,
                  source: unsafe *Type,
-                 bounds: unsafe *Expr,
+                 bounds: *Expr?,
                  dflt:   unsafe *Type) -> Requirement {
         var r = Requirement{}
         r.decl       = d
@@ -669,8 +681,8 @@ pub class InterfaceComposition {
             return true
         }
 
-        var ca: [unsafe *ConstraintExpr]
-        var cb: [unsafe *ConstraintExpr]
+        var ca: [*ConstraintExpr]
+        var cb: [*ConstraintExpr]
         if !constraint_conjuncts(fa->requires_clause, unsafe &ca) { // a value predicate: identical only to itself.
             return false
         }
@@ -703,9 +715,9 @@ pub class InterfaceComposition {
     priv fn _same_conjunct(self,
                            id: unsafe *InterfaceDecl,
                            a:  unsafe *Requirement,
-                           x:  unsafe *ConstraintExpr,
+                           x:  *ConstraintExpr,
                            b:  unsafe *Requirement,
-                           y:  unsafe *ConstraintExpr,
+                           y:  *ConstraintExpr,
                            fa: unsafe *FunctionDecl) -> bool {
         if x->is_derives() != y->is_derives() {
             return false
@@ -721,8 +733,8 @@ pub class InterfaceComposition {
         return self._norm(id, a, x->rhs, &null) == self._norm(id, b, y->rhs, fa)
     }
 
-    priv fn _param_index(self, c: unsafe *ConstraintExpr, f: unsafe *FunctionDecl) -> i64 {
-        var unsafe *n = dyn_cast<NamedIdentExpr>(c->lhs)
+    priv fn _param_index(self, c: *ConstraintExpr, f: unsafe *FunctionDecl) -> i64 {
+        var *n? = dyn_cast<NamedIdentExpr>(c->lhs)
         if n == &null {
             return -1
         }
@@ -736,11 +748,9 @@ pub class InterfaceComposition {
         return -1
     }
 
-    priv fn _has_bound(self,
-                       set: [const unsafe *ConstraintExpr;],
-                       c:   unsafe *ConstraintExpr) -> bool {
+    priv fn _has_bound(self, set: [const *ConstraintExpr;], c: *ConstraintExpr) -> bool {
         for var i: usize = 0; i < set.size(); ++i {
-            var unsafe *x = (set)[i]
+            var *x = (set)[i]
             if x->is_derives() == c->is_derives() && self._canon(x->rhs) == self._canon(c->rhs) {
                 return true
             }
@@ -847,7 +857,7 @@ pub class InterfaceComposition {
                 }
 
                 var nm = self._name(m)
-                var at = if (id->derives_expr != &null) => (id->derives_expr->range)
+                var at = if (id->derives_expr != &null) => (unwrap!(id->derives_expr)->range)
                          else => self._name_range(id)
                 var d = self.sc->diag->report(
                     DiagID::SC169E,
@@ -892,8 +902,8 @@ pub class InterfaceComposition {
 
     priv fn _spell(self, id: unsafe *InterfaceDecl, r: unsafe *Requirement) -> string {
         if isa<TypeAliasDecl>(r->decl) {
-            var s                            = "type " + self._name(r->decl)
-            var cs: [unsafe *ConstraintExpr]
+            var s                     = "type " + self._name(r->decl)
+            var cs: [*ConstraintExpr]
             constraint_conjuncts(r->bounds, unsafe &cs)
             for var i: usize = 0; i < cs.size(); ++i {
                 s += if (i == 0) => (" impl ") else => ", "

@@ -44,6 +44,7 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     is_recovery,
+    is_recovery_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -104,7 +105,7 @@ pub enum MatchForm derives u8 {
 /// expression parser, which each build their own node from it.
 pub struct MatchCore {
     var ok:          bool ///< false after a reported structural failure.
-    var scrutinee:   unsafe *Expr
+    var scrutinee:   *Expr?
     var cases:       FrozenList<Statements::MatchCase>
     var form:        MatchForm
     var range:       SourceRange ///< `match` through `}`, or what was consumed.
@@ -351,11 +352,7 @@ pub class <T: type> StmtParse {
         var callee = NamedIdentExpr::create(self.dyn()->ctx, name_r, nt)
         var ce     = CallExpr::create(self.dyn()->ctx, full, callee)
         ce->args.from_buf(args.data(), args.size(), self.dyn()->ctx)
-        return Statements::ExpressionStmt::create(
-            self.dyn()->ctx,
-            full,
-            unsafe (ce as unsafe *Expr),
-        )
+        return Statements::ExpressionStmt::create(self.dyn()->ctx, full, ce)
     }
 
     /// parses a single statement.
@@ -684,14 +681,14 @@ pub class <T: type> StmtParse {
     priv fn _parse_expr_or_context(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
 
-        var lhs = self.dyn()->parse_expr()
+        var lhs: *Expr? = self.dyn()->parse_expr()
         if lhs == &null {
             return self._error_stmt(start_range)
         }
 
         // dangling `as` => context binding
         if self.dyn()->check(TokenKind::KwAs) {
-            return self._parse_context_binding(lhs, start_range)
+            return self._parse_context_binding(unwrap!(lhs), start_range)
         }
 
         var es = Statements::ExpressionStmt::create(
@@ -1203,7 +1200,7 @@ pub class <T: type> StmtParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `=`
 
-        var value = self.dyn()->parse_expr()
+        var value: *Expr? = self.dyn()->parse_expr()
         if value == &null || is_recovery(value) {
             self.dyn()->exit_depth()
             var err = Statements::DestructuringDeclStmt::create_error(
@@ -1219,7 +1216,7 @@ pub class <T: type> StmtParse {
             self.dyn()->ctx,
             full,
             dkind,
-            value,
+            unwrap!(value),
             is_const,
         )
 
@@ -1302,7 +1299,7 @@ pub class <T: type> StmtParse {
         // start a statement inside it, so `if a` newline `+ b == c {` is one
         // condition, as it is inside parentheses.
         self.dyn()->nl_push()
-        var cond = self.dyn()->parse_expr(
+        var cond: *Expr? = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
         )
 
@@ -1316,7 +1313,7 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        self.dyn()->_require_parens(cond)
+        self.dyn()->_require_parens(unwrap!(cond))
 
         if self.dyn()->_skip_nl_if_next(TokenKind::OpFatArrow) {
             if in_chain {
@@ -1473,7 +1470,7 @@ pub class <T: type> StmtParse {
 
         // as an if head (_parse_conditional): the head ends at `{`.
         self.dyn()->nl_push()
-        var cond = self.dyn()->parse_expr(
+        var cond: *Expr? = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
         )
 
@@ -1503,7 +1500,7 @@ pub class <T: type> StmtParse {
         var node = Statements::WhileLoopStmt::create(
             self.dyn()->ctx,
             start_range | body->range,
-            cond,
+            unwrap!(cond),
             body,
         )
 
@@ -1586,7 +1583,7 @@ pub class <T: type> StmtParse {
             /// ## ranged form
             self.dyn()->advance(T::SkipNL::After) // consume `in`
 
-            var iterable = self.dyn()->parse_expr(
+            var iterable: *Expr? = self.dyn()->parse_expr(
                 self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
             )
 
@@ -1619,7 +1616,7 @@ pub class <T: type> StmtParse {
             var node = Statements::RangedForStmt::create(
                 self.dyn()->ctx,
                 start_range | body->range,
-                iterable,
+                unwrap!(iterable),
                 body,
                 is_eval,
             )
@@ -1686,7 +1683,7 @@ pub class <T: type> StmtParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `;`
 
-        var cond = self.dyn()->parse_expr()
+        var cond: *Expr? = self.dyn()->parse_expr()
         if cond == &null || is_recovery(cond) {
             self._sync_stmt(Self::StmtSyncCtx::Block, 0)
             self.dyn()->exit_scope()
@@ -1714,7 +1711,7 @@ pub class <T: type> StmtParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `;`
 
-        var update = self.dyn()->parse_expr(
+        var update: *Expr? = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
         )
 
@@ -1748,8 +1745,8 @@ pub class <T: type> StmtParse {
             self.dyn()->ctx,
             start_range | body->range,
             init,
-            cond,
-            update,
+            unwrap!(cond),
+            unwrap!(update),
             body,
             is_eval,
         )
@@ -1781,17 +1778,18 @@ pub class <T: type> StmtParse {
         }
 
         if core.form == MatchForm::AllValue {
+            var scrutinee: *Expr? = core.scrutinee
             var me = MatchExpr::create(
                 self.dyn()->ctx,
                 core.range,
-                core.scrutinee,
+                unwrap!(scrutinee),
             )
 
             me->cases = core.cases
             return Statements::ExpressionStmt::create(
                 self.dyn()->ctx,
                 core.range,
-                unsafe (me as unsafe *Expr),
+                me,
             )
         }
 
@@ -1819,10 +1817,12 @@ pub class <T: type> StmtParse {
             )
         }
 
+        var scrutinee: *Expr? = core.scrutinee
+
         var node = Statements::MatchStmt::create(
             self.dyn()->ctx,
             core.range,
-            core.scrutinee,
+            unwrap!(scrutinee),
         )
 
         node->cases = core.cases
@@ -1857,7 +1857,7 @@ pub class <T: type> StmtParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `match`
 
-        var scrutinee = self.dyn()->parse_expr(
+        var scrutinee: *Expr? = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
         )
 
@@ -1868,7 +1868,7 @@ pub class <T: type> StmtParse {
             return core
         }
 
-        self.dyn()->_require_parens(scrutinee)
+        self.dyn()->_require_parens(unwrap!(scrutinee))
 
         if !self.dyn()->check(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
@@ -1913,7 +1913,7 @@ pub class <T: type> StmtParse {
                 // `case 1 =>` with no value is already reported; which form
                 // the arm meant is unknown, so it does not make the match
                 // "mixed" against the `{ }` arms around it.
-                if !is_recovery(mc.expression) {
+                if !is_recovery_if_present(mc.expression) {
                     if !has_value {
                         core.first_value = mc.range
                     }
@@ -2032,7 +2032,7 @@ pub class <T: type> StmtParse {
             // optional `where` guard
             if self.dyn()->check(TokenKind::KwWhere) {
                 self.dyn()->advance(T::SkipNL::After) // consume `where`
-                var guard = self.dyn()->parse_expr(
+                var guard: *Expr? = self.dyn()->parse_expr(
                     self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
                 )
 
@@ -2041,7 +2041,7 @@ pub class <T: type> StmtParse {
                     return result // body stays null
                 }
 
-                self.dyn()->_require_parens(guard)
+                self.dyn()->_require_parens(unwrap!(guard))
                 result.guard = guard
             }
         }
@@ -2057,7 +2057,7 @@ pub class <T: type> StmtParse {
         }
 
         // value arm; the next `case`, `default` or the closing `}` ends it.
-        var value: unsafe *Expr = &null
+        var value: *Expr? = null
         if self.dyn()->_skip_nl_if_next(TokenKind::OpFatArrow) {
             value = self.dyn()->_parse_arm_value(
                 self.dyn()->stop_on(T::ExprStopKind::StopBrace),
@@ -2117,7 +2117,7 @@ pub class <T: type> StmtParse {
             return node
         }
 
-        var value = self.dyn()->parse_expr()
+        var value: *Expr? = self.dyn()->parse_expr()
         if value == &null || is_recovery(value) {
             return (Statements::ReturnStmt::create_error(
                 self.dyn()->ctx,
@@ -2175,7 +2175,7 @@ pub class <T: type> StmtParse {
         var start_range        = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `panic` / `yield`
 
-        var value = self.dyn()->parse_expr()
+        var value: *Expr? = self.dyn()->parse_expr()
         if value == &null || is_recovery(value) {
             self.dyn()->diag->report(
                 DiagID::S052E,
@@ -2192,10 +2192,10 @@ pub class <T: type> StmtParse {
 
         var full = start_range | value->range
         if is_yield {
-            return Statements::YieldStmt::create(self.dyn()->ctx, full, value)
+            return Statements::YieldStmt::create(self.dyn()->ctx, full, unwrap!(value))
         }
 
-        return Statements::PanicStmt::create(self.dyn()->ctx, full, value)
+        return Statements::PanicStmt::create(self.dyn()->ctx, full, unwrap!(value))
     }
 
     /// parses a runtime or static assertion.
@@ -2214,7 +2214,7 @@ pub class <T: type> StmtParse {
             self.dyn()->advance(T::SkipNL::After) // consume `static`
         }
 
-        var cond = self.dyn()->parse_expr(
+        var cond: *Expr? = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::StopComma),
         )
 
@@ -2237,7 +2237,7 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        var message: unsafe *Expr = &null
+        var message: *Expr? = null
         if self.dyn()->check(TokenKind::OpComma) {
             self.dyn()->advance(T::SkipNL::After) // consume `,`
             message = self.dyn()->parse_expr()
@@ -2251,7 +2251,7 @@ pub class <T: type> StmtParse {
             var node = Statements::StaticAssertStmt::create(
                 self.dyn()->ctx,
                 start_range | end,
-                cond,
+                unwrap!(cond),
                 message,
             )
 
@@ -2261,7 +2261,7 @@ pub class <T: type> StmtParse {
         var node = Statements::RuntimeAssertStmt::create(
             self.dyn()->ctx,
             start_range | end,
-            cond,
+            unwrap!(cond),
             message,
         )
 

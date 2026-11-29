@@ -248,7 +248,7 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
         }
 
         if n->cond != &null {
-            n->cond = self.dyn()->dispatch_expr(n->cond)
+            n->cond = unwrap!(self.dyn()->dispatch_expr(n->cond))
         }
 
         self.loop_depth = self.loop_depth + 1
@@ -296,11 +296,11 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
         }
 
         if n->cond != &null {
-            n->cond = self.dyn()->dispatch_expr(n->cond)
+            n->cond = unwrap!(self.dyn()->dispatch_expr(n->cond))
         }
 
         if n->update != &null {
-            n->update = self.dyn()->dispatch_expr(n->update)
+            n->update = unwrap!(self.dyn()->dispatch_expr(n->update))
         }
 
         self.loop_depth = self.loop_depth + 1
@@ -353,7 +353,7 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
         return out
     }
 
-    fn traverse_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *ClosureExpr {
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
         var saved_depth = self.loop_depth
         var saved_floor = self.label_floor
         var saved_fin   = self.finally_depth
@@ -361,7 +361,7 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
         self.label_floor   = self.labels.size()
         self.finally_depth = 0
         self.body_depth    = self.body_depth + 1
-        var unsafe *out = RecursiveASTVisitor<LoopContextCheck>::traverse_closure_expr(
+        var *out = RecursiveASTVisitor<LoopContextCheck>::traverse_closure_expr(
             self,
             n,
         )

@@ -85,7 +85,7 @@ pub fn script_top_var(script_root: bool, d: unsafe *Decl) -> bool {
 /// (closures.mdx, Capture Modes), and C++ needs the copy spelled, since a
 /// lambda captures no global. `|*|`, `|*d|`, `||` and a list
 /// that does not name it keep the global named in place.
-pub fn copies_script_var(n: unsafe *ClosureExpr, d: unsafe *Decl) -> bool {
+pub fn copies_script_var(n: *ClosureExpr?, d: unsafe *Decl) -> bool {
     if n == &null || n->explicit_no_capture {
         return false
     }
@@ -101,7 +101,7 @@ pub fn copies_script_var(n: unsafe *ClosureExpr, d: unsafe *Decl) -> bool {
             continue
         }
 
-        if c->name->resolved_decl == d {
+        if unwrap!(c->name)->resolved_decl == d {
             return !c->by_ptr
         }
 
@@ -117,7 +117,7 @@ pub fn copies_script_var(n: unsafe *ClosureExpr, d: unsafe *Decl) -> bool {
 /// a sibling or a child: a macro invocation that makes the closure and the
 /// declaration puts every token of both at the invocation, so there the
 /// tree answers.
-pub fn closure_declares(c: unsafe *ClosureExpr, d: unsafe *Decl) -> bool {
+pub fn closure_declares(c: *ClosureExpr?, d: unsafe *Decl) -> bool {
     if c == &null || d == &null {
         return false
     }
@@ -143,7 +143,7 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
     pub var free: [unsafe *Decl]
     /// The first use of each `free[i]`, parallel: where a diagnostic about
     /// the capture points.
-    pub var  free_at:   [unsafe *NamedIdentExpr]
+    pub var  free_at:   [*NamedIdentExpr]
     priv var _declared: [unsafe *Decl]
 
     fn FreeVarScan(self) { }
@@ -159,12 +159,12 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
     /// A whole closure: its parameters are declared before its body is
     /// walked, and a named capture (`|x|`, `|*x|`) is a use of the outer
     /// binding, so it is free and comes first, in list order.
-    fn run_closure(self, c: unsafe *ClosureExpr) {
+    fn run_closure(self, c: *ClosureExpr?) {
         if c == &null {
             return
         }
 
-        self.dispatch_expr(unsafe (c as unsafe *Expr))
+        self.dispatch_expr(c)
     }
 
     /// Whether the walked tree declares `d`.
@@ -249,7 +249,7 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
 
     /// # uses
 
-    fn visit_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> bool {
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         var unsafe *d = n->resolved_decl
         if d == &null {
             return true

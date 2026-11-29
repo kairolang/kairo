@@ -53,6 +53,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -131,7 +132,7 @@ extend EmitIR {
     /// not know (the lexer accepts them with S022W), so those are spelled
     /// as the brace itself. A literal a macro expansion carries has the
     /// invocation's range and is borrowed as it is.
-    priv fn _char_lit(self, n: unsafe *CharacterLiteralExpr) {
+    priv fn _char_lit(self, n: *CharacterLiteralExpr) {
         var text  = self._cg->ctx->sm->get_text(n->token.range)
         var cxx_v = "U"
         if text.size() == 4
@@ -149,7 +150,7 @@ extend EmitIR {
 
     /// # Expressions
 
-    fn emit(self, e: unsafe *Expr) {
+    fn emit(self, e: *Expr) {
         if e == &null {
             kairo::std::ice_fail("EmitIR: null expr reached codegen")
         }
@@ -192,8 +193,8 @@ extend EmitIR {
                 self.emit(cast<ParenExpr>(e)->inner)
                 self._cg->sink->spell(e->range, ")")
             } case ExprKind::UnaryOperatorExpr {
-                var unsafe *un = cast<UnaryOperatorExpr>(e)
-                var        uw  = self._duck_unary(un)
+                var *un = cast<UnaryOperatorExpr>(e)
+                var uw  = self._duck_unary(un)
                 if uw {
                     self._nopanic_open(e->range)
                 }
@@ -203,7 +204,7 @@ extend EmitIR {
                     self._nopanic_close(e->range)
                 }
             } case ExprKind::BinaryOperatorExpr {
-                var unsafe *bn = cast<BinaryOperatorExpr>(e)
+                var *bn = cast<BinaryOperatorExpr>(e)
                 var bw = self._duck_operand(bn->lhs) || self._duck_operand(bn->rhs)
                 if bw {
                     self._nopanic_open(e->range)
@@ -214,8 +215,8 @@ extend EmitIR {
                     self._nopanic_close(e->range)
                 }
             } case ExprKind::AssignOperatorExpr {
-                var unsafe *an = cast<AssignOperatorExpr>(e)
-                var        aw  = self._duck_compound(an)
+                var *an = cast<AssignOperatorExpr>(e)
+                var aw  = self._duck_compound(an)
                 if aw {
                     self._nopanic_open(e->range)
                 }
@@ -231,7 +232,7 @@ extend EmitIR {
                     self._cast(cast<TypeCastExpr>(e))
                 }
             } case ExprKind::ImplicitBoundaryCastExpr {
-                var unsafe *n = cast<ImplicitBoundaryCastExpr>(e)
+                var *n = cast<ImplicitBoundaryCastExpr>(e)
                 if !self._array_view(n->original, n->target_type, &null) {
                     self._cast_to(n->target_type, n->original, "static_cast")
                 }
@@ -254,7 +255,7 @@ extend EmitIR {
                     ) + ")",
                 )
             } case ExprKind::TypeTraitExpr {
-                var unsafe *tt = cast<TypeTraitExpr>(e)
+                var *tt = cast<TypeTraitExpr>(e)
                 self._cg->sink->spell(
                     e->range,
                     type_trait_cxx(tt->fact) + "(" + self._spell._type(
@@ -264,7 +265,7 @@ extend EmitIR {
             } case ExprKind::DeleteExpr {
                 // `@cxx::delete p` / `@cxx::delete [] p`: C++'s own delete. A
                 // bare Kairo `delete p` is S091E and never reaches here.
-                var unsafe *n = cast<DeleteExpr>(e)
+                var *n = cast<DeleteExpr>(e)
                 self._cg->sink->spell(e->range, (if (n->is_array) => ("delete[] ") else => "delete "))
                 self.emit(n->operand)
             } case ExprKind::CxxNewExpr {
@@ -386,8 +387,8 @@ extend EmitIR {
     /// `eval if`; `P derives B` reaches here as a requires-clause predicate
     /// the function's head could not carry (EmitIR::_body's static_asserts)
     /// and is `(__is_base_of(B, P))`, Speller::derives_text.
-    priv fn _constraint(self, c: unsafe *ConstraintExpr) {
-        var unsafe *e = unsafe (c as unsafe *Expr)
+    priv fn _constraint(self, c: *ConstraintExpr) {
+        var *e = c
         if c->is_derives() {
             var t = self._spell.derives_text(c)
             if t.size() == 0 {
@@ -453,8 +454,8 @@ extend EmitIR {
     /// `@inout` pack goes on as it is, and so does an expansion the pack is
     /// read again after (`reread`, MoveCheck): forwarding it would
     /// hand that later read moved-from elements.
-    priv fn _pack_expansion(self, n: unsafe *PackExpansionExpr) {
-        var unsafe *opnd = n->operand
+    priv fn _pack_expansion(self, n: *PackExpansionExpr) {
+        var *opnd = n->operand
         while opnd != &null && isa<ParenExpr>(opnd) {
             opnd = cast<ParenExpr>(opnd)->inner
         }
@@ -497,7 +498,7 @@ extend EmitIR {
     /// is not `mutable`, and the `fn` value holds it in its own state word
     /// when it fits: no allocation, and a call reads the capture from a
     /// register.
-    priv fn _closure_expr(self, n: unsafe *ClosureExpr) {
+    priv fn _closure_expr(self, n: *ClosureExpr) {
         if !n->caps_resolved {
             self._ice(
                 n->range,
@@ -606,11 +607,11 @@ extend EmitIR {
             )
         }
 
-        var unsafe *saved = self._closure
-        var        sd     = self._ef_depth
-        var        sl     = self._ef_loops
-        var        sn     = self._ns_init
-        var        sp     = self._pf_depth
+        var *saved? = self._closure
+        var sd      = self._ef_depth
+        var sl      = self._ef_loops
+        var sn      = self._ns_init
+        var sp      = self._pf_depth
         self._closure  = n
         self._ef_depth = 0     // a closure's statements are its own, not a copy's.
         self._pf_depth = 0
@@ -660,7 +661,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *c = dyn_cast<ClosureExpr>(self._strip(n->init))
+        var *c? = dyn_cast_if_present<ClosureExpr>(self._strip(n->init))
         if c == &null || !c->caps_resolved || c->held.size() == 0 || c->type_ == &null {
             return false
         }
@@ -686,7 +687,7 @@ extend EmitIR {
         ) + ">"
         self._cg->sink->spell(n->name.range, "auto " + cl + " = ")
         self._dc_bare = c
-        self.emit(unsafe (c as unsafe *Expr))
+        self.emit(c)
         self._cg->sink->spell(
             n->name.range,
             "; " + (if (n->storage == StorageClass::Const) => ("const ") else => "") + "auto ",
@@ -707,8 +708,8 @@ extend EmitIR {
     /// (_direct_closure), or "": `callee` names such a local and the call
     /// is written in the closure (or function body) that declared it. In a
     /// nested closure the name is that closure's own copy of the value.
-    prot fn _direct_callee(self, callee: unsafe *Expr) -> string {
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(self._strip(callee))
+    prot fn _direct_callee(self, callee: *Expr) -> string {
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(self._strip(callee))
         if ni == &null || ni->resolved_decl == &null {
             return ""
         }
@@ -732,7 +733,7 @@ extend EmitIR {
     /// trivially copyable, so its copies are its bits, and it needs no
     /// `mutable`. Anything else is built on the heap, where a by-copy
     /// capture is constructed once and the body may assign it.
-    priv fn _closure_small(self, n: unsafe *ClosureExpr) -> bool {
+    priv fn _closure_small(self, n: *ClosureExpr) -> bool {
         for var i: usize = 0; i < n->held.size(); ++i {
             var m = n->held[i].mode
             if m == CaptureMode::Receiver || m == CaptureMode::Ptr || m == CaptureMode::ConstPtr {
@@ -785,7 +786,7 @@ extend EmitIR {
     ///   Self      `this`, or `self` in an extension member (a pointer already)
     /// Init-captures keep the Kairo name, so the body is emitted unchanged:
     /// a `|*x|` closure's `*x = 1` is C++'s `*x = 1` on the captured pointer.
-    priv fn _capture_list(self, n: unsafe *ClosureExpr) -> string {
+    priv fn _capture_list(self, n: *ClosureExpr) -> string {
         var s = ""
         for var i: usize = 0; i < n->held.size(); ++i {
             var unsafe *d  = n->held[i].decl
@@ -863,7 +864,7 @@ extend EmitIR {
 
     /// Closure `c` captures the global `d` (a script's top-level `var`):
     /// inside it, `d` is the closure's own copy, named bare.
-    prot fn _captures_global(self, c: unsafe *ClosureExpr, d: unsafe *Decl) -> bool {
+    prot fn _captures_global(self, c: *ClosureExpr?, d: unsafe *Decl) -> bool {
         if c == &null || self._is_local(d) {
             return false
         }
@@ -903,7 +904,7 @@ extend EmitIR {
     /// whatever the construction lowered to is the initializer as written.
     /// `@cxx::new [T; n]` -> `(new T[n])`. Parenthesized so a postfix after
     /// it applies to the pointer.
-    priv fn _cxx_new(self, n: unsafe *CxxNewExpr) {
+    priv fn _cxx_new(self, n: *CxxNewExpr) {
         var s = self._cg->sink
         if n->is_array() {
             s->spell(
@@ -911,7 +912,7 @@ extend EmitIR {
                 "(new " + self._spell._type(n->elem_type()) + "[",
             )
 
-            self.emit(n->count)
+            self.emit(unwrap!(n->count))
             s->spell(n->range, "])")
             return
         }
@@ -929,11 +930,11 @@ extend EmitIR {
             "(new " + self._spell._type(cast<PointerType>(c)->pointee) + "(",
         )
 
-        self.emit(n->init)
+        self.emit(unwrap!(n->init))
         s->spell(n->range, "))")
     }
 
-    priv fn _subscript(self, n: unsafe *SubscriptExpr) {
+    priv fn _subscript(self, n: *SubscriptExpr) {
         // `self.v[i]` on a `vector<T>`, or `v[at]` on a concrete vector
         // with an index of a dependent type: the operator was left to each
         // instance, so clang resolves `operator[]` as written.
@@ -972,7 +973,7 @@ extend EmitIR {
         self._cg->sink->spell(n->range, "]")
     }
 
-    priv fn _if_expr(self, n: unsafe *IfExpr) {
+    priv fn _if_expr(self, n: *IfExpr) {
         // (c ? a : (c2 ? b : e)): every arm converts to the join type X
         // recorded on the node.
         self._cg->sink->spell(n->range, "(")
@@ -1005,7 +1006,7 @@ extend EmitIR {
     /// non-transferable one included, with nothing copied. `[&]` reaches
     /// the arm's locals; at namespace scope nothing needs capturing, and no
     /// capture-default is allowed there.
-    priv fn _if_arm(self, e: unsafe *Expr, t: unsafe *Type) {
+    priv fn _if_arm(self, e: *Expr?, t: unsafe *Type) {
         var arm_never = e != &null && e->type_ != &null && self._is_never_type(e->type_)
         if !arm_never || t == &null || self.tu_is_void(t) {
             self._value(e, t)
@@ -1014,16 +1015,16 @@ extend EmitIR {
 
         var cap = if (self._ns_init) => ("[]") else => "[&]"
         self._cg->sink->spell(
-            e->range,
+            unwrap!(e)->range,
             cap + "() -> " + self._spell._type(t) + " { ",
         )
 
         var saved = self._ns_init
         self._ns_init = false
-        self.emit(e)
+        self.emit(unwrap!(e))
         self._ns_init = saved
         self._cg->sink->spell(
-            e->range,
+            unwrap!(e)->range,
             "; " + LowerTargets::clang_unreachable() + "(); }()",
         )
     }
@@ -1047,7 +1048,7 @@ extend EmitIR {
     ///   SlotTake      `slot.__kairo_take()`: the value moved out, the
     ///                 slot destroyed.
     /// The slot is a raw_slot local, read by its name.
-    priv fn _panic_op(self, n: unsafe *PanicOpExpr) {
+    priv fn _panic_op(self, n: *PanicOpExpr) {
         if n->which == PanicOp::Fwd || n->which == PanicOp::FwdAll {
             if n->type_ == &null || n->operand == &null {
                 self._ice(
@@ -1064,14 +1065,14 @@ extend EmitIR {
                 ) + ", " + all + ">(",
             )
 
-            self.emit(n->operand)
+            self.emit(unwrap!(n->operand))
             self._cg->sink->spell(n->range, ")")
             return
         }
 
         match n->which {
             case PanicOp::SlotPut {
-                if n->slot == &null || n->operand == &null || n->slot->type_ == &null {
+                if n->slot == &null || n->operand == &null || unwrap!(n->slot)->type_ == &null {
                     self._ice(
                         n->range,
                         "EmitIR: a slot put with no slot or value; PanicLowering mints both",
@@ -1079,15 +1080,15 @@ extend EmitIR {
                 }
 
                 self._cg->sink->spell(n->range, "new (&")
-                self.emit(n->slot)
+                self.emit(unwrap!(n->slot))
                 self._cg->sink->spell(
                     n->range,
                     "." + LowerTargets::raw_box_member() + ") ::" + LowerTargets::raw_box() + "<" + self._spell._type(
-                        n->slot->type_,
+                        unwrap!(n->slot)->type_,
                     ) + ">{",
                 )
 
-                self._value(n->operand, n->slot->type_)
+                self._value(n->operand, unwrap!(n->slot)->type_)
                 self._cg->sink->spell(n->range, "}")
             } case PanicOp::SlotTake {
                 if n->slot == &null {
@@ -1097,7 +1098,7 @@ extend EmitIR {
                     )
                 }
 
-                self.emit(n->slot)
+                self.emit(unwrap!(n->slot))
                 self._cg->sink->spell(
                     n->range,
                     "." + LowerTargets::raw_take() + "()",
@@ -1122,7 +1123,7 @@ extend EmitIR {
                     ) + ">(",
                 )
 
-                self.emit(n->operand)
+                self.emit(unwrap!(n->operand))
                 self._cg->sink->spell(n->range, ")")
             } case PanicOp::ErrorRef {
                 if n->operand == &null || n->elem == &null {
@@ -1139,7 +1140,7 @@ extend EmitIR {
                     ) + ">(",
                 )
 
-                self.emit(n->operand)
+                self.emit(unwrap!(n->operand))
                 self._cg->sink->spell(n->range, ")")
             } default {
                 0

@@ -209,12 +209,12 @@ pub class <T: type> PatternParse {
     /// `-<literal>`: the prefix UnaryOperatorExpr ExprParse builds for `-1`,
     /// so PatternSpace's constant reading sees one shape whichever parser
     /// produced it.
-    priv fn _is_negated_literal(self, e: unsafe *Expr) -> bool {
+    priv fn _is_negated_literal(self, e: *Expr) -> bool {
         if !isa<UnaryOperatorExpr>(e) {
             return false
         }
 
-        var unsafe *u = cast<UnaryOperatorExpr>(e)
+        var *u = cast<UnaryOperatorExpr>(e)
         if u->fix != UnaryOperatorExpr::Fix::Prefix {
             return false
         }
@@ -235,7 +235,7 @@ pub class <T: type> PatternParse {
             || k == TokenKind::BiSelf
     }
 
-    priv fn _is_literal_expr(self, e: unsafe *Expr) -> bool {
+    priv fn _is_literal_expr(self, e: *Expr) -> bool {
         return isa<IntegerLiteralExpr>(e)
             || isa<FloatingLiteralExpr>(e)
             || isa<StringLiteralExpr>(e)
@@ -506,7 +506,7 @@ pub class <T: type> PatternParse {
     /// (`foo`, `A::B`, `Foo<T>`). parse_pattern_lead stops before postfix `(`
     /// and before `..`, so we peek after to choose range vs constructor vs bare.
     priv fn _parse_primary_led_pattern(self, start: SourceRange) -> *AstPattern {
-        var unsafe *lead = self._parse_lead()
+        var lead: *Expr? = self._parse_lead()
         if lead == &null || is_recovery(lead) {
             return self._error_pattern(start | self.dyn()->prev().range)
         }
@@ -515,11 +515,11 @@ pub class <T: type> PatternParse {
         if self.dyn()->check(TokenKind::OpRange) || self.dyn()->check(TokenKind::OpRangeEqual) {
             var inclusive = self.dyn()->check(TokenKind::OpRangeEqual)
             self.dyn()->advance(T::SkipNL::After) // consume `..` / `..=`
-            var unsafe *hi = self._parse_range_hi()
+            var hi: *Expr? = self._parse_range_hi()
             return (RangePattern::create(
                 self.dyn()->ctx,
                 start | self.dyn()->prev().range,
-                lead,
+                unwrap!(lead),
                 hi,
                 inclusive,
             ))
@@ -537,7 +537,7 @@ pub class <T: type> PatternParse {
             return (LiteralPattern::create(
                 self.dyn()->ctx,
                 start | self.dyn()->prev().range,
-                lead,
+                unwrap!(lead),
             ))
         }
 
@@ -548,7 +548,7 @@ pub class <T: type> PatternParse {
 
     /// The lead, or `-` over a numeric literal as one prefix UnaryOperatorExpr
     /// spanning both tokens (a literal value or a range's lower bound).
-    priv fn _parse_lead(self) -> unsafe *Expr {
+    priv fn _parse_lead(self) -> *Expr? {
         var k = self.dyn()->resolve_kind_deep(self.dyn()->current_ptr())
         if !self._starts_negated_literal(k) {
             return self.dyn()->parse_pattern_lead()
@@ -556,7 +556,7 @@ pub class <T: type> PatternParse {
 
         var op_tok = self.dyn()->current()
         self.dyn()->advance() // consume `-`
-        var lit = self.dyn()->parse_pattern_lead()
+        var lit: *Expr? = self.dyn()->parse_pattern_lead()
         if lit == &null || is_recovery(lit) {
             return lit
         }
@@ -574,7 +574,7 @@ pub class <T: type> PatternParse {
     priv fn _parse_open_lower_range(self, start: SourceRange) -> *AstPattern {
         var inclusive = self.dyn()->check(TokenKind::OpRangeEqual)
         self.dyn()->advance(T::SkipNL::After) // consume `..` / `..=`
-        var unsafe *hi = self._parse_range_hi()
+        var hi: *Expr? = self._parse_range_hi()
         return (RangePattern::create(
             self.dyn()->ctx,
             start | self.dyn()->prev().range,
@@ -589,7 +589,7 @@ pub class <T: type> PatternParse {
     /// (`{` or `=>`). `where` and `=>` end the expr naturally (neither is an
     /// infix continuation). NoStructLiteral keeps `case 0..N { }` from reading
     /// `N { }` as a named initializer: the brace is the arm's block.
-    priv fn _parse_range_hi(self) -> unsafe *Expr {
+    priv fn _parse_range_hi(self) -> *Expr? {
         if self.dyn()->is_eof() {
             return &null
         }
@@ -606,7 +606,7 @@ pub class <T: type> PatternParse {
             return &null // genuinely open-ended `lo..`
         }
 
-        var hi = self.dyn()->parse_expr(
+        var hi: *Expr? = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::StopComma).plus(
                 T::ExprStopKind::StopBrace,
             ).plus(T::ExprStopKind::NoStructLiteral),
@@ -622,7 +622,7 @@ pub class <T: type> PatternParse {
     /// shared hit/miss split for constructor patterns (paren + bare path).
     priv fn _build_ctor(self,
                         start:       SourceRange,
-                        head:        unsafe *Expr,
+                        head:        *Expr,
                         has_parens:  bool,
                         @inout subs: llvm::SmallVector<unsafe *AstPattern, 8>) -> *AstPattern {
         if self._head_resolves(head) {
@@ -659,13 +659,13 @@ pub class <T: type> PatternParse {
     /// known declaration (ConstructorPattern); miss -> unknown root, sema runs
     /// one resolve-or-error path (UnresolvedConstructorPattern). Full path
     /// resolution (does B live in A, is C a real variant) is sema's job.
-    priv fn _head_resolves(self, head: unsafe *Expr) -> bool {
-        var lead: unsafe *NamedIdentExpr = &null
+    priv fn _head_resolves(self, head: *Expr) -> bool {
+        var lead: *NamedIdentExpr? = null
 
         if isa<NamedIdentExpr>(head) {
             lead = cast<NamedIdentExpr>(head)
         } else if isa<ChainExpr>(head) {
-            var unsafe *ce = cast<ChainExpr>(head)
+            var *ce = cast<ChainExpr>(head)
             if ce->base != &null {
                 lead = ce->leading_name() // base as NamedIdentExpr, or null
             }

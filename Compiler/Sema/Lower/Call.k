@@ -350,13 +350,13 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         self._slots.push(s)
 
         p->default_thunk_home = true
-        var unsafe *v = p->default_val
+        var *v? = p->default_val
         p->default_val = &null // moved: one node, one parent.
         if !self._was_entered(carrier) { // lower it now; the carrier's walk will find it moved.
             v = self.transform_expr(v)
         }
 
-        self._fill(th, v)
+        self._fill(th, unwrap!(v))
         return th
     }
 
@@ -415,7 +415,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             lex = sem
         }
 
-        var at = if (p->default_val != &null) => (p->default_val->range) else => p->range
+        var at = if (p->default_val != &null) => (unwrap!(p->default_val)->range) else => p->range
         var name = LowerTargets::default_thunk(
             self.tu.decl_name(unsafe (f as unsafe *Decl)),
             self.tu.param_name(p),
@@ -451,7 +451,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     /// `{ return <v> }`.
-    priv fn _fill(self, th: unsafe *FunctionDecl, v: unsafe *Expr) {
+    priv fn _fill(self, th: unsafe *FunctionDecl, v: *Expr) {
         var *ret  = ReturnStmt::create(self.ctx, v->range, v)
         var *body = CompoundStmt::create(self.ctx, v->range)
         var b     = self.list_builder<*Stmt>()
@@ -540,8 +540,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// # calls
 
-    fn transform_call_expr(self, n: unsafe *CallExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<CallLowering>::transform_call_expr(self, n) // arguments first.
+    fn transform_call_expr(self, n: *CallExpr) -> *Expr {
+        var *out = ASTWriter<CallLowering>::transform_call_expr(self, n) // arguments first.
         if n->is_poisoned() {
             return out
         }
@@ -564,7 +564,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return self._rewrite(n, f)
     }
 
-    priv fn _callee(self, n: unsafe *CallExpr) -> unsafe *FunctionDecl {
+    priv fn _callee(self, n: *CallExpr) -> unsafe *FunctionDecl {
         if n->ctor_decl != &null {
             return dyn_cast<FunctionDecl>(n->ctor_decl)
         }
@@ -573,7 +573,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return dyn_cast<FunctionDecl>(n->functor_op)
         }
 
-        var unsafe *c = n->callee
+        var *c = n->callee
         while c != &null && isa<ParenExpr>(c) {
             c = cast<ParenExpr>(c)->inner
         }
@@ -585,7 +585,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         if c != &null && isa<ChainExpr>(c) {
-            var unsafe *ch = cast<ChainExpr>(c)
+            var *ch = cast<ChainExpr>(c)
             if ch->steps.size() == 0 {
                 return &null
             }
@@ -603,7 +603,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     /// X's ctor calls carry ctor_decl, but every lowering that mints one
     /// (LowerSynth::ctor_call, ListLiteralLowering, OperatorLowering's
     /// _ctor_cast) names the ctor directly.
-    priv fn _receiver_bound(self, n: unsafe *CallExpr) -> bool {
+    priv fn _receiver_bound(self, n: *CallExpr) -> bool {
         if n->ctor_decl != &null || n->functor_op != &null {
             return true
         }
@@ -613,7 +613,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return true
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(n->callee)
+        var *ch? = dyn_cast<ChainExpr>(n->callee)
         if ch == &null || ch->steps.size() == 0 {
             return false
         }
@@ -637,7 +637,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     /// A call an earlier lowering minted is positional and must be whole.
-    priv fn _check_positional(self, n: unsafe *CallExpr, f: unsafe *FunctionDecl) {
+    priv fn _check_positional(self, n: *CallExpr, f: unsafe *FunctionDecl) {
         if f->ffi_c_variadic {
             return
         }
@@ -673,7 +673,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
     }
 
-    priv fn _rewrite(self, n: unsafe *CallExpr, f: unsafe *FunctionDecl) -> unsafe *Expr {
+    priv fn _rewrite(self, n: *CallExpr, f: unsafe *FunctionDecl) -> *Expr {
         var np = f->params.size()
         if n->arg_map.size() != np {
             kairo::std::ice_fail(
@@ -681,11 +681,11 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             )
         }
 
-        var vals: [unsafe *Expr]
+        var vals: [*Expr]
         var used: [u8]
-        var named                = false
+        var named         = false
         for var i: usize = 0; i < n->args.size(); ++i {
-            var unsafe *a = n->args[i]
+            var *a = n->args[i]
             if isa<NamedArgExpr>(a) {
                 a     = cast<NamedArgExpr>(a)->value
                 named = true
@@ -750,7 +750,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
         if identity {
             self._clear(n)
-            return unsafe (n as unsafe *Expr)
+            return n
         }
 
         // (b) would the rebuilt order evaluate anything out of source order?
@@ -788,14 +788,14 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         if wrap {
             // Operand zero is the receiver: it evaluates first as written, so it
             // is bound first if it has effects.
-            var unsafe *ch = dyn_cast<ChainExpr>(n->callee)
+            var *ch? = dyn_cast<ChainExpr>(n->callee)
             if ch != &null
                 && ch->base != &null
                 && self._receiver_bound(n)
                 && ch->steps.size() > 0
                 && !LowerSynth::pure(ch->base)
-                && ch->base->type_ != &null {
-                ch->base = self._bind(ch->base, &stmts)
+                && unwrap!(ch->base)->type_ != &null {
+                ch->base = self._bind(unwrap!(ch->base), &stmts)
             }
 
             for var k: usize = 0; k < vals.size(); ++k {
@@ -808,7 +808,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         // (c) rebuild in parameter order; (d) the C `...` tail after it.
-        var out = self.list_builder<unsafe *Expr>()
+        var out = self.list_builder<*Expr>()
         for var i: usize = 0; i < plan.size(); ++i {
             var *s = &plan[i]
             match s->kind {
@@ -842,20 +842,14 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         self._clear(n)
 
         if !wrap {
-            return unsafe (n as unsafe *Expr)
+            return n
         }
 
-        stmts.push(
-            ExpressionStmt::create(
-                self.ctx,
-                n->range,
-                unsafe (n as unsafe *Expr),
-            ),
-        )
+        stmts.push(ExpressionStmt::create(self.ctx, n->range, n))
 
         var *body = CompoundStmt::create(self.ctx, n->range)
         stmts.freeze_into(&body->body)
-        var unsafe *se = StmtExpr::create(self.ctx, n->range, body)
+        var *se = StmtExpr::create(self.ctx, n->range, body)
         se->type_          = n->type_
         se->value_category = Expr::ValueCategory::RValue
         se->expr_flags     = n->expr_flags
@@ -871,17 +865,14 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     /// `__kairo_default_f_x()`, resolved, typed, and for a generic callee
     /// registered as its own instance so EmitIR spells the arguments and
     /// EmitPlan homes it.
-    priv fn _thunk_call(self,
-                        n: unsafe *CallExpr,
-                        f: unsafe *FunctionDecl,
-                        s: *PlanSlot) -> unsafe *Expr {
+    priv fn _thunk_call(self, n: *CallExpr, f: unsafe *FunctionDecl, s: *PlanSlot) -> *Expr {
         var unsafe *th    = self._thunk_for(f, s->index)
         var        *tctx? = NameLookup::ctx_of(th)
         if tctx == &null {
             tctx = self.ctx
         }
 
-        var unsafe *head = NamedIdentExpr::create(
+        var *head = NamedIdentExpr::create(
             self.ctx,
             n->range,
             self.synth.ident(n->range, tctx->get_spelling(th->name)),
@@ -889,13 +880,9 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
         head->resolved_decl = th
 
-        var unsafe *call = CallExpr::create(
-            self.ctx,
-            n->range,
-            unsafe (head as unsafe *Expr),
-        )
+        var *call = CallExpr::create(self.ctx, n->range, head)
 
-        var none = self.list_builder<unsafe *Expr>()
+        var none = self.list_builder<*Expr>()
         none.freeze_into(&call->args)
         call->value_category = Expr::ValueCategory::RValue
         call->qualifier      = self._qualifier(n, f)
@@ -950,7 +937,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// The receiver's record when the thunk's owner is generic: the thunk is a
     /// static member of a class template and needs `Box<i32>::` to be named.
-    priv fn _qualifier(self, n: unsafe *CallExpr, f: unsafe *FunctionDecl) -> unsafe *Type {
+    priv fn _qualifier(self, n: *CallExpr, f: unsafe *FunctionDecl) -> unsafe *Type {
         var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
             return &null
@@ -970,7 +957,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return n->qualifier
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(n->callee)
+        var *ch? = dyn_cast<ChainExpr>(n->callee)
         if ch == &null || !self._receiver_bound(n) {
             kairo::std::ice_fail(
                 "CallLowering: a defaulted parameter of a generic type's method, called through `::`; the thunk's owner arguments cannot be named",
@@ -978,7 +965,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         var last = ch->steps.size() - 1
-        var unsafe *rt = if (last == 0) => (ch->base->type_)
+        var unsafe *rt = if (last == 0) => (unwrap!(ch->base)->type_)
                          else => ch->steps.get(last - 1)->resolved_type
         rt = self.tu.strip_nullable(self.tu.as_value(rt))
         var unsafe *pe = self.tu.pointee(rt)
@@ -990,10 +977,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     /// The pack run as a `Slice<E>` literal; ListLiteralLowering builds it.
-    priv fn _pack(self,
-                  n:          unsafe *CallExpr,
-                  s:          *PlanSlot,
-                  const vals: [unsafe *Expr]) -> unsafe *Expr {
+    priv fn _pack(self, n: *CallExpr, s: *PlanSlot, const vals: [*Expr]) -> *Expr {
         var unsafe *pt = self._pack_type(s->param)
         if pt == &null {
             kairo::std::ice_fail(
@@ -1001,8 +985,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             )
         }
 
-        var unsafe *lit = ListLiteralExpr::create(self.ctx, n->range)
-        var        b    = self.list_builder<unsafe *Expr>()
+        var *lit = ListLiteralExpr::create(self.ctx, n->range)
+        var b    = self.list_builder<*Expr>()
         for var k: usize = 0; k < s->len; ++k {
             b.push((vals)[s->index + k])
         }
@@ -1029,14 +1013,14 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return self._slice_ctor
     }
 
-    priv fn _clear(self, n: unsafe *CallExpr) {
+    priv fn _clear(self, n: *CallExpr) {
         n->arg_map  = create_empty_frozen_list<i32>()
         n->pack_len = 0
     }
 
     /// # binding (SequenceLowering's rules)
 
-    priv fn _sequenceable(self, n: unsafe *CallExpr) -> bool {
+    priv fn _sequenceable(self, n: *CallExpr) -> bool {
         if n->value_category == Expr::ValueCategory::LValue {
             return false
         }
@@ -1058,7 +1042,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return true
     }
 
-    priv fn _bind(self, e: unsafe *Expr, stmts: *ListBuilder<*Stmt>) -> unsafe *Expr {
+    priv fn _bind(self, e: *Expr, stmts: *ListBuilder<*Stmt>) -> *Expr {
         var unsafe *vd = self.synth.local(e->range, "carg", e->type_, e)
         self.synth.mark_extended(e)
         stmts->push(

@@ -111,7 +111,7 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
         return n
     }
 
-    pub fn dispatch_expr(self, e: unsafe *Expr) -> unsafe *Expr {
+    pub fn dispatch_expr(self, e: *Expr?) -> *Expr? {
         if e != &null && !self.sc->implicit_convs.empty() {
             var it = self.sc->implicit_convs.find(e as usize as u64)
             if it != self.sc->implicit_convs.end() {

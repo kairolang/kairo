@@ -70,15 +70,15 @@ pub class GenericParamType derives Type {
     /// (`...T` in _parse_variadic_type, where the binding is not yet known);
     /// ALWAYS set on canonical nodes from CanonicalTypeStore, which unique on
     /// (owner, param_index). *Decl: the owner is any generic decl kind.
-    pub var owner:       unsafe *Decl           = &null
-    pub var param_name:  unsafe *NamedIdentExpr ///< The declared param name, e.g. T.
-    pub var param_index: u32 ///< Index in the generic param list.
-    pub var is_pack:     bool ///< True if this is a variadic pack param ...T.
+    pub var owner:       unsafe *Decl     = &null
+    pub var param_name:  *NamedIdentExpr?         ///< The declared param name, e.g. T.
+    pub var param_index: u32                      ///< Index in the generic param list.
+    pub var is_pack:     bool                     ///< True if this is a variadic pack param ...T.
 
 
     pub static fn create(ctx:         *ASTContext,
                          range:       SourceRange,
-                         param_name:  unsafe *NamedIdentExpr,
+                         param_name:  *NamedIdentExpr,
                          param_index: u32,
                          is_pack:     bool) -> unsafe *GenericParamType {
         var unsafe *node = ctx->alloc<GenericParamType>()
@@ -176,12 +176,10 @@ pub class SubstGenericParamType derives Type {
 ///  Sema evaluates expr and sets canonical to the resolved type.
 ///
 pub class TypeOfType derives Type {
-    pub var expr:     unsafe *Expr         ///< The expression whose type is queried.
-    pub var resolved: *Type?       = &null ///< Set by sema after expr type is known.
+    pub var expr:     *Expr          ///< The expression whose type is queried.
+    pub var resolved: *Type? = &null ///< Set by sema after expr type is known.
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         expr:  unsafe *Expr) -> unsafe *TypeOfType {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, expr: *Expr) -> unsafe *TypeOfType {
         var unsafe *node = ctx->alloc<TypeOfType>()
         node->kind  = TypeKind::TypeOfType
         node->range = range
@@ -462,7 +460,7 @@ pub class TupleType derives Type {
 ///
 pub class FixedArrayType derives Type {
     pub var element:       unsafe *Type
-    pub var size_expr:     unsafe *Expr ///< Null if is_incomplete.
+    pub var size_expr:     *Expr?       ///< Null if is_incomplete.
     pub var is_incomplete: bool         ///< True for C-style int buf[].
     /// CANONICAL only: the generic value parameter the extent is (`[i32; N]`
     /// in `class <eval N: usize>`), a GenericParamType; null when the
@@ -472,7 +470,7 @@ pub class FixedArrayType derives Type {
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
                          element:   unsafe *Type,
-                         size_expr: unsafe *Expr) -> unsafe *FixedArrayType {
+                         size_expr: *Expr) -> unsafe *FixedArrayType {
         var unsafe *node = ctx->alloc<FixedArrayType>()
         node->kind  = TypeKind::FixedArrayType
         node->range = range
@@ -997,7 +995,7 @@ pub enum ValueOp derives u8 {
 }
 
 pub class TypeExpr derives Type {
-    pub var expr: unsafe *Expr
+    pub var expr: *Expr?
     /// CANONICAL only (CanonicalTypeStore::value_arg / value_expr): a
     /// generic VALUE argument or a computed array extent. A Literal is the
     /// exact integer, `4` of `Buf<4>` (Compiler/Spec/Eval.md#generic-value-parameters); any other ValueOp is an
@@ -1021,9 +1019,7 @@ pub class TypeExpr derives Type {
         return self.is_value && self.vop == ValueOp::Literal
     }
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         expr:  unsafe *Expr) -> unsafe *TypeExpr {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, expr: *Expr) -> unsafe *TypeExpr {
         var unsafe *node = ctx->alloc<TypeExpr>()
         node->kind  = TypeKind::TypeExpr
         node->range = range
@@ -1099,14 +1095,14 @@ pub class ChainType derives Type {
     /// positional: `Vec<i32>`       -> name = null, type = i32
     /// named:      `Map<Key: str>`  -> name = "Key", type = str
     pub struct GenericArg {
-        pub var name:       unsafe *NamedIdentExpr ///< set by sema for positional args.
-        pub var name_range: SourceRange ///< range of the name token, invalid if positional.
-        pub var ty:         unsafe *Type ///< the type argument.
+        pub var name:       *NamedIdentExpr? ///< set by sema for positional args.
+        pub var name_range: SourceRange      ///< range of the name token, invalid if positional.
+        pub var ty:         unsafe *Type     ///< the type argument.
     }
 
     /// a single component in the type path.
     pub struct ChainSegment {
-        pub var name:          unsafe *NamedIdentExpr ///< the identifier for this segment.
+        pub var name:          *NamedIdentExpr        ///< the identifier for this segment.
         pub var generic_args:  FrozenList<GenericArg> ///< generic arguments, empty if non-generic.
         pub var resolved_type: unsafe *Type           ///< resolved type after sema, null before.
         pub var resolved_decl: unsafe *Decl           ///< resolved declaration (TypeAlias, Class,
@@ -1219,7 +1215,7 @@ pub class ChainType derives Type {
 
     /// returns the identifier of the final segment.
     /// this is the actual type name in most resolution paths.
-    pub fn trailing_name(self) -> unsafe *NamedIdentExpr {
+    pub fn trailing_name(self) -> *NamedIdentExpr? {
         var unsafe *seg = self.last()
         if seg == &null {
             return &null

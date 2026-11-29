@@ -230,7 +230,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             return true
         }
 
-        if n->init == &null || n->is_poisoned() || n->init->is_poisoned() {
+        if n->init == &null || n->is_poisoned() || unwrap!(n->init)->is_poisoned() {
             return true
         }
 

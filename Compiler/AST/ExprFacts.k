@@ -31,6 +31,7 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::FunctionDecl
@@ -53,8 +54,8 @@ import Support::FlagSet::{
 import Token::TokenKind::TokenKind
 
 /// `e` without the parentheses around it, however many; null for null.
-pub fn strip_parens(e: unsafe *Expr) -> unsafe *Expr {
-    var unsafe *x = e
+pub fn strip_parens(e: *Expr?) -> *Expr? {
+    var *x? = e
     while x != &null && isa<ParenExpr>(x) {
         x = cast<ParenExpr>(x)->inner
     }
@@ -67,7 +68,7 @@ pub fn strip_parens(e: unsafe *Expr) -> unsafe *Expr {
 /// range) of a complete `[T; N]`, known or generic extent, whose index no
 /// pass proved in range (SubscriptExpr::in_bounds). EmitPlan reads it to
 /// write the check's helper and EmitIR to spell the check, so the two agree.
-pub fn checked_array_index(n: unsafe *SubscriptExpr) -> unsafe *FixedArrayType {
+pub fn checked_array_index(n: *SubscriptExpr?) -> unsafe *FixedArrayType {
     if n == &null
         || n->in_bounds
         || n->resolved_op != &null
@@ -99,12 +100,12 @@ pub fn checked_array_index(n: unsafe *SubscriptExpr) -> unsafe *FixedArrayType {
 /// the setter form of `op []=` (OperatorFacts::is_subscript_setter), or
 /// null. The assignment is then one call of that setter, with the
 /// subscript's index and the assignment's right side as its arguments.
-pub fn setter_store_target(asn: unsafe *AssignOperatorExpr) -> unsafe *SubscriptExpr {
+pub fn setter_store_target(asn: *AssignOperatorExpr?) -> *SubscriptExpr? {
     if asn == &null || asn->op_token.kind != TokenKind::OpEqual || asn->lhs == &null {
         return &null
     }
 
-    var unsafe *s = dyn_cast<SubscriptExpr>(strip_parens(asn->lhs))
+    var *s? = dyn_cast_if_present<SubscriptExpr>(strip_parens(asn->lhs))
     if s == &null || s->resolved_op == &null {
         return &null
     }
@@ -147,15 +148,15 @@ extend CalleeOpt impl FlagBit<u8> {
 /// parentheses, a name's resolved_decl or a chain's last step's. Null for
 /// null, for an unbound name, and for a callee that is neither (a call
 /// through a value). Of `opts` only CandidateCell and StepName apply.
-pub fn callee_expr_decl(callee: unsafe *Expr,
+pub fn callee_expr_decl(callee: *Expr,
                         opts:   FlagSet<CalleeOpt, u8> = FlagSet<CalleeOpt, u8>()) -> unsafe *Decl {
-    var unsafe *c = strip_parens(callee)
+    var *c? = strip_parens(callee)
     if c == &null {
         return &null
     }
 
     if isa<NamedIdentExpr>(c) {
-        var unsafe *ni = cast<NamedIdentExpr>(c)
+        var *ni = cast<NamedIdentExpr>(c)
         if ni->resolved_decl == &null
             && opts.has(CalleeOpt::CandidateCell)
             && ni->candidate_cell != &null
@@ -167,14 +168,14 @@ pub fn callee_expr_decl(callee: unsafe *Expr,
     }
 
     if isa<ChainExpr>(c) {
-        var unsafe *ch = cast<ChainExpr>(c)
+        var *ch = cast<ChainExpr>(c)
         if ch->steps.size() == 0 {
             return &null
         }
 
         var unsafe *last = ch->steps.get(ch->steps.size() - 1)
         if last->resolved_decl == &null && opts.has(CalleeOpt::StepName) && last->name != &null {
-            return last->name->resolved_decl
+            return unwrap!(last->name)->resolved_decl
         }
 
         return last->resolved_decl
@@ -188,7 +189,7 @@ pub fn callee_expr_decl(callee: unsafe *Expr,
 /// result is a function, or whatever else the callee is bound to (a
 /// record, for a construction read without CtorDecl); a caller that wants
 /// a function casts.
-pub fn callee_decl(call: unsafe *CallExpr,
+pub fn callee_decl(call: *CallExpr?,
                    opts: FlagSet<CalleeOpt, u8> = FlagSet<CalleeOpt, u8>()) -> unsafe *Decl {
     if call == &null {
         return &null

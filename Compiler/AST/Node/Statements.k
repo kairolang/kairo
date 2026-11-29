@@ -82,7 +82,7 @@ extend BindingShorthand impl FlagBit<u8> {
 ///  `name`.
 ///
 pub struct Binding {
-    pub var name:        unsafe *NamedIdentExpr ///< null when is_discard.
+    pub var name:        *NamedIdentExpr? ///< null when is_discard.
     pub var is_const:    bool ///< resolved mutability (default + override).
     pub var is_explicit: bool ///< this element wrote its own var/const.
     pub var is_discard:  bool ///< `_` placeholder; name is null.
@@ -114,8 +114,8 @@ pub struct Binding {
 ///    `catch { }`                    -> bare catch-all, neither
 ///
 pub struct CatchArm {
-    pub var filter:  unsafe *Type           ///< panic-type filter; null for bare catch-all.
-    pub var binding: unsafe *NamedIdentExpr ///< bound error name; null if unbound.
+    pub var filter:  unsafe *Type     ///< panic-type filter; null for bare catch-all.
+    pub var binding: *NamedIdentExpr? ///< bound error name; null if unbound.
     pub var body:    *CompoundStmt?
     pub var range:   SourceRange
     /// Declaration introduced by `binding`; see Binding::decl. Null when the
@@ -266,16 +266,14 @@ pub fn ffi_lang_of_literal(const text: string) -> FFILang {
 ///  An expression in statement position; its value is discarded.
 ///
 pub class ExpressionStmt derives Stmt {
-    pub var expr: unsafe *Expr
+    pub var expr: *Expr
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         expr:  unsafe *Expr) -> *ExpressionStmt {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, expr: *Expr?) -> *ExpressionStmt {
         var *node = unsafe (ctx->alloc<ExpressionStmt>() as *ExpressionStmt)
         node->kind  = StmtKind::ExpressionStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
-        node->expr = expr
+        node->expr = unwrap!(expr)
         return node
     }
 
@@ -342,9 +340,9 @@ pub class DeclStmt derives Stmt {
 ///  Grammar:  'return' | 'return' expr
 ///
 pub class ReturnStmt derives Stmt {
-    pub var value: unsafe *Expr ///< null for a bare `return`.
+    pub var value: *Expr? ///< null for a bare `return`.
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange, value: unsafe *Expr) -> *ReturnStmt {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, value: *Expr?) -> *ReturnStmt {
         var *node = unsafe (ctx->alloc<ReturnStmt>() as *ReturnStmt)
         node->kind  = StmtKind::ReturnStmt
         node->range = range
@@ -462,7 +460,7 @@ pub class ContinueStmt derives Stmt {
 ///  Only legal in functions carrying the `panic` specifier (sema-checked).
 ///
 pub class PanicStmt derives Stmt {
-    pub var payload: unsafe *Expr
+    pub var payload: *Expr
     /// `panic e` of a catch arm's binding: a re-panic of the caught error,
     /// which keeps its ORIGINAL site (Compiler/Spec/Panic.md#inference): PanicLowering
     /// forwards word 0 as it is instead of writing a new site. The arm's
@@ -470,9 +468,7 @@ pub class PanicStmt derives Stmt {
     /// PanicEffectChecking.
     pub var repanic: unsafe *Decl = &null
 
-    pub static fn create(ctx:     *ASTContext,
-                         range:   SourceRange,
-                         payload: unsafe *Expr) -> *PanicStmt {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, payload: *Expr) -> *PanicStmt {
         var *node = unsafe (ctx->alloc<PanicStmt>() as *PanicStmt)
         node->kind  = StmtKind::PanicStmt
         node->range = range
@@ -508,9 +504,9 @@ pub class PanicStmt derives Stmt {
 ///  Only legal in functions returning a `yield T` type (sema-checked).
 ///
 pub class YieldStmt derives Stmt {
-    pub var value: unsafe *Expr
+    pub var value: *Expr
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange, value: unsafe *Expr) -> *YieldStmt {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, value: *Expr) -> *YieldStmt {
         var *node = unsafe (ctx->alloc<YieldStmt>() as *YieldStmt)
         node->kind  = StmtKind::YieldStmt
         node->range = range
@@ -548,13 +544,13 @@ pub class YieldStmt derives Stmt {
 ///  `message` is the optional second operand.
 ///
 pub class RuntimeAssertStmt derives Stmt {
-    pub var condition: unsafe *Expr
-    pub var message:   unsafe *Expr ///< null if no message operand.
+    pub var condition: *Expr
+    pub var message:   *Expr? ///< null if no message operand.
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
-                         condition: unsafe *Expr,
-                         message:   unsafe *Expr) -> *RuntimeAssertStmt {
+                         condition: *Expr,
+                         message:   *Expr?) -> *RuntimeAssertStmt {
         var *node = unsafe (ctx->alloc<RuntimeAssertStmt>() as *RuntimeAssertStmt)
         node->kind  = StmtKind::RuntimeAssertStmt
         node->range = range
@@ -592,13 +588,13 @@ pub class RuntimeAssertStmt derives Stmt {
 ///  compile error. `message` is the optional second operand.
 ///
 pub class StaticAssertStmt derives Stmt {
-    pub var condition: unsafe *Expr
-    pub var message:   unsafe *Expr ///< null if no message operand.
+    pub var condition: *Expr
+    pub var message:   *Expr? ///< null if no message operand.
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
-                         condition: unsafe *Expr,
-                         message:   unsafe *Expr) -> *StaticAssertStmt {
+                         condition: *Expr,
+                         message:   *Expr?) -> *StaticAssertStmt {
         var *node = unsafe (ctx->alloc<StaticAssertStmt>() as *StaticAssertStmt)
         node->kind  = StmtKind::StaticAssertStmt
         node->range = range
@@ -731,20 +727,20 @@ pub class JumpIntrinsicStmt derives Stmt {
 ///  switch. `hi` null: a single value; otherwise GNU `case lo ... hi:`.
 ///
 pub struct DispatchCase {
-    pub var lo:     unsafe *Expr = &null
-    pub var hi:     unsafe *Expr = &null
+    pub var lo:     *Expr? = null
+    pub var hi:     *Expr? = null
     pub var target: Token
 }
 
 pub class SwitchDispatchStmt derives Stmt {
-    pub var value:          unsafe *Expr
+    pub var value:          *Expr
     pub var cases:          FrozenList<DispatchCase> ///< filled by the lowering that mints it.
     pub var default_target: Token ///< meaningful when default_stmt is null.
     pub var default_stmt:   *Stmt?                   = null ///< emitted in place of `goto default_target`.
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         value: unsafe *Expr) -> *SwitchDispatchStmt {
+                         value: *Expr) -> *SwitchDispatchStmt {
         var *node = unsafe (ctx->alloc<SwitchDispatchStmt>() as *SwitchDispatchStmt)
         node->kind  = StmtKind::SwitchDispatchStmt
         node->range = range
@@ -761,7 +757,6 @@ pub class SwitchDispatchStmt derives Stmt {
         node->recovery_kind = StmtKind::SwitchDispatchStmt
         node->range         = range
         node->init_annotations(unsafe &ctx->ast_alloc)
-        node->value        = &null
         node->default_stmt = &null
         return node
     }
@@ -804,7 +799,7 @@ pub enum BranchHint derives u8 {
 ///  wrapped in throwaway blocks.
 ///
 pub class ConditionalStmt derives Stmt {
-    pub var cond:  unsafe *Expr
+    pub var cond:  *Expr
     pub var then_: *CompoundStmt
     pub var else_: *Stmt?        ///< null, a ConditionalStmt (else-if), or a CompoundStmt.
     /// `eval if`, and every `else if` of its chain: folded by EvalIfFolding
@@ -829,14 +824,14 @@ pub class ConditionalStmt derives Stmt {
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         cond:  unsafe *Expr,
+                         cond:  *Expr?,
                          then_: *CompoundStmt,
                          else_: *Stmt?) -> *ConditionalStmt {
         var *node = unsafe (ctx->alloc<ConditionalStmt>() as *ConditionalStmt)
         node->kind  = StmtKind::ConditionalStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
-        node->cond          = cond
+        node->cond          = unwrap!(cond)
         node->then_         = then_
         node->else_         = else_
         node->is_eval       = false
@@ -875,7 +870,7 @@ pub class ConditionalStmt derives Stmt {
 ///  Grammar:  'while' expr block
 ///
 pub class WhileLoopStmt derives Stmt {
-    pub var cond: unsafe *Expr
+    pub var cond: *Expr
     pub var body: *CompoundStmt
     /// The loop runs a bounded number of times whatever its body does: a
     /// `for` over a range, a fixed array or a slice, whose counter and end
@@ -885,7 +880,7 @@ pub class WhileLoopStmt derives Stmt {
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         cond:  unsafe *Expr,
+                         cond:  *Expr,
                          body:  *CompoundStmt) -> *WhileLoopStmt {
         var *node = unsafe (ctx->alloc<WhileLoopStmt>() as *WhileLoopStmt)
         node->kind  = StmtKind::WhileLoopStmt
@@ -1023,14 +1018,14 @@ pub enum IterYield derives u8 {
 ///
 pub class RangedForStmt derives Stmt {
     pub var bindings: FrozenList<Binding>
-    pub var iterable: unsafe *Expr
+    pub var iterable: *Expr?
     pub var body:     *CompoundStmt
     pub var is_eval:  bool
     /// An `eval for` over `lo..hi` / `lo..=hi`: the bounds, moved here by
     /// IterLowering (the RangeExpr would otherwise become a Range record),
     /// for EmitIR's expansion (Compiler/Spec/Eval.md#eval-for). Null otherwise.
-    pub var ev_lo:     unsafe *Expr
-    pub var ev_hi:     unsafe *Expr
+    pub var ev_lo:     *Expr?
+    pub var ev_hi:     *Expr?
     pub var ev_incl:   bool
     pub var iter_kind: IterKind        = IterKind::None
     pub var iter_op:   unsafe *Decl    = &null ///< User: the selected `op in (self)`; null when the iterable is a Yield<T> itself.
@@ -1052,9 +1047,9 @@ pub class RangedForStmt derives Stmt {
     pub var cxx_end_inst:   *InstanceEntry?      = null
     pub var cxx_it:         unsafe *VariableDecl = &null ///< `__it`, of begin's type; init left to IterLowering.
     pub var cxx_end:        unsafe *VariableDecl = &null ///< `__end`, of end's type (a sentinel may differ).
-    pub var cxx_cond:       unsafe *Expr         = &null ///< `__it != __end`, typed.
-    pub var cxx_deref:      unsafe *Expr         = &null ///< `*__it`, typed: the element place.
-    pub var cxx_next:       unsafe *Expr         = &null ///< `++__it`, typed.
+    pub var cxx_cond:       *Expr?               = null ///< `__it != __end`, typed.
+    pub var cxx_deref:      *Expr?               = null ///< `*__it`, typed: the element place.
+    pub var cxx_next:       *Expr?               = null ///< `++__it`, typed.
     /// The iterable is an imported C++ template instance over the generic's
     /// own parameter (`cxx::std::vector<T>`): its begin()/end() are C++'s to
     /// pick per instance, as any member call on it is, so EmitIR spells a C++
@@ -1071,7 +1066,7 @@ pub class RangedForStmt derives Stmt {
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
-                         iterable: unsafe *Expr,
+                         iterable: *Expr,
                          body:     *CompoundStmt,
                          is_eval:  bool) -> *RangedForStmt {
         var *node = unsafe (ctx->alloc<RangedForStmt>() as *RangedForStmt)
@@ -1131,16 +1126,16 @@ pub class RangedForStmt derives Stmt {
 ///
 pub class IndexedForStmt derives Stmt {
     pub var init:    *Stmt?        ///< the loop-variable declaration (DeclStmt).
-    pub var cond:    unsafe *Expr
-    pub var update:  unsafe *Expr
+    pub var cond:    *Expr
+    pub var update:  *Expr
     pub var body:    *CompoundStmt
     pub var is_eval: bool
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          init:    *Stmt?,
-                         cond:    unsafe *Expr,
-                         update:  unsafe *Expr,
+                         cond:    *Expr,
+                         update:  *Expr,
                          body:    *CompoundStmt,
                          is_eval: bool) -> *IndexedForStmt {
         var *node = unsafe (ctx->alloc<IndexedForStmt>() as *IndexedForStmt)
@@ -1185,7 +1180,7 @@ pub class IndexedForStmt derives Stmt {
 ///  (PatternChecking).
 ///
 pub class MatchStmt derives Stmt {
-    pub var scrutinee: unsafe *Expr
+    pub var scrutinee: *Expr
     pub var cases:     FrozenList<MatchCase>
 
     /// Facts about this match. One writer: PatternChecking.
@@ -1206,9 +1201,7 @@ pub class MatchStmt derives Stmt {
     /// is `T`), CoalesceLowering (which splits arm 0 off) and SemaDump.
     pub var null_arm: bool = false
 
-    pub static fn create(ctx:       *ASTContext,
-                         range:     SourceRange,
-                         scrutinee: unsafe *Expr) -> *MatchStmt {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, scrutinee: *Expr) -> *MatchStmt {
         var *node = unsafe (ctx->alloc<MatchStmt>() as *MatchStmt)
         node->kind  = StmtKind::MatchStmt
         node->range = range
@@ -1437,13 +1430,13 @@ pub class UnsafeBlockStmt derives Stmt {
 ///  valid cast nor a valid context block).
 ///
 pub class ContextBindingStmt derives Stmt {
-    pub var value:    unsafe *Expr
+    pub var value:    *Expr
     pub var bindings: FrozenList<Binding>
     pub var body:     *CompoundStmt
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         value: unsafe *Expr,
+                         value: *Expr,
                          body:  *CompoundStmt) -> *ContextBindingStmt {
         var *node = unsafe (ctx->alloc<ContextBindingStmt>() as *ContextBindingStmt)
         node->kind  = StmtKind::ContextBindingStmt
@@ -1487,13 +1480,13 @@ pub class ContextBindingStmt derives Stmt {
 pub class DestructuringDeclStmt derives Stmt {
     pub var kind_:            DestructureKind ///< Tuple vs Struct. (kind_ to avoid Stmt::kind clash.)
     pub var bindings:         FrozenList<Binding>
-    pub var value:            unsafe *Expr
+    pub var value:            *Expr
     pub var leading_is_const: bool
 
     pub static fn create(ctx:              *ASTContext,
                          range:            SourceRange,
                          destructure_kind: DestructureKind,
-                         value:            unsafe *Expr,
+                         value:            *Expr,
                          leading_is_const: bool) -> *DestructuringDeclStmt {
         var *node = unsafe (ctx->alloc<DestructuringDeclStmt>() as *DestructuringDeclStmt)
         node->kind  = StmtKind::DestructuringDeclStmt
@@ -1659,9 +1652,9 @@ pub class CompoundStmt derives Stmt {
 ///
 pub struct MatchCase {
     pub var patterns:   FrozenList<unsafe *AstPattern> ///< empty when is_default.
-    pub var guard:      unsafe *Expr                   ///< optional `where` guard; null if none.
+    pub var guard:      *Expr?                         ///< optional `where` guard; null if none.
     pub var body:       *CompoundStmt?
-    pub var expression: unsafe *Expr                   ///< expr only path invalidates the body.
+    pub var expression: *Expr?                         ///< expr only path invalidates the body.
     pub var range:      SourceRange
     pub var is_default: bool
 }

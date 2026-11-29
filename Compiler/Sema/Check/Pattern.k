@@ -167,7 +167,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         return true
     }
 
-    fn visit_match_expr(self, n: unsafe *MatchExpr) -> bool {
+    fn visit_match_expr(self, n: *MatchExpr) -> bool {
         if n == &null {
             return true
         }
@@ -187,7 +187,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
     /// see, and they were typed against `T`, so the column is `T` (a
     /// `bool?` with `case null`, `true`, `false` is exhaustive).
     priv fn _check(self,
-                   scrutinee: unsafe *Expr,
+                   scrutinee: *Expr?,
                    cases:     *FrozenList<MatchCase>,
                    at:        SourceRange,
                    null_arm:  bool) -> MatchVerdict {
@@ -702,7 +702,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
 
     /// # non-exhaustive
 
-    priv fn _report_missing(self, scrutinee: unsafe *Expr, at: SourceRange, u: *Usefulness) {
+    priv fn _report_missing(self, scrutinee: *Expr, at: SourceRange, u: *Usefulness) {
         var w = "_"
         if u->witness.size() > 0 {
             w = u->witness[0].copy()

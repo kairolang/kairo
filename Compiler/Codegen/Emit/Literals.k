@@ -45,6 +45,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -86,7 +87,7 @@ extend EmitIR {
     /// What reaches here is the BYTE literal StringLowering or FStringLowering
     /// minted, typed as a pointer, spelled from its decoded bytes. Octal for
     /// every byte outside printable ASCII: C++'s `\x` is greedy, octal is not.
-    prot fn _string(self, n: unsafe *StringLiteralExpr) {
+    prot fn _string(self, n: *StringLiteralExpr) {
         if n->is_format() {
             self._ice(n->range, "EmitIR: f-string; FStringLowering owns it")
         }
@@ -190,7 +191,7 @@ extend EmitIR {
     /// A value of 2^64 or more is never borrowed either: C++ has no integer
     /// literal wider than unsigned long long, so clang rejects the bytes
     /// whatever the target type. _int_text builds it from its halves.
-    prot fn _int_lit(self, n: unsafe *IntegerLiteralExpr) {
+    prot fn _int_lit(self, n: *IntegerLiteralExpr) {
         var t = n->token
         if n->is_big() {
             self._ice(
@@ -368,12 +369,12 @@ extend EmitIR {
     /// in its own type. `-128i8` negated after the cast is the int 128, and
     /// initializing an i8 with it is a constant-conversion warning; the i64
     /// and i128 minimums overflow outright. Null when `n` is not that.
-    prot fn _negated_int_lit(self, n: unsafe *UnaryOperatorExpr) -> unsafe *IntegerLiteralExpr {
+    prot fn _negated_int_lit(self, n: *UnaryOperatorExpr) -> *IntegerLiteralExpr? {
         if !n->is_prefix() || n->op_token.kind != TokenKind::OpMinus {
             return &null
         }
 
-        var unsafe *opnd = n->operand
+        var *opnd = n->operand
         while opnd != &null && isa<ParenExpr>(opnd) {
             opnd = cast<ParenExpr>(opnd)->inner
         }
@@ -382,7 +383,7 @@ extend EmitIR {
             return &null
         }
 
-        var unsafe *lit = cast<IntegerLiteralExpr>(opnd)
+        var *lit = cast<IntegerLiteralExpr>(opnd)
         if lit->imm == &null || lit->is_big() || lit->type_ == &null {
             return &null
         }
@@ -417,7 +418,7 @@ extend EmitIR {
     ///   f8* are library classes too: their encoding, rounded here (_f8_lit).
     ///
     /// An unsuffixed f64 literal with no separator keeps its own bytes.
-    prot fn _float_lit(self, n: unsafe *FloatingLiteralExpr) {
+    prot fn _float_lit(self, n: *FloatingLiteralExpr) {
         var t = n->token
         // A primitive's limit (`f32::MAX`, `f64::NAN`): no digits behind it.
         if n->limit != (0 as u8) {
@@ -607,7 +608,7 @@ extend EmitIR {
     /// alive until the end of the full-expression. Valid C++17; GCC rejects the
     /// decay of one ("taking address of temporary array"), clang does not, and
     /// bodies only ever go through clang.
-    prot fn _init_list(self, n: unsafe *InitListExpr, bare: bool) {
+    prot fn _init_list(self, n: *InitListExpr, bare: bool) {
         if n->type_ == &null {
             self._ice(
                 n->range,
@@ -646,7 +647,7 @@ extend EmitIR {
                 self._cg->sink->spell(n->range, ",")
             }
 
-            var unsafe *el = n->elements[i]
+            var *el = n->elements[i]
             if isa<InitListExpr>(el) {
                 self._init_list(cast<InitListExpr>(el), true)
             } else {
@@ -660,7 +661,7 @@ extend EmitIR {
     /// `T{ .a = x, .b = y }` in declaration order. Designated init needs an
     /// aggregate; a record with a user constructor is a ctor call and is
     /// OperatorLowering/CopyMoveLowering's to rewrite.
-    prot fn _init(self, e: unsafe *Expr, fields: FrozenList<InitField>) {
+    prot fn _init(self, e: *Expr, fields: FrozenList<InitField>) {
         // A dependent initializer whose head X could name is typed with the
         // dependent record (ControlTyping::_init_fields); reaching here
         // untyped AND dependent means that path fell back to unknown.
@@ -730,7 +731,7 @@ extend EmitIR {
                     fc = canon_unqual(fd->type_->canonical)
                 }
 
-                var unsafe *il = dyn_cast<InitListExpr>(f->value)
+                var *il? = dyn_cast_if_present<InitListExpr>(f->value)
                 if il != &null && fc != &null && fc->kind == TypeKind::FixedArrayType {
                     self._init_list(il, true)
                 } else {
@@ -754,7 +755,7 @@ extend EmitIR {
     /// place: no copy or move is asked of it. The fields are in declaration
     /// order, which a braced list runs left to right; where the written order
     /// differs and matters, SequenceLowering has bound them to locals.
-    prot fn _variant_init(self, n: unsafe *VariantInitExpr) {
+    prot fn _variant_init(self, n: *VariantInitExpr) {
         if n->type_ == &null {
             self._ice(
                 n->range,
@@ -861,15 +862,15 @@ extend EmitIR {
             }
 
             var unsafe *fd = v->payload[i]
-            var unsafe *f  = n->fields[i]
+            var        *f  = n->fields[i]
             // An array member takes bare braces, as in _init.
             var fc: unsafe *Type = &null
             if fd->type_ != &null && fd->type_->canonical != &null {
                 fc = canon_unqual(fd->type_->canonical)
             }
 
-            var unsafe *il = dyn_cast<InitListExpr>(f)
-            var unsafe *pg = dyn_cast<GenericParamType>(fc)
+            var        *il? = dyn_cast<InitListExpr>(f)
+            var unsafe *pg  = dyn_cast<GenericParamType>(fc)
             if il != &null && fc != &null && fc->kind == TypeKind::FixedArrayType {
                 self._init_list(il, true)
             } else if n->pack_index >= 0 && pg != &null && pg->is_pack {

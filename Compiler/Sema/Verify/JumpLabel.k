@@ -344,12 +344,12 @@ pub class JumpLabelCheck derives RecursiveASTVisitor<JumpLabelCheck> {
         return out
     }
 
-    fn traverse_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *ClosureExpr {
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
         var saved_lf = self.label_floor
         var saved_jf = self.jump_floor
         self.label_floor = self.labels.size()
         self.jump_floor  = self.jumps.size()
-        var unsafe *out = RecursiveASTVisitor<JumpLabelCheck>::traverse_closure_expr(
+        var *out = RecursiveASTVisitor<JumpLabelCheck>::traverse_closure_expr(
             self,
             n,
         )

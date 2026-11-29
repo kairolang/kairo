@@ -55,6 +55,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -405,7 +406,7 @@ extend EmitIR {
     /// `x.finally()` (CallExpr::finalize, decided by MoveCheck): the
     /// storage's `__end()`, which runs the destructor and, flagged, clears
     /// `live` first; nothing for a trivially destroyed local.
-    prot fn _finally_site(self, n: unsafe *CallExpr) {
+    prot fn _finally_site(self, n: *CallExpr) {
         if n->finalize == FinalizeKind::NoEffect {
             self._cg->sink->spell(n->range, "(void)0")
             return
@@ -418,8 +419,8 @@ extend EmitIR {
             )
         }
 
-        var unsafe *ce = dyn_cast<ChainExpr>(n->callee)
-        var unsafe *ni = if (ce != &null) => (dyn_cast<NamedIdentExpr>(ce->base)) else => &null
+        var *ce? = dyn_cast<ChainExpr>(n->callee)
+        var *ni? = if (ce != &null) => (dyn_cast_if_present<NamedIdentExpr>(ce->base)) else => &null
         var r = if (ni != &null) => (self._ul_use(ni->resolved_decl)) else => usize::MAX
         if r == usize::MAX || self._ul_decl[r]->dtor_mode == LocalDtor::Cleanup {
             self._ice(
@@ -442,7 +443,7 @@ extend EmitIR {
     /// runs: nothing reads the flag but the hook at the scope's end, and a
     /// real transfer's constructor is a Kairo one, which cannot throw.
     /// Elided, nothing is left to run.
-    prot fn _disarm_site(self, n: unsafe *TypeCastExpr) {
+    prot fn _disarm_site(self, n: *TypeCastExpr) {
         // A move out of a parameter its body consumes: the guard's flag
         // is cleared with the move, as a flagged local's is.
         var unsafe *pd = dyn_cast<ParamDecl>(n->disarms)
@@ -528,8 +529,8 @@ extend EmitIR {
     /// (AssignOperatorExpr::remake): `e` built in place in the storage, as
     /// `T x = e` would build it, and `live` set when flagged. Maybe dead,
     /// the object a flagged `live` says is there is destroyed first.
-    prot fn _remake(self, n: unsafe *AssignOperatorExpr) {
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(n->lhs)
+    prot fn _remake(self, n: *AssignOperatorExpr) {
+        var *ni? = dyn_cast<NamedIdentExpr>(n->lhs)
         var r = if (ni != &null) => (self._ul_use(ni->resolved_decl)) else => usize::MAX
         var b     = n->remake
         var maybe = (b & REMAKE_MAYBE) != 0 || (b & REMAKE_DEAD) != 0 && (b & REMAKE_LIVE) != 0
@@ -661,7 +662,7 @@ extend EmitIR {
 
             self._local_ref(unsafe (n as unsafe *Decl), n->name)
             self._cg->sink->spell(n->name.range, " = (")
-            self.emit(n->init)
+            self.emit(unwrap!(n->init))
             self._cg->sink->spell(n->name.range, ")")
             return
         }
@@ -679,7 +680,7 @@ extend EmitIR {
 
             self._local_ref(unsafe (n as unsafe *Decl), n->name)
             self._cg->sink->spell(n->name.range, " = (")
-            self.emit(n->init)
+            self.emit(unwrap!(n->init))
             self._cg->sink->spell(n->name.range, ")")
             return
         }
@@ -849,7 +850,7 @@ extend EmitIR {
         }
 
         self._cg->sink->synth_at_end(n->name.range, clang::tok::equal)
-        var unsafe *il = dyn_cast<InitListExpr>(n->init)
+        var *il? = dyn_cast_if_present<InitListExpr>(n->init)
         if il != &null && c != &null && c->kind == TypeKind::FixedArrayType {
             self._init_list(il, true) // a declarator's initializer: the one place bare braces are legal.
         } else {

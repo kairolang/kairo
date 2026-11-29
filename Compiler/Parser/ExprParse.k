@@ -42,9 +42,11 @@ import AST::Node::Base::{
 }
 import AST::Node::Casting::{
     cast,
+    cast_present,
     dyn_cast,
     is_recovery,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     FnBodyKind,
@@ -150,7 +152,7 @@ pub class <T: type> ExprParse {
 
     /// `if`/`try` expressions written inside grouping `( )`; see
     /// _was_parenthesized.
-    priv var _parened_open: [unsafe *Expr]
+    priv var _parened_open: [*Expr]
 
     /// 1 + the token index at which a `try` would be the bare operand or
     /// catch-arm value of an enclosing `try`; 0 when there is none. See
@@ -347,7 +349,7 @@ pub class <T: type> ExprParse {
         Postfix     = 17, // call, subscript, access (not used in table)
     }
 
-    fn parse_expr(self, stop: Self::ExprStop = FlagSet<ExprStopBit, u8>()) -> unsafe *Expr {
+    fn parse_expr(self, stop: Self::ExprStop = FlagSet<ExprStopBit, u8>()) -> *Expr? {
         if self.dyn()->is_eof() {
             return &null
         }
@@ -360,7 +362,7 @@ pub class <T: type> ExprParse {
             return &null
         }
 
-        var unsafe *lhs = self._parse_cast_expr(stop)
+        var lhs: *Expr? = self._parse_cast_expr(stop)
         if lhs == &null {
             self.dyn()->exit_expr_depth()
             return &null
@@ -381,7 +383,7 @@ pub class <T: type> ExprParse {
     /// assignment to `x > 0`. A guard is a bool test, so it has no use for
     /// either form, and refusing them here is what lets the head end without
     /// a separator.
-    fn parse_guard_expr(self) -> unsafe *Expr {
+    fn parse_guard_expr(self) -> *Expr? {
         var stop = self.stop_on(Self::ExprStopKind::NoStructLiteral)
         if self.dyn()->is_eof() {
             return &null
@@ -395,7 +397,7 @@ pub class <T: type> ExprParse {
             return &null
         }
 
-        var unsafe *lhs = self._parse_cast_expr(stop)
+        var lhs: *Expr? = self._parse_cast_expr(stop)
         if lhs == &null {
             self.dyn()->exit_expr_depth()
             return &null
@@ -414,10 +416,10 @@ pub class <T: type> ExprParse {
     /// builds left-associative or right-associative BinaryOperatorExpr
     /// / AssignOperatorExpr nodes.
     priv fn _parse_expr_prec(self,
-                             lhs_in:   unsafe *Expr,
+                             lhs_in:   *Expr,
                              min_prec: Self::Precedence,
-                             stop:     Self::ExprStop) -> unsafe *Expr {
-        var unsafe *lhs = lhs_in
+                             stop:     Self::ExprStop) -> *Expr {
+        var *lhs = lhs_in
 
         while !self.dyn()->is_eof() {
             if self._should_stop(stop) {
@@ -460,7 +462,7 @@ pub class <T: type> ExprParse {
                 var op_tok = self.dyn()->current()
                 self.dyn()->advance(T::SkipNL::After) // consume operator
 
-                var unsafe *rhs = self._parse_cast_expr(stop)
+                var rhs: *Expr? = self._parse_cast_expr(stop)
                 if rhs == &null {
                     self.dyn()->diag->report(
                         DiagID::S052E,
@@ -472,7 +474,7 @@ pub class <T: type> ExprParse {
 
                 // right-associative: recurse at same precedence
                 rhs = self._parse_expr_prec(
-                    rhs,
+                    unwrap!(rhs),
                     ((prec as u8) - 1) as u8 as Self::Precedence,
                     stop,
                 )
@@ -481,7 +483,7 @@ pub class <T: type> ExprParse {
                     self.dyn()->ctx,
                     lhs->range | rhs->range,
                     lhs,
-                    rhs,
+                    unwrap!(rhs),
                     op_tok,
                 )
 
@@ -493,7 +495,7 @@ pub class <T: type> ExprParse {
                 var op_tok = self.dyn()->current()
                 self.dyn()->advance(T::SkipNL::After)
 
-                var unsafe *rhs = self._parse_cast_expr(stop)
+                var rhs: *Expr? = self._parse_cast_expr(stop)
                 if rhs == &null {
                     self.dyn()->diag->report(
                         DiagID::S052E,
@@ -505,7 +507,7 @@ pub class <T: type> ExprParse {
 
                 // right-associative: recurse at prec - 1
                 rhs = self._parse_expr_prec(
-                    rhs,
+                    unwrap!(rhs),
                     ((prec as u8) - 1) as u8 as Self::Precedence,
                     stop,
                 )
@@ -516,7 +518,7 @@ pub class <T: type> ExprParse {
                     self.dyn()->ctx,
                     lhs->range | rhs->range,
                     lhs,
-                    rhs,
+                    unwrap!(rhs),
                     op_tok,
                 )
 
@@ -542,11 +544,14 @@ pub class <T: type> ExprParse {
                     return lhs
                 }
 
-                lhs = (unsafe (Expressions::ConstraintExpr::create(
+                lhs = (Expressions::ConstraintExpr::create(
                     self.dyn()->ctx,
                     lhs->range | self.dyn()->prev().range,
-                    lhs, rty, c_op
-                ) as unsafe *Expr))
+                    lhs,
+                    rty,
+                    c_op,
+                ))
+
                 continue
             }
 
@@ -554,7 +559,7 @@ pub class <T: type> ExprParse {
             var op_tok = self.dyn()->current()
             self.dyn()->advance(T::SkipNL::After) // consume operator
 
-            var unsafe *rhs = self._parse_cast_expr(stop)
+            var rhs: *Expr? = self._parse_cast_expr(stop)
             if rhs == &null {
                 self.dyn()->diag->report(
                     DiagID::S052E,
@@ -565,14 +570,14 @@ pub class <T: type> ExprParse {
             }
 
             // left-associative: recurse at current precedence (strictly greater binds tighter)
-            rhs = self._parse_expr_prec(rhs, prec, stop)
+            rhs = self._parse_expr_prec(unwrap!(rhs), prec, stop)
             self._warn_open_operand(rhs)
 
             lhs = Expressions::BinaryOperatorExpr::create(
                 self.dyn()->ctx,
                 lhs->range | rhs->range,
                 lhs,
-                rhs,
+                unwrap!(rhs),
                 op_tok,
             )
         }
@@ -584,8 +589,8 @@ pub class <T: type> ExprParse {
     /// of a range bound or a constructor head. Stops before postfix `(`,
     /// `..`, `.` the pattern parser owns those. Returns null/recovery
     /// on no production.
-    pub fn parse_pattern_lead(self) -> unsafe *Expr {
-        var unsafe *base = self._parse_primary_expr(self.no_stop())
+    pub fn parse_pattern_lead(self) -> *Expr? {
+        var base: *Expr? = self._parse_primary_expr(self.no_stop())
         if base == &null {
             return &null
         }
@@ -682,7 +687,7 @@ pub class <T: type> ExprParse {
     /// parses a range expression: lhs .. rhs | lhs ..= rhs
     /// also handles prefix ranges: ..rhs | ..=rhs
     /// range has its own precedence level and is non-associative.
-    priv fn _parse_range_expr(self, lhs: unsafe *Expr, stop: Self::ExprStop) -> unsafe *Expr {
+    priv fn _parse_range_expr(self, lhs: *Expr, stop: Self::ExprStop) -> *Expr {
         var op_tok       = self.dyn()->current_ptr()
         var op_range     = op_tok->range
         var is_inclusive = self.dyn()->check(TokenKind::OpRangeEqual)
@@ -705,7 +710,7 @@ pub class <T: type> ExprParse {
             )
         }
 
-        var unsafe *rhs = self._parse_cast_expr(stop)
+        var rhs: *Expr? = self._parse_cast_expr(stop)
         if rhs != &null {
             // don't recurse range is non-associative (a..b..c is illegal)
             // but do parse higher-precedence ops on the rhs
@@ -718,7 +723,7 @@ pub class <T: type> ExprParse {
             self.dyn()->ctx,
             lhs->range | end_range,
             lhs,
-            rhs,
+            unwrap!(rhs),
             is_inclusive,
         )
     }
@@ -947,8 +952,8 @@ pub class <T: type> ExprParse {
     /// Every binary / range / assignment operand comes through here; prefix
     /// operands do not (they recurse on _parse_unary_expr), which is what
     /// puts the cast outside them.
-    priv inline fn _parse_cast_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
-        var unsafe *e = self._parse_unary_expr(stop)
+    priv inline fn _parse_cast_expr(self, stop: Self::ExprStop) -> *Expr? {
+        var e: *Expr? = self._parse_unary_expr(stop)
         if e == &null {
             return &null
         }
@@ -963,7 +968,7 @@ pub class <T: type> ExprParse {
             // Everything else speculates: `as const`, `as (`, and plain type
             // positions are disambiguated inside _try_type_cast by the
             // trailing-`{` tiebreaker.
-            var unsafe *c = self._try_type_cast(e, stop)
+            var c: *Expr? = self._try_type_cast(unwrap!(e), stop)
             if c == &null { // binding (or unparseable) -> stmt layer owns `as`
                 break
             }
@@ -998,7 +1003,7 @@ pub class <T: type> ExprParse {
     ///          and leaves the `@` here only when an expression follows it on
     ///          the same line (ASTParse::_attr_opens_expr_stmt): `@destroy p`
     ///          is this production, `@likely if` and `@copy fn` are not.
-    priv fn _parse_attributed_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
+    priv fn _parse_attributed_expr(self, stop: Self::ExprStop) -> *Expr? {
         var at_range = self.dyn()->current_ptr()->range
 
         // `f(@inout x)` / `f(@move x)`: a parameter mode written at a call.
@@ -1156,7 +1161,7 @@ pub class <T: type> ExprParse {
                     || self.dyn()->check(TokenKind::OpRBrace)
                     || self.dyn()->check(TokenKind::OpComma)
                 if !sends {
-                    var unsafe *sop = self._parse_unary_expr(stop)
+                    var sop: *Expr? = self._parse_unary_expr(stop)
                     if sop != &null {
                         skip_end = sop->range
                     }
@@ -1225,8 +1230,8 @@ pub class <T: type> ExprParse {
             return gae
         }
 
-        var args:    llvm::SmallVector<unsafe *Expr, 8>
-        var has_args                                    = false
+        var args:    llvm::SmallVector<*Expr, 8>
+        var has_args                             = false
         if self.dyn()->check(TokenKind::OpLParen) {
             has_args = true
             var lparen = self.dyn()->current_ptr()->range
@@ -1268,7 +1273,7 @@ pub class <T: type> ExprParse {
 
         var bare = is_alloc && has_args && LangAttrs::alloc_takes_no_operand(attr_nm, sized)
 
-        var operand: unsafe *Expr = &null
+        var operand: *Expr? = null
         var ends = self.dyn()->is_eof()
             || self.dyn()->_is_terminator_tok(self.dyn()->current_ptr())
             || self.dyn()->check(TokenKind::OpRParen)
@@ -1343,7 +1348,7 @@ pub class <T: type> ExprParse {
             self.dyn()->ctx,
             head | operand->range,
             name_tok,
-            operand,
+            unwrap!(operand),
         )
 
         ae->has_args = has_args
@@ -1355,7 +1360,7 @@ pub class <T: type> ExprParse {
     /// `@cxx::delete [] p` (c-cpp-memory.mdx).
     ///
     /// precondition: `@` consumed, current token is `cxx`, then `::`.
-    priv fn _parse_cxx_mem_expr(self, at_range: SourceRange, stop: Self::ExprStop) -> unsafe *Expr {
+    priv fn _parse_cxx_mem_expr(self, at_range: SourceRange, stop: Self::ExprStop) -> *Expr {
         self.dyn()->advance() // `cxx`
         self.dyn()->advance() // `::`
         var head = at_range | self.dyn()->current_range()
@@ -1406,7 +1411,7 @@ pub class <T: type> ExprParse {
             }
 
             self.dyn()->advance(T::SkipNL::After) // `;`
-            var cnt = self.parse_expr()
+            var cnt: *Expr? = self.parse_expr()
             if cnt == &null {
                 self.dyn()->diag->report(
                     DiagID::S052E,
@@ -1441,12 +1446,12 @@ pub class <T: type> ExprParse {
                 self.dyn()->ctx,
                 head | end_r,
                 sz,
-                cnt,
+                unwrap!(cnt),
             )
         }
 
         // `@cxx::new T(args)`: the construction as Kairo types it.
-        var init = self._parse_unary_expr(stop)
+        var init: *Expr? = self._parse_unary_expr(stop)
         if init == &null || !isa<Expressions::CallExpr>(init) {
             self.dyn()->diag->report(
                 DiagID::S052E,
@@ -1462,7 +1467,7 @@ pub class <T: type> ExprParse {
         return Expressions::CxxNewExpr::create(
             self.dyn()->ctx,
             head | init->range,
-            init,
+            unwrap!(init),
         )
     }
 
@@ -1472,7 +1477,7 @@ pub class <T: type> ExprParse {
     priv fn _parse_delete_tail(self,
                                kw_range: SourceRange,
                                stop:     Self::ExprStop,
-                               is_cxx:   bool) -> unsafe *Expr {
+                               is_cxx:   bool) -> *Expr {
         var is_array = false
         if self.dyn()->check(TokenKind::OpLSquare) {
             self.dyn()->advance()
@@ -1489,7 +1494,7 @@ pub class <T: type> ExprParse {
             is_array = true
         }
 
-        var unsafe *operand = self._parse_unary_expr(stop)
+        var operand: *Expr? = self._parse_unary_expr(stop)
         if operand == &null {
             self.dyn()->diag->report(
                 DiagID::S052E,
@@ -1505,7 +1510,7 @@ pub class <T: type> ExprParse {
         var unsafe *de = Expressions::DeleteExpr::create(
             self.dyn()->ctx,
             kw_range | operand->range,
-            operand,
+            unwrap!(operand),
             is_array,
         )
 
@@ -1518,7 +1523,7 @@ pub class <T: type> ExprParse {
     /// prefix ops: ! + - ~ & * ++ --
     /// keyword prefixes: await spawn thread eval unsafe delete sizeof alignof typeof
     /// attribute prefix: `@name operand` (_parse_attributed_expr)
-    priv inline fn _parse_unary_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
+    priv inline fn _parse_unary_expr(self, stop: Self::ExprStop) -> *Expr? {
         if self.dyn()->is_eof() {
             return &null
         }
@@ -1613,7 +1618,7 @@ pub class <T: type> ExprParse {
             var op_tok = self.dyn()->current()
             self.dyn()->advance()
 
-            var unsafe *operand = self._parse_unary_expr(stop)
+            var operand: *Expr? = self._parse_unary_expr(stop)
             if operand == &null {
                 self.dyn()->diag->report(
                     DiagID::S052E,
@@ -1628,7 +1633,7 @@ pub class <T: type> ExprParse {
             return Expressions::UnaryOperatorExpr::create(
                 self.dyn()->ctx,
                 cur_range | operand->range,
-                operand,
+                unwrap!(operand),
                 op_tok,
                 Expressions::UnaryOperatorExpr::Fix::Prefix,
             )
@@ -1643,7 +1648,7 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::OpEllipsis) {
             var dots_range = cur_range
             self.dyn()->advance(T::SkipNL::After)
-            var unsafe *operand = self._parse_unary_expr(stop)
+            var operand: *Expr? = self._parse_unary_expr(stop)
             if operand == &null {
                 self.dyn()->diag->report(
                     DiagID::S052E,
@@ -1656,7 +1661,7 @@ pub class <T: type> ExprParse {
             return Expressions::PackExpansionExpr::create(
                 self.dyn()->ctx,
                 dots_range | operand->range,
-                operand,
+                unwrap!(operand),
             )
         }
 
@@ -1664,7 +1669,7 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::KwAwait) {
             var kw_range = cur_range
             self.dyn()->advance()
-            var unsafe *operand = self._parse_unary_expr(stop)
+            var operand: *Expr? = self._parse_unary_expr(stop)
             if operand == &null {
                 self.dyn()->diag->report(
                     DiagID::S052E,
@@ -1680,7 +1685,7 @@ pub class <T: type> ExprParse {
             return Expressions::AwaitExpr::create(
                 self.dyn()->ctx,
                 kw_range | operand->range,
-                operand,
+                unwrap!(operand),
             )
         }
 
@@ -1688,7 +1693,7 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::KwSpawn) {
             var kw_range = cur_range
             self.dyn()->advance()
-            var unsafe *operand = self._parse_unary_expr(stop)
+            var operand: *Expr? = self._parse_unary_expr(stop)
             if operand == &null {
                 self.dyn()->diag->report(
                     DiagID::S052E,
@@ -1704,7 +1709,7 @@ pub class <T: type> ExprParse {
             return Expressions::SpawnExpr::create(
                 self.dyn()->ctx,
                 kw_range | operand->range,
-                operand,
+                unwrap!(operand),
             )
         }
 
@@ -1712,7 +1717,7 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::KwThread) {
             var kw_range = cur_range
             self.dyn()->advance()
-            var unsafe *operand = self._parse_unary_expr(stop)
+            var operand: *Expr? = self._parse_unary_expr(stop)
             if operand == &null {
                 self.dyn()->diag->report(
                     DiagID::S052E,
@@ -1728,7 +1733,7 @@ pub class <T: type> ExprParse {
             return Expressions::ThreadExpr::create(
                 self.dyn()->ctx,
                 kw_range | operand->range,
-                operand,
+                unwrap!(operand),
             )
         }
 
@@ -1736,7 +1741,7 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::KwEval) {
             var kw_range = cur_range
             self.dyn()->advance()
-            var unsafe *operand = self._parse_unary_expr(stop)
+            var operand: *Expr? = self._parse_unary_expr(stop)
             if operand == &null {
                 self.dyn()->diag->report(
                     DiagID::S052E,
@@ -1752,7 +1757,7 @@ pub class <T: type> ExprParse {
             return Expressions::EvalExpr::create(
                 self.dyn()->ctx,
                 kw_range | operand->range,
-                operand,
+                unwrap!(operand),
             )
         }
 
@@ -1769,7 +1774,7 @@ pub class <T: type> ExprParse {
 
             if brace_single && !brace_assigns {
                 self.dyn()->advance(T::SkipNL::After)
-                var unsafe *inner = self._recover_braced_branch(
+                var *inner = self._recover_braced_branch(
                     Self::BraceArm::UnsafeOperand,
                 )
 
@@ -1781,7 +1786,7 @@ pub class <T: type> ExprParse {
             }
 
             self.dyn()->advance()
-            var unsafe *operand = self._parse_unary_expr(stop)
+            var operand: *Expr? = self._parse_unary_expr(stop)
             if operand == &null {
                 self.dyn()->diag->report(
                     DiagID::S052E,
@@ -1797,7 +1802,7 @@ pub class <T: type> ExprParse {
             return Expressions::UnsafeExpr::create(
                 self.dyn()->ctx,
                 kw_range | operand->range,
-                operand,
+                unwrap!(operand),
             )
         }
 
@@ -1852,13 +1857,11 @@ pub class <T: type> ExprParse {
     /// is the `&`, and `cur_range` is the `const`. The node is the
     /// `&x` the operand makes, with `const_addr` set; its range starts
     /// at `const`.
-    priv inline fn _parse_const_addr(self,
-                                     cur_range: SourceRange,
-                                     stop:      Self::ExprStop) -> unsafe *Expr {
+    priv inline fn _parse_const_addr(self, cur_range: SourceRange, stop: Self::ExprStop) -> *Expr {
         var amp_range = self.dyn()->current_range()
         var op_tok    = self.dyn()->current()
         self.dyn()->advance() // `&`
-        var unsafe *operand = self._parse_unary_expr(stop)
+        var operand: *Expr? = self._parse_unary_expr(stop)
         if operand == &null {
             self.dyn()->diag->report(
                 DiagID::S052E,
@@ -1885,7 +1888,7 @@ pub class <T: type> ExprParse {
 
     /// `sizeof T` / `sizeof(T)`, or the same with `alignof` when
     /// `is_align`.
-    priv inline fn _parse_size_align_expr(self, is_align: bool) -> unsafe *Expr {
+    priv inline fn _parse_size_align_expr(self, is_align: bool) -> *Expr {
         var word:    string = if (is_align) => ("alignof") else => "sizeof"
         var kw_range        = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `sizeof` / `alignof`
@@ -1939,8 +1942,7 @@ pub class <T: type> ExprParse {
     /// expression, never a binary one. In a type position a whole
     /// expression ran on through the initializer: `var y: typeof x = 100`
     /// parsed as `typeof (x = 100)` with no initializer at all.
-    fn parse_typeof_operand(self,
-                            stop: Self::ExprStop = FlagSet<ExprStopBit, u8>()) -> unsafe *Expr {
+    fn parse_typeof_operand(self, stop: Self::ExprStop = FlagSet<ExprStopBit, u8>()) -> *Expr? {
         if self.dyn()->is_eof() {
             return &null
         }
@@ -1949,12 +1951,12 @@ pub class <T: type> ExprParse {
             return &null
         }
 
-        var unsafe *e = self._parse_unary_expr(stop)
+        var e: *Expr? = self._parse_unary_expr(stop)
         self.dyn()->exit_expr_depth()
         return e
     }
 
-    priv inline fn _parse_typeof_expr(self) -> unsafe *Expr {
+    priv inline fn _parse_typeof_expr(self) -> *Expr {
         var kw_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `typeof`
 
@@ -1966,7 +1968,7 @@ pub class <T: type> ExprParse {
         // Unparenthesized, the operand is a prefix-level one (operators.mdx:
         // `typeof` binds as a unary operator), so `typeof x == i32` compares
         // the type and `typeof x + 1` is not `typeof (x + 1)`.
-        var operand: unsafe *Expr = &null
+        var operand: *Expr? = null
         if has_paren {
             operand = self.parse_expr(
                 self.stop_on(Self::ExprStopKind::StopParen),
@@ -2002,7 +2004,7 @@ pub class <T: type> ExprParse {
         return Expressions::TypeOfExpr::create(
             self.dyn()->ctx,
             kw_range | self.dyn()->prev().range,
-            operand,
+            unwrap!(operand),
         )
     }
 
@@ -2010,7 +2012,7 @@ pub class <T: type> ExprParse {
     /// lets a well-formed one through, so a malformed one here was
     /// written some way the PP did not see (a macro's output).
     /// Grammar:  'defined' '!' '(' identifier ')'
-    priv inline fn _parse_defined_intrinsic(self) -> unsafe *Expr {
+    priv inline fn _parse_defined_intrinsic(self) -> *Expr {
         var kw_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `defined`
         self.dyn()->advance() // consume `!`
@@ -2050,7 +2052,7 @@ pub class <T: type> ExprParse {
 
     /// parses the unwrap intrinsic (Compiler/Spec/Nullables.md#unwrap).
     /// Grammar:  'unwrap' '!' '(' expr ')'
-    priv inline fn _parse_unwrap_intrinsic(self) -> unsafe *Expr {
+    priv inline fn _parse_unwrap_intrinsic(self) -> *Expr {
         var kw_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `unwrap`
         self.dyn()->advance() // consume `!`
@@ -2068,7 +2070,7 @@ pub class <T: type> ExprParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
-        var unsafe *operand = self.parse_expr(
+        var operand: *Expr? = self.parse_expr(
             self.stop_on(Self::ExprStopKind::StopParen),
         )
 
@@ -2100,14 +2102,14 @@ pub class <T: type> ExprParse {
         return Expressions::UnwrapExpr::create(
             self.dyn()->ctx,
             kw_range | self.dyn()->prev().range,
-            operand,
+            unwrap!(operand),
         )
     }
 
     /// parses a type-fact intrinsic (Compiler/Spec/Eval.md#deferred-conditions). A malformed one
     /// is reported and reads as `false`, as a malformed `defined!` does.
     /// Grammar:  ('is_trivially_copyable' | 'is_trivially_destructible') '!' '(' type ')'
-    priv inline fn _parse_type_trait_intrinsic(self) -> unsafe *Expr {
+    priv inline fn _parse_type_trait_intrinsic(self) -> *Expr {
         var kw_range = self.dyn()->current_ptr()->range
         var fact = Expressions::type_trait_of(
             self.dyn()->ctx->get_spelling(self.dyn()->current()),
@@ -2170,8 +2172,8 @@ pub class <T: type> ExprParse {
     /// or end-of-postfix is reached, any pending steps are frozen into a
     /// ChainExpr before wrapping. this keeps ChainExpr pure (access only)
     /// while allowing arbitrary postfix interleaving.
-    priv inline fn _parse_postfix_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
-        var unsafe *base = self._parse_primary_expr(stop)
+    priv inline fn _parse_postfix_expr(self, stop: Self::ExprStop) -> *Expr? {
+        var base: *Expr? = self._parse_primary_expr(stop)
         if base == &null {
             return &null
         }
@@ -2272,7 +2274,7 @@ pub class <T: type> ExprParse {
                 base = Expressions::UnaryOperatorExpr::create(
                     self.dyn()->ctx,
                     base->range | op_tok.range,
-                    base,
+                    unwrap!(base),
                     op_tok,
                     Expressions::UnaryOperatorExpr::Fix::Postfix,
                 )
@@ -2289,7 +2291,7 @@ pub class <T: type> ExprParse {
                 base = Expressions::PackExpansionExpr::create(
                     self.dyn()->ctx,
                     base->range | ellipsis_range,
-                    base,
+                    unwrap!(base),
                 )
 
                 chain_start = base->range
@@ -2309,7 +2311,7 @@ pub class <T: type> ExprParse {
                 base = Expressions::UnaryOperatorExpr::create(
                     self.dyn()->ctx,
                     base->range | q_tok.range,
-                    base,
+                    unwrap!(base),
                     q_tok,
                     Expressions::UnaryOperatorExpr::Fix::Postfix,
                 )
@@ -2846,9 +2848,9 @@ pub class <T: type> ExprParse {
     /// flushes accumulated chain steps into a ChainExpr wrapping base.
     /// if no steps are pending, returns base unchanged.
     priv inline fn _flush_chain(self,
-                                base:         unsafe *Expr,
+                                base:         *Expr,
                                 @inout steps: llvm::SmallVector<ChainExpr::Step, 8>,
-                                chain_start:  SourceRange) -> unsafe *Expr {
+                                chain_start:  SourceRange) -> *Expr {
         if steps.size() == 0 {
             return base
         }
@@ -2871,7 +2873,7 @@ pub class <T: type> ExprParse {
     /// supports named arguments: foo(x: 10, y: 20)
     ///
     /// precondition: current token is `(`
-    priv inline fn _parse_call_expr(self, callee: unsafe *Expr) -> unsafe *Expr {
+    priv inline fn _parse_call_expr(self, callee: *Expr) -> *Expr {
         var lparen_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
@@ -2933,7 +2935,7 @@ pub class <T: type> ExprParse {
     /// and rhs=value. sema distinguishes named vs positional by checking
     /// if the arg is an AssignOperatorExpr with a bare NamedIdentExpr lhs.
     pub fn _parse_call_args(self,
-                            out:         unsafe *llvm::SmallVector<unsafe *Expr, 8>,
+                            out:         unsafe *llvm::SmallVector<*Expr, 8>,
                             start_range: SourceRange) {
         while !self.dyn()->is_eof() {
             self.dyn()->advance(T::SkipNL::Only)
@@ -2970,7 +2972,7 @@ pub class <T: type> ExprParse {
                 self.dyn()->advance()                 // consume identifier
                 self.dyn()->advance(T::SkipNL::After) // consume `:`
 
-                var unsafe *value = self.parse_expr(
+                var value: *Expr? = self.parse_expr(
                     self.stop_on(Self::ExprStopKind::StopComma).plus(
                         Self::ExprStopKind::StopParen,
                     ),
@@ -2998,14 +3000,14 @@ pub class <T: type> ExprParse {
                         self.dyn()->ctx,
                         name_range | value->range,
                         name_tok,
-                        value,
+                        unwrap!(value),
                     )
 
                     out->push_back(named)
                 }
             } else {
                 // positional argument
-                var unsafe *arg = self.parse_expr(
+                var arg: *Expr? = self.parse_expr(
                     self.stop_on(Self::ExprStopKind::StopComma).plus(
                         Self::ExprStopKind::StopParen,
                     ),
@@ -3108,7 +3110,7 @@ pub class <T: type> ExprParse {
     /// parses a subscript: base [ index ]
     ///
     /// precondition: current token is `[`
-    priv inline fn _parse_subscript_expr(self, base: unsafe *Expr) -> unsafe *Expr {
+    priv inline fn _parse_subscript_expr(self, base: *Expr) -> *Expr {
         var lsquare_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `[`
 
@@ -3129,7 +3131,7 @@ pub class <T: type> ExprParse {
         // bracket-delimited like an argument list: `]` ends the index, not
         // a newline. Popped before `]`, so its trailing newline stays.
         self.dyn()->nl_push()
-        var unsafe *index = self.parse_expr(
+        var index: *Expr? = self.parse_expr(
             self.stop_on(Self::ExprStopKind::StopSquare),
         )
 
@@ -3166,7 +3168,7 @@ pub class <T: type> ExprParse {
             self.dyn()->ctx,
             base->range | end_range,
             base,
-            index,
+            unwrap!(index),
         )
     }
 
@@ -3183,9 +3185,7 @@ pub class <T: type> ExprParse {
     /// so the statement layer routes to context binding.
     ///
     /// precondition: current token is `as`.
-    priv inline fn _try_type_cast(self,
-                                  operand: unsafe *Expr,
-                                  stop:    Self::ExprStop) -> unsafe *Expr {
+    priv inline fn _try_type_cast(self, operand: *Expr, stop: Self::ExprStop) -> *Expr? {
         type ASTTentativeGuard = T::TentativeGuard
         var t = ASTTentativeGuard(self.dyn())
 
@@ -3242,8 +3242,7 @@ pub class <T: type> ExprParse {
     /// handles: integer/float/string/char/bool/null literals, identifiers
     /// (with optional generic args), parenthesized expressions and tuple
     /// literals, array/set/map literals, closure expressions.
-    priv fn _parse_primary_expr(self,
-                                stop: Self::ExprStop = FlagSet<ExprStopBit, u8>()) -> unsafe *Expr {
+    priv fn _parse_primary_expr(self, stop: Self::ExprStop = FlagSet<ExprStopBit, u8>()) -> *Expr? {
         if self.dyn()->is_eof() {
             return &null
         }
@@ -3361,7 +3360,7 @@ pub class <T: type> ExprParse {
 
         /// # closure: fn
         if self.dyn()->check(TokenKind::KwFn) {
-            return unsafe (self._parse_closure_expr() as unsafe *Expr)
+            return self._parse_closure_expr()
         }
 
         /// # keyword prefix: if
@@ -3406,13 +3405,13 @@ pub class <T: type> ExprParse {
                 )
             }
 
-            var unsafe *rhs      = self._parse_cast_expr(stop)
-            var        end_range = if (rhs != &null) => (rhs->range) else => op_range
+            var rhs:      *Expr? = self._parse_cast_expr(stop)
+            var end_range        = if (rhs != &null) => (rhs->range) else => op_range
             return Expressions::RangeExpr::create(
                 self.dyn()->ctx,
                 op_range | end_range,
                 &null,
-                rhs,
+                unwrap!(rhs),
                 is_inclusive,
             )
         }
@@ -3602,7 +3601,7 @@ pub class <T: type> ExprParse {
     /// foo       -> NamedIdentExpr("foo")
     /// Bar<i32>  -> NamedIdentExpr("Bar", generic_args=[i32])
     /// self      -> NamedIdentExpr("self")
-    priv inline fn _parse_ident_expr(self) -> unsafe *Expr {
+    priv inline fn _parse_ident_expr(self) -> *Expr {
         type ASTTentativeGuard = T::TentativeGuard
 
         var id_ptr   = self.dyn()->current_ptr()
@@ -3685,7 +3684,7 @@ pub class <T: type> ExprParse {
     /// it is the block.
     ///
     /// precondition: current token is `.`
-    priv fn _parse_dotted_variant(self, stop: Self::ExprStop) -> unsafe *Expr {
+    priv fn _parse_dotted_variant(self, stop: Self::ExprStop) -> *Expr {
         var dot_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `.`
 
@@ -3707,7 +3706,7 @@ pub class <T: type> ExprParse {
 
         var suppressed = stop.has(Self::ExprStopKind::NoStructLiteral)
         var braces = !suppressed && self.dyn()->check(TokenKind::OpLBrace)
-        var e: unsafe *Expr = &null
+        var e: *Expr? = null
         if braces {
             e = self._parse_init_braces(&null, head_range)
         } else {
@@ -3718,19 +3717,21 @@ pub class <T: type> ExprParse {
             )
         }
 
-        if isa<Expressions::NamedInitializerExpr>(e) {
-            var unsafe *ni = cast<Expressions::NamedInitializerExpr>(e)
+        var made: *Expr = unwrap!(e)
+
+        if isa<Expressions::NamedInitializerExpr>(made) {
+            var *ni = cast<Expressions::NamedInitializerExpr>(made)
             ni->is_dotted   = true
             ni->dotted_name = name
             ni->has_braces  = braces
         }
 
-        return e
+        return made
     }
 
     //  Global root path: ::foo::bar
 
-    priv inline fn _parse_global_root_expr(self) -> unsafe *Expr {
+    priv inline fn _parse_global_root_expr(self) -> *Expr {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume leading `::`
 
@@ -3803,7 +3804,7 @@ pub class <T: type> ExprParse {
     /// single expr -> unwrapped (no GroupingExpr since CST not needed)
     /// comma-separated -> TupleLiteralExpr
     /// TODO apply the same nl logic to <> [] and {} parse functions
-    priv inline fn _parse_paren_expr(self) -> unsafe *Expr {
+    priv inline fn _parse_paren_expr(self) -> *Expr {
         var lparen_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
         self.dyn()->nl_push()
@@ -3828,7 +3829,7 @@ pub class <T: type> ExprParse {
             return self._finish_stmt_expr(lparen_range)
         }
 
-        var unsafe *first = self.parse_expr(
+        var first: *Expr? = self.parse_expr(
             self.stop_on(Self::ExprStopKind::StopComma).plus(
                 Self::ExprStopKind::StopParen,
             ),
@@ -3847,7 +3848,7 @@ pub class <T: type> ExprParse {
 
         if self.dyn()->check(TokenKind::OpComma) {
             // _finish_tuple_literal pops before its `)`
-            return self._finish_tuple_literal(lparen_range, first)
+            return self._finish_tuple_literal(lparen_range, unwrap!(first))
         }
 
         self.dyn()->nl_pop()
@@ -3961,10 +3962,8 @@ pub class <T: type> ExprParse {
     }
 
     /// finishes parsing a tuple literal after the first element and comma.
-    priv inline fn _finish_tuple_literal(self,
-                                         start_range: SourceRange,
-                                         first:       unsafe *Expr) -> unsafe *Expr {
-        var elements: llvm::SmallVector<unsafe *Expr, 8>
+    priv inline fn _finish_tuple_literal(self, start_range: SourceRange, first: *Expr) -> *Expr {
+        var elements: llvm::SmallVector<*Expr, 8>
         elements.push_back(first)
 
         var first_comma = self.dyn()->current_ptr()->range
@@ -3975,7 +3974,7 @@ pub class <T: type> ExprParse {
                 break // trailing comma, or a closer of something around us
             }
 
-            var unsafe *elem = self.parse_expr(
+            var elem: *Expr? = self.parse_expr(
                 self.stop_on(Self::ExprStopKind::StopComma).plus(
                     Self::ExprStopKind::StopParen,
                 ),
@@ -4046,7 +4045,7 @@ pub class <T: type> ExprParse {
     /// head `Vector<T>::name` has. N binds the head to that record
     /// (NamedIdentExpr::container_head). No list, map or set literal
     /// is followed by `::`, so the literal forms keep their parse.
-    priv fn _parse_container_type_head(self) -> unsafe *Expr {
+    priv fn _parse_container_type_head(self) -> *Expr? {
         var        open = self.dyn()->current()
         var unsafe *ty  = self.dyn()->parse_type()
         if ty == &null {
@@ -4093,7 +4092,7 @@ pub class <T: type> ExprParse {
 
     //  Array literal: [expr, expr, ...]
 
-    priv inline fn _parse_list_literal(self) -> unsafe *Expr {
+    priv inline fn _parse_list_literal(self) -> *Expr {
         var lsquare_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `[`
 
@@ -4109,7 +4108,7 @@ pub class <T: type> ExprParse {
             return ll
         }
 
-        var elements: llvm::SmallVector<unsafe *Expr, 8>
+        var elements: llvm::SmallVector<*Expr, 8>
 
         // as in an argument list, newlines inside `[ ]` are not significant:
         // `[a,` newline `b` newline `]` and an element continued on the next
@@ -4121,7 +4120,7 @@ pub class <T: type> ExprParse {
                 break // `]`, or a closer of something around the list
             }
 
-            var unsafe *elem = self.parse_expr(
+            var elem: *Expr? = self.parse_expr(
                 self.stop_on(Self::ExprStopKind::StopComma).plus(
                     Self::ExprStopKind::StopSquare,
                 ),
@@ -4271,7 +4270,7 @@ pub class <T: type> ExprParse {
             return node
         }
 
-        var parts: llvm::SmallVector<unsafe *Expr, 8>
+        var parts: llvm::SmallVector<*Expr, 8>
         // A string another file wrote (an imported macro's body): its holes
         // are that file's raw tokens, whose imms index its tables, not ours.
         var here:   *ImmediateTable? = self.dyn()->ctx->get_imm_table()
@@ -4311,7 +4310,7 @@ pub class <T: type> ExprParse {
 
             // swap the cursor onto the hole's TokenBuffer<16>, parse one expr,
             // restore. No TentativeGuard may outlive this scope.
-            var hole_expr: unsafe *Expr = &null
+            var hole_expr: *Expr? = null
             {
                 var g = _StreamGuard(self.dyn(), hole_span)
                 hole_expr = self.dyn()->parse_expr()
@@ -4340,7 +4339,7 @@ pub class <T: type> ExprParse {
     /// - set literal:        {1, 2, 3}
     /// - map literal:        {"a": 1, "b": 2}
     /// - anon initializer:   { .x: 1, .y: 2 }
-    priv inline fn _parse_brace_expr(self) -> unsafe *Expr {
+    priv inline fn _parse_brace_expr(self) -> *Expr {
         var lbrace_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `{`
 
@@ -4363,7 +4362,7 @@ pub class <T: type> ExprParse {
         }
 
         // parse first element to disambiguate set vs map
-        var unsafe *first = self.parse_expr(
+        var first: *Expr? = self.parse_expr(
             self.stop_on(Self::ExprStopKind::StopComma).plus(
                 Self::ExprStopKind::StopBrace,
             ),
@@ -4381,17 +4380,15 @@ pub class <T: type> ExprParse {
 
         // map literal: { key: value, ... }
         if self.dyn()->check(TokenKind::OpColon) {
-            return self._finish_map_literal(lbrace_range, first)
+            return self._finish_map_literal(lbrace_range, unwrap!(first))
         }
 
         // set literal: { expr, ... }
-        return self._finish_set_literal(lbrace_range, first)
+        return self._finish_set_literal(lbrace_range, unwrap!(first))
     }
 
-    priv inline fn _finish_set_literal(self,
-                                       start_range: SourceRange,
-                                       first:       unsafe *Expr) -> *Expr {
-        var elements: llvm::SmallVector<unsafe *Expr, 8>
+    priv inline fn _finish_set_literal(self, start_range: SourceRange, first: *Expr) -> *Expr {
+        var elements: llvm::SmallVector<*Expr, 8>
         elements.push_back(first)
 
         while self.dyn()->check(TokenKind::OpComma) {
@@ -4401,7 +4398,7 @@ pub class <T: type> ExprParse {
                 break // trailing comma, or a closer of something around us
             }
 
-            var unsafe *elem = self.parse_expr(
+            var elem: *Expr? = self.parse_expr(
                 self.stop_on(Self::ExprStopKind::StopComma).plus(
                     Self::ExprStopKind::StopBrace,
                 ),
@@ -4449,16 +4446,14 @@ pub class <T: type> ExprParse {
         return sl
     }
 
-    priv inline fn _finish_map_literal(self,
-                                       start_range: SourceRange,
-                                       first_key:   unsafe *Expr) -> *Expr {
+    priv inline fn _finish_map_literal(self, start_range: SourceRange, first_key: *Expr) -> *Expr {
         // current token is `:` after first key
         var entries: llvm::SmallVector<Expressions::MapLiteralExpr::Entry, 8>
 
         // parse first value
         self.dyn()->advance(T::SkipNL::After) // consume `:`
 
-        var unsafe *first_val = self.parse_expr(
+        var first_val: *Expr? = self.parse_expr(
             self.stop_on(Self::ExprStopKind::StopComma).plus(
                 Self::ExprStopKind::StopBrace,
             ),
@@ -4487,7 +4482,7 @@ pub class <T: type> ExprParse {
                 break // trailing comma, or a closer of something around us
             }
 
-            var unsafe *key = self.parse_expr(
+            var key: *Expr? = self.parse_expr(
                 self.stop_on(Self::ExprStopKind::StopComma).plus(
                     Self::ExprStopKind::StopBrace,
                 ),
@@ -4517,7 +4512,7 @@ pub class <T: type> ExprParse {
 
             self.dyn()->advance(T::SkipNL::After) // consume `:`
 
-            var unsafe *val = self.parse_expr(
+            var val: *Expr? = self.parse_expr(
                 self.stop_on(Self::ExprStopKind::StopComma).plus(
                     Self::ExprStopKind::StopBrace,
                 ),
@@ -4634,7 +4629,7 @@ pub class <T: type> ExprParse {
 
             self.dyn()->advance(T::SkipNL::After) // consume `:`
 
-            var unsafe *value = self.parse_expr(
+            var value: *Expr? = self.parse_expr(
                 self.stop_on(Self::ExprStopKind::StopComma).plus(
                     Self::ExprStopKind::StopBrace,
                 ),
@@ -4701,7 +4696,7 @@ pub class <T: type> ExprParse {
     /// expressions those can never name a type to initialize.
     /// This is a *syntactic* gate; sema still verifies the path
     /// actually resolves to an initializable aggregate.
-    priv fn _is_initializable_path(self, e: unsafe *Expr) -> bool {
+    priv fn _is_initializable_path(self, e: *Expr?) -> bool {
         if e == &null {
             return false
         }
@@ -4732,9 +4727,7 @@ pub class <T: type> ExprParse {
     /// nested `Inner { ... }` as a field value is legal and desired.
     /// A trailing comma is permitted. Empty `{}` is allowed (zero-field
     /// aggregate / default init).
-    priv fn _parse_named_initializer(self,
-                                     path: unsafe *Expr,
-                                     stop: Self::ExprStop) -> unsafe *Expr {
+    priv fn _parse_named_initializer(self, path: *Expr, stop: Self::ExprStop) -> *Expr {
         return self._parse_init_braces(path, path->range)
     }
 
@@ -4743,7 +4736,7 @@ pub class <T: type> ExprParse {
     /// form, which has none (_parse_dotted_variant).
     ///
     /// precondition: current token is `{`.
-    priv fn _parse_init_braces(self, path: unsafe *Expr, start_range: SourceRange) -> unsafe *Expr {
+    priv fn _parse_init_braces(self, path: *Expr, start_range: SourceRange) -> *Expr {
         if !self.dyn()->enter_expr_depth() {
             return Expressions::NamedInitializerExpr::create_error(
                 self.dyn()->ctx,
@@ -4864,7 +4857,7 @@ pub class <T: type> ExprParse {
 
         // Field value: stop at `,` (next field) or `}` (end). Fresh stop kind,
         // so NoStructLiteral does NOT leak in nested initializers are legal.
-        var value = self.dyn()->parse_expr(
+        var value: *Expr? = self.dyn()->parse_expr(
             self.stop_on(Self::ExprStopKind::StopComma).plus(
                 Self::ExprStopKind::StopBrace,
             ),
@@ -5151,7 +5144,7 @@ pub class <T: type> ExprParse {
     /// marks the value as a slot where a nested `try` takes the arms
     /// that follow it (see _parse_try_catch_expr). Returns null, after
     /// reporting, when no value follows.
-    pub fn _parse_arm_value(self, stop: Self::ExprStop, bare_try: bool = false) -> unsafe *Expr {
+    pub fn _parse_arm_value(self, stop: Self::ExprStop, bare_try: bool = false) -> *Expr? {
         var arrow = self.dyn()->current_ptr()->range
         self._arm_was_stmts = false
         if self._peek_kind_past_nl(1) == TokenKind::OpLBrace {
@@ -5182,7 +5175,7 @@ pub class <T: type> ExprParse {
             self._bare_try_at = self.dyn()->c_idx + 1
         }
 
-        var unsafe *value = self.parse_expr(stop)
+        var value: *Expr? = self.parse_expr(stop)
         if bare_try {
             self._bare_try_at = 0
         }
@@ -5205,7 +5198,7 @@ pub class <T: type> ExprParse {
     /// a StmtExpr marked `is_jump`, its body that one statement; X
     /// types it `!`. A bare `return` ends where a statement would,
     /// or at the next `catch`, `)` or `,` of the enclosing form.
-    priv fn _parse_jump_arm(self, stop: Self::ExprStop) -> unsafe *Expr {
+    priv fn _parse_jump_arm(self, stop: Self::ExprStop) -> *Expr? {
         self.dyn()->advance(T::SkipNL::After) // consume `=>`
         var start        = self.dyn()->current_ptr()->range
         var jump: *Stmt? = null
@@ -5220,7 +5213,7 @@ pub class <T: type> ExprParse {
                 || self.dyn()->check(TokenKind::KwCatch) {
                 jump = ReturnStmt::create(self.dyn()->ctx, start, &null)
             } else {
-                var unsafe *value = self.parse_expr(stop)
+                var value: *Expr? = self.parse_expr(stop)
                 if value == &null || is_recovery(value) {
                     return &null
                 }
@@ -5270,7 +5263,7 @@ pub class <T: type> ExprParse {
     /// S074E: the arm's `=>` is missing. Fix-it inserts it at the
     /// cursor; then the value is parsed as if it were there, so a lone
     /// forgotten `=>` costs one diagnostic and no cascade.
-    pub fn _expect_arrow_recover(self, const after: string, stop: Self::ExprStop) -> unsafe *Expr {
+    pub fn _expect_arrow_recover(self, const after: string, stop: Self::ExprStop) -> *Expr? {
         var at = self.dyn()->current_range() // the arm may be missing at EOF
         var b = self.dyn()->diag->report(
             DiagID::S074E,
@@ -5327,12 +5320,12 @@ pub class <T: type> ExprParse {
     ///          the rest of the block is skipped. A speculative parse to decide
     ///          first, then the real one, would double the work at every
     ///          nesting level: 2^depth for braced arms inside braced arms.
-    priv fn _recover_braced_branch(self, kind: Self::BraceArm) -> unsafe *Expr {
+    priv fn _recover_braced_branch(self, kind: Self::BraceArm) -> *Expr {
         var lbrace = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `{`
 
-        var value:   unsafe *Expr = &null
-        var last_end              = lbrace.end // end of the value's last token
+        var value:   *Expr? = null
+        var last_end        = lbrace.end // end of the value's last token
         if !self.dyn()->check(TokenKind::OpRBrace)
             && !self._starts_statement_only(self.dyn()->ig_kind()) {
             value = self.parse_expr(self.stop_on(Self::ExprStopKind::StopBrace))
@@ -5502,7 +5495,7 @@ pub class <T: type> ExprParse {
     //  is merely easy to misread, so S078W only warns.
 
     /// an `if` or `try` expression that is not wrapped in `( )`.
-    priv fn _is_open_form(self, e: unsafe *Expr) -> bool {
+    priv fn _is_open_form(self, e: *Expr?) -> bool {
         if e == &null || is_recovery(e) {
             return false
         }
@@ -5525,11 +5518,11 @@ pub class <T: type> ExprParse {
     ///
     /// `e` was written inside grouping `( )` (an `if`, `try` or binary
     /// operator: the kinds recorded as their parens are unwrapped).
-    pub fn is_parenthesized(self, e: unsafe *Expr) -> bool {
+    pub fn is_parenthesized(self, e: *Expr) -> bool {
         return self._was_parenthesized(e)
     }
 
-    priv fn _was_parenthesized(self, e: unsafe *Expr) -> bool {
+    priv fn _was_parenthesized(self, e: *Expr) -> bool {
         var i = self._parened_open.size()
         while i > 0 {
             --i
@@ -5541,7 +5534,7 @@ pub class <T: type> ExprParse {
         return false
     }
 
-    priv fn _open_form_name(self, e: unsafe *Expr) -> string {
+    priv fn _open_form_name(self, e: *Expr) -> string {
         return if (isa<Expressions::TryCatchExpr>(e)) => ("a 'try'") else => "an 'if'"
     }
 
@@ -5554,7 +5547,7 @@ pub class <T: type> ExprParse {
     /// S077E when `e` is an unparenthesized `if`/`try` in a position
     /// that must not hold one (an `if` arm or condition, a `where`
     /// guard, a `try` operand or non-final catch arm, a scrutinee).
-    pub fn _require_parens(self, e: unsafe *Expr) {
+    pub fn _require_parens(self, e: *Expr) {
         if !self._is_open_form(e) {
             return
         }
@@ -5573,7 +5566,7 @@ pub class <T: type> ExprParse {
     /// S077E for a `try` nested bare inside another `try`. It took
     /// every `catch` after it, so the split the user meant cannot be
     /// recovered and there is no fix-it.
-    priv fn _report_try_in_try(self, inner: unsafe *Expr) {
+    priv fn _report_try_in_try(self, inner: *Expr) {
         var b = self.dyn()->diag->report(
             DiagID::S077E,
             inner->range.start,
@@ -5593,7 +5586,7 @@ pub class <T: type> ExprParse {
     ///
     /// assignment operators and initializers never come here: their
     /// right side runs to the end of the expression anyway.
-    priv fn _warn_open_operand(self, e: unsafe *Expr) {
+    priv fn _warn_open_operand(self, e: *Expr) {
         if !self._is_open_form(e) {
             return
         }
@@ -5623,7 +5616,7 @@ pub class <T: type> ExprParse {
     /// the construct is _finish_if_expr, shared with the statement
     /// parser, which only learns it holds a value form once it sees
     /// the `=>` after the condition.
-    priv fn _parse_if_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
+    priv fn _parse_if_expr(self, stop: Self::ExprStop) -> *Expr {
         var start_range = self.dyn()->current_ptr()->range
 
         if !self.dyn()->enter_expr_depth() {
@@ -5636,7 +5629,7 @@ pub class <T: type> ExprParse {
         self.dyn()->advance(T::SkipNL::After) // consume `if`
 
         // primary condition
-        var condition = self.dyn()->parse_expr(
+        var condition: *Expr? = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
         )
 
@@ -5648,16 +5641,16 @@ pub class <T: type> ExprParse {
             ))
         }
 
-        self._require_parens(condition)
+        self._require_parens(unwrap!(condition))
 
-        var node = self._finish_if_expr(start_range, condition, stop)
+        var node = self._finish_if_expr(start_range, unwrap!(condition), stop)
         self.dyn()->exit_expr_depth()
         return node
     }
 
     /// one arm of an `if` expression after its condition (or `else`):
     /// `=> value`, the removed `{ value }`, or S074E.
-    priv fn _parse_if_arm(self, stop: Self::ExprStop, const after: string) -> unsafe *Expr {
+    priv fn _parse_if_arm(self, stop: Self::ExprStop, const after: string) -> *Expr? {
         if self._skip_nl_if_next(TokenKind::OpFatArrow) {
             return self._parse_arm_value(stop)
         }
@@ -5680,7 +5673,7 @@ pub class <T: type> ExprParse {
                            condition:   *Expr,
                            stop:        Self::ExprStop) -> *Expr {
         // primary then-arm
-        var unsafe *then_expr = self._parse_if_arm(stop, "condition")
+        var then_expr: *Expr? = self._parse_if_arm(stop, "condition")
         if then_expr == &null {
             return (Expressions::IfExpr::create_error(
                 self.dyn()->ctx,
@@ -5691,7 +5684,7 @@ pub class <T: type> ExprParse {
         self._require_parens(then_expr)
 
         var else_ifs:  llvm::SmallVector<Expressions::IfExpr::ElseIf, 4>
-        var else_expr: unsafe *Expr                                      = &null
+        var else_expr: *Expr?                                            = null
 
         // else / else-if chain
         while self._skip_nl_if_next(TokenKind::KwElse) {
@@ -5702,7 +5695,7 @@ pub class <T: type> ExprParse {
                 var ei_start = self.dyn()->current_ptr()->range
                 self.dyn()->advance(T::SkipNL::After) // consume `if`
 
-                var ei_cond = self.dyn()->parse_expr(
+                var ei_cond: *Expr? = self.dyn()->parse_expr(
                     self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
                 )
 
@@ -5713,9 +5706,9 @@ pub class <T: type> ExprParse {
                     ))
                 }
 
-                self._require_parens(ei_cond)
+                self._require_parens(unwrap!(ei_cond))
 
-                var unsafe *ei_body = self._parse_if_arm(stop, "condition")
+                var ei_body: *Expr? = self._parse_if_arm(stop, "condition")
                 if ei_body == &null {
                     return (Expressions::IfExpr::create_error(
                         self.dyn()->ctx,
@@ -5799,8 +5792,8 @@ pub class <T: type> ExprParse {
             self.dyn()->ctx,
             start_range | else_expr->range,
             condition,
-            then_expr,
-            else_expr,
+            unwrap!(then_expr),
+            unwrap!(else_expr),
         )
 
         node->else_ifs.from_buf(
@@ -5833,7 +5826,7 @@ pub class <T: type> ExprParse {
     ///          is identified by token index (`_bare_try_at`), so a `try`
     ///          inside parentheses, a call or a match body is never mistaken
     ///          for one.
-    priv fn _parse_try_catch_expr(self, stop: Self::ExprStop) -> unsafe *Expr {
+    priv fn _parse_try_catch_expr(self, stop: Self::ExprStop) -> *Expr {
         var start_range = self.dyn()->current_ptr()->range
         var nested_bare = self.dyn()->c_idx + 1 == self._bare_try_at
 
@@ -5846,7 +5839,7 @@ pub class <T: type> ExprParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `try`
 
-        var try_expr: unsafe *Expr = &null
+        var try_expr: *Expr? = null
         if self.dyn()->check(TokenKind::OpLBrace) {
             try_expr = self._recover_braced_branch(Self::BraceArm::TryOperand)
         } else {
@@ -5933,20 +5926,20 @@ pub class <T: type> ExprParse {
         // may hold a bare `try`, unless that one ran past its own default: then
         // it took arms meant for this one.
         for var i: usize = 0; i < (arms.size() as usize); ++i {
-            var unsafe *body = arms[i].body
+            var body: *Expr? = arms[i].body
             if i + 1 < (arms.size() as usize) {
-                self._require_parens(body)
+                self._require_parens(unwrap!(body))
             } else if self._is_open_form(body)
-                && isa<Expressions::TryCatchExpr>(body)
-                && self._overran_default(cast<Expressions::TryCatchExpr>(body)) {
-                self._report_try_in_try(body)
+                && isa<Expressions::TryCatchExpr>(unwrap!(body))
+                && self._overran_default(cast<Expressions::TryCatchExpr>(unwrap!(body))) {
+                self._report_try_in_try(unwrap!(body))
             }
         }
 
         var node = Expressions::TryCatchExpr::create(
             self.dyn()->ctx,
             start_range | self.dyn()->prev().range,
-            try_expr,
+            unwrap!(try_expr),
         )
 
         node->catch_arms.from_buf(arms.data(), arms.size(), self.dyn()->ctx)
@@ -5956,7 +5949,7 @@ pub class <T: type> ExprParse {
     }
 
     /// a nested-bare `try` that kept taking arms past its default.
-    priv fn _overran_default(self, t: unsafe *Expressions::TryCatchExpr) -> bool {
+    priv fn _overran_default(self, t: *Expressions::TryCatchExpr) -> bool {
         var n = t->catch_arms.size()
         for var i: usize = 0; i + 1 < n; ++i {
             if t->catch_arms.get(i)->filter == &null {
@@ -5981,7 +5974,7 @@ pub class <T: type> ExprParse {
     /// value is closed by its `}` and never extends past it, so no
     /// readability rule applies to it. Exhaustiveness is NOT checked
     /// here; sema owns coverage.
-    priv fn _parse_match_expr(self) -> unsafe *Expr {
+    priv fn _parse_match_expr(self) -> *Expr {
         var start_range = self.dyn()->current_ptr()->range
 
         var core = self.dyn()->_parse_match_core(start_range)
@@ -6002,10 +5995,12 @@ pub class <T: type> ExprParse {
             }
         }
 
+        var scrutinee: *Expr? = core.scrutinee
+
         var node = Expressions::MatchExpr::create(
             self.dyn()->ctx,
             core.range,
-            core.scrutinee,
+            unwrap!(scrutinee),
         )
 
         node->cases.from_buf(cases.data(), cases.size(), self.dyn()->ctx)
@@ -6036,7 +6031,7 @@ pub class <T: type> ExprParse {
 
         var rbrace = SourceRange(unwrap!(cb)->range.end.with_offset(-1), unwrap!(cb)->range.end)
 
-        var value: unsafe *Expr = &null
+        var value: *Expr? = null
         if unwrap!(cb)->body.size() == 1 && !is_recovery(unwrap!(cb)) {
             var *only = *unwrap!(cb)->body.get(0)
             if only != &null && !only->is_error() && isa<ExpressionStmt>(only) {
@@ -6164,7 +6159,7 @@ pub class <T: type> ExprParse {
         }
 
         // value
-        var body: unsafe *Expr = &null
+        var body: *Expr? = null
         if self._skip_nl_if_next(TokenKind::OpFatArrow) {
             var after = self._peek_kind_past_nl(1) // past the `=>`
             if after == TokenKind::KwReturn
@@ -6292,8 +6287,8 @@ pub class <T: type> ExprParse {
 
             if b->decl != &null && isa<VariableDecl>(b->decl) {
                 var vd = cast<VariableDecl>(b->decl)
-                if vd->init != &null && isa<Expressions::ClosureExpr>(vd->init) {
-                    var cl = cast<Expressions::ClosureExpr>(vd->init)
+                if vd->init != &null && isa_and_present<Expressions::ClosureExpr>(vd->init) {
+                    var cl = cast_present<Expressions::ClosureExpr>(vd->init)
                     if !cl->generic_params.is_empty() {
                         return Self::GenericVerdict::Generic
                     }
@@ -6471,7 +6466,7 @@ pub class <T: type> ExprParse {
     /// called from _parse_primary_expr on KwFn. Delegates signature
     /// parsing to DeclParse::_parse_closure_sig via dyn(), then parses
     /// the body as either a block or an expression body.
-    priv fn _parse_closure_expr(self) -> unsafe *Expr {
+    priv fn _parse_closure_expr(self) -> *Expr {
         var start = self.dyn()->current_ptr()->range
 
         if !self.dyn()->enter_expr_depth() {
@@ -6587,7 +6582,7 @@ pub class <T: type> ExprParse {
                 )))
             }
 
-            var expr = self.dyn()->parse_expr()
+            var expr: *Expr? = self.dyn()->parse_expr()
             if expr != &null && !is_recovery(expr) {
                 ce->body_kind = FnBodyKind::Expr
                 ce->body_expr = expr

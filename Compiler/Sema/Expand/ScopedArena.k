@@ -91,6 +91,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -384,12 +385,12 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
             }
 
             var unsafe *vd = cast<VariableDecl>(ds->decl)
-            if !vd->is_implicit || vd->init == &null || !isa<CallExpr>(vd->init) {
+            if !vd->is_implicit || vd->init == &null || !isa_and_present<CallExpr>(vd->init) {
                 continue
             }
 
-            var unsafe *callee = dyn_cast<NamedIdentExpr>(
-                cast<CallExpr>(vd->init)->callee,
+            var *callee? = dyn_cast<NamedIdentExpr>(
+                cast<CallExpr>(unwrap!(vd->init))->callee,
             )
 
             if callee != &null && callee->resolved_decl == self._scope {
@@ -431,10 +432,10 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     /// # the statements
 
     /// `p`, bound to the parameter.
-    priv fn _param(self, at: SourceRange, p: unsafe *ParamDecl) -> unsafe *Expr {
-        var unsafe *id = NamedIdentExpr::create(self.sc->ctx, at, p->name)
+    priv fn _param(self, at: SourceRange, p: unsafe *ParamDecl) -> *Expr {
+        var *id = NamedIdentExpr::create(self.sc->ctx, at, p->name)
         id->resolved_decl = unsafe (p as unsafe *Decl)
-        return unsafe (id as unsafe *Expr)
+        return id
     }
 
     /// `p.<name>`, the step bound to `field`.
@@ -442,17 +443,13 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
                       at:         SourceRange,
                       p:          unsafe *ParamDecl,
                       field:      unsafe *FieldDecl,
-                      const name: string) -> unsafe *Expr {
-        var unsafe *chain = ChainExpr::create(
-            self.sc->ctx,
-            at,
-            self._param(at, p),
-        )
+                      const name: string) -> *Expr {
+        var *chain = ChainExpr::create(self.sc->ctx, at, self._param(at, p))
 
         var steps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
         steps.push(self._step(at, name, unsafe (field as unsafe *Decl)))
         steps.freeze_into(&chain->steps)
-        return unsafe (chain as unsafe *Expr)
+        return chain
     }
 
     /// A `.name` step, bound to `d` (null: left to X).
@@ -474,8 +471,8 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     }
 
     /// `&e`, or `const &e`.
-    priv fn _addr(self, at: SourceRange, e: unsafe *Expr, is_const: bool) -> unsafe *Expr {
-        var unsafe *u = UnaryOperatorExpr::create(
+    priv fn _addr(self, at: SourceRange, e: *Expr, is_const: bool) -> *Expr {
+        var *u = UnaryOperatorExpr::create(
             self.sc->ctx,
             at,
             e,
@@ -484,7 +481,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
         )
 
         u->const_addr = is_const
-        return unsafe (u as unsafe *Expr)
+        return u
     }
 
     /// `self.<name>.take(&other.<name>)`.
@@ -494,31 +491,19 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
                   other:      unsafe *ParamDecl,
                   field:      unsafe *FieldDecl,
                   const name: string) -> *Stmt {
-        var unsafe *recv = ChainExpr::create(
-            self.sc->ctx,
-            at,
-            self._param(at, self_p),
-        )
+        var *recv = ChainExpr::create(self.sc->ctx, at, self._param(at, self_p))
 
         var steps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
         steps.push(self._step(at, name, unsafe (field as unsafe *Decl)))
         steps.push(self._step(at, AllocNames::arena_take(), &null))
         steps.freeze_into(&recv->steps)
 
-        var unsafe *call = CallExpr::create(
-            self.sc->ctx,
-            at,
-            unsafe (recv as unsafe *Expr),
-        )
+        var *call = CallExpr::create(self.sc->ctx, at, recv)
 
-        var args = ListBuilder<unsafe *Expr>(self.sc->ctx)
+        var args = ListBuilder<*Expr>(self.sc->ctx)
         args.push(self._addr(at, self._field_of(at, other, field, name), false))
         args.freeze_into(&call->args)
-        return ExpressionStmt::create(
-            self.sc->ctx,
-            at,
-            unsafe (call as unsafe *Expr),
-        )
+        return ExpressionStmt::create(self.sc->ctx, at, call)
     }
 
     /// `var <fresh> = ObjectArenaScope<A>(const &self.__kairo_arena)`.
@@ -527,7 +512,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
                    self_p: unsafe *ParamDecl,
                    first:  unsafe *FieldDecl,
                    a:      unsafe *Type) -> *Stmt {
-        var unsafe *callee = NamedIdentExpr::create(
+        var *callee = NamedIdentExpr::create(
             self.sc->ctx,
             at,
             self._synth.ident(at, alloc_fn_name(AllocFn::ObjectArenaScope)),
@@ -540,13 +525,9 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
         callee->generic_args.from_raw(ga, 1)
         callee->resolved_decl = self._scope
 
-        var unsafe *call = CallExpr::create(
-            self.sc->ctx,
-            at,
-            unsafe (callee as unsafe *Expr),
-        )
+        var *call = CallExpr::create(self.sc->ctx, at, callee)
 
-        var args = ListBuilder<unsafe *Expr>(self.sc->ctx)
+        var args = ListBuilder<*Expr>(self.sc->ctx)
         args.push(
             self._addr(
                 at,
@@ -568,7 +549,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
             StorageClass::Var,
         )
 
-        vd->init        = unsafe (call as unsafe *Expr)
+        vd->init        = call
         vd->is_implicit = true
         return DeclStmt::create(self.sc->ctx, at, unsafe (vd as unsafe *Decl))
     }

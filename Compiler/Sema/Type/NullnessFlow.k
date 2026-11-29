@@ -193,13 +193,13 @@ import Token::TokenKind::TokenKind
 /// `x != null`), false when it is true exactly when it is null (`!x?`,
 /// `x == null`).
 pub struct NullTest {
-    var operand: unsafe *Expr = &null
-    var present: bool         = true
+    var operand: *Expr? = null
+    var present: bool   = true
 }
 
 /// `e` without the parentheses around it.
-pub fn null_flow_strip_parens(e: unsafe *Expr) -> unsafe *Expr {
-    var unsafe *x = e
+pub fn null_flow_strip_parens(e: *Expr?) -> *Expr? {
+    var *x? = e
     while x != &null && isa<Expressions::ParenExpr>(x) {
         x = cast<Expressions::ParenExpr>(x)->inner
     }
@@ -211,8 +211,8 @@ pub fn null_flow_strip_parens(e: unsafe *Expr) -> unsafe *Expr {
 /// literal, else null. Untyped on purpose: OperatorTyping asks before it
 /// types the operands, so a `null` against a non-nullable gets the null
 /// comparison's error, not the literal's "cannot infer".
-pub fn null_literal_of(e: unsafe *Expr) -> unsafe *NullLiteralExpr {
-    var unsafe *x = null_flow_strip_parens(e)
+pub fn null_literal_of(e: *Expr) -> *NullLiteralExpr? {
+    var *x? = null_flow_strip_parens(e)
     if x == &null || !isa<NullLiteralExpr>(x) {
         return &null
     }
@@ -248,7 +248,7 @@ pub fn null_flow_type_is_nullable(t: unsafe *Type) -> bool {
 }
 
 /// `e` has a nullable type, read as a value (a C++ `T?&` is its `T?`).
-pub fn null_flow_is_nullable(e: unsafe *Expr) -> bool {
+pub fn null_flow_is_nullable(e: *Expr?) -> bool {
     if e == &null {
         return false
     }
@@ -269,15 +269,15 @@ pub fn null_flow_through_nullable(t: unsafe *Type) -> unsafe *Type {
 
 /// The null test `e` is, or one with no operand. See the file header for
 /// the spellings.
-pub fn null_test_of(e: unsafe *Expr) -> NullTest {
-    var        out = NullTest{}
-    var unsafe *x  = null_flow_strip_parens(e)
+pub fn null_test_of(e: *Expr) -> NullTest {
+    var out = NullTest{}
+    var *x? = null_flow_strip_parens(e)
     if x == &null {
         return out
     }
 
     if isa<Expressions::UnaryOperatorExpr>(x) {
-        var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
+        var *u = cast<Expressions::UnaryOperatorExpr>(x)
         if u->resolved_op != &null { // a user operator, never the test.
             return out
         }
@@ -306,7 +306,7 @@ pub fn null_test_of(e: unsafe *Expr) -> NullTest {
     }
 
     if isa<Expressions::BinaryOperatorExpr>(x) {
-        var unsafe *b = cast<Expressions::BinaryOperatorExpr>(x)
+        var *b = cast<Expressions::BinaryOperatorExpr>(x)
         if b->resolved_op != &null {
             return out
         }
@@ -316,13 +316,13 @@ pub fn null_test_of(e: unsafe *Expr) -> NullTest {
             return out
         }
 
-        var unsafe *ln = null_literal_of(b->lhs)
-        var unsafe *rn = null_literal_of(b->rhs)
+        var *ln? = null_literal_of(b->lhs)
+        var *rn? = null_literal_of(b->rhs)
         if ln != &null == (rn != &null) { // neither, or `null == null`.
             return out
         }
 
-        var unsafe *other = if (ln != &null) => (b->rhs) else => b->lhs
+        var *other = if (ln != &null) => (b->rhs) else => b->lhs
         if !null_flow_is_nullable(other) { // `p == &null` on a raw pointer.
             return out
         }
@@ -365,7 +365,7 @@ pub enum NullWhy derives u8 {
 /// `*const` parameter), any call may write through it, and so may any
 /// write the analysis cannot place (`*p = ...`).
 pub struct NullEscape {
-    var node:  unsafe *Expr   = &null
+    var node:  *Expr?         = null
     var place: [unsafe *Decl]
     var at:    SourceRange
 }
@@ -432,10 +432,10 @@ extend NullCond impl Copyable {
 /// typed: whether it gets the parenthesizing fix-it depends on every
 /// error the right side has.
 pub struct NullHeld {
-    var e:       unsafe *Expr = &null
+    var e:       *Expr?      = null
     var range:   SourceRange
     var fact:    NullFact
-    var on_trap: bool         = false ///< it reads the place the trap's `&&` tested.
+    var on_trap: bool        = false ///< it reads the place the trap's `&&` tested.
 }
 
 extend NullHeld impl Copyable {
@@ -507,11 +507,11 @@ extend NullThrough impl Copyable {
 
 pub struct NullFrame {
     var env:        NullEnv
-    var closure:    unsafe *Expressions::ClosureExpr = &null ///< the body is this closure's.
-    var loops_base: usize                            = 0
-    var traps_base: usize                            = 0
-    var escapes:    [NullEscape] ///< the enclosing body's, kept for leave().
-    var carriers:   [NullCarrier] ///< likewise.
+    var closure:    *Expressions::ClosureExpr? = null ///< the body is this closure's.
+    var loops_base: usize                      = 0
+    var traps_base: usize                      = 0
+    var escapes:    [NullEscape]                      ///< the enclosing body's, kept for leave().
+    var carriers:   [NullCarrier]                     ///< likewise.
 }
 
 extend NullFrame impl Copyable {
@@ -736,8 +736,8 @@ pub fn null_flow_is_global(d: unsafe *Decl) -> bool {
 /// `.` / `->` chains and subscripts; null when `e` names none (a call, a
 /// dereference). Used only for the conservative "this root may be written
 /// somewhere" scans.
-pub fn null_root_decl(e: unsafe *Expr) -> unsafe *Decl {
-    var unsafe *x = null_flow_strip_parens(e)
+pub fn null_root_decl(e: *Expr?) -> unsafe *Decl {
+    var *x? = null_flow_strip_parens(e)
     while x != &null {
         if isa<NamedIdentExpr>(x) {
             return cast<NamedIdentExpr>(x)->resolved_decl
@@ -769,15 +769,15 @@ pub fn null_root_decl(e: unsafe *Expr) -> unsafe *Decl {
 /// then any number of `.` steps naming instance fields. Syntactic over
 /// bound steps; an unbound step (one the typer has not reached yet) ends
 /// it, and so does a capture the typer has not marked yet (capture_ptr).
-pub fn null_place_of(e: unsafe *Expr) -> [unsafe *Decl] {
-    var        out: [unsafe *Decl]
-    var unsafe *x                  = null_flow_strip_parens(e)
+pub fn null_place_of(e: *Expr?) -> [unsafe *Decl] {
+    var out: [unsafe *Decl]
+    var *x?                 = null_flow_strip_parens(e)
     if x == &null {
         return out
     }
 
     if isa<NamedIdentExpr>(x) {
-        var unsafe *n = cast<NamedIdentExpr>(x)
+        var *n = cast<NamedIdentExpr>(x)
         if n->capture_ptr {
             return out
         }
@@ -791,17 +791,17 @@ pub fn null_place_of(e: unsafe *Expr) -> [unsafe *Decl] {
     }
 
     if isa<Expressions::UnaryOperatorExpr>(x) {
-        var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
+        var *u = cast<Expressions::UnaryOperatorExpr>(x)
         if !u->is_prefix() || u->op_token.kind != TokenKind::OpStar || u->resolved_op != &null {
             return out
         }
 
-        var unsafe *o = null_flow_strip_parens(u->operand)
+        var *o? = null_flow_strip_parens(u->operand)
         if o == &null || !isa<NamedIdentExpr>(o) {
             return out
         }
 
-        var unsafe *on = cast<NamedIdentExpr>(o)
+        var *on = cast<NamedIdentExpr>(o)
         if !on->capture_ptr {
             return out
         }
@@ -818,7 +818,7 @@ pub fn null_place_of(e: unsafe *Expr) -> [unsafe *Decl] {
         return out
     }
 
-    var unsafe *c = cast<ChainExpr>(x)
+    var *c = cast<ChainExpr>(x)
     if c->steps.size() == 0 {
         return out
     }
@@ -827,7 +827,7 @@ pub fn null_place_of(e: unsafe *Expr) -> [unsafe *Decl] {
 }
 
 /// The place `c.base` + steps 0..=`upto` names, or an empty one.
-pub fn null_chain_place(c: unsafe *ChainExpr, upto: usize) -> [unsafe *Decl] {
+pub fn null_chain_place(c: *ChainExpr, upto: usize) -> [unsafe *Decl] {
     var out: [unsafe *Decl]
     if c->base == &null || upto >= c->steps.size() {
         return out
@@ -903,7 +903,7 @@ pub fn null_flow_is_local(d: unsafe *Decl) -> bool {
 /// The places a closure `c` can write when it is called: what it captures
 /// by non-const pointer (named, or every outer local it names under `|*|`)
 /// and what each carrier it captures by copy carries (`carriers`).
-pub fn null_closure_places(c:        unsafe *Expressions::ClosureExpr,
+pub fn null_closure_places(c:        *Expressions::ClosureExpr?,
                            carriers: unsafe *[NullCarrier]) -> [[unsafe *Decl]] {
     var out: [[unsafe *Decl]]
     if c == &null {
@@ -925,7 +925,7 @@ pub fn null_closure_places(c:        unsafe *Expressions::ClosureExpr,
         }
 
         named = true
-        var unsafe *d = cap->name->resolved_decl
+        var unsafe *d = unwrap!(cap->name)->resolved_decl
         if !null_flow_is_local(d) {
             continue
         }
@@ -1194,8 +1194,8 @@ pub fn null_scan_cell_const(cell: unsafe *OverloadCell) -> bool {
 
 /// `e`, an operand, is known to be a builtin scalar: a numeric, `bool` or
 /// character literal, or a place declared as one (or as one's nullable).
-pub fn null_scan_scalar_operand(e: unsafe *Expr) -> bool {
-    var unsafe *x = null_flow_strip_parens(e)
+pub fn null_scan_scalar_operand(e: *Expr) -> bool {
+    var *x? = null_flow_strip_parens(e)
     if x == &null {
         return false
     }
@@ -1221,8 +1221,8 @@ pub fn null_scan_scalar_operand(e: unsafe *Expr) -> bool {
 /// constructor, a place declared `T`, a builtin operator on scalars, a cast
 /// to a `T`, an if-expression whose every arm is one. Anything else may be
 /// null (false): sound, not complete.
-pub fn null_scan_rhs_value(rhs: unsafe *Expr) -> bool {
-    var unsafe *x = null_flow_strip_parens(rhs)
+pub fn null_scan_rhs_value(rhs: *Expr) -> bool {
+    var *x? = null_flow_strip_parens(rhs)
     if x == &null {
         return false
     }
@@ -1249,8 +1249,8 @@ pub fn null_scan_rhs_value(rhs: unsafe *Expr) -> bool {
     }
 
     if isa<Expressions::UnaryOperatorExpr>(x) {
-        var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
-        var        k  = u->op_token.kind
+        var *u = cast<Expressions::UnaryOperatorExpr>(x)
+        var k  = u->op_token.kind
         if u->is_prefix() && k == TokenKind::OpAmp {
             return true
         }
@@ -1271,8 +1271,8 @@ pub fn null_scan_rhs_value(rhs: unsafe *Expr) -> bool {
     }
 
     if isa<Expressions::BinaryOperatorExpr>(x) {
-        var unsafe *b = cast<Expressions::BinaryOperatorExpr>(x)
-        var        k  = b->op_token.kind
+        var *b = cast<Expressions::BinaryOperatorExpr>(x)
+        var k  = b->op_token.kind
         // `x ?? y` is non-null exactly when its fallback is (Compiler/Spec/Nullables.md#coalesce).
         if k == TokenKind::OpQuestionQuestion {
             return null_scan_rhs_value(b->rhs)
@@ -1290,7 +1290,7 @@ pub fn null_scan_rhs_value(rhs: unsafe *Expr) -> bool {
     }
 
     if isa<Expressions::TypeCastExpr>(x) {
-        var unsafe *tc = cast<Expressions::TypeCastExpr>(x)
+        var *tc = cast<Expressions::TypeCastExpr>(x)
         if tc->target == &null || tc->target->canonical == &null {
             return false
         }
@@ -1299,7 +1299,7 @@ pub fn null_scan_rhs_value(rhs: unsafe *Expr) -> bool {
     }
 
     if isa<Expressions::IfExpr>(x) {
-        var unsafe *ie = cast<Expressions::IfExpr>(x)
+        var *ie = cast<Expressions::IfExpr>(x)
         if !null_scan_rhs_value(ie->then_expr) {
             return false
         }
@@ -1314,7 +1314,7 @@ pub fn null_scan_rhs_value(rhs: unsafe *Expr) -> bool {
     }
 
     if isa<Expressions::CallExpr>(x) {
-        var unsafe *callee = null_flow_strip_parens(
+        var *callee? = null_flow_strip_parens(
             cast<Expressions::CallExpr>(x)->callee,
         )
 
@@ -1323,7 +1323,7 @@ pub fn null_scan_rhs_value(rhs: unsafe *Expr) -> bool {
         }
 
         if isa<NamedIdentExpr>(callee) {
-            var unsafe *id = cast<NamedIdentExpr>(callee)
+            var *id = cast<NamedIdentExpr>(callee)
             if id->resolved_decl != &null {
                 var unsafe *d = id->resolved_decl
                 if isa<FunctionDecl>(d) {
@@ -1338,7 +1338,7 @@ pub fn null_scan_rhs_value(rhs: unsafe *Expr) -> bool {
         }
 
         if isa<ChainExpr>(callee) {
-            var unsafe *c = cast<ChainExpr>(callee)
+            var *c = cast<ChainExpr>(callee)
             if c->steps.size() == 0 {
                 return false
             }
@@ -1374,12 +1374,12 @@ pub fn null_scan_rhs_value(rhs: unsafe *Expr) -> bool {
 }
 
 /// `e` is a bare `&x`, the shape of the `@inout` marker: its operand.
-pub fn mode_marker_like(e: unsafe *Expr) -> unsafe *Expr {
+pub fn mode_marker_like(e: *Expr?) -> *Expr? {
     if e == &null || !isa<Expressions::UnaryOperatorExpr>(e) {
         return &null
     }
 
-    var unsafe *u = cast<Expressions::UnaryOperatorExpr>(e)
+    var *u = cast<Expressions::UnaryOperatorExpr>(e)
     if !u->is_prefix() || u->op_token.kind != TokenKind::OpAmp {
         return &null
     }
@@ -1469,7 +1469,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     /// What a `catch` arm may start with after `body` (or `value`) ran
     /// any part of the way: every effect anywhere in it, unordered.
-    fn run_unordered(self, body: *Stmt?, value: unsafe *Expr) -> NullScanState {
+    fn run_unordered(self, body: *Stmt?, value: *Expr?) -> NullScanState {
         self._init()
         self.collect = true
         var l = NullScanLoop{}
@@ -1495,7 +1495,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return self.all.copy()
     }
 
-    fn run(self, body: *Stmt?, update: unsafe *Expr, const label: string) -> NullScanState {
+    fn run(self, body: *Stmt?, update: *Expr?, const label: string) -> NullScanState {
         self._init()
         var l = NullScanLoop{}
         l.label = label.copy()
@@ -1644,15 +1644,15 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     /// The places the value `e` carries, read before typing: `&place`, a
     /// carrier's name, a closure.
-    priv fn _carry_of(self, e: unsafe *Expr) -> [[unsafe *Decl]] {
-        var        out: [[unsafe *Decl]]
-        var unsafe *x                    = null_flow_strip_parens(e)
+    priv fn _carry_of(self, e: *Expr?) -> [[unsafe *Decl]] {
+        var out: [[unsafe *Decl]]
+        var *x?                   = null_flow_strip_parens(e)
         if x == &null {
             return out
         }
 
         if isa<Expressions::UnaryOperatorExpr>(x) {
-            var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
+            var *u = cast<Expressions::UnaryOperatorExpr>(x)
             if u->is_prefix() && u->op_token.kind == TokenKind::OpAmp {
                 var q = null_place_of(u->operand)
                 if q.size() > 0 {
@@ -1685,7 +1685,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     /// `d` now (also) holds what `value` carries.
-    priv fn _carry_into(self, d: unsafe *Decl, value: unsafe *Expr) {
+    priv fn _carry_into(self, d: unsafe *Decl, value: *Expr?) {
         if !null_flow_is_local(d) {
             return
         }
@@ -1707,20 +1707,20 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     /// `e` is a receiver a call may take as mutable `self`.
-    priv fn _lose_inside(self, e: unsafe *Expr, at: SourceRange) {
+    priv fn _lose_inside(self, e: *Expr, at: SourceRange) {
         var q = null_place_of(e)
         self._lose(unsafe &q, true, at)
     }
 
     /// ## expressions
 
-    fn scan_expr(self, e: unsafe *Expr) {
+    fn scan_expr(self, e: *Expr?) {
         if e != &null {
             self.dispatch_expr(e)
         }
     }
 
-    priv fn _tainted(self, e: unsafe *Expr) {
+    priv fn _tainted(self, e: *Expr) {
         self.taint = self.taint + 1
         self.scan_expr(e)
         self.taint = self.taint - 1
@@ -1730,7 +1730,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     /// write through a by-pointer capture is followed at those calls (the
     /// closure's carrier); since the value may be kept past this pass, its
     /// pointer captures are lost at the head.
-    fn visit_closure_expr(self, n: unsafe *Expressions::ClosureExpr) -> bool {
+    fn visit_closure_expr(self, n: *Expressions::ClosureExpr) -> bool {
         if n == &null {
             return false
         }
@@ -1741,7 +1741,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return false
     }
 
-    fn visit_assign_operator_expr(self, n: unsafe *Expressions::AssignOperatorExpr) -> bool {
+    fn visit_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> bool {
         if n == &null {
             return false
         }
@@ -1791,7 +1791,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return false
     }
 
-    fn visit_unary_operator_expr(self, n: unsafe *Expressions::UnaryOperatorExpr) -> bool {
+    fn visit_unary_operator_expr(self, n: *Expressions::UnaryOperatorExpr) -> bool {
         if n == &null {
             return false
         }
@@ -1818,7 +1818,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return true
     }
 
-    fn visit_binary_operator_expr(self, n: unsafe *Expressions::BinaryOperatorExpr) -> bool {
+    fn visit_binary_operator_expr(self, n: *Expressions::BinaryOperatorExpr) -> bool {
         if n == &null {
             return false
         }
@@ -1846,7 +1846,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return false
     }
 
-    fn visit_if_expr(self, n: unsafe *Expressions::IfExpr) -> bool {
+    fn visit_if_expr(self, n: *Expressions::IfExpr) -> bool {
         if n == &null {
             return false
         }
@@ -1864,7 +1864,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return false
     }
 
-    fn visit_match_expr(self, n: unsafe *Expressions::MatchExpr) -> bool {
+    fn visit_match_expr(self, n: *Expressions::MatchExpr) -> bool {
         if n == &null {
             return false
         }
@@ -1885,7 +1885,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return false
     }
 
-    fn visit_try_catch_expr(self, n: unsafe *Expressions::TryCatchExpr) -> bool {
+    fn visit_try_catch_expr(self, n: *Expressions::TryCatchExpr) -> bool {
         if n == &null {
             return false
         }
@@ -1900,21 +1900,21 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return false
     }
 
-    fn visit_call_expr(self, n: unsafe *Expressions::CallExpr) -> bool {
+    fn visit_call_expr(self, n: *Expressions::CallExpr) -> bool {
         if n == &null {
             return false
         }
 
         self.scan_expr(n->callee)
-        var unsafe *callee = null_flow_strip_parens(n->callee)
+        var *callee? = null_flow_strip_parens(n->callee)
         for var i: usize = 0; i < n->args.size(); ++i {
-            var unsafe *a = n->args[i]
-            var unsafe *v = named_call_arg_value(a)
+            var *a  = n->args[i]
+            var *v? = named_call_arg_value(a)
             if v != &null {
                 a = v
             }
 
-            var unsafe *mk = mode_marker_like(a)
+            var *mk? = mode_marker_like(a)
             if mk != &null && self._all_inout_at(callee, i) {
                 // The `@inout` marker: a write at the call, no pointer kept.
                 self.scan_expr(mk)
@@ -1943,7 +1943,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
 
         if callee != &null && isa<ChainExpr>(callee) {
-            var unsafe *c0 = cast<ChainExpr>(callee)
+            var *c0 = cast<ChainExpr>(callee)
             if c0->steps.size() > 0
                 && c0->steps.get(0)->access_kind == ChainExpr::AccessKind::Arrow {
                 var cs = self._carried(null_root_decl(c0->base))
@@ -1955,8 +1955,8 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         // candidate has an `@inout` parameter, a place passed may be written.
         if self._may_inout(callee) {
             for var i: usize = 0; i < n->args.size(); ++i {
-                var unsafe *a = n->args[i]
-                var unsafe *v = named_call_arg_value(a)
+                var *a  = n->args[i]
+                var *v? = named_call_arg_value(a)
                 if v != &null {
                     a = v
                 }
@@ -1968,8 +1968,8 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
         // A method taking a mutable `self` may write any field of its receiver.
         if callee != &null && isa<ChainExpr>(callee) {
-            var unsafe *c = cast<ChainExpr>(callee)
-            var        k  = c->steps.size()
+            var *c = cast<ChainExpr>(callee)
+            var k  = c->steps.size()
             if k > 0 {
                 var unsafe *last = c->steps.get(k - 1)
                 var known_const = if (last->resolved_decl != &null) => (null_scan_const_method(
@@ -1992,7 +1992,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     /// Every candidate of the call through `callee` takes its argument
     /// `i` `@inout` (so a `&e` there is the marker, not a pointer).
-    priv fn _all_inout_at(self, callee: unsafe *Expr, i: usize) -> bool {
+    priv fn _all_inout_at(self, callee: *Expr?, i: usize) -> bool {
         if callee == &null {
             return false
         }
@@ -2004,7 +2004,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             one  = cast<NamedIdentExpr>(callee)->resolved_decl
             cell = cast<NamedIdentExpr>(callee)->candidate_cell
         } else if isa<ChainExpr>(callee) {
-            var unsafe *c = cast<ChainExpr>(callee)
+            var *c = cast<ChainExpr>(callee)
             if c->steps.size() == 0 {
                 return false
             }
@@ -2035,13 +2035,13 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     /// The call through `callee` may take an argument `@inout`.
-    priv fn _may_inout(self, callee: unsafe *Expr) -> bool {
+    priv fn _may_inout(self, callee: *Expr?) -> bool {
         if callee == &null {
             return true
         }
 
         if isa<NamedIdentExpr>(callee) {
-            var unsafe *id = cast<NamedIdentExpr>(callee)
+            var        *id = cast<NamedIdentExpr>(callee)
             var unsafe *d  = id->resolved_decl
             if d == &null {
                 return !null_scan_cell_no_inout(id->candidate_cell)
@@ -2067,7 +2067,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
 
         if isa<ChainExpr>(callee) {
-            var unsafe *c = cast<ChainExpr>(callee)
+            var *c = cast<ChainExpr>(callee)
             if c->steps.size() == 0 {
                 return true
             }
@@ -2120,7 +2120,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     /// pass is enough: an effect is a constant or nothing, so a second pass
     /// adds no path), the state after it the head (`may_skip`: the
     /// condition, or an exhausted range) joined with every `break`.
-    priv fn _nested(self, cond: unsafe *Expr, body: *Stmt?, update: unsafe *Expr, may_skip: bool) {
+    priv fn _nested(self, cond: *Expr?, body: *Stmt?, update: *Expr?, may_skip: bool) {
         var l = NullScanLoop{}
         l.label = self._take_label()
         self.loops.push(l)
@@ -2370,7 +2370,7 @@ pub class NullnessFlow {
 
     /// A function or closure (`closure`) body begins: nothing is known in
     /// it. The enclosing body's state is kept for leave().
-    fn enter(self, closure: unsafe *Expressions::ClosureExpr = &null) {
+    fn enter(self, closure: *Expressions::ClosureExpr? = null) {
         var fr = NullFrame{}
         fr.closure    = closure
         fr.env        = self.env
@@ -2394,7 +2394,7 @@ pub class NullnessFlow {
     /// persists from one call to the next). A by-pointer capture is the
     /// original, which anything may write while the closure waits: nothing
     /// is known about it. Globals start Maybe, as in any body.
-    priv fn _closure_entry(self, c: unsafe *Expressions::ClosureExpr, outer: *NullEnv) -> NullEnv {
+    priv fn _closure_entry(self, c: *Expressions::ClosureExpr, outer: *NullEnv) -> NullEnv {
         var out = NullEnv{}
         if outer->dead {
             return out
@@ -2428,7 +2428,7 @@ pub class NullnessFlow {
             var        by_copy = !named && !all_ptr && !c->explicit_no_capture
             for var k: usize = 0; k < c->captures.size(); ++k {
                 var unsafe *cap = c->captures.get(k)
-                if cap->name == &null || cap->name->resolved_decl != d {
+                if cap->name == &null || unwrap!(cap->name)->resolved_decl != d {
                     continue
                 }
 
@@ -2582,7 +2582,7 @@ pub class NullnessFlow {
     /// for the pointer (unescape), it may be kept anywhere, so any call or
     /// unplaced write may write `e`'s place through it (3.4, 3.7). A
     /// `*const T` cannot write and is not followed.
-    fn address_taken(self, n: unsafe *Expressions::UnaryOperatorExpr, pointee: unsafe *Type) {
+    fn address_taken(self, n: *Expressions::UnaryOperatorExpr?, pointee: unsafe *Type) {
         if n == &null || pointee != &null && canon_has_const(pointee) {
             return
         }
@@ -2595,7 +2595,7 @@ pub class NullnessFlow {
         }
 
         var esc = NullEscape{}
-        esc.node  = unsafe (n as unsafe *Expr)
+        esc.node  = n
         esc.place = place
         esc.at    = n->range
         self._escapes.push(esc)
@@ -2603,7 +2603,7 @@ pub class NullnessFlow {
 
     /// The pointer `node` made is accounted for: it was the `@inout`
     /// marker (whose write the call weakens itself) or went to a `*const`.
-    fn unescape(self, node: unsafe *Expr) {
+    fn unescape(self, node: *Expr) {
         var keep: [NullEscape]
         for var i: usize = 0; i < self._escapes.size(); ++i {
             if self._escapes[i].node != node {
@@ -2617,7 +2617,7 @@ pub class NullnessFlow {
     /// `arg` is an argument to an `@inout` parameter, written with the
     /// marker `marker` (null: unmarked): the callee may write it (3.4).
     /// The marker's pointer goes nowhere else, so it is no escape.
-    fn inout_arg(self, arg: unsafe *Expr, marker: unsafe *Expr) {
+    fn inout_arg(self, arg: *Expr?, marker: *Expr?) {
         if marker != &null {
             self.unescape(marker)
         }
@@ -2638,7 +2638,7 @@ pub class NullnessFlow {
 
     /// `arg` is passed to a parameter of type `pt`. A `&e` to a `*const`
     /// parameter cannot write `e`: its pointer is no escape.
-    fn pass_pointer(self, arg: unsafe *Expr, pt: unsafe *Type) {
+    fn pass_pointer(self, arg: *Expr?, pt: unsafe *Type) {
         if arg == &null || pt == &null {
             return
         }
@@ -2657,7 +2657,7 @@ pub class NullnessFlow {
     /// mutable `self`) may write any field of its receiver (3.4): every
     /// path under the receiver's place is Maybe after it. A receiver that is
     /// no place (`(*p).m()`, `p->m()`) is wherever a pointer points.
-    fn mutable_self_call(self, callee: unsafe *ChainExpr, at: SourceRange) {
+    fn mutable_self_call(self, callee: *ChainExpr?, at: SourceRange) {
         if callee == &null || callee->steps.size() == 0 {
             return
         }
@@ -2703,15 +2703,15 @@ pub class NullnessFlow {
     /// The places the typed value `e` carries: `&place` (unless it is a
     /// `*const`), a carrier's name, a closure that captures by pointer, the
     /// arms of an if-expression, a cast's operand.
-    fn carry_of(self, e: unsafe *Expr) -> [[unsafe *Decl]] {
-        var        out: [[unsafe *Decl]]
-        var unsafe *x                    = null_flow_strip_parens(e)
+    fn carry_of(self, e: *Expr?) -> [[unsafe *Decl]] {
+        var out: [[unsafe *Decl]]
+        var *x?                   = null_flow_strip_parens(e)
         if x == &null {
             return out
         }
 
         if isa<Expressions::UnaryOperatorExpr>(x) {
-            var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
+            var *u = cast<Expressions::UnaryOperatorExpr>(x)
             if !u->is_prefix() || u->op_token.kind != TokenKind::OpAmp || u->is_mode_marker {
                 return out
             }
@@ -2727,7 +2727,7 @@ pub class NullnessFlow {
                 return out
             }
 
-            var unsafe *o = null_flow_strip_parens(u->operand)
+            var *o? = null_flow_strip_parens(u->operand)
             if o != &null
                 && isa<Expressions::UnaryOperatorExpr>(o)
                 && cast<Expressions::UnaryOperatorExpr>(o)->op_token.kind == TokenKind::OpStar {
@@ -2757,8 +2757,8 @@ pub class NullnessFlow {
         }
 
         if isa<Expressions::IfExpr>(x) {
-            var unsafe *ie = cast<Expressions::IfExpr>(x)
-            var        a   = self.carry_of(ie->then_expr)
+            var *ie = cast<Expressions::IfExpr>(x)
+            var a   = self.carry_of(ie->then_expr)
             null_places_union(unsafe &out, unsafe &a)
             for var i: usize = 0; i < ie->else_ifs.size(); ++i {
                 var b = self.carry_of(ie->else_ifs.get(i)->body)
@@ -2781,7 +2781,7 @@ pub class NullnessFlow {
         return self._carriers[k as usize].places.copy()
     }
 
-    priv fn _escape_set(self, node: unsafe *Expr, const set: [[unsafe *Decl]], at: SourceRange) {
+    priv fn _escape_set(self, node: *Expr, const set: [[unsafe *Decl]], at: SourceRange) {
         for var i: usize = 0; i < set.size(); ++i {
             var esc = NullEscape{}
             esc.node  = node
@@ -2795,7 +2795,7 @@ pub class NullnessFlow {
     /// fresh `&` may (address_taken): until a consumer accounts for it (a
     /// dereference, `->`, a call of it, a copy into a local, a `*const`
     /// parameter), what it carries has escaped.
-    fn note_use(self, n: unsafe *Expr, d: unsafe *Decl) {
+    fn note_use(self, n: *Expr, d: unsafe *Decl) {
         var k = null_carrier_find(self._carriers, d)
         if k < 0 {
             return
@@ -2807,8 +2807,8 @@ pub class NullnessFlow {
 
     /// The value `e` (a `&`, a carrier's name, a closure, or an
     /// if-expression of them) went somewhere the analysis follows.
-    fn consumed(self, e: unsafe *Expr) {
-        var unsafe *x = null_flow_strip_parens(e)
+    fn consumed(self, e: *Expr?) {
+        var *x? = null_flow_strip_parens(e)
         if x == &null {
             return
         }
@@ -2820,7 +2820,7 @@ pub class NullnessFlow {
         }
 
         if isa<Expressions::IfExpr>(x) {
-            var unsafe *ie = cast<Expressions::IfExpr>(x)
+            var *ie = cast<Expressions::IfExpr>(x)
             self.consumed(ie->then_expr)
             for var i: usize = 0; i < ie->else_ifs.size(); ++i {
                 self.consumed(ie->else_ifs.get(i)->body)
@@ -2833,7 +2833,7 @@ pub class NullnessFlow {
     /// The closure `c` is made here: calling it may write what it captures
     /// by pointer and what the carriers it copies carry. Like a `&`, the
     /// value has escaped until a consumer accounts for it.
-    fn closure_made(self, c: unsafe *Expressions::ClosureExpr) {
+    fn closure_made(self, c: *Expressions::ClosureExpr?) {
         if c == &null {
             return
         }
@@ -2841,13 +2841,13 @@ pub class NullnessFlow {
         var set = null_closure_places(c, unsafe &self._carriers)
         self._closure_sets[c as usize as u64] = (self._closure_list.size() as u64)
         self._closure_list.push(set.copy())
-        self._escape_set(unsafe (c as unsafe *Expr), set, c->range)
+        self._escape_set(c, set, c->range)
     }
 
     /// The local `d` is given `value` (of type `t`): it now also holds
     /// what `value` carries, and the value went no further. A `*const`
     /// local carries nothing.
-    priv fn _carry_into(self, d: unsafe *Decl, value: unsafe *Expr, t: unsafe *Type) {
+    priv fn _carry_into(self, d: unsafe *Decl, value: *Expr?, t: unsafe *Type) {
         if !null_flow_is_local(d) || value == &null {
             return
         }
@@ -2878,9 +2878,9 @@ pub class NullnessFlow {
     }
 
     /// Where a write to `target` lands, when `target` is no place.
-    priv fn _through(self, target: unsafe *Expr) -> NullThrough {
-        var        out = NullThrough{}
-        var unsafe *x  = null_flow_strip_parens(target)
+    priv fn _through(self, target: *Expr?) -> NullThrough {
+        var out = NullThrough{}
+        var *x? = null_flow_strip_parens(target)
         while x != &null {
             if isa<NamedIdentExpr>(x) {
                 out.known = true
@@ -2888,7 +2888,7 @@ pub class NullnessFlow {
             } // the local's own storage.
 
             if isa<Expressions::UnaryOperatorExpr>(x) {
-                var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
+                var *u = cast<Expressions::UnaryOperatorExpr>(x)
                 if u->op_token.kind != TokenKind::OpStar {
                     return out
                 }
@@ -2897,7 +2897,7 @@ pub class NullnessFlow {
             }
 
             if isa<ChainExpr>(x) {
-                var unsafe *c = cast<ChainExpr>(x)
+                var *c = cast<ChainExpr>(x)
                 for var i: usize = 0; i < c->steps.size(); ++i {
                     if c->steps.get(i)->access_kind == ChainExpr::AccessKind::Arrow {
                         if i == 0 {
@@ -2913,7 +2913,7 @@ pub class NullnessFlow {
             }
 
             if isa<Expressions::SubscriptExpr>(x) {
-                var unsafe *b = cast<Expressions::SubscriptExpr>(x)->base
+                var *b = cast<Expressions::SubscriptExpr>(x)->base
                 var unsafe *bt = if (b != &null) => (canon_unqual(b->type_)) else => &null
                 if bt != &null && isa<PointerType>(bt) {
                     return self._via(b)
@@ -2930,7 +2930,7 @@ pub class NullnessFlow {
     }
 
     /// A write through the pointer value `p`.
-    priv fn _via(self, p: unsafe *Expr) -> NullThrough {
+    priv fn _via(self, p: *Expr?) -> NullThrough {
         var out = NullThrough{}
         out.places = self.carry_of(p)
         out.known  = out.places.size() > 0
@@ -2943,7 +2943,7 @@ pub class NullnessFlow {
 
     /// `target`, no place, is written (`strict`: only its fields, by a
     /// mutable `self`): what it is reached through may be changed.
-    priv fn _write_via(self, target: unsafe *Expr, strict: bool, at: SourceRange) {
+    priv fn _write_via(self, target: *Expr?, strict: bool, at: SourceRange) {
         var th = self._through(target)
         if !th.known {
             self.write_through()
@@ -2962,8 +2962,8 @@ pub class NullnessFlow {
 
     /// The call through `callee`, a function value, ran: a closure that
     /// carries places may have written them. The call is no escape.
-    fn call_value(self, callee: unsafe *Expr, at: SourceRange) {
-        var unsafe *x = null_flow_strip_parens(callee)
+    fn call_value(self, callee: *Expr, at: SourceRange) {
+        var *x? = null_flow_strip_parens(callee)
         if x == &null || !isa<NamedIdentExpr>(x) {
             return
         }
@@ -2982,7 +2982,7 @@ pub class NullnessFlow {
     /// `lhs` is written in place (`a += b`, `++a`): a place keeps what it
     /// holds (a narrowed one is written through its value); anything else
     /// is a write the analysis cannot place.
-    fn modified(self, lhs: unsafe *Expr) {
+    fn modified(self, lhs: *Expr?) {
         if lhs == &null {
             return
         }
@@ -2996,7 +2996,7 @@ pub class NullnessFlow {
     /// The user operator `fd` ran with `operand` as its receiver (its
     /// left side): a method taking a mutable `self` may write any field of
     /// it, as mutable_self_call.
-    fn operator_call(self, fd: unsafe *Decl, operand: unsafe *Expr, at: SourceRange) {
+    fn operator_call(self, fd: unsafe *Decl, operand: *Expr, at: SourceRange) {
         if fd == &null || !isa<FunctionDecl>(fd) {
             return
         }
@@ -3077,11 +3077,11 @@ pub class NullnessFlow {
     /// is Null; any non-nullable value (a `T` converted, `&e`, a narrowed
     /// read) is NonNull; a nullable place passes its own state on; anything
     /// else (a call returning `T?`) is Maybe.
-    fn value_state(self, rhs: unsafe *Expr, at: SourceRange) -> NullFact {
+    fn value_state(self, rhs: *Expr?, at: SourceRange) -> NullFact {
         var f = NullFact{}
         f.why = NullWhy::Assigned
         f.at  = at
-        var unsafe *x = null_flow_strip_parens(rhs)
+        var *x? = null_flow_strip_parens(rhs)
         if x == &null {
             return f
         }
@@ -3146,7 +3146,7 @@ pub class NullnessFlow {
 
     /// `lhs = rhs`, typed. A nullable place takes `rhs`'s state; any place
     /// loses the facts under it (`o = make()` forgets `o.cache`).
-    fn assign(self, lhs: unsafe *Expr, rhs: unsafe *Expr, at: SourceRange) {
+    fn assign(self, lhs: *Expr, rhs: *Expr, at: SourceRange) {
         var place = null_place_of(lhs)
         if place.size() == 0 {
             self._write_via(lhs, false, at)
@@ -3158,7 +3158,7 @@ pub class NullnessFlow {
             self._carry_into(place[0], rhs, null_scan_decl_type(place[0]))
         }
 
-        var unsafe *x = null_flow_strip_parens(lhs)
+        var *x? = null_flow_strip_parens(lhs)
         if x != &null && null_flow_type_is_nullable(x->type_) {
             var f = self.value_state(rhs, at)
             f.place = place
@@ -3192,11 +3192,11 @@ pub class NullnessFlow {
     /// narrows it each way; `!` swaps; `&&` / `||` answer what they stored
     /// while typed; `true` / `false` make one side unreachable; anything
     /// else refines nothing.
-    fn cond_of(self, e: unsafe *Expr) -> NullCond {
+    fn cond_of(self, e: *Expr) -> NullCond {
         var c = NullCond{}
         c.t = self.env.copy()
         c.f = self.env.copy()
-        var unsafe *x = null_flow_strip_parens(e)
+        var *x? = null_flow_strip_parens(e)
         if x == &null {
             return c
         }
@@ -3233,8 +3233,8 @@ pub class NullnessFlow {
         }
 
         if isa<Expressions::UnaryOperatorExpr>(x) {
-            var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
-            var        k  = u->op_token.kind
+            var *u = cast<Expressions::UnaryOperatorExpr>(x)
+            var k  = u->op_token.kind
             if u->resolved_op == &null
                 && u->is_prefix()
                 && (k == TokenKind::OpExclaim || k == TokenKind::KwNot) {
@@ -3261,7 +3261,7 @@ pub class NullnessFlow {
         // `a === b` is `(a? && b?) && a == b` (Compiler/Spec/Nullables.md#identity): true, each
         // nullable place in it holds a value; false says nothing.
         if isa<Expressions::BinaryOperatorExpr>(x) {
-            var unsafe *b = cast<Expressions::BinaryOperatorExpr>(x)
+            var *b = cast<Expressions::BinaryOperatorExpr>(x)
             if b->op_token.kind != TokenKind::OpEqualEqualEqual
                 || b->is_poisoned()
                 || self.env.dead {
@@ -3278,7 +3278,7 @@ pub class NullnessFlow {
 
     /// `e`, when it is a nullable place, `state` in `env`, decided by the
     /// test at `at` (`===`'s true set; a `match` arm, Compiler/Spec/Nullables.md#match).
-    fn put_state(self, env: unsafe *NullEnv, e: unsafe *Expr, state: Nullness, at: SourceRange) {
+    fn put_state(self, env: unsafe *NullEnv, e: *Expr, state: Nullness, at: SourceRange) {
         if env->dead || !null_flow_is_nullable(e) {
             return
         }
@@ -3302,7 +3302,7 @@ pub class NullnessFlow {
     /// so the place takes back the fact it had in `entry`, before the
     /// match, or none (Maybe). A later match or read of it is judged on
     /// what the program checked.
-    fn restore_place(self, entry: *NullEnv, e: unsafe *Expr) {
+    fn restore_place(self, entry: *NullEnv, e: *Expr?) {
         if self.env.dead {
             return
         }
@@ -3332,7 +3332,7 @@ pub class NullnessFlow {
     /// `unwrap!(e)` was just typed: past it, a place `e` names holds a
     /// value, since on null the program ended there (Compiler/Spec/Nullables.md#unwrap), as
     /// after `if !e? { abort }`.
-    fn unwrapped(self, e: unsafe *Expr, at: SourceRange) {
+    fn unwrapped(self, e: *Expr, at: SourceRange) {
         var place = null_place_of(e)
         if place.size() == 0 || self.env.dead {
             return
@@ -3368,7 +3368,7 @@ pub class NullnessFlow {
     /// global or an escaped place never does, since any call may write it.
     /// The condition is typed after this, at the head, so `while x?`
     /// proves `x` at the top of the body whatever the body does to it.
-    fn loop_enter(self, body: *Stmt, update: unsafe *Expr) {
+    fn loop_enter(self, body: *Stmt, update: *Expr) {
         var l = NullLoop{}
         l.label     = self._label.copy()
         self._label = ""
@@ -3483,7 +3483,7 @@ pub class NullnessFlow {
     /// value) ran, so a place the body may change anywhere in it (in any
     /// order, NullLoopScan::run_unordered) is Maybe, and so is every global
     /// and escaped place, since any call in it may write one.
-    fn try_entry(self, entry: *NullEnv, body: *Stmt, value: unsafe *Expr) -> NullEnv {
+    fn try_entry(self, entry: *NullEnv, body: *Stmt, value: *Expr) -> NullEnv {
         var out = (*entry).copy()
         if out.dead {
             return out
@@ -3554,7 +3554,7 @@ pub class NullnessFlow {
 
     /// `e`, a use of the nullable `place`, was just typed: remember the
     /// state the place has HERE, for the consumer that may read its value.
-    fn note_read(self, e: unsafe *Expr, place: unsafe *[unsafe *Decl]) {
+    fn note_read(self, e: *Expr?, place: unsafe *[unsafe *Decl]) {
         if e == &null || place->size() == 0 {
             return
         }
@@ -3587,12 +3587,12 @@ pub class NullnessFlow {
     /// The consumer of `e` needs its VALUE (§4): a NULL_READ_* state.
     /// NARROWED leaves `e` (through its parentheses) typed `T`; REFUSED
     /// poisons it, and is the answer only when `must`, else NONE.
-    fn read_value(self, e: unsafe *Expr, must: bool) -> u8 {
+    fn read_value(self, e: *Expr?, must: bool) -> u8 {
         if e == &null || e->is_poisoned() {
             return NULL_READ_NONE
         }
 
-        var unsafe *x = null_flow_strip_parens(e)
+        var *x? = null_flow_strip_parens(e)
         if x == &null || x->type_ == &null {
             return NULL_READ_NONE
         }
@@ -3615,7 +3615,7 @@ pub class NullnessFlow {
                 // `*x` through a pointer capture (note_read only records it).
                 cast<Expressions::UnaryOperatorExpr>(x)->narrowed_from = x->type_
             } else if isa<ChainExpr>(x) {
-                var unsafe *c  = cast<ChainExpr>(x)
+                var        *c  = cast<ChainExpr>(x)
                 var unsafe *st = c->steps.get(c->steps.size() - 1)
                 st->narrowed_from = x->type_
                 st->resolved_type = nt
@@ -3624,7 +3624,7 @@ pub class NullnessFlow {
             }
 
             x->type_ = nt
-            var unsafe *p = e
+            var *p? = e
             while p != &null && p != x && isa<Expressions::ParenExpr>(p) {
                 p->type_ = nt
                 p        = cast<Expressions::ParenExpr>(p)->inner
@@ -3638,7 +3638,7 @@ pub class NullnessFlow {
         }
 
         self._refuse(x, f)
-        var unsafe *p = e
+        var *p? = e
         while p != &null && p != x && isa<Expressions::ParenExpr>(p) {
             p->poison()
             p = cast<Expressions::ParenExpr>(p)->inner
@@ -3651,7 +3651,7 @@ pub class NullnessFlow {
     /// nullable: the base (i == 0) or the field path through step i-1.
     /// Answers as read_value does; NARROWED leaves the narrowed type on the
     /// base node or on step i-1's resolved_type.
-    fn read_prefix(self, c: unsafe *ChainExpr, i: usize) -> u8 {
+    fn read_prefix(self, c: *ChainExpr, i: usize) -> u8 {
         if i == 0 {
             return self.read_value(c->base, true)
         }
@@ -3684,7 +3684,7 @@ pub class NullnessFlow {
     /// say why no check narrows it and what to write instead (true:
     /// reported, `c` poisoned). A call's result (`mk().v`) keeps the plain
     /// "no member" answer: nothing about it suggests a check would hold.
-    fn refuse_unplaced(self, c: unsafe *ChainExpr, i: usize) -> bool {
+    fn refuse_unplaced(self, c: *ChainExpr?, i: usize) -> bool {
         if c == &null || c->base == &null {
             return false
         }
@@ -3696,7 +3696,7 @@ pub class NullnessFlow {
             }
         }
 
-        var unsafe *x = null_flow_strip_parens(c->base)
+        var *x? = null_flow_strip_parens(c->base)
         while x != &null && what.size() == 0 {
             if isa<Expressions::SubscriptExpr>(x) {
                 what = "a subscript"
@@ -3704,7 +3704,7 @@ pub class NullnessFlow {
             }
 
             if isa<ChainExpr>(x) {
-                var unsafe *cc = cast<ChainExpr>(x)
+                var *cc = cast<ChainExpr>(x)
                 for var k: usize = 0; k < cc->steps.size(); ++k {
                     if cc->steps.get(k)->access_kind == ChainExpr::AccessKind::Arrow {
                         what = "'->'"
@@ -3722,7 +3722,7 @@ pub class NullnessFlow {
             return false
         }
 
-        var end = if (i == 0) => (c->base->range.end) else => c->steps.get(i - 1)->range.end
+        var end = if (i == 0) => (unwrap!(c->base)->range.end) else => c->steps.get(i - 1)->range.end
         var r    = SourceRange(c->range.start, end)
         var text = self.sc->ctx->get_spelling(r)
         var b = self.sc->diag->report(
@@ -3760,13 +3760,13 @@ pub class NullnessFlow {
         return s
     }
 
-    priv fn _refuse(self, x: unsafe *Expr, const f: NullFact) {
+    priv fn _refuse(self, x: *Expr, const f: NullFact) {
         self._refuse_at(x, x->range, f.copy(), self.narrowed_type(x->type_))
     }
 
     /// Report (or hold, inside a trap) the read of `f.place` at `r`, and
     /// poison `x`.
-    priv fn _refuse_at(self, x: unsafe *Expr, r: SourceRange, f: NullFact, inner: unsafe *Type) {
+    priv fn _refuse_at(self, x: *Expr, r: SourceRange, f: NullFact, inner: unsafe *Type) {
         x->poison()
         var tb = self._traps_base()
         if self._traps.size() > tb {
@@ -3785,7 +3785,7 @@ pub class NullnessFlow {
     }
 
     /// The SC001E itself. `trap`, when set, adds the 4.1 fix-it.
-    priv fn _emit(self, x: unsafe *Expr, r: SourceRange, const f: NullFact, trap: *NullTrap?) {
+    priv fn _emit(self, x: *Expr?, r: SourceRange, const f: NullFact, trap: *NullTrap?) {
         var nm  = self.place_name(f.place)
         var msg = f"'{nm}' may be null here; check it with 'if {nm}?' first"
         if f.state == Nullness::Null {
@@ -3906,7 +3906,7 @@ pub class NullnessFlow {
             return false
         }
 
-        var unsafe *c = self._frames[self._frames.size() - 1].closure
+        var *c? = self._frames[self._frames.size() - 1].closure
         if c == &null || d == &null {
             return false
         }
@@ -3926,7 +3926,7 @@ pub class NullnessFlow {
         var i = self._frames.size()
         while i > 0 {
             i = i - 1
-            var unsafe *c = self._frames[i].closure
+            var *c? = self._frames[i].closure
             if c == &null {
                 return false
             }
@@ -3942,7 +3942,7 @@ pub class NullnessFlow {
                 }
 
                 if cap->name != &null {
-                    if cap->name->resolved_decl == d {
+                    if unwrap!(cap->name)->resolved_decl == d {
                         return true
                     }
 
@@ -3975,14 +3975,14 @@ pub class NullnessFlow {
     /// an unparenthesized `t && y` whose `t` tests a place present, start
     /// holding the access errors of the right side. True when a trap was
     /// pushed (trap_end() must follow).
-    fn trap_begin(self, n: unsafe *Expressions::BinaryOperatorExpr) -> bool {
-        var unsafe *l = n->lhs
+    fn trap_begin(self, n: *Expressions::BinaryOperatorExpr) -> bool {
+        var *l = n->lhs
         if l == &null || !isa<Expressions::BinaryOperatorExpr>(l) {
             return false
         }
 
-        var unsafe *a = cast<Expressions::BinaryOperatorExpr>(l)
-        var        k  = a->op_token.kind
+        var *a = cast<Expressions::BinaryOperatorExpr>(l)
+        var k  = a->op_token.kind
         if a->resolved_op != &null || k != TokenKind::OpAmpAmp && k != TokenKind::KwAnd {
             return false
         }

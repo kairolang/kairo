@@ -138,6 +138,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -338,7 +339,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return self._one_stmt(out)
     }
 
-    fn transform_match_expr(self, n: unsafe *MatchExpr) -> unsafe *Expr {
+    fn transform_match_expr(self, n: *MatchExpr) -> *Expr {
         ASTWriter<MatchLowering>::transform_match_expr(self, n)
         var *out? = self._lower(
             n->scrutinee,
@@ -353,7 +354,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return n
         }
 
-        var unsafe *se = cast<StmtExpr>(
+        var *se = cast<StmtExpr>(
             cast<ExpressionStmt>(cast<CompoundStmt>(out)->body[0])->expr,
         )
 
@@ -366,7 +367,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// A value-form match whose value is discarded is the statement form:
     /// no arm index, no ternary.
     fn transform_expression_stmt(self, n: *ExpressionStmt) -> cxx::std::vector<*Stmt> {
-        var unsafe *m = dyn_cast<MatchExpr>(self.tu.strip_parens(n->expr))
+        var *m? = dyn_cast_if_present<MatchExpr>(self.tu.strip_parens(n->expr))
         if m == &null {
             return ASTWriter<MatchLowering>::transform_expression_stmt(self, n)
         }
@@ -393,7 +394,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// The lowered block (statement form), or a block holding one
     /// ExpressionStmt of the StmtExpr (value form); null leaves the match.
     priv fn _lower(self,
-                   scrutinee: unsafe *Expr,
+                   scrutinee: *Expr?,
                    cases:     unsafe *FrozenList<MatchCase>,
                    decision:  unsafe *void,
                    at:        SourceRange,
@@ -428,7 +429,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         self._plan_arms()
         if self._value {
-            var unsafe *short_ = self._short_value()
+            var *short_? = self._short_value()
             if short_ != &null {
                 return self._wrap_value(pre, short_, &null)
             }
@@ -543,9 +544,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Bind `e0` once. A tuple literal binds each element instead, in order;
     /// an element no pattern reaches is still evaluated.
-    priv fn _bind_scrutinee(self, e0: unsafe *Expr, occ: i32, pre: unsafe *[*Stmt]) {
-        var unsafe *e  = self.tu.strip_parens(e0)
-        var unsafe *tl = dyn_cast<TupleLiteralExpr>(e)
+    priv fn _bind_scrutinee(self, e0: *Expr?, occ: i32, pre: unsafe *[*Stmt]) {
+        var *e? = self.tu.strip_parens(e0)
+        var *e_ = unwrap!(e)
+
+        var *tl? = dyn_cast<TupleLiteralExpr>(e_)
         if tl != &null {
             // PatternCompilation opened element i as the record's field
             // `_i` (a tuple is its arity's record); the element's own local
@@ -573,9 +576,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         self._columns += 1
 
-        var unsafe *vt = canon_unqual(self._referee(e->type_))
+        var unsafe *vt = canon_unqual(self._referee(e_->type_))
         var unsafe *lt = vt
-        if self._is_class(vt) && e->is_lvalue() {
+        if self._is_class(vt) && e_->is_lvalue() {
             lt = if (self._owns) => (self.sc->types->cxx_lref(vt))
                  else => self.sc->types->cxx_lref(
                      self.sc->types->qualified(vt, QUAL_CONST),
@@ -926,7 +929,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// `vd`'s initializer for arm `arm`: its occurrence on the
     /// representative path, or through its slot.
-    priv fn _binder_init(self, arm: u32, vd: unsafe *VariableDecl) -> unsafe *Expr {
+    priv fn _binder_init(self, arm: u32, vd: unsafe *VariableDecl) -> *Expr {
         var *a = &self._arms[arm as usize]
         if a->slots {
             var unsafe *s = self._slot(arm, vd)
@@ -1087,7 +1090,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             } case StmtKind::ContinueStmt {
                 return true
             } case StmtKind::ReturnStmt {
-                var unsafe *v = cast<ReturnStmt>(s)->value
+                var *v? = cast<ReturnStmt>(s)->value
                 return v == &null || (self._ro_scalar(v->type_) && self._ro_expr(v))
             } default {
                 return false
@@ -1095,7 +1098,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
     }
 
-    priv fn _ro_expr(self, e: unsafe *Expr) -> bool {
+    priv fn _ro_expr(self, e: *Expr?) -> bool {
         if e == &null {
             return true
         }
@@ -1117,7 +1120,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 return self._ro_expr(cast<ParenExpr>(e)->inner)
             } case ExprKind::ChainExpr {
                 // Field reads only: any other step may run code.
-                var unsafe *c = cast<ChainExpr>(e)
+                var *c = cast<ChainExpr>(e)
                 for var i: usize = 0; i < c->steps.size(); ++i {
                     var unsafe *st = c->steps.get(i)
                     if (st->access_kind != ChainExpr::AccessKind::Dot
@@ -1132,7 +1135,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
                 return self._ro_expr(c->base)
             } case ExprKind::UnaryOperatorExpr {
-                var unsafe *u = cast<UnaryOperatorExpr>(e)
+                var *u = cast<UnaryOperatorExpr>(e)
                 if u->resolved_op != &null || u->op_token.kind == TokenKind::OpAmp {
                     return false
                 }
@@ -1144,7 +1147,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
                 return self._ro_expr(u->operand)
             } case ExprKind::BinaryOperatorExpr {
-                var unsafe *b = cast<BinaryOperatorExpr>(e)
+                var *b = cast<BinaryOperatorExpr>(e)
                 return b->resolved_op == &null
                     && self._ro_scalar(e->type_)
                     && self._ro_expr(b->lhs)
@@ -1153,7 +1156,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 // An element of a fixed array or a pointer: a library
                 // container's subscript may insert, and so move, the storage
                 // a scrutinee reference points into.
-                var unsafe *s = cast<SubscriptExpr>(e)
+                var *s = cast<SubscriptExpr>(e)
                 if s->resolved_op != &null || s->base == &null {
                     return false
                 }
@@ -1167,13 +1170,13 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                     && self._ro_expr(s->base)
                     && self._ro_expr(s->index)
             } case ExprKind::TypeCastExpr {
-                var unsafe *c = cast<TypeCastExpr>(e)
+                var *c = cast<TypeCastExpr>(e)
                 return c->resolved_op == &null
                     && c->resolved_ctor == &null
                     && self._ro_scalar(e->type_)
                     && self._ro_expr(c->operand)
             } case ExprKind::IfExpr {
-                var unsafe *f = cast<IfExpr>(e)
+                var *f = cast<IfExpr>(e)
                 if !self._ro_scalar(e->type_)
                     || !self._ro_expr(f->condition)
                     || !self._ro_expr(f->then_expr) {
@@ -1189,7 +1192,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
                 return self._ro_expr(f->else_expr)
             } case ExprKind::AssignOperatorExpr {
-                var unsafe *a = cast<AssignOperatorExpr>(e)
+                var *a = cast<AssignOperatorExpr>(e)
                 return a->resolved_op == &null
                     && self._ro_local_write(a->lhs)
                     && self._ro_expr(a->rhs)
@@ -1201,8 +1204,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// `x` alone, a local of builtin scalar type: the one store an arm
     /// that reads its binders in place may make.
-    priv fn _ro_local_write(self, lhs: unsafe *Expr) -> bool {
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(self.tu.strip_parens(lhs))
+    priv fn _ro_local_write(self, lhs: *Expr) -> bool {
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(
+            self.tu.strip_parens(lhs),
+        )
+
         if ni == &null {
             return false
         }
@@ -1256,14 +1262,14 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 out.push(unwrap!(mc->body)->body[i])
             }
         } else if mc->expression != &null {
-            out.push(self._expr_stmt(mc->expression))
+            out.push(self._expr_stmt(unwrap!(mc->expression)))
         }
 
         return self.synth.block(self._at, out)
     }
 
     /// Value form: the arm's value, `({ binders; (e); })` when it binds.
-    priv fn _arm_value(self, arm: u32) -> unsafe *Expr {
+    priv fn _arm_value(self, arm: u32) -> *Expr {
         var unsafe *mc = self._cases->get(arm as usize)
         if mc->expression == &null {
             kairo::std::ice_fail(
@@ -1273,7 +1279,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         var stmts: [*Stmt]
         self._arm_binders(arm, &stmts)
-        var unsafe *e = self._moved_tail(arm, mc->expression)
+        var *e = self._moved_tail(arm, unwrap!(mc->expression))
         if stmts.size() == 0 {
             return e
         }
@@ -1284,13 +1290,13 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             lb.push(stmts[i])
         }
 
-        return self.synth.stmt_expr(mc->expression, &lb, mc->expression->type_)
+        return self.synth.stmt_expr(unwrap!(mc->expression), &lb, unwrap!(mc->expression)->type_)
     }
 
     /// `case .Error(var m) => m`: the binder copied the payload, so the
     /// value moves out of the binder instead of copying it again.
-    priv fn _moved_tail(self, arm: u32, e: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *s = dyn_cast<NamedIdentExpr>(self.tu.strip_parens(e))
+    priv fn _moved_tail(self, arm: u32, e: *Expr) -> *Expr {
+        var *s? = dyn_cast_if_present<NamedIdentExpr>(self.tu.strip_parens(e))
         if s == &null {
             return e
         }
@@ -1324,7 +1330,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// One leaf: the arm itself. One test between two leaves: a ternary.
     /// Null when neither applies.
-    priv fn _short_value(self) -> unsafe *Expr {
+    priv fn _short_value(self) -> *Expr? {
         var unsafe *t   = self._t
         var        root = t->nodes[t->root as usize]
         if root.kind == DKind::Leaf {
@@ -1335,9 +1341,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return self._arm_value(root.arm)
         }
 
-        var cond: unsafe *Expr = &null
-        var yes:  i32          = -1
-        var no:   i32          = -1
+        var cond: *Expr? = null
+        var yes:  i32    = -1
+        var no:   i32    = -1
         if root.kind == DKind::Test {
             var e = t->edges[root.edge0 as usize]
             yes = (e.child as i32)
@@ -1386,10 +1392,10 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return &null
         }
 
-        var unsafe *ie = IfExpr::create(
+        var *ie = IfExpr::create(
             self.ctx,
             self._at,
-            cond,
+            unwrap!(cond),
             self._arm_value(ay),
             self._arm_value(an),
         )
@@ -1410,7 +1416,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// `arm == 0 ? A0 : arm == 1 ? A1 : ... : AL` over the reached arms.
-    priv fn _ternary(self) -> unsafe *Expr {
+    priv fn _ternary(self) -> *Expr {
         var reached: [u32]
         for var k: usize = 0; k < self._arms.size(); ++k {
             if self._arms[k].reached {
@@ -1428,7 +1434,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return self._arm_value(reached[0])
         }
 
-        var unsafe *ie = IfExpr::create(
+        var *ie = IfExpr::create(
             self.ctx,
             self._at,
             self._is_arm(reached[0]),
@@ -1451,7 +1457,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return ie
     }
 
-    priv fn _is_arm(self, k: u32) -> unsafe *Expr {
+    priv fn _is_arm(self, k: u32) -> *Expr {
         return self._eq(
             self.synth.use_of(
                 self._arm_ix,
@@ -1466,7 +1472,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// the shape _lower returns.
     priv fn _wrap_value(self,
                         const pre: [*Stmt],
-                        value:     unsafe *Expr,
+                        value:     *Expr,
                         code:      unsafe *[*Stmt]) -> *CompoundStmt {
         var lb = self.list_builder<*Stmt>()
         for var i: usize = 0; i < pre.size(); ++i {
@@ -1484,7 +1490,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         lb.push(self._expr_stmt(self._paren(value)))
         var *body = CompoundStmt::create(self.ctx, self._at)
         lb.freeze_into(&body->body)
-        var unsafe *se = StmtExpr::create(self.ctx, self._at, body)
+        var *se = StmtExpr::create(self.ctx, self._at, body)
         se->type_          = self._ty
         se->value_category = Expr::ValueCategory::RValue
         var one: [*Stmt]
@@ -1612,7 +1618,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         inner.push(
             ConditionalStmt::create(
                 self.ctx,
-                mc->guard->range,
+                unwrap!(mc->guard)->range,
                 mc->guard,
                 self.synth.block(self._at, take),
                 &null,
@@ -1707,7 +1713,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return
         }
 
-        var value: unsafe *Expr = &null
+        var value: *Expr? = null
         if d.kind == DomainKind::ClosedEnum {
             value = self._enum_value(n.occ, d.en)
             if value == &null {
@@ -1800,7 +1806,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// The switch operand for an enum: the value itself, or for an ADT the
     /// word its layout dispatches on (EnumLayoutQuery::tag_word); null for
     /// an ADT with no tag (_chain).
-    priv fn _enum_value(self, occ: u32, en: unsafe *EnumDecl) -> unsafe *Expr {
+    priv fn _enum_value(self, occ: u32, en: unsafe *EnumDecl) -> *Expr? {
         if !en->is_adt {
             return self._occ(occ)
         }
@@ -1810,7 +1816,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// A case value: the enumerator, or for an ADT the variant's stored
     /// discriminant (EnumLayoutQuery::tag_case).
-    priv fn _enum_case(self, en: unsafe *EnumDecl, index: u32, ty: unsafe *Type) -> unsafe *Expr {
+    priv fn _enum_case(self, en: unsafe *EnumDecl, index: u32, ty: unsafe *Type) -> *Expr {
         if en->is_adt {
             return self.layout.tag_case(self._at, ty, en, index)
         }
@@ -1929,7 +1935,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// # tests
 
     /// The condition under which the value at `occ` takes edge `e`.
-    priv fn _cond(self, occ: u32, e: DEdge) -> unsafe *Expr {
+    priv fn _cond(self, occ: u32, e: DEdge) -> *Expr? {
         match e.kind {
             case CtorKind::Bool {
                 if e.lo == (1 as u64) {
@@ -1944,7 +1950,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                     return self._eq(self._occ(occ), self._int_value(d, e.lo, t))
                 }
 
-                var c: unsafe *Expr = &null
+                var c: *Expr? = null
                 if e.lo > (0 as u64) {
                     c = self.synth.bool_binary(
                         self._at,
@@ -2001,7 +2007,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// An opaque head's test, read off the pattern. Its operands are
     /// literals and constant names (X: SC126E for range bounds), leaves no
     /// later pass rewrites, so reading them on more than one path is safe.
-    priv fn _opaque_cond(self, occ: u32, p: unsafe *AstPattern) -> unsafe *Expr {
+    priv fn _opaque_cond(self, occ: u32, p: unsafe *AstPattern) -> *Expr {
         var unsafe *t = self._occ_type(occ)
         if t != &null && self.tu.is_string(t) {
             var b = cxx::std::vector<u8>()
@@ -2011,7 +2017,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 )
             }
 
-            var unsafe *len = self._eq(
+            var *len = self._eq(
                 self._string_call(
                     occ,
                     LangMembers::string_size(self.sc->well_known->two_word()),
@@ -2033,19 +2039,15 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         var it = self.sc->pattern_eqs.find(p as usize as u64)
         if it != self.sc->pattern_eqs.end() {
-            return self._eq_test(
-                occ,
-                p,
-                unsafe (cast<BinaryOperatorExpr>(it->second) as unsafe *BinaryOperatorExpr),
-            )
+            return self._eq_test(occ, p, cast<BinaryOperatorExpr>(it->second))
         }
 
         match p->kind {
             case PatternKind::LiteralPattern {
                 return self._eq(self._occ(occ), cast<LiteralPattern>(p)->value)
             } case PatternKind::RangePattern {
-                var unsafe *r              = cast<RangePattern>(p)
-                var        c: unsafe *Expr = &null
+                var unsafe *r        = cast<RangePattern>(p)
+                var        c: *Expr? = null
                 if r->lo != &null {
                     c = self.synth.bool_binary(
                         self._at,
@@ -2100,11 +2102,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// The user `op ==` (or the `op <=>` it derives from) is the call; a
     /// plain enum's builtin `==` stays an operator node. Fresh operands on
     /// every call: a test rendered on two paths is two trees.
-    priv fn _eq_test(self,
-                     occ:   u32,
-                     p:     unsafe *AstPattern,
-                     typed: unsafe *BinaryOperatorExpr) -> unsafe *Expr {
-        var rhs: unsafe *Expr = &null
+    priv fn _eq_test(self, occ: u32, p: unsafe *AstPattern, typed: *BinaryOperatorExpr) -> *Expr {
+        var rhs: *Expr? = null
         if p->kind == PatternKind::LiteralPattern {
             rhs = cast<LiteralPattern>(p)->value
         } else {
@@ -2114,7 +2113,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             )
         }
 
-        var unsafe *b = BinaryOperatorExpr::create(
+        var *b = BinaryOperatorExpr::create(
             self.ctx,
             self._at,
             self._occ(occ),
@@ -2133,11 +2132,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return b
         }
 
-        return self.ops.lower_one(unsafe (b as unsafe *Expr))
+        return self.ops.lower_one(b)
     }
 
     /// `__builtin_memcmp(s.as_ptr(), "<bytes>", n) == 0`.
-    priv fn _memcmp_eq(self, occ: u32, bytes: unsafe *cxx::std::vector<u8>) -> unsafe *Expr {
+    priv fn _memcmp_eq(self, occ: u32, bytes: unsafe *cxx::std::vector<u8>) -> *Expr {
         var unsafe *f = self._builtin(LowerTargets::clang_memcmp())
         var unsafe *pu8 = self.sc->types->pointer(
             self.sc->types->qualified(
@@ -2146,7 +2145,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             ),
         )
 
-        var args = self.list_builder<unsafe *Expr>()
+        var args = self.list_builder<*Expr>()
         args.push(
             self._string_call(
                 occ,
@@ -2164,7 +2163,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             ),
         )
 
-        var unsafe *call = self._call(f, &args)
+        var *call = self._call(f, &args)
         return self._eq(
             call,
             self.synth.int_literal(self._at, 0, BuiltinKind::I32),
@@ -2172,8 +2171,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// `s.name()`, a no-argument string accessor.
-    priv fn _string_call(self, occ: u32, const name: string, ty: unsafe *Type) -> unsafe *Expr {
-        var none = self.list_builder<unsafe *Expr>()
+    priv fn _string_call(self, occ: u32, const name: string, ty: unsafe *Type) -> *Expr {
+        var none = self.list_builder<*Expr>()
         return self.synth.member_call(
             self._at,
             self._occ(occ),
@@ -2186,7 +2185,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// Key `key` of `d` as a literal of type `t`: the bias undone, a
     /// negative value as `(-mag)`, and i64's minimum as `(-(2^63 - 1) - 1)`,
     /// since `2^63` has no signed 64-bit literal.
-    priv fn _int_value(self, d: Domain, key: u64, t: unsafe *Type) -> unsafe *Expr {
+    priv fn _int_value(self, d: Domain, key: u64, t: unsafe *Type) -> *Expr {
         var kind = self._builtin_kind(t)
         if !d.signed_ {
             return self.synth.int_literal(self._at, key, kind)
@@ -2199,7 +2198,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         var mag = bias - key
         if d.bits == 64 && mag == bias {
-            var unsafe *adjacent = self._neg(
+            var *adjacent = self._neg(
                 self.synth.int_literal(self._at, bias - (1 as u64), kind),
                 t,
             )
@@ -2230,10 +2229,10 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// The value at occurrence `o`, a fresh tree on every call: a node has
     /// one parent.
-    priv fn _occ(self, o: u32) -> unsafe *Expr {
+    priv fn _occ(self, o: u32) -> *Expr {
         var unsafe *local = self._locals[o as usize]
         if local != &null {
-            var unsafe *use = self.synth.use_of(
+            var *use = self.synth.use_of(
                 local,
                 self._at,
                 Expr::ValueCategory::LValue,
@@ -2318,7 +2317,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// `if (c) { goto <child>; }`
-    priv fn _if_goto(self, c: unsafe *Expr, child: i32, @inout out: [*Stmt]) {
+    priv fn _if_goto(self, c: *Expr?, child: i32, @inout out: [*Stmt]) {
         var take: [*Stmt]
         take.push(self._jump(self._target(child)))
         out.push(
@@ -2337,7 +2336,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// in the default itself: the ADT one when `adt`, the switch being
     /// over a tag (_policy).
     priv fn _dispatch(self,
-                      value:       unsafe *Expr,
+                      value:       *Expr,
                       const cases: [DispatchCase],
                       other:       i32,
                       adt:         bool) -> *Stmt {
@@ -2368,7 +2367,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var pol = if (adt) => (self.sc->opts.adt_unmatched) else => self.sc->opts.unmatched
         var name = if (pol == UnmatchedPolicy::Unreachable) => (LowerTargets::clang_unreachable())
                    else => LowerTargets::clang_trap()
-        var none = self.list_builder<unsafe *Expr>()
+        var none = self.list_builder<*Expr>()
         return self._expr_stmt(self._call(self._builtin(name), &none))
     }
 
@@ -2389,10 +2388,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return e.decl
     }
 
-    priv fn _call(self,
-                  f:           unsafe *FunctionDecl,
-                  @inout args: ListBuilder<unsafe *Expr>) -> unsafe *Expr {
-        var unsafe *callee = NamedIdentExpr::create(
+    priv fn _call(self, f: unsafe *FunctionDecl, @inout args: ListBuilder<*Expr>) -> *Expr {
+        var *callee = NamedIdentExpr::create(
             self.ctx,
             self._at,
             self.synth.ident(
@@ -2402,7 +2399,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         )
 
         callee->resolved_decl = unsafe (f as unsafe *Decl)
-        var unsafe *c = CallExpr::create(self.ctx, self._at, callee)
+        var *c = CallExpr::create(self.ctx, self._at, callee)
         args.freeze_into(&c->args)
         c->type_          = f->return_type
         c->value_category = Expr::ValueCategory::RValue
@@ -2448,20 +2445,20 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return JumpIntrinsicStmt::create(self.ctx, self._at, t)
     }
 
-    priv fn _expr_stmt(self, e: unsafe *Expr) -> *Stmt {
+    priv fn _expr_stmt(self, e: *Expr) -> *Stmt {
         return ExpressionStmt::create(self.ctx, e->range, e)
     }
 
-    priv fn _paren(self, e: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *p = ParenExpr::create(self.ctx, e->range, e)
+    priv fn _paren(self, e: *Expr) -> *Expr {
+        var *p = ParenExpr::create(self.ctx, e->range, e)
         p->type_          = e->type_
         p->value_category = e->value_category
         return p
     }
 
     /// A name for an enumerator or a constant, spelled by EmitIR from the decl.
-    priv fn _decl_ref(self, d: unsafe *Decl, ty: unsafe *Type) -> unsafe *Expr {
-        var unsafe *r = NamedIdentExpr::create(
+    priv fn _decl_ref(self, d: unsafe *Decl, ty: unsafe *Type) -> *Expr {
+        var *r = NamedIdentExpr::create(
             self.ctx,
             self._at,
             self.synth.ident(self._at, self.tu.decl_name(d)),
@@ -2473,12 +2470,12 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return r
     }
 
-    priv fn _eq(self, l: unsafe *Expr, r: unsafe *Expr) -> unsafe *Expr {
-        return self.synth.bool_binary(self._at, l, r, TokenKind::OpEqualEqual)
+    priv fn _eq(self, l: *Expr?, r: *Expr) -> *Expr {
+        return self.synth.bool_binary(self._at, unwrap!(l), r, TokenKind::OpEqualEqual)
     }
 
     /// `l && r`; a null `l` is `r`.
-    priv fn _and(self, l: unsafe *Expr, r: unsafe *Expr) -> unsafe *Expr {
+    priv fn _and(self, l: *Expr?, r: *Expr) -> *Expr {
         if l == &null {
             return r
         }
@@ -2486,8 +2483,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return self.synth.bool_binary(self._at, l, r, TokenKind::OpAmpAmp)
     }
 
-    priv fn _neg(self, e: unsafe *Expr, t: unsafe *Type) -> unsafe *Expr {
-        var unsafe *u = UnaryOperatorExpr::create(
+    priv fn _neg(self, e: *Expr, t: unsafe *Type) -> *Expr {
+        var *u = UnaryOperatorExpr::create(
             self.ctx,
             self._at,
             e,
@@ -2500,12 +2497,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return u
     }
 
-    priv fn _arith(self,
-                   l: unsafe *Expr,
-                   r: unsafe *Expr,
-                   k: TokenKind,
-                   t: unsafe *Type) -> unsafe *Expr {
-        var unsafe *b = BinaryOperatorExpr::create(
+    priv fn _arith(self, l: *Expr, r: *Expr, k: TokenKind, t: unsafe *Type) -> *Expr {
+        var *b = BinaryOperatorExpr::create(
             self.ctx,
             self._at,
             l,
@@ -2518,8 +2511,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return b
     }
 
-    priv fn _assign(self, l: unsafe *Expr, r: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *a = AssignOperatorExpr::create(
+    priv fn _assign(self, l: *Expr, r: *Expr) -> *Expr {
+        var *a = AssignOperatorExpr::create(
             self.ctx,
             self._at,
             l,

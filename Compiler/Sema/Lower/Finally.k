@@ -178,10 +178,10 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
         self.synth = LowerSynth(sc)
     }
 
-    fn transform_named_ident_expr(self, n: *NamedIdentExpr) -> unsafe *Expr {
+    fn transform_named_ident_expr(self, n: *NamedIdentExpr) -> *Expr {
         var unsafe *d = n->resolved_decl
         if d == &null {
-            return unsafe (n as unsafe *Expr)
+            return n
         }
 
         for var i: usize = 0; i < self.decls.size(); ++i {
@@ -189,7 +189,7 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
                 continue
             }
 
-            var unsafe *s = NamedIdentExpr::create(
+            var *s = NamedIdentExpr::create(
                 self.ctx,
                 n->range,
                 self.guard_self->name,
@@ -199,14 +199,14 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
             s->type_          = self.guard_ty
             s->value_category = Expr::ValueCategory::LValue
             var unsafe *fld = self.fields[i]
-            var unsafe *ptr = self.synth.field_of(
+            var *ptr = self.synth.field_of(
                 n->range,
                 s,
                 unsafe (fld as unsafe *Decl),
                 fld->type_,
             )
 
-            var unsafe *de = UnaryOperatorExpr::create(
+            var *de = UnaryOperatorExpr::create(
                 self.ctx,
                 n->range,
                 ptr,
@@ -219,7 +219,7 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
             return de
         }
 
-        return unsafe (n as unsafe *Expr)
+        return n
     }
 }
 
@@ -227,7 +227,7 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
 /// (`fn_decl` null).
 pub struct FinallyFrame {
     var fn_decl: unsafe *FunctionDecl = &null
-    var closure: unsafe *ClosureExpr  = &null
+    var closure: *ClosureExpr?        = null
 }
 
 pub class FinallyLowering derives ASTWriter<FinallyLowering> {
@@ -273,14 +273,11 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         return out
     }
 
-    fn transform_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *Expr {
+    fn transform_closure_expr(self, n: *ClosureExpr) -> *Expr {
         var fr = FinallyFrame{}
         fr.closure = n
         self._frames.push(fr)
-        var unsafe *out = ASTWriter<FinallyLowering>::transform_closure_expr(
-            self,
-            n,
-        )
+        var *out = ASTWriter<FinallyLowering>::transform_closure_expr(self, n)
 
         self._frames.pop()
         return out
@@ -304,7 +301,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         var i = self._frames.size()
         while i > 0 {
             i = i - 1
-            var unsafe *c = self._frames[i].closure
+            var *c? = self._frames[i].closure
             if c == &null { // the home function's frame.
                 return false
             }
@@ -322,11 +319,11 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
     /// Inside a closure that holds `d` by pointer (or sees it as one), the
     /// name is that pointer: the type the body's first use `at_use` was
     /// typed with. Null where `d` is the binding itself.
-    priv fn _closure_view(self, d: unsafe *Decl, at_use: unsafe *NamedIdentExpr) -> unsafe *Type {
+    priv fn _closure_view(self, d: unsafe *Decl, at_use: *NamedIdentExpr?) -> unsafe *Type {
         var i = self._frames.size()
         while i > 0 {
             i = i - 1
-            var unsafe *c = self._frames[i].closure
+            var *c? = self._frames[i].closure
             if c == &null {
                 return &null
             }
@@ -419,7 +416,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         for var i: usize = 0; i < scan.free.size(); ++i {
             var unsafe *d                    = scan.free[i]
             var        pointee: unsafe *Type = &null
-            var        value:   unsafe *Expr = &null
+            var        value:   *Expr?       = null
             var        name                  = ""
             var unsafe *view = self._closure_view(d, scan.free_at[i])
             if view != &null {
@@ -521,7 +518,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         // The local: `var __kairo_finK: Rec = Rec { f: &x, ... }`. No
         // constructor on the record, so EmitIR renders the initializer as an
         // aggregate's, fields in declaration order.
-        var unsafe *init = NamedInitializerExpr::create(self.ctx, at, &null)
+        var *init = NamedInitializerExpr::create(self.ctx, at, &null)
         inits.freeze_into(&init->fields)
         init->type_          = rec_ty
         init->value_category = Expr::ValueCategory::RValue
@@ -533,7 +530,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         )
 
         g->type_ = rec_ty
-        g->init  = unsafe (init as unsafe *Expr)
+        g->init  = init
         self._home(unsafe (g as unsafe *Decl), fdc)
 
         var stmts = cxx::std::vector<*Stmt>()
@@ -618,11 +615,8 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
     /// `self` read as the pointer it is in C++ (ExtensionLowering::_self_ptr):
     /// EmitIR spells a pointer-typed `self` as `this`, or as the receiver
     /// parameter inside an extension member.
-    priv fn _self_ptr(self,
-                      p:       unsafe *ParamDecl,
-                      at:      SourceRange,
-                      pointee: unsafe *Type) -> unsafe *Expr {
-        var unsafe *use = NamedIdentExpr::create(self.ctx, at, p->name)
+    priv fn _self_ptr(self, p: unsafe *ParamDecl, at: SourceRange, pointee: unsafe *Type) -> *Expr {
+        var *use = NamedIdentExpr::create(self.ctx, at, p->name)
         use->resolved_decl  = unsafe (p as unsafe *Decl)
         use->type_          = self.sc->types->pointer(pointee)
         use->value_category = Expr::ValueCategory::RValue
@@ -635,12 +629,12 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
                   d:       unsafe *Decl,
                   name:    Token,
                   at:      SourceRange,
-                  pointee: unsafe *Type) -> unsafe *Expr {
-        var unsafe *use = NamedIdentExpr::create(self.ctx, at, name)
+                  pointee: unsafe *Type) -> *Expr {
+        var *use = NamedIdentExpr::create(self.ctx, at, name)
         use->resolved_decl  = d
         use->type_          = pointee
         use->value_category = Expr::ValueCategory::LValue
-        var unsafe *u = UnaryOperatorExpr::create(
+        var *u = UnaryOperatorExpr::create(
             self.ctx,
             at,
             use,

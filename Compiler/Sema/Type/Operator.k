@@ -121,8 +121,11 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::{
     cast,
+    cast_present,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AdtRole,
@@ -237,7 +240,7 @@ pub class <T: type> OperatorTyping {
     /// proven in [0, W), which the caller records as no_wrap so EmitIR
     /// leaves the mask out: a constant, or `e & K` (0 <= K < W), or
     /// `e % K` (1 <= K <= W, e unsigned). Never reports on a poisoned node.
-    priv fn _shift_count(self, n: unsafe *Expr, rhs: unsafe *Expr, lt: unsafe *Type) -> bool {
+    priv fn _shift_count(self, n: *Expr, rhs: *Expr?, lt: unsafe *Type) -> bool {
         var lv = self.dyn()->tu.as_value(lt)
         var is_byte = lv != &null && self.dyn()->tu.is_builtin(lv, BuiltinKind::Byte)
         if lv == &null || !(self.dyn()->tu.is_integer(lv) || is_byte) || lv->is_dependent() {
@@ -270,7 +273,7 @@ pub class <T: type> OperatorTyping {
             )
 
             b.first(rhs->range, f"this count is {val}")
-            var named = dyn_cast<NamedIdentExpr>(
+            var named: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(
                 self.dyn()->tu.strip_parens(rhs),
             )
 
@@ -290,7 +293,10 @@ pub class <T: type> OperatorTyping {
             return false
         }
 
-        var m = dyn_cast<BinaryOperatorExpr>(self.dyn()->tu.strip_parens(rhs))
+        var m: *BinaryOperatorExpr? = dyn_cast_if_present<BinaryOperatorExpr>(
+            self.dyn()->tu.strip_parens(rhs),
+        )
+
         if m == &null || m->resolved_op != &null {
             return false
         }
@@ -403,7 +409,7 @@ pub class <T: type> OperatorTyping {
     /// dependent composite (`*T`, `Rep<T>`) is that composite's business
     /// and still defers. True after reporting.
     priv fn _refuse_checked(self,
-                            n:  unsafe *BinaryOperatorExpr,
+                            n:  *BinaryOperatorExpr,
                             k:  TokenKind,
                             lt: unsafe *Type,
                             rt: unsafe *Type) -> bool {
@@ -552,7 +558,7 @@ pub class <T: type> OperatorTyping {
     /// The receiver OverloadResolution ranks `self` / `const self` against:
     /// the operand's value type carrying the object's cv. as_value() strips
     /// both, which is right for the result type and wrong here.
-    priv fn _receiver_of(self, e: unsafe *Expr) -> unsafe *Type {
+    priv fn _receiver_of(self, e: *Expr?) -> unsafe *Type {
         if e == &null || e->type_ == &null {
             return &null
         }
@@ -873,13 +879,13 @@ pub class <T: type> OperatorTyping {
     /// rewrites (`!=` from `==`, `<` from `<=>`), where a viable rewritten
     /// candidate wins over a non-viable direct one.
     fn resolve_user_op(self,
-                       n:            unsafe *Expr,
+                       n:            *Expr,
                        k0:           TokenKind,
                        k1:           TokenKind,
-                       recv:         unsafe *Expr,
+                       recv:         *Expr,
                        recv_ty:      unsafe *Type,
                        other:        unsafe *Type,
-                       const args:   [unsafe *Expr],
+                       const args:   [*Expr],
                        want_postfix: i32,
                        const label:  string,
                        found:        unsafe *bool,
@@ -1051,16 +1057,13 @@ pub class <T: type> OperatorTyping {
     /// when `recv` is a fixed array and the receiver operand of the infix
     /// operator `n`: its left operand, or the right one of `in`. Null for
     /// any other operand or form.
-    priv fn _operand_array_view(self,
-                                n:    unsafe *Expr,
-                                k0:   TokenKind,
-                                recv: unsafe *Expr) -> unsafe *Type {
-        var unsafe *b = dyn_cast<BinaryOperatorExpr>(n)
+    priv fn _operand_array_view(self, n: *Expr, k0: TokenKind, recv: *Expr?) -> unsafe *Type {
+        var b: *BinaryOperatorExpr? = dyn_cast<BinaryOperatorExpr>(n)
         if b == &null || recv == &null {
             return &null
         }
 
-        var which = if (k0 == TokenKind::KwIn) => (b->rhs) else => b->lhs
+        var *which = if (k0 == TokenKind::KwIn) => (b->rhs) else => b->lhs
         if which != recv {
             return &null
         }
@@ -1080,9 +1083,9 @@ pub class <T: type> OperatorTyping {
     /// `in`: a unary or compound-assignment operator would act on the
     /// conversion's temporary, and `in` reads its right operand.
     priv fn _operand_hop(self,
-                         n:    unsafe *Expr,
+                         n:    *Expr,
                          k0:   TokenKind,
-                         recv: unsafe *Expr,
+                         recv: *Expr,
                          name: DeclName) -> ConversionHop {
         var none = ConversionHop()
         if !isa<BinaryOperatorExpr>(n) || k0 == TokenKind::KwIn {
@@ -1139,7 +1142,7 @@ pub class <T: type> OperatorTyping {
     /// An ArgInfo for an operand X already typed: never re-shaped as an
     /// untyped literal. `2.0 ^^ 3` with an expected f32 typed the base f32,
     /// and ranking its SHAPE would deduce the lang item's B as f64.
-    priv fn _typed_arg(self, e: unsafe *Expr, t: unsafe *Type) -> ArgInfo {
+    priv fn _typed_arg(self, e: *Expr, t: unsafe *Type) -> ArgInfo {
         var a = self.dyn()->arg_info(e)
         a.lit       = LitKind::None
         a.ty        = t
@@ -1154,8 +1157,8 @@ pub class <T: type> OperatorTyping {
     /// nothing but the redundant-cast lint: an operand is not a slot that
     /// already takes the source, and there the cast is what picks the width
     /// the operator runs at (`(b as u16) << 8`). See _lint_widening.
-    fn cast_operand_expected(self, e: unsafe *Expr, t: unsafe *Type) -> unsafe *Type {
-        if isa<TypeCastExpr>(self.dyn()->tu.strip_parens(e)) {
+    fn cast_operand_expected(self, e: *Expr, t: unsafe *Type) -> unsafe *Type {
+        if isa_and_present<TypeCastExpr>(self.dyn()->tu.strip_parens(e)) {
             return &null
         }
 
@@ -1168,9 +1171,9 @@ pub class <T: type> OperatorTyping {
     /// types its left operand first and hands it `expected` unchanged, so the
     /// chain is typed bottom-up here instead, in the order the recursion would
     /// have: each node's own typing then finds its left operand done.
-    priv fn _prewarm_left_spine(self, n: unsafe *BinaryOperatorExpr, expected: unsafe *Type) {
-        var        spine: [unsafe *Expr]
-        var unsafe *cur                  = n->lhs
+    priv fn _prewarm_left_spine(self, n: *BinaryOperatorExpr, expected: unsafe *Type) {
+        var spine: [*Expr]
+        var *cur           = n->lhs
         while cur != &null && isa<BinaryOperatorExpr>(cur) && !self.dyn()->is_memoized(cur) {
             var ck = cast<BinaryOperatorExpr>(cur)->op_token.kind
             if !(self._is_arith(ck) || self._is_bitwise(ck)) {
@@ -1190,7 +1193,7 @@ pub class <T: type> OperatorTyping {
         }
     }
 
-    fn type_binary(self, n: unsafe *BinaryOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_binary(self, n: *BinaryOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
         var k = n->op_token.kind
 
         if self._is_arith(k) || self._is_bitwise(k) {
@@ -1233,13 +1236,13 @@ pub class <T: type> OperatorTyping {
         // typed against a non-nullable would report "cannot infer the type
         // of null" and hide the real mistake.
         if self._is_equality(k) {
-            var unsafe *nl = null_literal_of(n->lhs)
-            var unsafe *nr = null_literal_of(n->rhs)
+            var nl: *NullLiteralExpr? = null_literal_of(n->lhs)
+            var nr: *NullLiteralExpr? = null_literal_of(n->rhs)
             if nl != &null != (nr != &null) {
                 var done = false
                 var unsafe *t = self._type_null_compare(
                     n,
-                    if (nl != &null) => (nl) else => nr,
+                    unwrap!(if (nl != &null) => (nl) else => nr),
                     if (nl != &null) => (n->rhs) else => n->lhs,
                     unsafe &done,
                 )
@@ -1254,8 +1257,8 @@ pub class <T: type> OperatorTyping {
         // null test misspelled (Compiler/Spec/Nullables.md#identity). Before the operands are
         // typed, as for `== null`: the literal has nothing to take a type from.
         if k == TokenKind::OpEqualEqualEqual {
-            var unsafe *nl = null_literal_of(n->lhs)
-            var unsafe *nr = null_literal_of(n->rhs)
+            var nl: *NullLiteralExpr? = null_literal_of(n->lhs)
+            var nr: *NullLiteralExpr? = null_literal_of(n->rhs)
             if nl != &null || nr != &null {
                 return self._identity_null(n, nl != &null)
             }
@@ -1272,13 +1275,13 @@ pub class <T: type> OperatorTyping {
         // `p == &null` on a safe `p` reads the literal as a `*T` it never
         // stores into: not the "`&null` in a `*T`" error (LiteralTyping).
         if self._is_equality(k) || self._is_relational(k) {
-            var unsafe *cl = null_literal_of(n->lhs)
+            var cl: *NullLiteralExpr? = null_literal_of(n->lhs)
             if cl == &null {
                 cl = null_literal_of(n->rhs)
             }
 
             if cl != &null && cl->is_ref {
-                self.dyn()->null_compared = cl
+                self.dyn()->null_compared = (cl as *Expr?)
             }
         }
 
@@ -1422,8 +1425,7 @@ pub class <T: type> OperatorTyping {
             && self.dyn()->tu.nullable_inner(lt) != &null != (self.dyn()->tu.nullable_inner(
                 rt,
             ) != &null) {
-            var unsafe *side = if (self.dyn()->tu.nullable_inner(lt) != &null) => (n->lhs)
-                               else => n->rhs
+            var *side = if (self.dyn()->tu.nullable_inner(lt) != &null) => (n->lhs) else => n->rhs
             if self.dyn()->flow.read_value(side, false) == NULL_READ_NARROWED {
                 lt = self.dyn()->tu.as_value(n->lhs->type_)
                 rt = self.dyn()->tu.as_value(n->rhs->type_)
@@ -1532,8 +1534,8 @@ pub class <T: type> OperatorTyping {
         if k == TokenKind::KwIn
             && self._is_dependent(rt)
             && self.dyn()->tu.record_decl(rt) != &null {
-            var in_found                = false
-            var in_args: [unsafe *Expr]
+            var in_found         = false
+            var in_args: [*Expr]
             in_args.push(n->lhs)
             var unsafe *in_t = self.resolve_user_op(
                 n,
@@ -1610,8 +1612,8 @@ pub class <T: type> OperatorTyping {
                 && self._is_dependent(lt)
                 && self.dyn()->tu.record_decl(lt) != &null
                 && self._record_declares_op(k, lt, rt) {
-                var dep_found                = false
-                var dep_args: [unsafe *Expr]
+                var dep_found         = false
+                var dep_args: [*Expr]
                 dep_args.push(n->rhs)
                 var unsafe *dep_t = self.resolve_user_op(
                     n,
@@ -1693,8 +1695,8 @@ pub class <T: type> OperatorTyping {
         var lb = self.dyn()->tu.kind_of(lt) != BuiltinKind::COUNT
         var rb = self.dyn()->tu.kind_of(rt) != BuiltinKind::COUNT
         if !(lb && rb) {
-            var found                = false
-            var args: [unsafe *Expr]
+            var found         = false
+            var args: [*Expr]
             args.push(n->rhs)
             // C++ operands get C++20's rewrite rule: a `!=` / `<` that cannot
             // take them yields to a derived one. Kairo's own rule derives only
@@ -2114,7 +2116,7 @@ pub class <T: type> OperatorTyping {
     /// than either reading. TypeResolve refuses the operators this path
     /// does not type (_reject_nullable_operators).
     priv fn _nullable_own_op(self,
-                             n:       unsafe *BinaryOperatorExpr,
+                             n:       *BinaryOperatorExpr,
                              k:       TokenKind,
                              lt:      unsafe *Type,
                              rt:      unsafe *Type,
@@ -2256,7 +2258,7 @@ pub class <T: type> OperatorTyping {
     /// NullnessFlow::cond_of, and the state after it, their join. The
     /// right side of `t && y || z` is typed in a §4.1 trap, which decides
     /// whether its access errors get the parenthesizing fix-it.
-    priv fn _type_logical_operands(self, n: unsafe *BinaryOperatorExpr) {
+    priv fn _type_logical_operands(self, n: *BinaryOperatorExpr) {
         var k      = n->op_token.kind
         var is_and = k == TokenKind::OpAmpAmp || k == TokenKind::KwAnd
         self.dyn()->type_of(n->lhs, &null)
@@ -2360,7 +2362,7 @@ pub class <T: type> OperatorTyping {
     /// record right operand). EmitIR spells all of them as C++'s operator:
     /// no pointer type has a wrap form (EmitIR::_wraps).
     priv fn _type_pointer_op(self,
-                             n:       unsafe *BinaryOperatorExpr,
+                             n:       *BinaryOperatorExpr,
                              k:       TokenKind,
                              lt:      unsafe *Type,
                              rt:      unsafe *Type,
@@ -2462,7 +2464,7 @@ pub class <T: type> OperatorTyping {
         return t
     }
 
-    priv fn _unify_error(self, n: unsafe *Expr, lt: unsafe *Type, rt: unsafe *Type) {
+    priv fn _unify_error(self, n: *Expr, lt: unsafe *Type, rt: unsafe *Type) {
         // Two concrete types that do not unify fail in every instance: in a
         // generic `eval if typeof T == U` branch (typed once, diagnostics
         // dropped) the error still has to surface, or the poisoned node
@@ -2518,7 +2520,7 @@ pub class <T: type> OperatorTyping {
     /// can only lower a `==` whose operator typing chose. Nothing after
     /// typing can bind a user `op ==`.
     priv fn _type_identity(self,
-                           n:  unsafe *BinaryOperatorExpr,
+                           n:  *BinaryOperatorExpr,
                            lt: unsafe *Type,
                            rt: unsafe *Type) -> unsafe *Type {
         var ln = self.dyn()->tu.nullable_inner(lt)
@@ -2574,7 +2576,7 @@ pub class <T: type> OperatorTyping {
     /// SC033E for `===` through a nullable pointer whose other side is no
     /// pointer: the pointees are what it compares (Compiler/Spec/Nullables.md#identity).
     priv fn _identity_not_pointers(self,
-                                   n:  unsafe *BinaryOperatorExpr,
+                                   n:  *BinaryOperatorExpr,
                                    lt: unsafe *Type,
                                    rt: unsafe *Type) {
         self.dyn()->fail(
@@ -2588,8 +2590,8 @@ pub class <T: type> OperatorTyping {
     /// both sides hold a value. The fix-it writes the null test it meant,
     /// `!x?`, when `x` is a name or a field path (anything else would need
     /// parentheses the fix-it cannot judge).
-    priv fn _identity_null(self, n: unsafe *BinaryOperatorExpr, null_left: bool) -> unsafe *Type {
-        var unsafe *other = if (null_left) => (n->rhs) else => n->lhs
+    priv fn _identity_null(self, n: *BinaryOperatorExpr, null_left: bool) -> unsafe *Type {
+        var *other = if (null_left) => (n->rhs) else => n->lhs
         if null_literal_of(other) == &null {
             self.dyn()->type_of(other, &null)
         }
@@ -2601,7 +2603,7 @@ pub class <T: type> OperatorTyping {
         )
 
         b.first(n->range)
-        var x = self.dyn()->tu.strip_parens(other)
+        var x: *Expr? = self.dyn()->tu.strip_parens(other)
         if x != &null && (isa<NamedIdentExpr>(x) || isa<ChainExpr>(x)) {
             var sp = self.dyn()->sc->ctx->get_spelling(x->range)
             b.fix(n->range, f"!{sp}?", f"test '{sp}' for null")
@@ -2806,11 +2808,11 @@ pub class <T: type> OperatorTyping {
     /// `op in (self, x)`, or a free `op in (xs, x)`. The iteration form
     /// `op in (self)` shares the name and drops out on arity.
     priv fn _type_contains(self,
-                           n:  unsafe *BinaryOperatorExpr,
+                           n:  *BinaryOperatorExpr,
                            lt: unsafe *Type,
                            rt: unsafe *Type) -> unsafe *Type {
-        var found                = false
-        var args: [unsafe *Expr]
+        var found         = false
+        var args: [*Expr]
         args.push(n->lhs)
         var unsafe *ut = self.resolve_user_op(
             n,
@@ -2841,7 +2843,7 @@ pub class <T: type> OperatorTyping {
     /// `b ^^ e`. A record base goes through its `op ^^`; a primitive base is
     /// a call to the `pow` lang item, whose `B` deduces from the base and `E`
     /// from the exponent, so the result IS the base's type.
-    priv fn _type_pow(self, n: unsafe *BinaryOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
+    priv fn _type_pow(self, n: *BinaryOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
         var lt = self.dyn()->type_of(n->lhs, expected)
         var rt = self.dyn()->type_of(n->rhs, &null)
         var tl = self.dyn()->reject_type_value(n->lhs)
@@ -2864,8 +2866,8 @@ pub class <T: type> OperatorTyping {
         // A bounds-checked base has the `op ^^` its bounds grant, or none.
         var pg = self.dyn()->tu.op_checked_head(lt)
         if pg != &null && self._bounded(lt) {
-            var pfound                = false
-            var pargs: [unsafe *Expr]
+            var pfound         = false
+            var pargs: [*Expr]
             pargs.push(n->rhs)
             var put = self.resolve_user_op(
                 n,
@@ -2902,8 +2904,8 @@ pub class <T: type> OperatorTyping {
         }
 
         if self.dyn()->tu.kind_of(lt) == BuiltinKind::COUNT {
-            var found                = false
-            var args: [unsafe *Expr]
+            var found         = false
+            var args: [*Expr]
             args.push(n->rhs)
             var ut = self.resolve_user_op(
                 n,
@@ -3002,7 +3004,7 @@ pub class <T: type> OperatorTyping {
     /// after it. An lvalue when `x` is a place, so `unwrap!(x).v = 1`
     /// writes `x`'s payload. Not a panic site. A dependent `T?` answers
     /// `T` now; any other dependent operand defers.
-    fn type_unwrap(self, n: unsafe *UnwrapExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_unwrap(self, n: *UnwrapExpr, expected: unsafe *Type) -> unsafe *Type {
         if n->operand == &null {
             self.dyn()->poison_only(n)
             return &null
@@ -3052,11 +3054,12 @@ pub class <T: type> OperatorTyping {
     /// `unwrap!(x)` on an `x` that is never null: SC001E, with the fix-it
     /// that leaves `x` alone.
     priv fn _not_nullable_unwrap(self, n: *UnwrapExpr, ot: *Type) {
-        var x = self.dyn()->tu.strip_parens(n->operand)
-        var id = if (x != &null && isa<NamedIdentExpr>(x)) => (cast<NamedIdentExpr>(
-                     x,
-                 ))
-                 else => &null
+        var x: *Expr? = self.dyn()->tu.strip_parens(n->operand)
+        var id: *NamedIdentExpr? = if (x != &null
+                                       && isa<NamedIdentExpr>(x)) => (cast<NamedIdentExpr>(
+                                       x,
+                                   ))
+                                   else => &null
         var text = self.dyn()->sc->ctx->get_spelling(n->operand->range)
         var b = self.dyn()->sc->diag->report(
             DiagID::SC260E,
@@ -3096,20 +3099,20 @@ pub class <T: type> OperatorTyping {
         return p != &null && self.dyn()->tu.has_const(p)
     }
 
-    fn type_unary(self, n: unsafe *UnaryOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_unary(self, n: *UnaryOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
         var k = n->op_token.kind
 
         // `-literal` folds the sign into the fit check.
         if n->is_prefix() && k == TokenKind::OpMinus {
-            var inner = self.dyn()->tu.strip_parens(n->operand)
-            if inner != &null && isa<IntegerLiteralExpr>(inner) {
+            var inner: *Expr? = self.dyn()->tu.strip_parens(n->operand)
+            if inner != &null && isa_and_present<IntegerLiteralExpr>(inner) {
                 var t = self.dyn()->type_int_literal(
-                    cast<IntegerLiteralExpr>(inner),
+                    cast_present<IntegerLiteralExpr>(inner),
                     expected,
                     true,
                 )
 
-                self.dyn()->finish(inner, t)
+                self.dyn()->finish(unwrap!(inner), t)
                 if t == &null {
                     self.dyn()->poison_only(n)
                     return &null
@@ -3404,7 +3407,7 @@ pub class <T: type> OperatorTyping {
                 // `*x` through a closure's pointer capture is the captured
                 // variable's place (Compiler/Spec/Nullables.md#aliases-and-closures): a use of it, as a name is.
                 if null_flow_type_is_nullable(p) {
-                    var dp = null_place_of(unsafe (n as unsafe *Expr))
+                    var dp = null_place_of(n)
                     if dp.size() > 0 {
                         self.dyn()->flow.note_read(n, &dp)
                     }
@@ -3457,9 +3460,9 @@ pub class <T: type> OperatorTyping {
     /// *T` is a pointer comparison): `*done` stays false and the caller
     /// types the node as any other `==`; `other`'s type is memoized.
     priv fn _type_null_compare(self,
-                               n:     unsafe *BinaryOperatorExpr,
-                               lit:   unsafe *NullLiteralExpr,
-                               other: unsafe *Expr,
+                               n:     *BinaryOperatorExpr,
+                               lit:   *NullLiteralExpr,
+                               other: *Expr,
                                done:  unsafe *bool) -> unsafe *Type {
         *done = true
         var ot = self.dyn()->type_of(other, &null)
@@ -3494,11 +3497,12 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var x = self.dyn()->tu.strip_parens(other)
-        var id = if (x != &null && isa<NamedIdentExpr>(x)) => (cast<NamedIdentExpr>(
-                     x,
-                 ))
-                 else => &null
+        var x: *Expr? = self.dyn()->tu.strip_parens(other)
+        var id: *NamedIdentExpr? = if (x != &null
+                                       && isa<NamedIdentExpr>(x)) => (cast<NamedIdentExpr>(
+                                       x,
+                                   ))
+                                   else => &null
         var what = if (id == &null) => ("the operand")
                    else => f"'{self.dyn()->sc->ctx->get_spelling(id->name)}'"
         // A raw pointer CAN be null, but its null is the pointer `&null`
@@ -3550,11 +3554,12 @@ pub class <T: type> OperatorTyping {
             return
         }
 
-        var x = self.dyn()->tu.strip_parens(n->operand)
-        var id = if (x != &null && isa<NamedIdentExpr>(x)) => (cast<NamedIdentExpr>(
-                     x,
-                 ))
-                 else => &null
+        var x: *Expr? = self.dyn()->tu.strip_parens(n->operand)
+        var id: *NamedIdentExpr? = if (x != &null
+                                       && isa<NamedIdentExpr>(x)) => (cast<NamedIdentExpr>(
+                                       x,
+                                   ))
+                                   else => &null
         var what = if (id == &null) => ("the operand")
                    else => f"'{self.dyn()->sc->ctx->get_spelling(id->name)}'"
         var b = self.dyn()->sc->diag->report(
@@ -3631,11 +3636,7 @@ pub class <T: type> OperatorTyping {
                 return &null
             }
 
-            if self._reject_const_write(
-                unsafe (n as unsafe *Expr),
-                n->operand,
-                "increment or decrement",
-            ) {
+            if self._reject_const_write(n, n->operand, "increment or decrement") {
                 return &null
             }
 
@@ -3678,11 +3679,7 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        if self._reject_const_write(
-            unsafe (n as unsafe *Expr),
-            n->operand,
-            "increment or decrement",
-        ) {
+        if self._reject_const_write(n, n->operand, "increment or decrement") {
             return &null
         }
 
@@ -3700,7 +3697,7 @@ pub class <T: type> OperatorTyping {
     /// array rule (SC071E) is CtorInitCheck's to apply once it knows which
     /// write comes first. A closure in the constructor has a frame of its
     /// own, with no function, so its writes stay assignments.
-    priv fn _ctor_field_write(self, n: unsafe *AssignOperatorExpr) -> bool {
+    priv fn _ctor_field_write(self, n: *AssignOperatorExpr) -> bool {
         var fr = self.dyn()->cur_frame()
         if fr == &null || fr->fn_decl == &null {
             return false
@@ -3722,12 +3719,12 @@ pub class <T: type> OperatorTyping {
             return false
         }
 
-        var unsafe *c = dyn_cast<ChainExpr>(n->lhs)
+        var c: *ChainExpr? = dyn_cast<ChainExpr>(n->lhs)
         if c == &null || c->steps.size() != 1 {
             return false
         }
 
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(c->base)
+        var ni: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(c->base)
         if ni == &null || ni->resolved_decl == &null {
             return false
         }
@@ -3749,18 +3746,18 @@ pub class <T: type> OperatorTyping {
     /// The variable, parameter or field an assignment writes: `x = v`, or
     /// the last step of `a.b.c = v`. Null for any other place (`*p = v`,
     /// `v[i] = x`), which has no declaration to point a fix-it at.
-    priv fn _assigned_decl(self, lhs: unsafe *Expr) -> unsafe *Decl {
+    priv fn _assigned_decl(self, lhs: *Expr) -> unsafe *Decl {
         var x = self.dyn()->tu.strip_parens(lhs)
         if x == &null {
             return &null
         }
 
-        var id = dyn_cast<NamedIdentExpr>(x)
+        var id: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(x)
         if id != &null {
             return id->resolved_decl
         }
 
-        var ch = dyn_cast<ChainExpr>(x)
+        var ch: *ChainExpr? = dyn_cast_if_present<ChainExpr>(x)
         if ch != &null && ch->steps.size() > 0 {
             return ch->steps.get(ch->steps.size() - 1)->resolved_decl
         }
@@ -3778,13 +3775,13 @@ pub class <T: type> OperatorTyping {
     /// from elsewhere (an `op []` returning `*const T` on a mutable
     /// container, a call's result). MemberTyping names the binding of a
     /// split subscript write (`c.items[0] = v`) with it.
-    fn const_root(self, x: unsafe *Expr, via_ptr: *bool) -> unsafe *Decl {
+    fn const_root(self, x: *Expr, via_ptr: *bool) -> unsafe *Decl {
         *via_ptr = false
-        var unsafe *cur = x
+        var *cur = x
         while true {
-            var        b: unsafe *Expr = &null
-            var unsafe *s              = dyn_cast<SubscriptExpr>(cur)
-            var unsafe *c              = dyn_cast<ChainExpr>(cur)
+            var b: *Expr?          = null
+            var s: *SubscriptExpr? = dyn_cast<SubscriptExpr>(cur)
+            var c: *ChainExpr?     = dyn_cast<ChainExpr>(cur)
             if s != &null {
                 b = self.dyn()->tu.strip_parens(s->base)
             } else if c != &null && c->base != &null && c->steps.size() > 0 {
@@ -3829,17 +3826,18 @@ pub class <T: type> OperatorTyping {
         }
 
         // `(*pc).f`: the object is what `pc` points to.
-        var unsafe *u = dyn_cast<UnaryOperatorExpr>(cur)
+        var u: *UnaryOperatorExpr? = dyn_cast<UnaryOperatorExpr>(cur)
         if cur != x
             && (!*via_ptr)
             && u != &null
             && u->is_prefix()
             && u->op_token.kind == TokenKind::OpStar {
             *via_ptr = true
-            cur      = self.dyn()->tu.strip_parens(u->operand)
+            var next_cur: *Expr? = self.dyn()->tu.strip_parens(u->operand)
+            cur      = unwrap!(next_cur)
         }
 
-        var unsafe *id = dyn_cast<NamedIdentExpr>(cur)
+        var id: *NamedIdentExpr? = dyn_cast<NamedIdentExpr>(cur)
         if cur == x || id == &null || id->resolved_decl == &null {
             return &null
         }
@@ -3875,8 +3873,8 @@ pub class <T: type> OperatorTyping {
     ///
     /// ### Returns
     /// whether it reported (the caller stops typing `n`).
-    priv fn _reject_const_write(self, n: unsafe *Expr, lhs: unsafe *Expr, verb: string) -> bool {
-        var x = self.dyn()->tu.strip_parens(lhs)
+    priv fn _reject_const_write(self, n: *Expr, lhs: *Expr, verb: string) -> bool {
+        var x: *Expr? = self.dyn()->tu.strip_parens(lhs)
         if x == &null {
             return false
         }
@@ -3921,7 +3919,7 @@ pub class <T: type> OperatorTyping {
         if !by_decl {
             vd = &null
             pd = &null
-            var unsafe *u = dyn_cast<UnaryOperatorExpr>(x)
+            var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
             if u != &null && u->is_prefix() && u->op_token.kind == TokenKind::OpStar {
                 var unsafe *pdecl = self._assigned_decl(u->operand)
                 if pdecl != &null {
@@ -3994,7 +3992,7 @@ pub class <T: type> OperatorTyping {
 
             // A const element of a mutable container: its `op []` hands out
             // `*const T`, and that declaration is why.
-            var unsafe *sx = dyn_cast<SubscriptExpr>(x)
+            var *sx? = dyn_cast_if_present<SubscriptExpr>(x)
             if (!at.is_valid()) && sx != &null && sx->resolved_op != &null {
                 b.note(
                     sx->resolved_op->range.start,
@@ -4029,11 +4027,11 @@ pub class <T: type> OperatorTyping {
     /// ### Returns
     /// whether it reported.
     priv fn _reject_const_self_field_write(self,
-                                           n:    unsafe *Expr,
-                                           x:    unsafe *Expr,
+                                           n:    *Expr,
+                                           x:    *Expr,
                                            f:    unsafe *FieldDecl,
                                            verb: string) -> bool {
-        var unsafe *ch = dyn_cast<ChainExpr>(x)
+        var ch: *ChainExpr? = dyn_cast<ChainExpr>(x)
         if ch == &null
             || f->is_mutable
             || f->storage == StorageClass::Const
@@ -4091,7 +4089,7 @@ pub class <T: type> OperatorTyping {
         return &null
     }
 
-    fn type_assign(self, n: unsafe *AssignOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_assign(self, n: *AssignOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
         var k = n->op_token.kind
         // The left side is written: a split subscript there takes its place
         // form, and so does the container of one it reaches.
@@ -4102,9 +4100,12 @@ pub class <T: type> OperatorTyping {
         // A plain `=` statement whose whole left side is a subscript
         // (StmtTyping marked it STORE) offers its right side to the
         // subscript's typing: a setter takes it as an argument.
-        var store: unsafe *SubscriptExpr = &null
+        var store: *SubscriptExpr? = null
         if k == TokenKind::OpEqual {
-            store = dyn_cast<SubscriptExpr>(self.dyn()->tu.strip_parens(n->lhs))
+            store = dyn_cast_if_present<SubscriptExpr>(
+                self.dyn()->tu.strip_parens(n->lhs),
+            )
+
             if store != &null && store->place_ctx != SUB_STORE {
                 store = &null
             }
@@ -4137,7 +4138,7 @@ pub class <T: type> OperatorTyping {
             // left side: left untyped it goes out as `nullptr`, which
             // converts to the member's pointer in each instance. Typed
             // against nothing it would be SC076E.
-            var nl = dyn_cast<NullLiteralExpr>(
+            var nl: *NullLiteralExpr? = dyn_cast_if_present<NullLiteralExpr>(
                 self.dyn()->tu.strip_parens(n->rhs),
             )
 
@@ -4182,7 +4183,9 @@ pub class <T: type> OperatorTyping {
                 // not reach codegen untyped), against the place's type;
                 // a bare `null` there has no target to take a type from and
                 // would add SC076E to the one real error.
-                if isa<NullLiteralExpr>(self.dyn()->tu.strip_parens(n->rhs)) {
+                if isa_and_present<NullLiteralExpr>(
+                    self.dyn()->tu.strip_parens(n->rhs),
+                ) {
                     self.dyn()->mark_unknown(n->rhs)
                 } else {
                     self.dyn()->type_of(n->rhs, lt)
@@ -4489,12 +4492,12 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var found                = false
-        var args: [unsafe *Expr]
+        var found         = false
+        var args: [*Expr]
         args.push(n->rhs)
         var rk = if (has_c) => (k) else => base
         var unsafe *ut = self.resolve_user_op(
-            unsafe (n as unsafe *Expr),
+            n,
             rk,
             TokenKind::TkUnknown,
             n->lhs,

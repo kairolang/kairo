@@ -1935,9 +1935,9 @@ pub class RedeclMerge {
                            else => f"'{self.sc->ctx->get_spelling(p->name)}'"
                 self.sc->diag->report(
                     DiagID::R056E,
-                    p->default_val->range.start,
+                    unwrap!(p->default_val)->range.start,
                     f"a default argument for {what} cannot be written on an out-of-line definition; write it on the in-class declaration",
-                ).first(p->default_val->range)->note(
+                ).first(unwrap!(p->default_val)->range)->note(
                     DiagCode(DiagID::R056N),
                     hit->range.start,
                     "the in-class declaration, where defaults go",
@@ -2290,8 +2290,8 @@ pub class RedeclMerge {
             return ""
         }
 
-        var ca: [unsafe *ConstraintExpr]
-        var cb: [unsafe *ConstraintExpr]
+        var ca: [*ConstraintExpr]
+        var cb: [*ConstraintExpr]
         constraint_conjuncts(prev->requires_clause, unsafe &ca)
         constraint_conjuncts(cur->requires_clause, unsafe &cb)
         for var i: usize = 0; i < n; ++i {
@@ -2318,7 +2318,7 @@ pub class RedeclMerge {
     /// a `derives` bound. False when one did not resolve: it was diagnosed,
     /// and comparing around it would only add a second error.
     priv fn _param_bounds(self,
-                          cs:         [const unsafe *ConstraintExpr;],
+                          cs:         [const *ConstraintExpr;],
                           gp:         unsafe *Declarations::GenericParamDecl,
                           sub:        unsafe *Substitution,
                           @inout out: [ParamBound]) -> bool {
@@ -2327,8 +2327,8 @@ pub class RedeclMerge {
         }
 
         for var i: usize = 0; i < cs.size(); ++i {
-            var unsafe *c  = (cs)[i]
-            var unsafe *id = dyn_cast<NamedIdentExpr>(c->lhs)
+            var *c   = (cs)[i]
+            var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
             if id == &null || id->resolved_decl != gp {
                 continue
             }
@@ -2918,13 +2918,13 @@ pub class RedeclMerge {
             var pn = self.sc->ctx->get_spelling(pc->name)
             self.sc->diag->report(
                 DiagID::R040E,
-                pc->default_val->range.start,
+                unwrap!(pc->default_val)->range.start,
                 f"redefinition of default argument for '{pn}'",
-            ).first(pc->default_val->range)->note(
+            ).first(unwrap!(pc->default_val)->range)->note(
                 DiagCode(DiagID::R040N),
-                pp->default_val->range.start,
+                unwrap!(pp->default_val)->range.start,
                 "previous default argument is here",
-            )->child_first(pp->default_val->range)->emit()
+            )->child_first(unwrap!(pp->default_val)->range)->emit()
             cur->poison()
         }
     }

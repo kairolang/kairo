@@ -2538,12 +2538,14 @@ pub class FrontendAction {
         pid->is_prelude     = true
         pid->resolved_fid   = bfid
         pid->file_seg_count = 1
-        unwrap!(ptu)->imports.push(pid)
+        var *ptu_ = unwrap!(ptu)
+
+        ptu_->imports.push(pid)
         var pedge = ImportEdge{}
         pedge.target_fid = bfid
         pedge.decl       = pid
-        unwrap!(ptu)->import_edges.push(pedge)
-        if afid == u32::MAX || afid == fid || !unwrap!(ptu)->has_alloc_sugar {
+        ptu_->import_edges.push(pedge)
+        if afid == u32::MAX || afid == fid || !ptu_->has_alloc_sugar {
             return
         }
 
@@ -2556,11 +2558,11 @@ pub class FrontendAction {
         aid->is_prelude     = true
         aid->resolved_fid   = afid
         aid->file_seg_count = 1
-        unwrap!(ptu)->imports.push(aid)
+        ptu_->imports.push(aid)
         var aedge = ImportEdge{}
         aedge.target_fid = afid
         aedge.decl       = aid
-        unwrap!(ptu)->import_edges.push(aedge)
+        ptu_->import_edges.push(aedge)
     }
 
     /// Stamp every ffi ImportDecl of `tu` with what its header resolved to in

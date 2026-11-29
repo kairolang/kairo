@@ -130,8 +130,8 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
 
     /// # the rewrites
 
-    fn transform_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<NarrowedAccessLowering>::transform_named_ident_expr(
+    fn transform_named_ident_expr(self, n: *NamedIdentExpr) -> *Expr {
+        var *out = ASTWriter<NarrowedAccessLowering>::transform_named_ident_expr(
             self,
             n,
         )
@@ -141,7 +141,7 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
         }
 
         var unsafe *t = n->type_
-        var unsafe *e = unsafe (n as unsafe *Expr)
+        var        *e = n
         e->type_         = n->narrowed_from
         n->narrowed_from = &null
         return self._value_of(e, t, e->range)
@@ -149,8 +149,8 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
 
     /// `*x` through a closure's pointer capture (Compiler/Spec/Nullables.md#aliases-and-closures): the
     /// dereference is the place, so it is the receiver, `(*x).__value()`.
-    fn transform_unary_operator_expr(self, n: unsafe *UnaryOperatorExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<NarrowedAccessLowering>::transform_unary_operator_expr(
+    fn transform_unary_operator_expr(self, n: *UnaryOperatorExpr) -> *Expr {
+        var *out = ASTWriter<NarrowedAccessLowering>::transform_unary_operator_expr(
             self,
             n,
         )
@@ -160,12 +160,12 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
         }
 
         var unsafe *t = n->type_
-        var unsafe *e = unsafe (n as unsafe *Expr)
+        var        *e = n
         e->type_         = n->narrowed_from
         n->narrowed_from = &null
         // Parenthesized whatever the emitter does: `*x.__value()` would be
         // the call on the pointer.
-        var unsafe *p = ParenExpr::create(self.ctx, e->range, e)
+        var *p = ParenExpr::create(self.ctx, e->range, e)
         p->type_          = e->type_
         p->value_category = Expr::ValueCategory::LValue
         return self._value_of(p, t, e->range)
@@ -174,8 +174,8 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
     /// The base first (it may be a narrowed name), then the first marked
     /// step splits the chain: the path through it becomes the receiver of
     /// `__value()`, and the steps after it continue from that call.
-    fn transform_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<NarrowedAccessLowering>::transform_chain_expr(
+    fn transform_chain_expr(self, n: *ChainExpr) -> *Expr {
+        var *out = ASTWriter<NarrowedAccessLowering>::transform_chain_expr(
             self,
             n,
         )
@@ -200,8 +200,8 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
         var unsafe *t    = mark->resolved_type                          // the T the read was typed.
         var        r     = SourceRange(n->range.start, mark->range.end)
 
-        var unsafe *pre   = ChainExpr::create(self.ctx, r, n->base)
-        var        psteps = ListBuilder<ChainExpr::Step>(self.ctx)
+        var *pre   = ChainExpr::create(self.ctx, r, n->base)
+        var psteps = ListBuilder<ChainExpr::Step>(self.ctx)
         for var i: usize = 0; i <= k; ++i {
             var st = *n->steps.get(i)
             if i == k {
@@ -213,11 +213,11 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
         }
 
         psteps.freeze_into(&pre->steps)
-        var unsafe *pe = unsafe (pre as unsafe *Expr)
+        var *pe = pre
         pe->expr_flags     = n->expr_flags
         pe->type_          = mark->narrowed_from
         pe->value_category = Expr::ValueCategory::LValue
-        var unsafe *call = self._value_of(pe, t, r)
+        var *call = self._value_of(pe, t, r)
 
         if k + 1 == n->steps.size() {
             // The whole chain was the narrowed read: the call is it.
@@ -225,15 +225,15 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
             return call
         }
 
-        var unsafe *rest  = ChainExpr::create(self.ctx, n->range, call)
-        var        rsteps = ListBuilder<ChainExpr::Step>(self.ctx)
+        var *rest  = ChainExpr::create(self.ctx, n->range, call)
+        var rsteps = ListBuilder<ChainExpr::Step>(self.ctx)
         for var i = k + 1; i < n->steps.size(); ++i {
             rsteps.push(*n->steps.get(i))
         }
 
         rsteps.freeze_into(&rest->steps)
         rest->variant_decl = n->variant_decl
-        var unsafe *re = unsafe (rest as unsafe *Expr)
+        var *re = rest
         re->adopt_sema(n)
         // A later step may be marked too (`o.a.b` through two nullables).
         return self.transform_chain_expr(rest)
@@ -242,14 +242,14 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
     /// `recv.__value()`, typed `t` as the lvalue it is. The `const`
     /// accessor on a const nullable, so the C++ overload and the decl the
     /// call names agree.
-    priv fn _value_of(self, recv: unsafe *Expr, t: unsafe *Type, r: SourceRange) -> unsafe *Expr {
+    priv fn _value_of(self, recv: *Expr, t: unsafe *Type, r: SourceRange) -> *Expr {
         var unsafe *m = self._ref
         if canon_has_const(recv->type_) || canon_has_const(t) {
             m = self._cref
         }
 
-        var        args  = self.list_builder<unsafe *Expr>()
-        var unsafe *call = self.synth.member_call(r, recv, m, &args, t)
+        var args  = self.list_builder<*Expr>()
+        var *call = self.synth.member_call(r, recv, m, &args, t)
         call->value_category = Expr::ValueCategory::LValue
         return call
     }

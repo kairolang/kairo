@@ -88,7 +88,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
@@ -157,7 +159,7 @@ pub class <T: type> CastTyping {
         return (f8a && wb) || (wa && f8b)
     }
 
-    fn type_cast(self, n: unsafe *TypeCastExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_cast(self, n: *TypeCastExpr, expected: unsafe *Type) -> unsafe *Type {
         if n->target == &null || n->target->is_poisoned() {
             self.dyn()->type_of(n->operand, &null)
             self.dyn()->poison_only(n)
@@ -193,7 +195,9 @@ pub class <T: type> CastTyping {
         // test belongs to the IMPLICIT literal adaptation only, so the
         // literal is typed as the u32 it must fit and the cast does the rest.
         if self.dyn()->tu.is_builtin(canon_unqual(target), BuiltinKind::Char)
-            && isa<IntegerLiteralExpr>(self.dyn()->tu.strip_parens(n->operand)) {
+            && isa_and_present<IntegerLiteralExpr>(
+                self.dyn()->tu.strip_parens(n->operand),
+            ) {
             op_expected = self.dyn()->tu.builtin(BuiltinKind::U32)
         }
 
@@ -1027,7 +1031,7 @@ pub class <T: type> CastTyping {
 
     /// The source type a diagnostic names: the operand's `T?` as written
     /// for a lifted cast (TypeCastExpr::null_lift), whose rungs judge `T`.
-    priv fn _src_name(self, lifted: bool, operand: unsafe *Expr, src: unsafe *Type) -> string {
+    priv fn _src_name(self, lifted: bool, operand: *Expr?, src: unsafe *Type) -> string {
         if lifted && operand != &null && operand->type_ != &null {
             return self.dyn()->tu.str(operand->type_)
         }
@@ -1120,7 +1124,7 @@ pub class <T: type> CastTyping {
     /// converts to `U`: the conversion takes the value, which this read
     /// does not have. Always null.
     priv fn _unproven_value_cast(self,
-                                 n:      unsafe *TypeCastExpr,
+                                 n:      *TypeCastExpr,
                                  src:    unsafe *Type,
                                  target: unsafe *Type) -> unsafe *Type {
         var ss = self._src_name(n->null_lift, n->operand, src)
@@ -1158,7 +1162,7 @@ pub class <T: type> CastTyping {
     /// the written type is the nullable. A vector of other elements names
     /// the one the slice does convert to. Always null.
     priv fn _slice_to_vector(self,
-                             n:      unsafe *TypeCastExpr,
+                             n:      *TypeCastExpr,
                              src:    unsafe *Type,
                              target: unsafe *Type) -> unsafe *Type {
         var vec = self.dyn()->tu.str(target)
@@ -1191,7 +1195,7 @@ pub class <T: type> CastTyping {
     /// it when the source is a bounds-checked parameter `cg`, SC027E
     /// otherwise. Always null.
     priv fn _no_conversion(self,
-                           n:       unsafe *TypeCastExpr,
+                           n:       *TypeCastExpr,
                            src:     unsafe *Type,
                            target:  unsafe *Type,
                            cg:      unsafe *Decl,
@@ -1230,7 +1234,7 @@ pub class <T: type> CastTyping {
     }
 
     /// The closed plain enum the cast `n` targets (through a `?`), or null.
-    fn closed_enum_of(self, n: unsafe *TypeCastExpr) -> unsafe *EnumDecl {
+    fn closed_enum_of(self, n: *TypeCastExpr?) -> unsafe *EnumDecl {
         if n == &null || n->type_ == &null {
             return &null
         }
@@ -1250,7 +1254,7 @@ pub class <T: type> CastTyping {
     /// must be one of E's values (SC001E otherwise); anything else is
     /// checked at run time (TypeCastExpr::enum_check). A variant whose own
     /// value failed already said so, and the cast says nothing more.
-    fn check_closed_enum_cast(self, n: unsafe *TypeCastExpr, en: unsafe *EnumDecl) {
+    fn check_closed_enum_cast(self, n: *TypeCastExpr?, en: unsafe *EnumDecl) {
         if n == &null || en == &null || n->is_poisoned() || n->operand == &null {
             return
         }
@@ -1396,10 +1400,7 @@ pub class <T: type> CastTyping {
     /// A pointer cast that only moves qualifiers but is not [conv.qual]:
     /// either a level lost one, or one was added below a level that is not
     /// `const` (the `**T -> **const T` hole).
-    priv fn _qual_cast_error(self,
-                             n:      unsafe *TypeCastExpr,
-                             src:    unsafe *Type,
-                             target: unsafe *Type) {
+    priv fn _qual_cast_error(self, n: *TypeCastExpr, src: unsafe *Type, target: unsafe *Type) {
         var unsafe *lost = self._dropped_at(src, target)
         if lost != &null {
             var what = if (canon_has_const(lost)) => ("const") else => "volatile"
@@ -1471,12 +1472,15 @@ pub class <T: type> CastTyping {
             return
         }
 
-        var n = dyn_cast<TypeCastExpr>(self.dyn()->tu.strip_parens(e))
+        var n: *TypeCastExpr? = dyn_cast_if_present<TypeCastExpr>(
+            self.dyn()->tu.strip_parens(e),
+        )
+
         if n == &null || !n->widening || n->is_poisoned() {
             return
         }
 
-        var src = n->operand->type_
+        var unsafe *src = n->operand->type_
         if src == &null {
             return
         }
@@ -1496,7 +1500,7 @@ pub class <T: type> CastTyping {
             return
         }
 
-        self._lint_redundant(n, src, n->type_)
+        self._lint_redundant(unwrap!(n), unsafe (src as *Type), n->type_)
     }
 
     /// SC253W on `p as *D`: it crashes on a miss, and the
@@ -1525,29 +1529,32 @@ pub class <T: type> CastTyping {
     /// Whether `e` is a literal, through parens, a prefix operator
     /// (`-1`, `&null`), an if/else or a binary operator over literals: the
     /// operands whose type the cast decides.
-    priv fn _is_literal_shape(self, e: unsafe *Expr) -> bool {
-        var unsafe *s = self.dyn()->tu.strip_parens(e)
-        if isa<IntegerLiteralExpr>(s)
-            || isa<FloatingLiteralExpr>(s)
-            || isa<CharacterLiteralExpr>(s)
-            || isa<BooleanLiteralExpr>(s)
-            || isa<NullLiteralExpr>(s) {
+    priv fn _is_literal_shape(self, e: *Expr) -> bool {
+        var s: *Expr? = self.dyn()->tu.strip_parens(e)
+        if isa<IntegerLiteralExpr>(unwrap!(s))
+            || isa_and_present<FloatingLiteralExpr>(s)
+            || isa_and_present<CharacterLiteralExpr>(s)
+            || isa_and_present<BooleanLiteralExpr>(s)
+            || isa_and_present<NullLiteralExpr>(s) {
             return true
         }
 
-        var u = dyn_cast<UnaryOperatorExpr>(s)
+        var u: *UnaryOperatorExpr? = dyn_cast_if_present<UnaryOperatorExpr>(s)
         if u != &null {
             return self._is_literal_shape(u->operand)
         }
 
         // `(if c => 1 else => 2) as u32` and `(1 << 3) as u64`: literals all
         // the way down take the cast's type just the same.
-        var ie = dyn_cast<IfExpr>(s)
+        var ie: *IfExpr? = dyn_cast_if_present<IfExpr>(s)
         if ie != &null {
             return self._is_literal_shape(ie->then_expr) && self._is_literal_shape(ie->else_expr)
         }
 
-        var be = dyn_cast<BinaryOperatorExpr>(s)
+        var be: *BinaryOperatorExpr? = dyn_cast_if_present<BinaryOperatorExpr>(
+            s,
+        )
+
         if be != &null {
             return self._is_literal_shape(be->lhs) && self._is_literal_shape(be->rhs)
         }
@@ -1557,16 +1564,16 @@ pub class <T: type> CastTyping {
 
     /// A literal, through parens and prefix operators only.
     priv fn _is_plain_literal(self, e: *Expr) -> bool {
-        var unsafe *s = self.dyn()->tu.strip_parens(e)
-        if isa<IntegerLiteralExpr>(s)
-            || isa<FloatingLiteralExpr>(s)
-            || isa<CharacterLiteralExpr>(s)
-            || isa<BooleanLiteralExpr>(s)
-            || isa<NullLiteralExpr>(s) {
+        var s: *Expr? = self.dyn()->tu.strip_parens(e)
+        if isa<IntegerLiteralExpr>(unwrap!(s))
+            || isa_and_present<FloatingLiteralExpr>(s)
+            || isa_and_present<CharacterLiteralExpr>(s)
+            || isa_and_present<BooleanLiteralExpr>(s)
+            || isa_and_present<NullLiteralExpr>(s) {
             return true
         }
 
-        var u = dyn_cast<UnaryOperatorExpr>(s)
+        var u: *UnaryOperatorExpr? = dyn_cast_if_present<UnaryOperatorExpr>(s)
         if u != &null {
             return self._is_plain_literal(u->operand)
         }
@@ -1583,7 +1590,9 @@ pub class <T: type> CastTyping {
                 canon_unqual(target),
                 BuiltinKind::Byte,
             ))
-            && isa<IntegerLiteralExpr>(self.dyn()->tu.strip_parens(n->operand)) {
+            && isa_and_present<IntegerLiteralExpr>(
+                self.dyn()->tu.strip_parens(n->operand),
+            ) {
             return
         }
 

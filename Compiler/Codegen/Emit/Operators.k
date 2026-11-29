@@ -40,6 +40,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -86,7 +87,7 @@ extend EmitIR {
     /// whatever the instance's type declares, a panicking user operator
     /// included, which the duck body cannot handle (as for a
     /// member call).
-    prot fn _duck_operand(self, e: unsafe *Expr) -> bool {
+    prot fn _duck_operand(self, e: *Expr?) -> bool {
         if e == &null || e->type_ == &null {
             return false
         }
@@ -114,7 +115,7 @@ extend EmitIR {
     /// instance: not `&` / `*` (C++'s own on any T), not a mode marker or a
     /// materialized temporary, and not `++` / `--`, whose dependent form
     /// wraps T's own operator inside its lambda (_dep_update).
-    prot fn _duck_unary(self, n: unsafe *UnaryOperatorExpr) -> bool {
+    prot fn _duck_unary(self, n: *UnaryOperatorExpr) -> bool {
         if n->is_mode_marker || n->materialize {
             return false
         }
@@ -134,7 +135,7 @@ extend EmitIR {
     /// A compound assignment on a duck operand that is not _dep_update's,
     /// which wraps T's own operator inside its lambda: `n += t` with an
     /// integer place. Plain `=` is a copy or a move, which never panics.
-    prot fn _duck_compound(self, n: unsafe *AssignOperatorExpr) -> bool {
+    prot fn _duck_compound(self, n: *AssignOperatorExpr) -> bool {
         if n->op_token.kind == TokenKind::OpEqual {
             return false
         }
@@ -155,7 +156,7 @@ extend EmitIR {
     /// it is depends on T, so clang picks it in each instantiation, as it
     /// does for a duck operand; the record's operators are emitted as C++
     /// operator members, so the plain spelling finds them.
-    prot fn _deferred_record_op(self, rop: unsafe *Decl, a: unsafe *Expr, b: unsafe *Expr) -> bool {
+    prot fn _deferred_record_op(self, rop: unsafe *Decl, a: *Expr?, b: *Expr?) -> bool {
         if rop != &null {
             return false
         }
@@ -175,7 +176,7 @@ extend EmitIR {
         return self._dep_typed(a) || self._dep_typed(b)
     }
 
-    priv fn _dep_typed(self, e: unsafe *Expr) -> bool {
+    priv fn _dep_typed(self, e: *Expr?) -> bool {
         if e == &null || e->type_ == &null {
             return false
         }
@@ -183,7 +184,7 @@ extend EmitIR {
         return e->type_->is_dependent() || e->type_->is_instantiation_dependent()
     }
 
-    prot fn _record_operand(self, e: unsafe *Expr) -> bool {
+    prot fn _record_operand(self, e: *Expr?) -> bool {
         if e == &null || e->type_ == &null {
             return false
         }
@@ -244,10 +245,10 @@ extend EmitIR {
     /// <p OP= v> }(); p; })`, the old value kept for a postfix that is read.
     priv fn _dep_update(self,
                         at:      SourceRange,
-                        n:       unsafe *Expr,
-                        place:   unsafe *Expr,
+                        n:       *Expr,
+                        place:   *Expr,
                         k:       TokenKind,
-                        v:       unsafe *Expr,
+                        v:       *Expr?,
                         incdec:  bool,
                         postfix: bool) {
         var d = self._bind_depth
@@ -273,7 +274,7 @@ extend EmitIR {
         s->spell(at, "); ")
         if !incdec {
             s->spell(at, "auto&& " + tb + " = (")
-            self.emit(v)
+            self.emit(unwrap!(v))
             s->spell(at, "); ")
         }
 
@@ -334,7 +335,7 @@ extend EmitIR {
         self._bind_depth = d
     }
 
-    prot fn _unary(self, n: unsafe *UnaryOperatorExpr) {
+    prot fn _unary(self, n: *UnaryOperatorExpr) {
         if n->is_mode_marker {
             self.emit(n->operand)
             return
@@ -351,7 +352,7 @@ extend EmitIR {
             return
         }
 
-        var unsafe *neg_lit = self._negated_int_lit(n)
+        var *neg_lit? = self._negated_int_lit(n)
         if neg_lit != &null {
             self._cg->sink->spell(
                 n->range,
@@ -394,7 +395,7 @@ extend EmitIR {
         if !n->no_wrap && incdec && self._dependent_arith(n->operand->type_) {
             self._dep_update(
                 n->range,
-                unsafe (n as unsafe *Expr),
+                n,
                 n->operand,
                 if (k == TokenKind::OpPlusPlus) => (TokenKind::OpPlus) else => TokenKind::OpMinus,
                 &null,
@@ -407,7 +408,7 @@ extend EmitIR {
 
         // `-L` on a literal cannot overflow (the one that could, the minimum,
         // was _negated_int_lit's): C++'s own `-`.
-        var unsafe *lit_opnd = n->operand
+        var *lit_opnd = n->operand
         while lit_opnd != &null && isa<ParenExpr>(lit_opnd) {
             lit_opnd = cast<ParenExpr>(lit_opnd)->inner
         }
@@ -493,7 +494,7 @@ extend EmitIR {
         }
     }
 
-    prot fn _binary(self, n: unsafe *BinaryOperatorExpr) {
+    prot fn _binary(self, n: *BinaryOperatorExpr) {
         // `typeof T == U`: the operands are types, never values; clang
         // answers the comparison, per instance in a template.
         if n->type_cmp_lhs != &null {
@@ -530,7 +531,10 @@ extend EmitIR {
             // A count proven in [0, W) (SHIFT spec §4): no mask. A constant
             // count past the width is Sema's error, so reaching here with
             // one is a setter's bug.
-            var unsafe *cnt = dyn_cast<IntegerLiteralExpr>(self._strip(n->rhs))
+            var *cnt? = dyn_cast_if_present<IntegerLiteralExpr>(
+                self._strip(n->rhs),
+            )
+
             if cnt != &null
                 && (cnt->get_value_hi() != (0 as u64)
                     || cnt->get_value_lo() >= (Speller::int_width(n->type_) as u64)) {
@@ -676,7 +680,7 @@ extend EmitIR {
     /// classes in C++, where `a + w` would weigh the class's `operator+`
     /// against the built-in one and find the call ambiguous. Every other
     /// pair of operands is C++'s own promotion, the same one.
-    priv fn _operand(self, e: unsafe *Expr, other: unsafe *Expr) {
+    priv fn _operand(self, e: *Expr, other: *Expr?) {
         if other != &null && self._f8(e->type_) && !self._f8(other->type_) {
             var unsafe *o = Speller::strip_ref(other->type_)
             if o != &null
@@ -719,8 +723,8 @@ extend EmitIR {
     /// is the compound twin, TkUnknown for an operator with none.
     priv fn _derived_dependent_op(self,
                                   ro: unsafe *Decl,
-                                  a:  unsafe *Expr,
-                                  b:  unsafe *Expr,
+                                  a:  *Expr,
+                                  b:  *Expr,
                                   ck: TokenKind) -> bool {
         if ro != &null || ck == TokenKind::TkUnknown {
             return false
@@ -734,8 +738,8 @@ extend EmitIR {
     /// SequenceLowering's snapshot of that operand, whose one reader is the
     /// operator it was bound for; a loop's `auto` range and iterator locals
     /// are never an operator's operand.
-    priv fn _snapshot_local(self, e: unsafe *Expr) -> bool {
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(e)
+    priv fn _snapshot_local(self, e: *Expr) -> bool {
+        var *ni? = dyn_cast<NamedIdentExpr>(e)
         if ni == &null {
             return false
         }
@@ -744,7 +748,7 @@ extend EmitIR {
         return vd != &null && vd->auto_copy
     }
 
-    priv fn _unknown_typed(self, e: unsafe *Expr) -> bool {
+    priv fn _unknown_typed(self, e: *Expr?) -> bool {
         if e == &null {
             return false
         }
@@ -753,7 +757,7 @@ extend EmitIR {
         return t == &null || t->is_dependent() || t->is_instantiation_dependent()
     }
 
-    prot fn _assign(self, n: unsafe *AssignOperatorExpr) {
+    prot fn _assign(self, n: *AssignOperatorExpr) {
         if (n->remake & (REMAKE_DEAD | REMAKE_MAYBE)) != 0 {
             self._remake(n)
             return
@@ -767,8 +771,8 @@ extend EmitIR {
             // element by element (CtorInitCheck): the element does not exist
             // yet, so it is constructed in the slot, not assigned. In place,
             // so e runs exactly where it is written.
-            var unsafe *sub = dyn_cast<SubscriptExpr>(n->lhs)
-            var        esi  = usize::MAX
+            var *sub? = dyn_cast<SubscriptExpr>(n->lhs)
+            var esi   = usize::MAX
             if sub != &null {
                 var unsafe *ef = self._self_field(sub->base)
                 if ef != &null {
@@ -792,7 +796,7 @@ extend EmitIR {
                 ) + "." + LowerTargets::ctor_slot_init_at() + "(",
             )
 
-            self.emit(sub->index)
+            self.emit(unwrap!(sub)->index)
             self._cg->sink->spell(n->range, ", ")
             self._value(n->rhs, n->lhs->type_)
             self._cg->sink->spell(n->range, ")")
@@ -870,15 +874,7 @@ extend EmitIR {
             if ck != TokenKind::TkUnknown
                 && self._dependent_arith(n->lhs->type_)
                 && (cshift || self._dependent_arith(n->rhs->type_)) {
-                self._dep_update(
-                    n->range,
-                    unsafe (n as unsafe *Expr),
-                    n->lhs,
-                    ck,
-                    n->rhs,
-                    false,
-                    false,
-                )
+                self._dep_update(n->range, n, n->lhs, ck, n->rhs, false, false)
 
                 return
             }

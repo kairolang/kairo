@@ -198,7 +198,7 @@ pub class ConstraintExtraction {
 
     /// Partition a requires clause into a ConstraintSet, recording it if it
     /// carried anything. `is_alias` gates the meaningless-conformance error.
-    priv fn _extract(self, owner: unsafe *Decl, req: unsafe *Expr, is_alias: bool) {
+    priv fn _extract(self, owner: unsafe *Decl, req: *Expr?, is_alias: bool) {
         if req == &null {
             return
         }
@@ -217,14 +217,14 @@ pub class ConstraintExtraction {
 
     /// Flatten the right-nested `&&` conjunction, sorting each leaf. Any binary
     /// `&&` is split; anything else is a leaf conjunct classified by kind.
-    priv fn _collect(self, e: unsafe *Expr, _set: *ConstraintSet, is_alias: bool) {
+    priv fn _collect(self, e: *Expr?, _set: *ConstraintSet, is_alias: bool) {
         if e == &null {
             return
         }
 
         // split `a && b` (and `and`) into its operands
         if e->kind == ExprKind::BinaryOperatorExpr {
-            var unsafe *b = cast<BinaryOperatorExpr>(e)
+            var *b = cast<BinaryOperatorExpr>(e)
             if b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd {
                 self._collect(b->lhs, _set, is_alias)
                 self._collect(b->rhs, _set, is_alias)
@@ -234,7 +234,7 @@ pub class ConstraintExtraction {
 
         // leaf: conformance constraint or value predicate
         if e->kind == ExprKind::ConstraintExpr {
-            var unsafe *c = cast<ConstraintExpr>(e)
+            var *c = cast<ConstraintExpr>(e)
             if is_alias {
                 self.sc->diag->report(
                     DiagID::SC016W,

@@ -903,7 +903,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         if f->body_kind == Declarations::FnBodyKind::Expr && f->body_expr != &null {
-            return f->body_expr->range.start
+            return unwrap!(f->body_expr)->range.start
         }
 
         return f->range.end
@@ -993,7 +993,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             }
         }
 
-        var unsafe *rq = decl_requires_clause(d)
+        var *rq? = decl_requires_clause(d)
         if rq != &null {
             s += "|rq:" + incr_range_text(self.ctx, rq->range)
         }
@@ -1218,7 +1218,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         return true
     }
 
-    fn visit_expr(self, n: unsafe *Expr) -> bool {
+    fn visit_expr(self, n: *Expr) -> bool {
         if n != &null {
             self._note_type(n->type_)
         }
@@ -1241,7 +1241,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         return true
     }
 
-    fn visit_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> bool {
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if n != &null {
             self._note_decl(n->resolved_decl)
             self._note_decl(n->variant_decl)
@@ -1250,15 +1250,12 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         return true
     }
 
-    fn traverse_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *ChainExpr {
+    fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
         if n == &null {
             return n
         }
 
-        var unsafe *out = RecursiveASTVisitor<IncrFacts>::traverse_chain_expr(
-            self,
-            n,
-        )
+        var *out = RecursiveASTVisitor<IncrFacts>::traverse_chain_expr(self, n)
 
         for var i: usize = 0; i < n->steps.size(); ++i {
             var unsafe *st = n->steps.get(i)

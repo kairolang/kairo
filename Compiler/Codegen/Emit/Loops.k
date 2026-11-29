@@ -31,6 +31,7 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -135,7 +136,7 @@ extend EmitIR {
                 "static constexpr " + sz + " " + gn + " = (",
             )
 
-            self.emit(n->iterable)
+            self.emit(unwrap!(n->iterable))
             self._cg->sink->spell(
                 at,
                 ")." + LowerTargets::eval_buf_count() + ";",
@@ -148,7 +149,7 @@ extend EmitIR {
                 ) + " = []() consteval { ::" + LowerTargets::eval_arr() + "<" + et + ", " + gn + "> a{}; auto b = (",
             )
 
-            self.emit(n->iterable)
+            self.emit(unwrap!(n->iterable))
             self._cg->sink->spell(
                 at,
                 "); for (" + sz + " k = 0; k < " + gn + "; ++k) a." + LowerTargets::eval_arr_values() + "[k] = b." + LowerTargets::eval_buf_data() + "[k]; return a; }();",
@@ -174,7 +175,7 @@ extend EmitIR {
 
         if is_range {
             self._cg->sink->spell(at, "static_cast<" + et + ">((")
-            self.emit(n->ev_lo)
+            self.emit(unwrap!(n->ev_lo))
             self._cg->sink->spell(
                 at,
                 ") + static_cast<" + et + ">(" + I + "));",
@@ -188,7 +189,7 @@ extend EmitIR {
             )
         } else {
             self._cg->sink->spell(at, "(")
-            self.emit(n->iterable)
+            self.emit(unwrap!(n->iterable))
             self._cg->sink->spell(at, ")[" + I + "];")
         }
 
@@ -210,9 +211,9 @@ extend EmitIR {
 
         if is_range {
             self._cg->sink->spell(at, "static_cast<" + sz + ">((")
-            self.emit(n->ev_hi)
+            self.emit(unwrap!(n->ev_hi))
             self._cg->sink->spell(at, ") - (")
-            self.emit(n->ev_lo)
+            self.emit(unwrap!(n->ev_lo))
             self._cg->sink->spell(
                 at,
                 ")" + (if (n->ev_incl) => (" + 1") else => "") + ")",
@@ -221,7 +222,7 @@ extend EmitIR {
             self._cg->sink->spell(at, LowerTargets::eval_for_gen_n(gk))
         } else {
             var unsafe *arr = dyn_cast<FixedArrayType>(
-                canon_unqual(n->iterable->type_),
+                canon_unqual(unwrap!(n->iterable)->type_),
             )
 
             if arr == &null {
@@ -317,7 +318,7 @@ extend EmitIR {
         }
 
         s->spell(at, "for (" + head + " : ")
-        self.emit(n->iterable)
+        self.emit(unwrap!(n->iterable))
         s->spell(at, ") {" + ptr)
         var sl = self._ef_loops
         self._ef_loops += 1 // its break/continue are this loop's, not an `eval for`'s fold.
@@ -343,16 +344,16 @@ extend EmitIR {
     /// static_assert a bound that is no integer. `..=` runs to `hi` without
     /// stepping past it, as IterLowering::_range does.
     prot fn _inst_range_for(self, n: *RangedForStmt) {
-        var        at              = n->range
-        var unsafe *s              = self._cg->sink
-        var        x: unsafe *Expr = n->iterable
+        var        at       = n->range
+        var unsafe *s       = self._cg->sink
+        var        x: *Expr = unwrap!(n->iterable)
         while isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
 
-        var unsafe *r     = cast<RangeExpr>(x)
-        var        b_inst = r->begin->type_ == &null
-        var        e_inst = r->end->type_ == &null
+        var *r     = cast<RangeExpr>(x)
+        var b_inst = r->begin->type_ == &null
+        var e_inst = r->end->type_ == &null
         s->spell(at, "{")
         if n->inst_elem != &null {
             s->spell(
@@ -452,7 +453,7 @@ extend EmitIR {
             )
         }
 
-        var unsafe *pk = dyn_cast<NamedIdentExpr>(n->iterable)
+        var *pk? = dyn_cast_if_present<NamedIdentExpr>(n->iterable)
         if pk == &null {
             self._ice(
                 at,
@@ -497,7 +498,7 @@ extend EmitIR {
         // The element's type, for a witness call through its bound
         // (_witness_member): the pack's canonical, matched against Self.
         var        pt: unsafe *Type = &null
-        var unsafe *pd              = dyn_cast<ParamDecl>(pk->resolved_decl)
+        var unsafe *pd              = dyn_cast<ParamDecl>(unwrap!(pk)->resolved_decl)
         if pd != &null && pd->type_ != &null && pd->type_->canonical != &null {
             pt = canon_unqual(pd->type_->canonical)
         }
@@ -517,7 +518,7 @@ extend EmitIR {
         self._pe_gp.pop()
         self._pe_name.pop()
         self._cg->sink->spell(at, "return true; }(")
-        self.emit(n->iterable)
+        self.emit(unwrap!(n->iterable))
         self._cg->sink->spell(at, "));")
 
         var flag = LowerTargets::eval_for_ret_flag()
@@ -578,10 +579,10 @@ extend EmitIR {
         for var i: usize = 0; i < n->cases.size(); ++i {
             var unsafe *c = n->cases.get(i)
             self._cg->sink->spell(n->range, "case")
-            self.emit(c->lo)
+            self.emit(unwrap!(c->lo))
             if c->hi != &null {
                 self._cg->sink->spell(n->range, " ... ")
-                self.emit(c->hi)
+                self.emit(unwrap!(c->hi))
             }
 
             self._cg->sink->spell(n->range, ": goto")
@@ -636,7 +637,7 @@ extend EmitIR {
 
         self._cg->sink->spell(n->range, ";")
         if n->update != &null {
-            var unsafe *saved_stmt = self._stmt_node
+            var *saved_stmt? = self._stmt_node
             self._stmt_node = n->update
             self.emit(n->update)
             self._stmt_node = saved_stmt

@@ -67,8 +67,11 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::{
     cast,
+    cast_present,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
@@ -153,8 +156,8 @@ pub class <T: type> LiteralTyping {
     fn literal_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
         var e   = self.dyn()->tu.strip_parens(e_in)
         var neg = false
-        if e != &null && isa<UnaryOperatorExpr>(e) {
-            var u = cast<UnaryOperatorExpr>(e)
+        if e != &null && isa_and_present<UnaryOperatorExpr>(e) {
+            var u = cast_present<UnaryOperatorExpr>(e)
             if u->is_prefix() && u->op_token.kind == TokenKind::OpMinus {
                 neg = true
                 e   = self.dyn()->tu.strip_parens(u->operand)
@@ -165,8 +168,8 @@ pub class <T: type> LiteralTyping {
             return false
         }
 
-        if isa<IntegerLiteralExpr>(e) {
-            var n = cast<IntegerLiteralExpr>(e)
+        if isa_and_present<IntegerLiteralExpr>(e) {
+            var n = cast_present<IntegerLiteralExpr>(e)
             if n->imm == &null || n->has_suffix() {
                 return false
             }
@@ -180,8 +183,8 @@ pub class <T: type> LiteralTyping {
             return true
         }
 
-        if isa<FloatingLiteralExpr>(e) {
-            var n = cast<FloatingLiteralExpr>(e)
+        if isa_and_present<FloatingLiteralExpr>(e) {
+            var n = cast_present<FloatingLiteralExpr>(e)
             if n->imm != &null && n->has_suffix() {
                 return false
             }
@@ -190,8 +193,8 @@ pub class <T: type> LiteralTyping {
             return true
         }
 
-        if !neg && isa<NullLiteralExpr>(e) {
-            a->lit = if (cast<NullLiteralExpr>(e)->is_ref) => (LitKind::NullPtr)
+        if !neg && isa_and_present<NullLiteralExpr>(e) {
+            a->lit = if (cast_present<NullLiteralExpr>(e)->is_ref) => (LitKind::NullPtr)
                      else => LitKind::Null
             return true
         }
@@ -207,13 +210,13 @@ pub class <T: type> LiteralTyping {
     /// argument path reads this: an operand beside a typed one already
     /// gets that type handed down.
     fn literal_expr_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
-        var e = self.dyn()->tu.strip_parens(e_in)
-        if e == &null || !isa<BinaryOperatorExpr>(e) {
+        var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
+        if e == &null || !isa_and_present<BinaryOperatorExpr>(e) {
             return false
         }
 
         var v: i64 = 0
-        if !self._fold_lit_int(e, &v, 0) {
+        if !self._fold_lit_int(unwrap!(e), unsafe &v, 0) {
             return false
         }
 
@@ -241,8 +244,8 @@ pub class <T: type> LiteralTyping {
         }
 
         var lim: i64 = (1 as i64) << 62
-        if isa<IntegerLiteralExpr>(e) {
-            var n = cast<IntegerLiteralExpr>(e)
+        if isa_and_present<IntegerLiteralExpr>(e) {
+            var n = cast_present<IntegerLiteralExpr>(e)
             if n->imm == &null || n->has_suffix() || n->is_big() || n->get_value_hi() != 0 {
                 return false
             }
@@ -256,11 +259,11 @@ pub class <T: type> LiteralTyping {
             return true
         }
 
-        if !isa<BinaryOperatorExpr>(e) {
+        if !isa_and_present<BinaryOperatorExpr>(e) {
             return false
         }
 
-        var b = cast<BinaryOperatorExpr>(e)
+        var b = cast_present<BinaryOperatorExpr>(e)
         if b->resolved_op != &null {
             return false
         }
@@ -344,18 +347,18 @@ pub class <T: type> LiteralTyping {
             return true
         }
 
-        var e = self.dyn()->tu.strip_parens(e_in)
+        var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
         if e == &null {
             return false
         }
 
-        if isa<ListLiteralExpr>(e) {
-            var l = cast<ListLiteralExpr>(e)
+        if isa_and_present<ListLiteralExpr>(e) {
+            var *l = cast_present<ListLiteralExpr>(e)
             return l->type_ == &null && !l->is_poisoned()
         }
 
         var a = ArgInfo()
-        return self.dyn()->dotted_variant_shape(e, &a)
+        return self.dyn()->dotted_variant_shape(unwrap!(e), &a)
     }
 
     /// A list literal in ARGUMENT position is ranked by shape and typed after
@@ -366,11 +369,11 @@ pub class <T: type> LiteralTyping {
     /// A literal a parent already typed is not deferred; its type is fixed.
     fn list_literal_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
         var e = self.dyn()->tu.strip_parens(e_in)
-        if e == &null || !isa<ListLiteralExpr>(e) {
+        if e == &null || !isa_and_present<ListLiteralExpr>(e) {
             return false
         }
 
-        var n = cast<ListLiteralExpr>(e)
+        var n = cast_present<ListLiteralExpr>(e)
         if n->type_ != &null || n->is_poisoned() {
             return false
         }
@@ -420,11 +423,11 @@ pub class <T: type> LiteralTyping {
     /// element range their shapes, in that order.
     fn range_literal_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
         var e = self.dyn()->tu.strip_parens(e_in)
-        if e == &null || !isa<RangeExpr>(e) {
+        if e == &null || !isa_and_present<RangeExpr>(e) {
             return false
         }
 
-        var n = cast<RangeExpr>(e)
+        var n = cast_present<RangeExpr>(e)
         if n->type_ != &null || n->is_poisoned() || n->as_index {
             return false
         }
@@ -473,7 +476,7 @@ pub class <T: type> LiteralTyping {
     /// # integers
 
     fn type_int_literal(self,
-                        n:        unsafe *IntegerLiteralExpr,
+                        n:        *IntegerLiteralExpr,
                         expected: unsafe *Type,
                         negative: bool) -> unsafe *Type {
         if n->imm == &null {
@@ -718,9 +721,7 @@ pub class <T: type> LiteralTyping {
 
     /// # floats
 
-    fn type_float_literal(self,
-                          n:        unsafe *FloatingLiteralExpr,
-                          expected: unsafe *Type) -> unsafe *Type {
+    fn type_float_literal(self, n: *FloatingLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
         if n->imm == &null {
             self.dyn()->fail(
                 n,
@@ -830,9 +831,7 @@ pub class <T: type> LiteralTyping {
     /// constructor bound; a format one gets, per hole, everything
     /// FStringLowering needs to mint without a lookup: the kind, the
     /// conversion, the packed spec.
-    fn type_string_literal(self,
-                           n:        unsafe *StringLiteralExpr,
-                           expected: unsafe *Type) -> unsafe *Type {
+    fn type_string_literal(self, n: *StringLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
         if n->is_bytes() {
             return self._type_byte_literal(n)
         }
@@ -897,7 +896,7 @@ pub class <T: type> LiteralTyping {
     /// writes through. Its own type whatever is expected; the conversions
     /// from there are a slice's. StringLowering builds it with the
     /// constructor bound here, `Slice(data, len)`.
-    priv fn _type_byte_literal(self, n: unsafe *StringLiteralExpr) -> unsafe *Type {
+    priv fn _type_byte_literal(self, n: *StringLiteralExpr) -> unsafe *Type {
         var unsafe *elem = self.dyn()->sc->types->qualified(
             self.dyn()->tu.builtin(BuiltinKind::U8),
             QUAL_CONST,
@@ -922,7 +921,7 @@ pub class <T: type> LiteralTyping {
     /// later one's: read either way, a suffix that looks like a segment's is
     /// the whole string's. A chain with an f segment is SC074E in
     /// _type_string_udl whichever segment spells it, so it is not warned.
-    priv fn _chain_suffix(self, n: unsafe *StringLiteralExpr, out: *Token) -> bool {
+    priv fn _chain_suffix(self, n: *StringLiteralExpr, out: *Token) -> bool {
         var        first: unsafe *Immediate::StringData = &null
         var unsafe *last                                = n->imm
         var        segs:  usize                         = 0
@@ -1001,7 +1000,7 @@ pub class <T: type> LiteralTyping {
     /// whose prefix differs from the head's (`"a" r"\n"` decodes `\n` two
     /// ways), or a triple-quoted one (its own line rules).
     priv fn _join_chain(self,
-                        n:         unsafe *StringLiteralExpr,
+                        n:         *StringLiteralExpr,
                         last:      unsafe *Immediate::StringData,
                         const sfx: string) -> string {
         var unsafe *head = n->imm
@@ -1049,7 +1048,7 @@ pub class <T: type> LiteralTyping {
     /// at the closing side, which a triple-quoted body ends in three of: the
     /// byte before a head's opening quote may be the start of the file.
     priv fn _single_quoted(self,
-                           n:   unsafe *StringLiteralExpr,
+                           n:   *StringLiteralExpr,
                            seg: unsafe *Immediate::StringData) -> bool {
         var open = n->ctx->get_spelling(
             SourceRange::from_bounds(seg->body.start.with_offset(-1), 1u32),
@@ -1118,7 +1117,7 @@ pub class <T: type> LiteralTyping {
     /// global namespace and what the file imported). The literal is typed as
     /// the operator's return type and StringLowering makes it the call. Kairo
     /// has no spelling for declaring one, so an unknown suffix is SC074E.
-    priv fn _type_string_udl(self, n: unsafe *StringLiteralExpr, sfx_tok: Token) -> unsafe *Type {
+    priv fn _type_string_udl(self, n: *StringLiteralExpr, sfx_tok: Token) -> unsafe *Type {
         var sfx = n->ctx->get_spelling(sfx_tok.range)
         if n->is_format() {
             self.dyn()->fail(
@@ -1159,23 +1158,17 @@ pub class <T: type> LiteralTyping {
         return &null
     }
 
-    fn type_char_literal(self,
-                         n:        unsafe *CharacterLiteralExpr,
-                         expected: unsafe *Type) -> unsafe *Type {
+    fn type_char_literal(self, n: *CharacterLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
         return self.dyn()->tu.builtin(BuiltinKind::Char)
     }
 
-    fn type_bool_literal(self,
-                         n:        unsafe *BooleanLiteralExpr,
-                         expected: unsafe *Type) -> unsafe *Type {
+    fn type_bool_literal(self, n: *BooleanLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
         return self.dyn()->tu.builtin(BuiltinKind::Bool)
     }
 
     /// `null` needs a nullable expected type; `&null` a pointer (or nullable
     /// pointer). Neither has a type of its own to fall back on.
-    fn type_null_literal(self,
-                         n:           unsafe *NullLiteralExpr,
-                         expected_in: unsafe *Type) -> unsafe *Type {
+    fn type_null_literal(self, n: *NullLiteralExpr, expected_in: unsafe *Type) -> unsafe *Type {
         // A C++ reference parameter (`push_back(const T?&)` of an imported
         // `vector<T?>`) binds the null's temporary: the null is a value of
         // the type referred to. Whether that type may bind there is the
@@ -1221,7 +1214,7 @@ pub class <T: type> LiteralTyping {
                     safe = false
                 }
 
-                if safe && (unsafe (n as unsafe *Expr)) != self.dyn()->null_compared {
+                if safe && (n) != self.dyn()->null_compared {
                     self._null_into_safe_pointer(n, expected)
                     return &null
                 }
@@ -1256,8 +1249,8 @@ pub class <T: type> LiteralTyping {
     /// the note, and its written type the fix-it `*T?`, the pointer that
     /// may be absent. `unsafe *T` is named in the note rather than offered:
     /// it drops the tracking, which is not a choice a fix-it should make.
-    priv fn _null_into_safe_pointer(self, n: unsafe *NullLiteralExpr, to: unsafe *Type) {
-        var unsafe *e = unsafe (n as unsafe *Expr)
+    priv fn _null_into_safe_pointer(self, n: *NullLiteralExpr, to: unsafe *Type) {
+        var *e = n
         if e->is_poisoned() {
             return
         }
@@ -1313,7 +1306,7 @@ pub class <T: type> LiteralTyping {
             return true
         }
 
-        var ie = dyn_cast<IfExpr>(r)
+        var ie: *IfExpr? = dyn_cast_if_present<IfExpr>(r)
         if ie != &null {
             if self._value_of(ie->then_expr, e) || self._value_of(ie->else_expr, e) {
                 return true
@@ -1328,7 +1321,10 @@ pub class <T: type> LiteralTyping {
             return false
         }
 
-        var bo = dyn_cast<BinaryOperatorExpr>(r)
+        var bo: *BinaryOperatorExpr? = dyn_cast_if_present<BinaryOperatorExpr>(
+            r,
+        )
+
         if bo != &null && bo->op_token.kind == TokenKind::OpQuestionQuestion {
             return self._value_of(bo->rhs, e)
         }
@@ -1336,11 +1332,11 @@ pub class <T: type> LiteralTyping {
         return false
     }
 
-    fn type_list_literal(self, n: unsafe *ListLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_list_literal(self, n: *ListLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
         var ex = canon_unqual(self.dyn()->tu.strip_nullable(expected))
         var elem_expected              = self.dyn()->tu.container_elem(ex)
         var elem:         unsafe *Type = elem_expected
-        var hole:         unsafe *Expr = &null
+        var hole:         *Expr?       = null
         for var i: usize = 0; i < n->elements.size(); ++i {
             var t = self.dyn()->type_of(n->elements[i], elem_expected)
             if t == &null {
@@ -1457,7 +1453,7 @@ pub class <T: type> LiteralTyping {
 
             if count > 0
                 && !self._bind_literal_build(
-                    unsafe (n as unsafe *Expr),
+                    n,
                     WellKnownType::Vector,
                     ex,
                     self.dyn()->tu.container_elem(ex),
@@ -1490,7 +1486,7 @@ pub class <T: type> LiteralTyping {
     /// SemaContext::literal_calls. True on the other library, which copies
     /// the elements out of a backing array instead.
     priv fn _bind_literal_build(self,
-                                n:  unsafe *Expr,
+                                n:  *Expr,
                                 k:  WellKnownType,
                                 ct: unsafe *Type,
                                 a:  unsafe *Type,
@@ -1545,7 +1541,7 @@ pub class <T: type> LiteralTyping {
 
     /// The member `name` of `recv` that takes `args`, with its instance.
     priv fn _bind_member(self,
-                         at:         unsafe *Expr,
+                         at:         *Expr,
                          recv:       unsafe *Type,
                          const name: string,
                          args:       *[ArgInfo],
@@ -1578,7 +1574,7 @@ pub class <T: type> LiteralTyping {
         return true
     }
 
-    priv fn _bind_slice_ctor(self, n: unsafe *ListLiteralExpr) -> bool {
+    priv fn _bind_slice_ctor(self, n: *ListLiteralExpr) -> bool {
         n->slice_ctor = self._lang_ctor(WellKnownType::Slice, 2, false)
         if n->slice_ctor == &null {
             self.dyn()->missing_lang_item(n, to_string(WellKnownType::Slice))
@@ -1637,9 +1633,9 @@ pub class <T: type> LiteralTyping {
         var ok  = true
         var out = cxx::std::vector<FormatHole>()
         for var i: usize = 0; i < n->parts.size(); ++i {
-            var unsafe *e = n->parts[i]
-            var        t  = self.dyn()->type_of(e, &null)
-            var        hs = n->hole_spec(i)
+            var *e = n->parts[i]
+            var t  = self.dyn()->type_of(e, &null)
+            var hs = n->hole_spec(i)
             if e->is_poisoned() {
                 ok = false
                 continue
@@ -1782,7 +1778,7 @@ pub class <T: type> LiteralTyping {
     /// is parsed per kind, which this hole does not have: refused.
     priv fn _defer_hole(self,
                         n:          *StringLiteralExpr,
-                        e:          unsafe *Expr,
+                        e:          *Expr,
                         spec:       SourceRange,
                         doc:        SourceRange,
                         @inout out: cxx::std::vector<FormatHole>) -> bool {
@@ -2312,8 +2308,8 @@ pub class <T: type> LiteralTyping {
     /// # list storage
 
     fn is_slice_literal(self, e_in: *Expr) -> bool {
-        var e = self.dyn()->tu.strip_parens(e_in)
-        if e == &null || !isa<ListLiteralExpr>(e) {
+        var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
+        if e == &null || !isa_and_present<ListLiteralExpr>(e) {
             return false
         }
 
@@ -2327,7 +2323,7 @@ pub class <T: type> LiteralTyping {
             return
         }
 
-        var n = cast<ListLiteralExpr>(self.dyn()->tu.strip_parens(init))
+        var n = cast_present<ListLiteralExpr>(self.dyn()->tu.strip_parens(init))
         n->storage = ListStorage::Extended
         for var i: usize = 0; i < n->elements.size(); ++i {
             self.mark_list_storage(n->elements[i])
@@ -2361,7 +2357,7 @@ pub class <T: type> LiteralTyping {
             return false
         }
 
-        var v = self.dyn()->tu.strip_parens(value)
+        var v: *Expr? = self.dyn()->tu.strip_parens(value)
         if v == &null || v->is_poisoned() || isa<ListLiteralExpr>(v) {
             return false
         }
@@ -2375,7 +2371,7 @@ pub class <T: type> LiteralTyping {
         return true
     }
 
-    fn type_set_literal(self, n: unsafe *SetLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_set_literal(self, n: *SetLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
         // `{}` parses as a set; against a map target it is the empty map.
         var target = self.dyn()->tu.strip_nullable(expected)
         if n->elements.size() == 0 && target != &null && self.dyn()->tu.is_map_like(target) {
@@ -2387,7 +2383,7 @@ pub class <T: type> LiteralTyping {
         )
 
         var elem: unsafe *Type = elem_expected
-        var hole: unsafe *Expr = &null
+        var hole: *Expr?       = null
         for var i: usize = 0; i < n->elements.size(); ++i {
             var t = self.dyn()->type_of(n->elements[i], elem_expected)
             if t == &null {
@@ -2438,7 +2434,7 @@ pub class <T: type> LiteralTyping {
         var unsafe *st = self.dyn()->tu.set_of(elem)
         if n->elements.size() > 0
             && !self._bind_literal_build(
-                unsafe (n as unsafe *Expr),
+                n,
                 WellKnownType::HashSet,
                 st,
                 elem,
@@ -2450,7 +2446,7 @@ pub class <T: type> LiteralTyping {
         return st
     }
 
-    fn type_map_literal(self, n: unsafe *MapLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_map_literal(self, n: *MapLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
         var ek: unsafe *Type = &null
         var ev: unsafe *Type = &null
         self.dyn()->tu.map_key_value(
@@ -2461,7 +2457,7 @@ pub class <T: type> LiteralTyping {
 
         var k:    unsafe *Type = ek
         var v:    unsafe *Type = ev
-        var hole: unsafe *Expr = &null
+        var hole: *Expr?       = null
         for var i: usize = 0; i < n->entries.size(); ++i {
             var unsafe *en = n->entries.get(i)
             var        kt  = self.dyn()->type_of(en->key, ek)
@@ -2542,14 +2538,7 @@ pub class <T: type> LiteralTyping {
         }
 
         var unsafe *mt = self.dyn()->tu.map_of(k, v)
-        if n->entries.size() > 0
-            && !self._bind_literal_build(
-                unsafe (n as unsafe *Expr),
-                WellKnownType::HashMap,
-                mt,
-                k,
-                v,
-            ) {
+        if n->entries.size() > 0 && !self._bind_literal_build(n, WellKnownType::HashMap, mt, k, v) {
             return &null
         }
 
@@ -2562,7 +2551,7 @@ pub class <T: type> LiteralTyping {
     /// finish() treats as a typer bug. A child that is neither (a type- or
     /// module-denoting expr used as a value) has no diagnostic of its own, so
     /// it gets one here.
-    priv fn _lift_hole(self, n: unsafe *Expr, child: unsafe *Expr) {
+    priv fn _lift_hole(self, n: *Expr, child: *Expr) {
         if self.dyn()->propagate(n, child) {
             return
         }
@@ -2576,18 +2565,16 @@ pub class <T: type> LiteralTyping {
         self.dyn()->poison_only(n)
     }
 
-    fn type_tuple_literal(self,
-                          n:        unsafe *TupleLiteralExpr,
-                          expected: unsafe *Type) -> unsafe *Type {
+    fn type_tuple_literal(self, n: *TupleLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
         var ex = canon_unqual(self.dyn()->tu.strip_nullable(expected))
         // An expected tuple of the same arity types each element; any other
         // expectation is left for the conversion check at the use.
         var have_expected = ex != &null
             && self.dyn()->tu.is_tuple(ex)
             && self.dyn()->tu.tuple_arity(ex) == n->elements.size()
-        var ex_elems              = self.dyn()->tu.tuple_elems(ex)
+        var ex_elems         = self.dyn()->tu.tuple_elems(ex)
         var elems:   [*Type]
-        var hole:    unsafe *Expr = &null
+        var hole:    *Expr?  = null
         // Every element converted to the expected tuple's: the literal is a
         // value of that tuple, element by element (`(&k, &v)` against
         // `(*const K, *V)`), and TupleLowering builds it as one.

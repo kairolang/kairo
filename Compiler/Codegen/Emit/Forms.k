@@ -122,8 +122,8 @@ extend EmitIR {
     /// free and does nothing, so its compound forms bind nothing. So is a
     /// bit-field off an object without effects (`b.f`, `p->f`), which no
     /// `auto&` could bind.
-    priv fn _is_local_place(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = e
+    priv fn _is_local_place(self, e: *Expr) -> bool {
+        var *x = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
@@ -144,8 +144,8 @@ extend EmitIR {
 
     /// `e` names an object with no effect to repeat: a name, a field path
     /// off one, or a dereference of one.
-    priv fn _simple_object(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = self._strip(e)
+    priv fn _simple_object(self, e: *Expr?) -> bool {
+        var *x? = self._strip(e)
         if x == &null {
             return false
         }
@@ -155,7 +155,7 @@ extend EmitIR {
         }
 
         if isa<ChainExpr>(x) {
-            var unsafe *c = cast<ChainExpr>(x)
+            var *c = cast<ChainExpr>(x)
             for var i: usize = 0; i < c->steps.size(); ++i {
                 var unsafe *st = c->steps.get(i)
                 if st->is_operator() || !isa<FieldDecl>(st->resolved_decl) {
@@ -166,7 +166,7 @@ extend EmitIR {
             return self._simple_object(c->base)
         }
 
-        var unsafe *u = dyn_cast<UnaryOperatorExpr>(x)
+        var *u? = dyn_cast<UnaryOperatorExpr>(x)
         if u != &null && u->op_token.kind == TokenKind::OpStar && u->resolved_op == &null {
             return self._simple_object(u->operand)
         }
@@ -175,8 +175,8 @@ extend EmitIR {
     }
 
     /// `e` is `obj.f` (one step or more) with f a bit-field: the chain, else null.
-    priv fn _bitfield_chain(self, e: unsafe *Expr) -> unsafe *ChainExpr {
-        var unsafe *c = dyn_cast<ChainExpr>(e)
+    priv fn _bitfield_chain(self, e: *Expr?) -> *ChainExpr? {
+        var *c? = dyn_cast<ChainExpr>(unwrap!(e))
         if c == &null || c->steps.size() == 0 {
             return &null
         }
@@ -197,8 +197,8 @@ extend EmitIR {
     /// <o.f OP v>; o.f; })`. The store truncates to the field's width, which
     /// is the wrap at that width ([conv.integral]); the re-read returns it.
     priv fn _bitfield_form(self,
-                           n:           unsafe *Expr,
-                           place:       unsafe *ChainExpr,
+                           n:           *Expr,
+                           place:       *ChainExpr,
                            k:           TokenKind,
                            v:           fn(),
                            t:           unsafe *Type,
@@ -217,7 +217,7 @@ extend EmitIR {
         var        o   = LowerTargets::wrap_tmp("p", d)
         var        old = LowerTargets::wrap_tmp("o", d)
         var unsafe *fd = cast<FieldDecl>(place->steps.get(0)->resolved_decl)
-        var unsafe *bt = place->base->type_
+        var unsafe *bt = unwrap!(place->base)->type_
         var arrow = bt != &null
             && bt->canonical != &null
             && isa<PointerType>(canon_unqual(bt->canonical))
@@ -228,7 +228,7 @@ extend EmitIR {
         var stmt = self._stmt_node == n
         self._form_open(at)
         s->spell(at, "auto&& " + o + " = (")
-        self.emit(place->base)
+        self.emit(unwrap!(place->base))
         s->spell(at, "); ")
         if postfix_old && !stmt {
             s->spell(at, "auto " + old + " = " + mem + "; ")
@@ -291,9 +291,9 @@ extend EmitIR {
     /// called on the spot, as a binding form is (_form_open), its last
     /// expression statement returned. No capture: nothing at namespace
     /// scope needs one. Inside the lambda is a function body again.
-    prot fn _ns_stmt_expr(self, se: unsafe *StmtExpr) {
-        var unsafe *e = unsafe (se as unsafe *Expr)
-        var        *b = se->body
+    prot fn _ns_stmt_expr(self, se: *StmtExpr) {
+        var *e = se
+        var *b = se->body
         if b == &null {
             self._ice(e->range, "EmitIR: statement expression with no block")
         }
@@ -577,7 +577,7 @@ extend EmitIR {
 
     /// `place OP= v` on an f256 / f512: `place = place OP v`, the place
     /// evaluated once (bound, `auto&`, unless a local), then v.
-    prot fn _wide_compound(self, n: unsafe *AssignOperatorExpr, k: TokenKind) {
+    prot fn _wide_compound(self, n: *AssignOperatorExpr, k: TokenKind) {
         var unsafe *s  = self._cg->sink
         var        at  = n->range
         var        sym = "+"
@@ -629,7 +629,7 @@ extend EmitIR {
     /// stays: `({ auto& p = (place); p = <p OP v>; p; })`, the trailing
     /// value dropped in statement position and its address taken where the
     /// node is used as a place. The place is evaluated before the value.
-    prot fn _compound_form(self, n: unsafe *AssignOperatorExpr, k: TokenKind) {
+    prot fn _compound_form(self, n: *AssignOperatorExpr, k: TokenKind) {
         var unsafe *t    = n->lhs->type_
         var        at    = n->range
         var unsafe *s    = self._cg->sink
@@ -661,7 +661,7 @@ extend EmitIR {
             return
         }
 
-        var unsafe *bf = self._bitfield_chain(self._strip(n->lhs))
+        var *bf? = self._bitfield_chain(self._strip(n->lhs))
         if bf != &null {
             self._bitfield_form(
                 n,
@@ -732,7 +732,7 @@ extend EmitIR {
     /// postfix one in statement position) is `(i = <i + 1>)`; a postfix
     /// whose value is read keeps the old value in a temporary; any other
     /// place is bound once, as _compound_form binds it.
-    prot fn _incdec_form(self, n: unsafe *UnaryOperatorExpr) {
+    prot fn _incdec_form(self, n: *UnaryOperatorExpr) {
         var unsafe *t = n->operand->type_
         var        at = n->range
         var unsafe *s = self._cg->sink
@@ -758,7 +758,7 @@ extend EmitIR {
             return
         }
 
-        var unsafe *bf = self._bitfield_chain(self._strip(n->operand))
+        var *bf? = self._bitfield_chain(self._strip(n->operand))
         if bf != &null {
             self._bitfield_form(
                 n,

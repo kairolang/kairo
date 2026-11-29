@@ -66,7 +66,10 @@ import AST::Node::Base::{
     Stmt,
     Type,
 }
-import AST::Node::Casting::cast
+import AST::Node::Casting::{
+    cast,
+    cast_present,
+}
 import AST::Node::Declarations
 import AST::Node::Expressions
 import AST::Node::Patterns::{
@@ -404,11 +407,11 @@ pub class <D: type> ASTWriter {
         }
     }
 
-    fn rebuild_expr_list(self, old: *FrozenList<unsafe *Expr>) {
-        var buf     = ArenaList<unsafe *Expr>()
+    fn rebuild_expr_list(self, old: *FrozenList<*Expr>) {
+        var buf     = ArenaList<*Expr>()
         var changed = false
         for var i: usize = 0; i < old->size(); i++ {
-            var unsafe *orig = *old->get(i)
+            var *orig = *old->get(i)
             if self.stop {
                 if changed {
                     buf.push(orig)
@@ -417,7 +420,7 @@ pub class <D: type> ASTWriter {
                 continue
             }
 
-            var r = self.dyn()->transform_expr(orig)
+            var r: *Expr? = self.dyn()->transform_expr(orig)
             if !changed {
                 if r != &null && r == orig {
                     continue
@@ -430,7 +433,7 @@ pub class <D: type> ASTWriter {
             }
 
             if r != &null {
-                buf.push(r)
+                buf.push(unwrap!(r))
             }
         }
 
@@ -780,7 +783,7 @@ pub class <D: type> ASTWriter {
         // different *Type entirely (cross-family: the *Expr is consumed, a
         // *Type is produced). Default keeps the wrapper, transforms the child.
         if n->expr != &null {
-            n->expr = self.dyn()->transform_expr(n->expr)
+            n->expr = self.transform_child(n->expr)
         }
 
         return n
@@ -822,7 +825,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_type_of_type(self, n: *Types::TypeOfType) -> *Type {
         if n->expr != &null {
-            n->expr = self.dyn()->transform_expr(n->expr)
+            n->expr = self.transform_child(n->expr)
         }
 
         return n
@@ -917,10 +920,18 @@ pub class <D: type> ASTWriter {
         return n
     }
 
-    pub fn transform_expr(self, e: unsafe *Expr) -> unsafe *Expr {
-        if e == &null {
-            return &null
+    /// transform_expr on a child that is never null; its rewrite is never null either.
+    fn transform_child(self, e: *Expr?) -> *Expr {
+        var r: *Expr? = self.dyn()->transform_expr(e)
+        return unwrap!(r)
+    }
+
+    pub fn transform_expr(self, en: *Expr?) -> *Expr? {
+        if en == null {
+            return null
         }
+
+        var e: *Expr = en
 
         if self.stop {
             return e
@@ -1151,12 +1162,12 @@ pub class <D: type> ASTWriter {
         return n
     }
 
-    fn transform_string_literal_expr(self, n: unsafe *StringLiteralExpr) -> unsafe *Expr {
+    fn transform_string_literal_expr(self, n: *StringLiteralExpr) -> *Expr {
         self.dyn()->rebuild_expr_list(&n->parts) // f"" interpolation exprs
         return n
     }
 
-    fn transform_list_literal_expr(self, n: unsafe *Expressions::ListLiteralExpr) -> unsafe *Expr {
+    fn transform_list_literal_expr(self, n: *Expressions::ListLiteralExpr) -> *Expr {
         self.dyn()->rebuild_expr_list(&n->elements)
         return n
     }
@@ -1176,7 +1187,7 @@ pub class <D: type> ASTWriter {
 
     // `source_order` is parallel to `fields`: a field may be rewritten, never
     // dropped.
-    fn transform_variant_init_expr(self, n: unsafe *Expressions::VariantInitExpr) -> unsafe *Expr {
+    fn transform_variant_init_expr(self, n: *Expressions::VariantInitExpr) -> *Expr {
         self.dyn()->rebuild_expr_list(&n->fields)
         if n->fields.size() != n->source_order.size() {
             kairo::std::ice_fail(
@@ -1187,35 +1198,33 @@ pub class <D: type> ASTWriter {
         return n
     }
 
-    fn transform_tuple_literal_expr(self,
-                                    n: unsafe *Expressions::TupleLiteralExpr) -> unsafe *Expr {
+    fn transform_tuple_literal_expr(self, n: *Expressions::TupleLiteralExpr) -> *Expr {
         self.dyn()->rebuild_expr_list(&n->elements)
         return n
     }
 
-    fn transform_set_literal_expr(self, n: unsafe *Expressions::SetLiteralExpr) -> unsafe *Expr {
+    fn transform_set_literal_expr(self, n: *Expressions::SetLiteralExpr) -> *Expr {
         self.dyn()->rebuild_expr_list(&n->elements)
         return n
     }
 
-    fn transform_map_literal_expr(self, n: unsafe *Expressions::MapLiteralExpr) -> unsafe *Expr {
+    fn transform_map_literal_expr(self, n: *Expressions::MapLiteralExpr) -> *Expr {
         for var i: usize = 0; i < n->entries.size(); i++ {
             if self.stop {
                 break
             }
 
             var unsafe *en = n->entries.get(i)
-            en->key   = self.dyn()->transform_expr(en->key)
-            en->value = self.dyn()->transform_expr(en->value)
+            en->key   = self.transform_child(en->key)
+            en->value = self.transform_child(en->value)
         }
 
         return n
     }
 
-    fn transform_named_initializer_expr(self,
-                                        n: unsafe *Expressions::NamedInitializerExpr) -> unsafe *Expr {
+    fn transform_named_initializer_expr(self, n: *Expressions::NamedInitializerExpr) -> *Expr {
         if n->type_expr != &null {
-            n->type_expr = self.dyn()->transform_expr(n->type_expr)
+            n->type_expr = self.transform_child(n->type_expr)
         }
 
         for var i: usize = 0; i < n->fields.size(); i++ {
@@ -1247,9 +1256,9 @@ pub class <D: type> ASTWriter {
         return n
     }
 
-    fn transform_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *Expr {
+    fn transform_chain_expr(self, n: *ChainExpr) -> *Expr {
         if n->base != &null {
-            n->base = self.dyn()->transform_expr(n->base)
+            n->base = self.transform_child(n->base)
         }
 
         for var i: usize = 0; i < n->steps.size(); i++ {
@@ -1270,28 +1279,28 @@ pub class <D: type> ASTWriter {
         return n
     }
 
-    fn transform_call_expr(self, n: unsafe *Expressions::CallExpr) -> unsafe *Expr {
+    fn transform_call_expr(self, n: *Expressions::CallExpr) -> *Expr {
         if n->callee != &null {
-            n->callee = self.dyn()->transform_expr(n->callee)
+            n->callee = self.transform_child(n->callee)
         }
 
         self.dyn()->rebuild_expr_list(&n->args)
         return n
     }
 
-    fn transform_subscript_expr(self, n: unsafe *Expressions::SubscriptExpr) -> unsafe *Expr {
+    fn transform_subscript_expr(self, n: *Expressions::SubscriptExpr) -> *Expr {
         if n->base != &null {
-            n->base = self.dyn()->transform_expr(n->base)
+            n->base = self.transform_child(n->base)
         }
 
         if n->index != &null {
-            n->index = self.dyn()->transform_expr(n->index)
+            n->index = self.transform_child(n->index)
         }
 
         return n
     }
 
-    fn transform_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> unsafe *Expr {
+    fn transform_named_ident_expr(self, n: *NamedIdentExpr) -> *Expr {
         for var i: usize = 0; i < n->generic_args.size(); i++ {
             if self.stop {
                 break
@@ -1303,36 +1312,33 @@ pub class <D: type> ASTWriter {
         return n
     }
 
-    fn transform_unary_operator_expr(self,
-                                     n: unsafe *Expressions::UnaryOperatorExpr) -> unsafe *Expr {
+    fn transform_unary_operator_expr(self, n: *Expressions::UnaryOperatorExpr) -> *Expr {
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
     }
 
-    fn transform_binary_operator_expr(self,
-                                      n: unsafe *Expressions::BinaryOperatorExpr) -> unsafe *Expr {
+    fn transform_binary_operator_expr(self, n: *Expressions::BinaryOperatorExpr) -> *Expr {
         if n->lhs != &null {
-            n->lhs = self.dyn()->transform_expr(n->lhs)
+            n->lhs = self.transform_child(n->lhs)
         }
 
         if n->rhs != &null {
-            n->rhs = self.dyn()->transform_expr(n->rhs)
+            n->rhs = self.transform_child(n->rhs)
         }
 
         return n
     }
 
-    fn transform_assign_operator_expr(self,
-                                      n: unsafe *Expressions::AssignOperatorExpr) -> unsafe *Expr {
+    fn transform_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> *Expr {
         if n->lhs != &null {
-            n->lhs = self.dyn()->transform_expr(n->lhs)
+            n->lhs = self.transform_child(n->lhs)
         }
 
         if n->rhs != &null {
-            n->rhs = self.dyn()->transform_expr(n->rhs)
+            n->rhs = self.transform_child(n->rhs)
         }
 
         return n
@@ -1340,11 +1346,11 @@ pub class <D: type> ASTWriter {
 
     fn transform_if_expr(self, n: *Expressions::IfExpr) -> *Expr {
         if n->condition != &null {
-            n->condition = self.dyn()->transform_expr(n->condition)
+            n->condition = self.transform_child(n->condition)
         }
 
         if n->then_expr != &null {
-            n->then_expr = self.dyn()->transform_expr(n->then_expr)
+            n->then_expr = self.transform_child(n->then_expr)
         }
 
         for var i: usize = 0; i < n->else_ifs.size(); i++ {
@@ -1354,16 +1360,16 @@ pub class <D: type> ASTWriter {
 
             var unsafe *arm = n->else_ifs.get(i)
             if arm->condition != &null {
-                arm->condition = self.dyn()->transform_expr(arm->condition)
+                arm->condition = self.transform_child(arm->condition)
             }
 
             if arm->body != &null {
-                arm->body = self.dyn()->transform_expr(arm->body)
+                arm->body = self.transform_child(arm->body)
             }
         }
 
         if n->else_expr != &null {
-            n->else_expr = self.dyn()->transform_expr(n->else_expr)
+            n->else_expr = self.transform_child(n->else_expr)
         }
 
         return n
@@ -1371,7 +1377,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_try_catch_expr(self, n: *Expressions::TryCatchExpr) -> *Expr {
         if n->try_expr != &null {
-            n->try_expr = self.dyn()->transform_expr(n->try_expr)
+            n->try_expr = self.transform_child(n->try_expr)
         }
 
         for var i: usize = 0; i < n->catch_arms.size(); i++ {
@@ -1385,16 +1391,16 @@ pub class <D: type> ASTWriter {
             }
 
             if arm->body != &null {
-                arm->body = self.dyn()->transform_expr(arm->body)
+                arm->body = self.transform_child(arm->body)
             }
         }
 
         return n
     }
 
-    fn transform_match_expr(self, n: unsafe *Expressions::MatchExpr) -> unsafe *Expr {
+    fn transform_match_expr(self, n: *Expressions::MatchExpr) -> *Expr {
         if n->scrutinee != &null {
-            n->scrutinee = self.dyn()->transform_expr(n->scrutinee)
+            n->scrutinee = self.transform_child(n->scrutinee)
         }
 
         for var i: usize = 0; i < n->cases.size(); i++ {
@@ -1408,19 +1414,19 @@ pub class <D: type> ASTWriter {
         return n
     }
 
-    fn transform_range_expr(self, n: unsafe *Expressions::RangeExpr) -> unsafe *Expr {
+    fn transform_range_expr(self, n: *Expressions::RangeExpr) -> *Expr {
         if n->begin != &null {
-            n->begin = self.dyn()->transform_expr(n->begin)
+            n->begin = self.transform_child(n->begin)
         }
 
         if n->end != &null {
-            n->end = self.dyn()->transform_expr(n->end)
+            n->end = self.transform_child(n->end)
         }
 
         return n
     }
 
-    fn transform_closure_expr(self, n: unsafe *Expressions::ClosureExpr) -> unsafe *Expr {
+    fn transform_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expr {
         self.dyn()->rebuild_decl_list(
             unsafe ((&n->generic_params) as unsafe *FrozenList<*Decl>),
         )
@@ -1436,8 +1442,8 @@ pub class <D: type> ASTWriter {
 
             var unsafe *cap = n->captures.get(i)
             if cap->name != &null {
-                cap->name = cast<NamedIdentExpr>(
-                    self.dyn()->transform_expr(cap->name),
+                cap->name = cast_present<NamedIdentExpr>(
+                    self.dyn()->transform_expr((cap->name as *Expr?)),
                 )
             }
         }
@@ -1460,7 +1466,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_await_expr(self, n: *Expressions::AwaitExpr) -> *Expr {
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
@@ -1494,18 +1500,18 @@ pub class <D: type> ASTWriter {
         return n
     }
 
-    fn transform_unwrap_expr(self, n: unsafe *Expressions::UnwrapExpr) -> unsafe *Expr {
+    fn transform_unwrap_expr(self, n: *Expressions::UnwrapExpr) -> *Expr {
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
     }
 
-    fn transform_attributed_expr(self, n: unsafe *Expressions::AttributedExpr) -> unsafe *Expr {
+    fn transform_attributed_expr(self, n: *Expressions::AttributedExpr) -> *Expr {
         self.dyn()->rebuild_expr_list(&n->args)
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
@@ -1517,7 +1523,7 @@ pub class <D: type> ASTWriter {
         }
 
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
@@ -1525,7 +1531,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_spawn_expr(self, n: *Expressions::SpawnExpr) -> *Expr {
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
@@ -1533,7 +1539,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_thread_expr(self, n: *Expressions::ThreadExpr) -> *Expr {
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
@@ -1541,7 +1547,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_constraint_expr(self, n: *Expressions::ConstraintExpr) -> *Expr {
         if n->lhs != &null {
-            n->lhs = self.dyn()->transform_expr(n->lhs)
+            n->lhs = self.transform_child(n->lhs)
         }
 
         if n->rhs != &null {
@@ -1573,7 +1579,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_type_of_expr(self, n: *Expressions::TypeOfExpr) -> *Expr {
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
@@ -1581,7 +1587,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_eval_expr(self, n: *Expressions::EvalExpr) -> *Expr {
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
@@ -1589,7 +1595,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_paren_expr(self, n: *Expressions::ParenExpr) -> *Expr {
         if n->inner != &null {
-            n->inner = self.dyn()->transform_expr(n->inner)
+            n->inner = self.transform_child(n->inner)
         }
 
         return n
@@ -1599,7 +1605,7 @@ pub class <D: type> ASTWriter {
     /// to rewrite about the name.
     fn transform_named_arg_expr(self, n: *Expressions::NamedArgExpr) -> *Expr {
         if n->value != &null {
-            n->value = self.dyn()->transform_expr(n->value)
+            n->value = self.transform_child(n->value)
         }
 
         return n
@@ -1614,7 +1620,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_unsafe_expr(self, n: *Expressions::UnsafeExpr) -> *Expr {
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
@@ -1622,7 +1628,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_delete_expr(self, n: *Expressions::DeleteExpr) -> *Expr {
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
@@ -1630,15 +1636,15 @@ pub class <D: type> ASTWriter {
 
     fn transform_pack_expansion_expr(self, n: *Expressions::PackExpansionExpr) -> *Expr {
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         return n
     }
 
-    fn transform_type_cast_expr(self, n: unsafe *Expressions::TypeCastExpr) -> unsafe *Expr {
+    fn transform_type_cast_expr(self, n: *Expressions::TypeCastExpr) -> *Expr {
         if n->operand != &null {
-            n->operand = self.dyn()->transform_expr(n->operand)
+            n->operand = self.transform_child(n->operand)
         }
 
         if n->target != &null {
@@ -1651,7 +1657,7 @@ pub class <D: type> ASTWriter {
     fn transform_implicit_boundary_cast_expr(self,
                                              n: *Expressions::ImplicitBoundaryCastExpr) -> *Expr {
         if n->original != &null {
-            n->original = self.dyn()->transform_expr(n->original)
+            n->original = self.transform_child(n->original)
         }
 
         if n->source_type != &null {
@@ -1800,7 +1806,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> cxx::std::vector<*Stmt> {
         if n->expr != &null {
-            n->expr = self.dyn()->transform_expr(n->expr)
+            n->expr = self.transform_child(n->expr)
         }
 
         return self._one_stmt(n)
@@ -1836,7 +1842,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_return_stmt(self, n: *Statements::ReturnStmt) -> cxx::std::vector<*Stmt> {
         if n->value != &null {
-            n->value = self.dyn()->transform_expr(n->value)
+            n->value = self.transform_child(n->value)
         }
 
         return self._one_stmt(n)
@@ -1852,7 +1858,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_panic_stmt(self, n: *Statements::PanicStmt) -> cxx::std::vector<*Stmt> {
         if n->payload != &null {
-            n->payload = self.dyn()->transform_expr(n->payload)
+            n->payload = self.transform_child(n->payload)
         }
 
         return self._one_stmt(n)
@@ -1860,7 +1866,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_yield_stmt(self, n: *Statements::YieldStmt) -> cxx::std::vector<*Stmt> {
         if n->value != &null {
-            n->value = self.dyn()->transform_expr(n->value)
+            n->value = self.transform_child(n->value)
         }
 
         return self._one_stmt(n)
@@ -1869,11 +1875,11 @@ pub class <D: type> ASTWriter {
     fn transform_runtime_assert_stmt(self,
                                      n: *Statements::RuntimeAssertStmt) -> cxx::std::vector<*Stmt> {
         if n->condition != &null {
-            n->condition = self.dyn()->transform_expr(n->condition)
+            n->condition = self.transform_child(n->condition)
         }
 
         if n->message != &null {
-            n->message = self.dyn()->transform_expr(n->message)
+            n->message = self.transform_child(n->message)
         }
 
         return self._one_stmt(n)
@@ -1882,11 +1888,11 @@ pub class <D: type> ASTWriter {
     fn transform_static_assert_stmt(self,
                                     n: *Statements::StaticAssertStmt) -> cxx::std::vector<*Stmt> {
         if n->condition != &null {
-            n->condition = self.dyn()->transform_expr(n->condition)
+            n->condition = self.transform_child(n->condition)
         }
 
         if n->message != &null {
-            n->message = self.dyn()->transform_expr(n->message)
+            n->message = self.transform_child(n->message)
         }
 
         return self._one_stmt(n)
@@ -1905,7 +1911,7 @@ pub class <D: type> ASTWriter {
     fn transform_switch_dispatch_stmt(self,
                                       n: *Statements::SwitchDispatchStmt) -> cxx::std::vector<*Stmt> {
         if n->value != &null {
-            n->value = self.dyn()->transform_expr(n->value)
+            n->value = self.transform_child(n->value)
         }
 
         for var i: usize = 0; i < n->cases.size(); i++ {
@@ -1933,7 +1939,7 @@ pub class <D: type> ASTWriter {
     fn transform_conditional_stmt(self,
                                   n: *Statements::ConditionalStmt) -> cxx::std::vector<*Stmt> {
         if n->cond != &null {
-            n->cond = self.dyn()->transform_expr(n->cond)
+            n->cond = self.transform_child(n->cond)
         }
 
         n->then_ = self.transform_block(n->then_)
@@ -1947,7 +1953,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_while_loop_stmt(self, n: *Statements::WhileLoopStmt) -> cxx::std::vector<*Stmt> {
         if n->cond != &null {
-            n->cond = self.dyn()->transform_expr(n->cond)
+            n->cond = self.transform_child(n->cond)
         }
 
         n->body = self.transform_block(n->body)
@@ -1987,11 +1993,11 @@ pub class <D: type> ASTWriter {
         }
 
         if n->cond != &null {
-            n->cond = self.dyn()->transform_expr(n->cond)
+            n->cond = self.transform_child(n->cond)
         }
 
         if n->update != &null {
-            n->update = self.dyn()->transform_expr(n->update)
+            n->update = self.transform_child(n->update)
         }
 
         n->body = self.transform_block(n->body)
@@ -2001,7 +2007,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_match_stmt(self, n: *Statements::MatchStmt) -> cxx::std::vector<*Stmt> {
         if n->scrutinee != &null {
-            n->scrutinee = self.dyn()->transform_expr(n->scrutinee)
+            n->scrutinee = self.transform_child(n->scrutinee)
         }
 
         for var i: usize = 0; i < n->cases.size(); i++ {
@@ -2061,7 +2067,7 @@ pub class <D: type> ASTWriter {
     fn transform_context_binding_stmt(self,
                                       n: *Statements::ContextBindingStmt) -> cxx::std::vector<*Stmt> {
         if n->value != &null {
-            n->value = self.dyn()->transform_expr(n->value)
+            n->value = self.transform_child(n->value)
         }
 
         n->body = self.transform_block(n->body)
@@ -2072,7 +2078,7 @@ pub class <D: type> ASTWriter {
     fn transform_destructuring_decl_stmt(self,
                                          n: *Statements::DestructuringDeclStmt) -> cxx::std::vector<*Stmt> {
         if n->value != &null {
-            n->value = self.dyn()->transform_expr(n->value)
+            n->value = self.transform_child(n->value)
         }
 
         return self._one_stmt(n)
@@ -2629,7 +2635,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_literal_pattern(self, n: *LiteralPattern) -> *AstPattern {
         if n->value != &null {
-            n->value = self.dyn()->transform_expr(n->value)
+            n->value = self.transform_child(n->value)
         }
 
         return n
@@ -2761,9 +2767,9 @@ pub class <D: type> ASTWriter {
                         buf.push(TopLevelItem::from_stmt(results[j]))
                     }
                 } case TopLevelKind::Expr {
-                    var r = self.dyn()->transform_expr(item.as_expr())
+                    var r: *Expr? = self.dyn()->transform_expr(item.as_expr())
                     if r != &null {
-                        buf.push(TopLevelItem::from_expr(r))
+                        buf.push(TopLevelItem::from_expr(unwrap!(r)))
                     }
                 }
             }
@@ -2782,8 +2788,8 @@ pub class <D: type> ASTWriter {
         return self.dyn()->transform_stmt(s)
     }
 
-    pub fn run_on_expr(self, e: unsafe *Expr) -> unsafe *Expr {
-        return self.dyn()->transform_expr(e)
+    pub fn run_on_expr(self, e: *Expr) -> *Expr {
+        return self.transform_child(e)
     }
 
     fn run_on_type(self, t: *Type) -> *Type {

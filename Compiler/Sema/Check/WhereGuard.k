@@ -305,7 +305,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                     f"no fallback overload for '{name}' when where condition fails",
                 )
 
-                b.first(g->where_clause->range)
+                b.first(unwrap!(g->where_clause)->range)
                 b.note(
                     DiagCode(DiagID::SC228N),
                     g->range.start,
@@ -334,7 +334,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     /// error per member; false when it was reported.
     priv fn _member_ok(self, f: unsafe *FunctionDecl, const name: string) -> bool {
         var at = f->range
-        var guard = if (f->has_where()) => (f->where_clause->range) else => f->range
+        var guard = if (f->has_where()) => (unwrap!(f->where_clause)->range) else => f->range
         var unsafe *owner = self._owner(f)
 
         if f->has_where() && owner != &null && isa<InterfaceDecl>(owner) {
@@ -505,9 +505,9 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             var n = if (pass == 0) => (set->impl_constraints.size())
                     else => set->derives_constraints.size()
             for var i: usize = 0; i < n; ++i {
-                var unsafe *k = if (pass == 0) => (set->impl_constraints[i])
-                                else => set->derives_constraints[i]
-                var unsafe *id = dyn_cast<NamedIdentExpr>(k->lhs)
+                var *k = if (pass == 0) => (set->impl_constraints[i])
+                         else => set->derives_constraints[i]
+                var *id? = dyn_cast<NamedIdentExpr>(k->lhs)
                 var unsafe *gp = if (id != &null) => (dyn_cast<GenericParamDecl>(
                                      id->resolved_decl,
                                  ))
@@ -740,8 +740,8 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     /// Narrow member `m`'s box by `e`; false when `e` is not simple.
-    priv fn _narrow(self, m: usize, f: unsafe *FunctionDecl, e0: unsafe *Expr) -> bool {
-        var unsafe *e = self._tu.strip_parens(e0)
+    priv fn _narrow(self, m: usize, f: unsafe *FunctionDecl, e0: *Expr?) -> bool {
+        var *e? = self._tu.strip_parens(e0)
         if e == &null {
             return false
         }
@@ -760,8 +760,8 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         }
 
         if isa<UnaryOperatorExpr>(e) {
-            var unsafe *u = cast<UnaryOperatorExpr>(e)
-            var        k  = u->op_token.kind
+            var *u = cast<UnaryOperatorExpr>(e)
+            var k  = u->op_token.kind
             if k != TokenKind::OpExclaim && k != TokenKind::KwNot {
                 return false
             }
@@ -778,7 +778,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             return false
         }
 
-        var unsafe *b = cast<BinaryOperatorExpr>(e)
+        var *b = cast<BinaryOperatorExpr>(e)
         if b->resolved_op != &null { // a user operator: anything at all.
             return false
         }
@@ -791,9 +791,9 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         }
 
         // `p OP c` or `c OP p`, the second read as the first with OP flipped.
-        var        pi     = self._int_param(f, b->lhs)
-        var unsafe *other = b->rhs
-        var        flip   = false
+        var pi     = self._int_param(f, b->lhs)
+        var *other = b->rhs
+        var flip   = false
         if pi == usize::MAX {
             pi    = self._int_param(f, b->rhs)
             other = b->lhs
@@ -875,7 +875,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     /// `e` names one of `f`'s own integer parameters: its index.
-    priv fn _int_param(self, f: unsafe *FunctionDecl, e: unsafe *Expr) -> usize {
+    priv fn _int_param(self, f: unsafe *FunctionDecl, e: *Expr) -> usize {
         var p = self._param_of(f, e)
         if p == usize::MAX {
             return p
@@ -893,7 +893,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return p
     }
 
-    priv fn _bool_param(self, f: unsafe *FunctionDecl, e: unsafe *Expr) -> usize {
+    priv fn _bool_param(self, f: unsafe *FunctionDecl, e: *Expr) -> usize {
         var p = self._param_of(f, e)
         if p == usize::MAX {
             return p
@@ -911,8 +911,8 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return p
     }
 
-    priv fn _param_of(self, f: unsafe *FunctionDecl, e0: unsafe *Expr) -> usize {
-        var unsafe *e = self._tu.strip_parens(e0)
+    priv fn _param_of(self, f: unsafe *FunctionDecl, e0: *Expr) -> usize {
+        var *e? = self._tu.strip_parens(e0)
         if e == &null || !isa<NamedIdentExpr>(e) {
             return usize::MAX
         }
@@ -931,7 +931,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     /// `e` folded to an i64 (the header's range).
-    priv fn _const(self, e: unsafe *Expr, out: unsafe *i64) -> bool {
+    priv fn _const(self, e: *Expr, out: unsafe *i64) -> bool {
         var c = self._ce.eval_int(e)
         if !c.ok || c.overflow {
             return false
@@ -1088,7 +1088,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             }
 
             var unsafe *g = (order)[k]
-            var        at = g->where_clause->range
+            var        at = unwrap!(g->where_clause)->range
             if self._empty[k] != 0 {
                 var b = self.sc->diag->report(
                     DiagID::SC229W,
@@ -1144,7 +1144,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                 b.first(at)
                 b.note(
                     DiagCode(DiagID::SC229N),
-                    e->where_clause->range.start,
+                    unwrap!(e->where_clause)->range.start,
                     "this guard is tested first",
                 )
 
@@ -1171,7 +1171,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                 b.first(at)
                 b.note(
                     DiagCode(DiagID::SC229N),
-                    e->where_clause->range.start,
+                    unwrap!(e->where_clause)->range.start,
                     "overlaps this guard, which is tested first",
                 )
 

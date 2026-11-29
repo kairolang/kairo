@@ -120,8 +120,8 @@ pub class DeclaredQuery {
     /// `e` as a `__builtin_is_declared...(...)` call, parentheses dropped,
     /// or null. Only the callee's spelling decides: the name is reserved
     /// (the `__builtin_` prefix), so no declaration can be meant.
-    fn call_of(self, e: unsafe *Expr) -> unsafe *CallExpr {
-        var unsafe *x = e
+    fn call_of(self, e: *Expr) -> *CallExpr? {
+        var *x = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
@@ -130,12 +130,12 @@ pub class DeclaredQuery {
             return &null
         }
 
-        var unsafe *c = cast<CallExpr>(x)
+        var *c = cast<CallExpr>(x)
         if c->callee == &null || !isa<NamedIdentExpr>(c->callee) {
             return &null
         }
 
-        var unsafe *n = cast<NamedIdentExpr>(c->callee)
+        var *n = cast<NamedIdentExpr>(c->callee)
         if self.sc->ctx->get_spelling(n->name) != declared_query_name() {
             return &null
         }
@@ -148,9 +148,9 @@ pub class DeclaredQuery {
     /// with one path P of plain names. `primitive` is set when P is a
     /// primitive type's keyword, which names no declaration and is always
     /// there (`segs` is then empty).
-    fn path_of(self, c: unsafe *CallExpr, segs: unsafe *[string], @inout primitive: bool) -> bool {
+    fn path_of(self, c: *CallExpr, segs: unsafe *[string], @inout primitive: bool) -> bool {
         primitive = false
-        var unsafe *n = cast<NamedIdentExpr>(c->callee)
+        var *n = cast<NamedIdentExpr>(c->callee)
         if c->args.size() != 0 || n->generic_args.size() != 1 {
             self._malformed(
                 c,
@@ -206,7 +206,7 @@ pub class DeclaredQuery {
         return true
     }
 
-    priv fn _malformed(self, c: unsafe *CallExpr, const why: string) {
+    priv fn _malformed(self, c: *CallExpr, const why: string) {
         var b = self.sc->diag->report(
             DiagID::SC341E,
             c->range.start,
@@ -616,7 +616,7 @@ pub class DeclaredQuery {
     }
 
     /// SC342E at `c`: the query cannot be asked where it is written.
-    fn refuse(self, c: unsafe *Expr, const why: string) {
+    fn refuse(self, c: *Expr, const why: string) {
         var b = self.sc->diag->report(
             DiagID::SC342E,
             c->range.start,
@@ -740,13 +740,13 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     /// paths, and never by this file's own unit, which may not.
     fn transform_extension_decl(self,
                                 n: unsafe *Declarations::ExtensionDecl) -> cxx::std::vector<unsafe *Decl> {
-        var leaves: [unsafe *Expr]
+        var leaves: [*Expr]
         self._conjuncts(n->requires_clause, unsafe &leaves)
-        var gates: [unsafe *CallExpr]
-        var rest:  usize              = 0
-        var bad                       = false
+        var gates: [*CallExpr]
+        var rest:  usize       = 0
+        var bad                = false
         for var i: usize = 0; i < leaves.size(); ++i {
-            var unsafe *c = self._q.call_of(leaves[i])
+            var *c? = self._q.call_of(leaves[i])
             if c != &null {
                 gates.push(c)
                 continue
@@ -781,7 +781,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
 
         if n->implements.size() > 0 {
             self._q.refuse(
-                unsafe (gates[0] as unsafe *Expr),
+                gates[0],
                 "an extension that implements an interface cannot depend on what a file declares yet; conformance is one fact for the whole build",
             )
 
@@ -877,8 +877,8 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     }
 
     /// The operands of `e`'s `&&` tree, parentheses dropped.
-    priv fn _conjuncts(self, e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
-        var unsafe *x = e
+    priv fn _conjuncts(self, e: *Expr?, out: unsafe *[*Expr]) {
+        var *x? = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
@@ -887,7 +887,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             return
         }
 
-        var unsafe *b = dyn_cast<BinaryOperatorExpr>(x)
+        var *b? = dyn_cast<BinaryOperatorExpr>(x)
         if b != &null
             && (b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd) {
             self._conjuncts(b->lhs, out)
@@ -1032,8 +1032,8 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         return out
     }
 
-    fn transform_call_expr(self, n: unsafe *CallExpr) -> unsafe *Expr {
-        var unsafe *c = self._q.call_of(unsafe (n as unsafe *Expr))
+    fn transform_call_expr(self, n: *CallExpr) -> *Expr {
+        var *c? = self._q.call_of(n)
         if c == &null {
             return ASTWriter<DeclaredQueryFolding>::transform_call_expr(self, n)
         }
@@ -1066,7 +1066,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
 
     /// `c` asks about a path the enclosing conditional extension's clause
     /// asks about.
-    priv fn _in_gate(self, c: unsafe *CallExpr) -> bool {
+    priv fn _in_gate(self, c: *CallExpr) -> bool {
         var unsafe *x = dyn_cast<Declarations::ExtensionDecl>(
             self._dcs[self._gate_at]->owner_decl(),
         )
@@ -1075,7 +1075,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             return false
         }
 
-        var unsafe *nm = cast<NamedIdentExpr>(c->callee)
+        var *nm = cast<NamedIdentExpr>(c->callee)
         if c->args.size() != 0 || nm->generic_args.size() != 1 {
             return false
         }
@@ -1110,8 +1110,8 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
 
     /// `e` holds a query call, at any depth of `!`, `&&`, `||` and
     /// parentheses.
-    priv fn _mentions(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = e
+    priv fn _mentions(self, e: *Expr) -> bool {
+        var *x = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
@@ -1124,12 +1124,12 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             return true
         }
 
-        var unsafe *b = dyn_cast<BinaryOperatorExpr>(x)
+        var *b? = dyn_cast<BinaryOperatorExpr>(x)
         if b != &null {
             return self._mentions(b->lhs) || self._mentions(b->rhs)
         }
 
-        var unsafe *u = dyn_cast<UnaryOperatorExpr>(x)
+        var *u? = dyn_cast<UnaryOperatorExpr>(x)
         return u != &null && self._mentions(u->operand)
     }
 }

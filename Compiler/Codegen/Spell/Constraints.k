@@ -255,7 +255,7 @@ extend Speller {
             return &null
         }
 
-        var cs: [unsafe *ConstraintExpr]
+        var cs: [*ConstraintExpr]
         Speller::impl_bounds(
             DeclFacts::decl_requires_clause(Speller::rep(g->owner)),
             unsafe &cs,
@@ -263,8 +263,8 @@ extend Speller {
 
         var unsafe *want = Speller::rep(a->assoc)
         for var i: usize = 0; i < cs.size(); ++i {
-            var unsafe *c  = cs[i]
-            var unsafe *id = dyn_cast<NamedIdentExpr>(c->lhs)
+            var *c   = cs[i]
+            var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
             if id == &null {
                 continue
             }
@@ -373,8 +373,8 @@ extend Speller {
             return ""
         }
 
-        var cs: [unsafe *ConstraintExpr]
-        var unsafe *x = DeclFacts::decl_extension_of(d)
+        var        cs: [*ConstraintExpr]
+        var unsafe *x                    = DeclFacts::decl_extension_of(d)
         if x != &null {
             Speller::impl_bounds(
                 DeclFacts::decl_requires_clause(unsafe (x as unsafe *Decl)),
@@ -394,7 +394,7 @@ extend Speller {
         var deferred = Speller::defers_bounds(d)
         var s        = ""
         for var i: usize = 0; i < cs.size(); ++i {
-            var unsafe *c = cs[i]
+            var *c = cs[i]
             if c->rhs == &null || c->rhs->canonical == &null {
                 continue
             }
@@ -465,7 +465,7 @@ extend Speller {
             || isa<Declarations::StructDecl>(d)
             || isa<Declarations::UnionDecl>(d)
             || isa<Declarations::EnumDecl>(d) {
-            var vps: [unsafe *Expr]
+            var vps: [*Expr]
             Speller::value_predicates(
                 DeclFacts::decl_requires_clause(d),
                 unsafe &vps,
@@ -488,7 +488,7 @@ extend Speller {
         // one redefined. A record's stay off its head (mixin_bound_asserts).
         var unsafe *fd = dyn_cast<Declarations::FunctionDecl>(d)
         if fd != &null {
-            var ds: [unsafe *ConstraintExpr]
+            var ds: [*ConstraintExpr]
             Speller::derives_bounds(fd->requires_clause, unsafe &ds)
             for var i: usize = 0; i < ds.size(); ++i {
                 var unsafe *gp  = Speller::_bound_param(ds[i])
@@ -511,7 +511,7 @@ extend Speller {
         }
 
         if fd != &null && self.fn_preds_in_head(fd) {
-            var vps: [unsafe *Expr]
+            var vps: [*Expr]
             Speller::value_predicates(fd->requires_clause, unsafe &vps)
             for var i: usize = 0; i < vps.size(); ++i {
                 s += if (s.size() == 0) => (" requires (") else => " && "
@@ -631,15 +631,15 @@ extend Speller {
             return &null
         }
 
-        var todo = llvm::SmallVector<unsafe *Expr, 8>()
+        var todo = llvm::SmallVector<*Expr?, 8>()
         todo.push_back(DeclFacts::decl_requires_clause(Speller::rep(g->owner)))
         for var i: usize = 0; i < todo.size(); ++i {
-            var unsafe *x = todo[i]
+            var *x? = todo[i]
             if x == &null {
                 continue
             }
 
-            var unsafe *b = dyn_cast<BinaryOperatorExpr>(x)
+            var *b? = dyn_cast<BinaryOperatorExpr>(x)
             if b != &null
                 && (b->op_token.kind == TokenKind::OpAmpAmp
                     || b->op_token.kind == TokenKind::KwAnd) {
@@ -648,12 +648,12 @@ extend Speller {
                 continue
             }
 
-            var unsafe *c = dyn_cast<ConstraintExpr>(x)
+            var *c? = dyn_cast<ConstraintExpr>(x)
             if c == &null || !c->is_derives() || c->rhs == &null || c->rhs->canonical == &null {
                 continue
             }
 
-            var unsafe *id = dyn_cast<NamedIdentExpr>(c->lhs)
+            var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
             var unsafe *gp = if (id != &null) => (dyn_cast<Declarations::GenericParamDecl>(
                                  id->resolved_decl,
                              ))
@@ -732,11 +732,11 @@ extend Speller {
             return out
         }
 
-        var unsafe *d                           = Speller::rep(d0)
-        var        cs: [unsafe *ConstraintExpr]
+        var unsafe *d                    = Speller::rep(d0)
+        var        cs: [*ConstraintExpr]
         Speller::impl_bounds(DeclFacts::decl_requires_clause(d), unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            var unsafe *c = cs[i]
+            var *c = cs[i]
             if c->rhs == &null || c->rhs->canonical == &null {
                 continue
             }
@@ -821,10 +821,10 @@ extend Speller {
     static fn derives_bounds_of(d:   unsafe *Decl,
                                 gp:  unsafe *Declarations::GenericParamDecl,
                                 out: unsafe *[unsafe *Type]) {
-        var cs: [unsafe *Expr]
+        var cs: [*Expr]
         Speller::_conjuncts(DeclFacts::decl_requires_clause(d), unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            var unsafe *c = dyn_cast<ConstraintExpr>(cs[i])
+            var *c? = dyn_cast<ConstraintExpr>(cs[i])
             if c == &null || !c->is_derives() || c->rhs == &null || c->rhs->canonical == &null {
                 continue
             }
@@ -836,12 +836,12 @@ extend Speller {
     }
 
     /// The `&&` / `and` conjuncts of `e`, in order.
-    priv static fn _conjuncts(e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
+    priv static fn _conjuncts(e: *Expr?, out: unsafe *[*Expr]) {
         if e == &null {
             return
         }
 
-        var unsafe *b = dyn_cast<BinaryOperatorExpr>(e)
+        var *b? = dyn_cast<BinaryOperatorExpr>(e)
         if b != &null
             && (b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd) {
             Speller::_conjuncts(b->lhs, out)
@@ -919,10 +919,10 @@ extend Speller {
             return out
         }
 
-        var cs: [unsafe *ConstraintExpr]
+        var cs: [*ConstraintExpr]
         Speller::impl_bounds(DeclFacts::decl_requires_clause(d), unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            var unsafe *c = cs[i]
+            var *c = cs[i]
             if c->rhs == &null || c->rhs->canonical == &null {
                 continue
             }
@@ -966,12 +966,12 @@ extend Speller {
 
     /// Every VALUE predicate of requires clause `e` (conjuncts that are not
     /// `T impl I` / `T derives B`), in clause order.
-    static fn value_predicates(e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
+    static fn value_predicates(e: *Expr?, out: unsafe *[*Expr]) {
         if e == &null {
             return
         }
 
-        var unsafe *b = dyn_cast<BinaryOperatorExpr>(e)
+        var *b? = dyn_cast<BinaryOperatorExpr>(e)
         if b != &null
             && (b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd) {
             Speller::value_predicates(b->lhs, out)
@@ -995,8 +995,8 @@ extend Speller {
     /// instance once the items are defined (EmitPlan::_decl_type_items puts
     /// them ahead of the record). Not on a specialization: its clause
     /// selects, and an assert would turn a non-match into an error.
-    fn body_predicates(self, d: unsafe *Decl) -> [unsafe *Expr] {
-        var out: [unsafe *Expr]
+    fn body_predicates(self, d: unsafe *Decl) -> [*Expr] {
+        var out: [*Expr]
         if !(isa<Declarations::ClassDecl>(d)
             || isa<Declarations::StructDecl>(d)
             || isa<Declarations::UnionDecl>(d)
@@ -1008,7 +1008,7 @@ extend Speller {
             return out
         }
 
-        var vps: [unsafe *Expr]
+        var vps: [*Expr]
         Speller::value_predicates(
             DeclFacts::decl_requires_clause(d),
             unsafe &vps,
@@ -1055,7 +1055,7 @@ extend Speller {
             return ""
         }
 
-        var vps: [unsafe *Expr]
+        var vps: [*Expr]
         Speller::value_predicates(m->requires_clause, unsafe &vps)
         var s = self._owner_impl_conjuncts(m, owner)
         for var i: usize = 0; i < vps.size(); ++i {
@@ -1079,11 +1079,11 @@ extend Speller {
                                   m:     unsafe *Declarations::FunctionDecl,
                                   owner: unsafe *Decl) -> string {
         var tps = Speller::template_params(Speller::rep(owner))
-        var cs: [unsafe *ConstraintExpr]
+        var cs: [*ConstraintExpr]
         Speller::impl_bounds(m->requires_clause, unsafe &cs)
         var s = ""
         for var i: usize = 0; i < cs.size(); ++i {
-            var unsafe *c = cs[i]
+            var *c = cs[i]
             if c->rhs == &null || c->rhs->canonical == &null {
                 continue
             }
@@ -1134,17 +1134,17 @@ extend Speller {
     /// written arguments, or "". The eval fn is declared after every record,
     /// so a clause inside one cannot name it; the runtime header declaring f
     /// comes before all of them.
-    priv fn _pred_call(self, c: unsafe *CallExpr) -> string {
+    priv fn _pred_call(self, c: *CallExpr?) -> string {
         if c == &null || c->args.size() != 0 || c->callee == &null {
             return ""
         }
 
-        var unsafe *ce = c->callee
+        var *ce = c->callee
         while ce != &null && isa<ParenExpr>(ce) {
             ce = cast<ParenExpr>(ce)->inner
         }
 
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(ce)
+        var *ni? = dyn_cast<NamedIdentExpr>(ce)
         if ni == &null || ni->resolved_decl == &null {
             return ""
         }
@@ -1171,17 +1171,17 @@ extend Speller {
             return ""
         }
 
-        var unsafe *ie = rs->value
+        var *ie? = rs->value
         while ie != &null && isa<ParenExpr>(ie) {
             ie = cast<ParenExpr>(ie)->inner
         }
 
-        var unsafe *ic = dyn_cast<CallExpr>(ie)
+        var *ic? = dyn_cast<CallExpr>(unwrap!(ie))
         if ic == &null || ic->args.size() != 0 || ic->callee == &null {
             return ""
         }
 
-        var unsafe *ini = dyn_cast<NamedIdentExpr>(ic->callee)
+        var *ini? = dyn_cast<NamedIdentExpr>(ic->callee)
         if ini == &null || ini->resolved_decl == &null {
             return ""
         }
@@ -1243,7 +1243,7 @@ extend Speller {
     /// `P derives B` as `__is_base_of(B, P)`, for a class bound on a
     /// template parameter; "" for anything else (an `impl` test, a pack).
     /// `B` itself satisfies the bound, as it does in Kairo.
-    fn derives_text(self, c: unsafe *ConstraintExpr) -> string {
+    fn derives_text(self, c: *ConstraintExpr?) -> string {
         if c == &null || !c->is_derives() || c->rhs == &null || c->rhs->canonical == &null {
             return ""
         }
@@ -1267,7 +1267,7 @@ extend Speller {
     /// `P impl I<A...>` as `::ns::I_c<P, A...>`, for an interface bound on a
     /// template parameter, and `P derives B` as derives_text; "" for
     /// anything else (a pack).
-    priv fn _concept_text(self, c: unsafe *ConstraintExpr) -> string {
+    priv fn _concept_text(self, c: *ConstraintExpr) -> string {
         if c->is_derives() {
             return self.derives_text(c)
         }
@@ -1313,7 +1313,7 @@ extend Speller {
             return false
         }
 
-        var vps: [unsafe *Expr]
+        var vps: [*Expr]
         Speller::value_predicates(f->requires_clause, unsafe &vps)
         if vps.size() == 0 {
             return false
@@ -1332,12 +1332,12 @@ extend Speller {
     /// `concepts` admits `P impl I` as `I_c<P>`: a function's head and a
     /// member's trailing clause are checked where they are called, after
     /// every class is complete; a record's head is not (defers_bounds).
-    priv fn _pred_text(self, e0: unsafe *Expr, concepts: bool = false) -> string {
+    priv fn _pred_text(self, e0: *Expr?, concepts: bool = false) -> string {
         if e0 == &null {
             return ""
         }
 
-        var unsafe *e = e0
+        var *e? = e0
         while e != &null && isa<ParenExpr>(e) {
             e = cast<ParenExpr>(e)->inner
         }
@@ -1347,7 +1347,7 @@ extend Speller {
         }
 
         if isa<IntegerLiteralExpr>(e) {
-            var unsafe *lit = cast<IntegerLiteralExpr>(e)
+            var *lit = cast<IntegerLiteralExpr>(e)
             if lit->imm == &null || lit->get_value_hi() != (0 as u64) {
                 return ""
             }
@@ -1368,8 +1368,8 @@ extend Speller {
         }
 
         if isa<TypeTraitExpr>(e) {
-            var unsafe *tt = cast<TypeTraitExpr>(e)
-            var        bi  = type_trait_cxx(tt->fact)
+            var *tt = cast<TypeTraitExpr>(e)
+            var bi  = type_trait_cxx(tt->fact)
             if bi.size() == 0 || tt->type_arg == &null || tt->type_arg->canonical == &null {
                 return ""
             }
@@ -1408,7 +1408,7 @@ extend Speller {
         }
 
         if isa<UnaryOperatorExpr>(e) {
-            var unsafe *u = cast<UnaryOperatorExpr>(e)
+            var *u = cast<UnaryOperatorExpr>(e)
             if u->resolved_op != &null {
                 return ""
             }
@@ -1434,7 +1434,7 @@ extend Speller {
         }
 
         if isa<BinaryOperatorExpr>(e) {
-            var unsafe *b = cast<BinaryOperatorExpr>(e)
+            var *b = cast<BinaryOperatorExpr>(e)
             if b->resolved_op != &null {
                 return ""
             }
@@ -1474,8 +1474,8 @@ extend Speller {
     }
 
     /// The generic parameter a conjunct constrains, or null.
-    static fn _bound_param(c: unsafe *ConstraintExpr) -> unsafe *Declarations::GenericParamDecl {
-        var unsafe *id = dyn_cast<NamedIdentExpr>(c->lhs)
+    static fn _bound_param(c: *ConstraintExpr) -> unsafe *Declarations::GenericParamDecl {
+        var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
         if id == &null {
             return &null
         }
@@ -1485,8 +1485,8 @@ extend Speller {
 
     /// The associated type conjunct `c` constrains (`J::Item impl Eq`), or
     /// null when its left side names none.
-    priv static fn _bound_assoc(c: unsafe *ConstraintExpr) -> unsafe *AssocType {
-        var unsafe *ch = dyn_cast<ChainExpr>(c->lhs)
+    priv static fn _bound_assoc(c: *ConstraintExpr) -> unsafe *AssocType {
+        var *ch? = dyn_cast<ChainExpr>(c->lhs)
         if ch == &null || ch->steps.size() == 0 {
             return &null
         }
@@ -1522,12 +1522,12 @@ extend Speller {
     }
 
     /// Every `impl` conjunct of requires clause `e`, in clause order.
-    static fn impl_bounds(e: unsafe *Expr, out: unsafe *[unsafe *ConstraintExpr]) {
+    static fn impl_bounds(e: *Expr?, out: unsafe *[*ConstraintExpr]) {
         if e == &null {
             return
         }
 
-        var unsafe *b = dyn_cast<BinaryOperatorExpr>(e)
+        var *b? = dyn_cast<BinaryOperatorExpr>(e)
         if b != &null
             && (b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd) {
             Speller::impl_bounds(b->lhs, out)
@@ -1535,19 +1535,19 @@ extend Speller {
             return
         }
 
-        var unsafe *c = dyn_cast<ConstraintExpr>(e)
+        var *c? = dyn_cast<ConstraintExpr>(e)
         if c != &null && !c->is_derives() {
             out->push(c)
         }
     }
 
     /// The `derives` conjuncts of requires clause `e`, in clause order.
-    static fn derives_bounds(e: unsafe *Expr, out: unsafe *[unsafe *ConstraintExpr]) {
+    static fn derives_bounds(e: *Expr?, out: unsafe *[*ConstraintExpr]) {
         if e == &null {
             return
         }
 
-        var unsafe *b = dyn_cast<BinaryOperatorExpr>(e)
+        var *b? = dyn_cast<BinaryOperatorExpr>(e)
         if b != &null
             && (b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd) {
             Speller::derives_bounds(b->lhs, out)
@@ -1555,7 +1555,7 @@ extend Speller {
             return
         }
 
-        var unsafe *c = dyn_cast<ConstraintExpr>(e)
+        var *c? = dyn_cast<ConstraintExpr>(e)
         if c != &null && c->is_derives() {
             out->push(c)
         }

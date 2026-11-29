@@ -133,9 +133,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// # the rewrite
 
-    fn transform_string_literal_expr(self, n: unsafe *StringLiteralExpr) -> unsafe *Expr {
+    fn transform_string_literal_expr(self, n: *StringLiteralExpr) -> *Expr {
         // Holes first: an f-string inside a hole lowers inside its parent.
-        var unsafe *out = ASTWriter<FStringLowering>::transform_string_literal_expr(
+        var *out = ASTWriter<FStringLowering>::transform_string_literal_expr(
             self,
             n,
         )
@@ -189,16 +189,16 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var unsafe *usize_t = self.sc->builtin(BuiltinKind::USize)
 
         var stmts                         = self.list_builder<*Stmt>()
-        var args:  [unsafe *Expr] // per hole: what the put reads.
+        var args:  [*Expr] // per hole: what the put reads.
         var lens:  [unsafe *VariableDecl] // the string locals whose `len` joins the bound.
         var bound: u64                    = 0
 
         // 1. Bind, in source order.
         for var i: usize = 0; i < n->parts.size(); ++i {
-            var unsafe *h                = n->fmt_holes.get(i)
-            var unsafe *e                = n->parts[i]
-            var        at                = e->range
-            var        arg: unsafe *Expr = &null
+            var unsafe *h          = n->fmt_holes.get(i)
+            var        *e          = n->parts[i]
+            var        at          = e->range
+            var        arg: *Expr? = null
 
             if h->deferred {
                 // A generic body's value: bound by forwarding reference, in
@@ -213,10 +213,10 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
             } else if h->conv != &null {
                 // `(e).repr()` / `(e).op as()`: a string, bound.
-                var unsafe *recv = ParenExpr::create(self.ctx, at, e)
+                var *recv = ParenExpr::create(self.ctx, at, e)
                 recv->adopt_sema(e)
-                var none = self.list_builder<unsafe *Expr>()
-                var unsafe *call = self.synth.member_call(
+                var none = self.list_builder<*Expr>()
+                var *call = self.synth.member_call(
                     at,
                     recv,
                     h->conv,
@@ -245,7 +245,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
             } else if h->by_addr {
                 // The value's address: its own if it has one, a local's if not.
-                var unsafe *obj = e
+                var *obj = e
                 if !e->is_lvalue() {
                     var unsafe *vd = self.synth.local(
                         at,
@@ -308,15 +308,15 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         // 2. The buffer, sized once: the static bound plus every string's len.
         var text = cxx::std::vector<u8>()
         self._collect_text(n, unsafe &text, unsafe &bound) // adds every literal byte to the bound too.
-        var cap: unsafe *Expr = self.synth.int_literal(
+        var cap: *Expr = self.synth.int_literal(
             n->range,
             bound,
             BuiltinKind::USize,
         )
 
         for var i: usize = 0; i < lens.size(); ++i {
-            var none = self.list_builder<unsafe *Expr>()
-            var unsafe *len = self.synth.member_call(
+            var none = self.list_builder<*Expr>()
+            var *len = self.synth.member_call(
                 n->range,
                 self.synth.use_of(
                     lens[i],
@@ -328,7 +328,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 usize_t,
             )
 
-            var unsafe *sum = BinaryOperatorExpr::create(
+            var *sum = BinaryOperatorExpr::create(
                 self.ctx,
                 n->range,
                 cap,
@@ -341,7 +341,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             cap                 = sum
         }
 
-        var cargs = self.list_builder<unsafe *Expr>()
+        var cargs = self.list_builder<*Expr>()
         cargs.push(cap)
         var unsafe *buf = self.synth.local(
             n->range,
@@ -364,7 +364,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         text.clear()
         for var i: usize = 0; i < n->parts.size(); ++i {
             var unsafe *h = n->fmt_holes.get(i)
-            var unsafe *e = n->parts[i]
+            var        *e = n->parts[i]
             self._text_before(n, i, unsafe &text)
             self._flush_text(n, buf, unsafe &text, &stmts)
 
@@ -384,7 +384,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             // (FormatHole::on_value). C++ spells the builtin as the class,
             // so the value is a receiver of it there.
             if h->on_value {
-                var vargs = self.list_builder<unsafe *Expr>()
+                var vargs = self.list_builder<*Expr>()
                 vargs.push(
                     self.synth.addr_of(
                         self.synth.use_of(
@@ -399,7 +399,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     self.synth.int_literal(e->range, h->spec, BuiltinKind::U64),
                 )
 
-                var unsafe *vput = self.synth.member_call(
+                var *vput = self.synth.member_call(
                     e->range,
                     args[i],
                     h->put,
@@ -411,7 +411,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 continue
             }
 
-            var pargs = self.list_builder<unsafe *Expr>()
+            var pargs = self.list_builder<*Expr>()
             pargs.push(args[i])
             if h->kind == FormatKind::Ptr {
                 var name = cxx::std::vector<u8>()
@@ -430,7 +430,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 self.synth.int_literal(e->range, h->spec, BuiltinKind::U64),
             )
 
-            var unsafe *put = self.synth.member_call(
+            var *put = self.synth.member_call(
                 e->range,
                 self.synth.use_of(buf, e->range, Expr::ValueCategory::LValue),
                 h->put,
@@ -445,8 +445,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         self._flush_text(n, buf, unsafe &text, &stmts)
 
         // 4. The value.
-        var fargs = self.list_builder<unsafe *Expr>()
-        var unsafe *fin = self.synth.member_call(
+        var fargs = self.list_builder<*Expr>()
+        var *fin = self.synth.member_call(
             n->range,
             self.synth.use_of(buf, n->range, Expr::ValueCategory::LValue),
             n->fmt_finish,
@@ -455,11 +455,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         )
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, fin))
-        return self.synth.stmt_expr(
-            unsafe (n as unsafe *Expr),
-            &stmts,
-            n->type_,
-        )
+        return self.synth.stmt_expr(n, &stmts, n->type_)
     }
 
     /// `::__kairo_fmt_put(buf, arg, name, len, 0)` for a deferred hole
@@ -468,15 +464,15 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// type as the body spells it, when it has one.
     priv fn _deferred_put(self,
                           buf: unsafe *VariableDecl,
-                          arg: unsafe *Expr,
+                          arg: *Expr,
                           h:   unsafe *FormatHole,
-                          e:   unsafe *Expr) -> unsafe *Expr {
+                          e:   *Expr) -> *Expr {
         var at   = e->range
         var name = cxx::std::vector<u8>()
         var spelled = if (e->type_ == &null) => ("value")
                       else => self.tu.str(self.tu.as_value(e->type_))
         LowerSynth::push_string(spelled, &name)
-        var cargs = self.list_builder<unsafe *Expr>()
+        var cargs = self.list_builder<*Expr>()
         cargs.push(self.synth.use_of(buf, at, Expr::ValueCategory::LValue))
         cargs.push(arg)
         cargs.push(self._bytes_arg(at, unsafe &name))
@@ -485,13 +481,13 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         )
 
         cargs.push(self.synth.int_literal(at, h->spec, BuiltinKind::U64))
-        var unsafe *callee = NamedIdentExpr::create(
+        var *callee = NamedIdentExpr::create(
             self.ctx,
             at,
             self.synth.ident(at, LowerTargets::fmt_dyn()),
         )
 
-        var unsafe *call = CallExpr::create(self.ctx, at, callee)
+        var *call = CallExpr::create(self.ctx, at, callee)
         cargs.freeze_into(&call->args)
         call->fmt_dyn        = true
         call->type_          = self.sc->builtin(BuiltinKind::Void)
@@ -501,7 +497,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// `f"plain"`: a literal with a prefix it does not need. StringLowering
     /// decodes it (`\{` included, unconditionally).
-    priv fn _retype_plain(self, n: unsafe *StringLiteralExpr) -> unsafe *Expr {
+    priv fn _retype_plain(self, n: *StringLiteralExpr) -> *Expr {
         // Format dropped, Raw kept: the set without its Format bit.
         n->string_kind.clear(StringLiteralExpr::StringKind::Format)
         return n
@@ -512,7 +508,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// `__kairo_fmtK.text("..." as unsafe *const u8, n, cp)` for the pending
     /// bytes, if any.
     priv fn _flush_text(self,
-                        n:     unsafe *StringLiteralExpr,
+                        n:     *StringLiteralExpr,
                         buf:   unsafe *VariableDecl,
                         text:  unsafe *cxx::std::vector<u8>,
                         stmts: *ListBuilder<*Stmt>) {
@@ -520,7 +516,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             return
         }
 
-        var args = self.list_builder<unsafe *Expr>()
+        var args = self.list_builder<*Expr>()
         args.push(self._bytes_arg(n->range, text))
         args.push(
             self.synth.int_literal(
@@ -538,7 +534,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             ),
         )
 
-        var unsafe *call = self.synth.member_call(
+        var *call = self.synth.member_call(
             n->range,
             self.synth.use_of(buf, n->range, Expr::ValueCategory::LValue),
             n->fmt_text,
@@ -552,7 +548,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// A byte literal as a `*const u8` argument: the C++ literal is
     /// `const char*`, the parameter is `const unsigned char*`.
-    priv fn _bytes_arg(self, at: SourceRange, bytes: unsafe *cxx::std::vector<u8>) -> unsafe *Expr {
+    priv fn _bytes_arg(self, at: SourceRange, bytes: unsafe *cxx::std::vector<u8>) -> *Expr {
         var unsafe *pu8 = self.sc->types->pointer(
             self.sc->types->qualified(
                 self.sc->builtin(BuiltinKind::U8),
@@ -577,7 +573,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// Hole `i`'s segment; `k` becomes its index within that segment.
     priv fn _seg(self,
-                 n:        unsafe *StringLiteralExpr,
+                 n:        *StringLiteralExpr,
                  i:        usize,
                  @inout k: usize) -> unsafe *Immediate::StringData {
         k = n->hole_index(i)
@@ -627,10 +623,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// `{x=}` text, verbatim. When the hole opens a segment, the bytes before
     /// it are the rest of the previous hole's segment and every segment
     /// between, whole.
-    priv fn _text_before(self,
-                         n:   unsafe *StringLiteralExpr,
-                         i:   usize,
-                         out: unsafe *cxx::std::vector<u8>) {
+    priv fn _text_before(self, n: *StringLiteralExpr, i: usize, out: unsafe *cxx::std::vector<u8>) {
         var        k:   usize = 0
         var unsafe *seg       = self._seg(n, i, &k)
         var        from       = seg->body.start.raw()
@@ -664,7 +657,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// The bytes after the last hole, then every segment after its own. With
     /// `consume` the chain is spent (one FmtBuf now holds it all).
     priv fn _text_after(self,
-                        n:       unsafe *StringLiteralExpr,
+                        n:       *StringLiteralExpr,
                         out:     unsafe *cxx::std::vector<u8>,
                         consume: bool) {
         var        k:   usize = 0
@@ -689,7 +682,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// `seg`'s Raw bit: the node's for the first segment (its kind is the
     /// head's), the segment's own prefix for every other.
-    priv fn _raw(self, n: unsafe *StringLiteralExpr, seg: unsafe *Immediate::StringData) -> bool {
+    priv fn _raw(self, n: *StringLiteralExpr, seg: unsafe *Immediate::StringData) -> bool {
         if seg == n->imm {
             return n->is_raw()
         }
@@ -698,7 +691,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     }
 
     priv fn _decode(self,
-                    n:   unsafe *StringLiteralExpr,
+                    n:   *StringLiteralExpr,
                     seg: unsafe *Immediate::StringData,
                     r:   SourceRange,
                     out: unsafe *cxx::std::vector<u8>) {
@@ -711,7 +704,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// A segment with no hole, all of it: owned text as is, else its body.
     priv fn _decode_whole(self,
-                          n:   unsafe *StringLiteralExpr,
+                          n:   *StringLiteralExpr,
                           seg: unsafe *Immediate::StringData,
                           out: unsafe *cxx::std::vector<u8>) {
         if seg->has_owned_text() {
@@ -729,7 +722,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// step 3 emits. The text itself is re-derived there; the bytes here are
     /// counted only, and the chain is not spent.
     priv fn _collect_text(self,
-                          n:       unsafe *StringLiteralExpr,
+                          n:       *StringLiteralExpr,
                           scratch: unsafe *cxx::std::vector<u8>,
                           bound:   unsafe *u64) {
         for var i: usize = 0; i < n->parts.size(); ++i {
@@ -744,7 +737,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// # the bound
 
     /// The pointee's spelling for `{p}`, the value's for the address form.
-    priv fn _ptr_name(self, h: unsafe *FormatHole, e: unsafe *Expr) -> string {
+    priv fn _ptr_name(self, h: unsafe *FormatHole, e: *Expr) -> string {
         var unsafe *v = self.tu.as_value(e->type_)
         if h->by_addr {
             return self.tu.str(v)
@@ -755,7 +748,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// The most bytes this hole can print. Wider than any output, never
     /// narrower: the puts still check, but a taken check is a realloc.
-    priv fn _max_bytes(self, h: unsafe *FormatHole, e: unsafe *Expr) -> u64 {
+    priv fn _max_bytes(self, h: unsafe *FormatHole, e: *Expr) -> u64 {
         var width: u64 = fmt_spec_width(h->spec)
         var prec1: u64 = fmt_spec_prec1(h->spec)
         var fill:  u64 = fmt_spec_fill(h->spec)

@@ -993,7 +993,7 @@ pub class InstantiationRegistry {
     fn requires_holds(self,
                       spec:  unsafe *Decl,
                       binds: unsafe *cxx::std::vector<unsafe *Type>) -> i32 {
-        var unsafe *rc = decl_requires_clause(spec)
+        var *rc? = decl_requires_clause(spec)
         if rc == &null {
             return 1
         }
@@ -1007,7 +1007,7 @@ pub class InstantiationRegistry {
     }
 
     priv fn _pred(self,
-                  e:     unsafe *Expr,
+                  e:     *Expr?,
                   spec:  unsafe *Decl,
                   binds: unsafe *cxx::std::vector<unsafe *Type>) -> PartialPredValue {
         var out = PartialPredValue{}
@@ -1026,7 +1026,7 @@ pub class InstantiationRegistry {
         }
 
         if isa<IntegerLiteralExpr>(e) {
-            var unsafe *il = cast<IntegerLiteralExpr>(e)
+            var *il = cast<IntegerLiteralExpr>(e)
             if il->get_value_hi() != 0 || il->get_value_lo() > (9223372036854775807 as u64) {
                 return out
             }
@@ -1055,8 +1055,8 @@ pub class InstantiationRegistry {
         }
 
         if isa<UnaryOperatorExpr>(e) {
-            var unsafe *u = cast<UnaryOperatorExpr>(e)
-            var        x  = self._pred(u->operand, spec, binds)
+            var *u = cast<UnaryOperatorExpr>(e)
+            var x  = self._pred(u->operand, spec, binds)
             if !x.known {
                 return out
             }
@@ -1082,9 +1082,9 @@ pub class InstantiationRegistry {
         }
 
         if isa<BinaryOperatorExpr>(e) {
-            var unsafe *bn = cast<BinaryOperatorExpr>(e)
-            var        k   = bn->op_token.kind
-            var        l   = self._pred(bn->lhs, spec, binds)
+            var *bn = cast<BinaryOperatorExpr>(e)
+            var k   = bn->op_token.kind
+            var l   = self._pred(bn->lhs, spec, binds)
             if k == TokenKind::OpAmpAmp || k == TokenKind::KwAnd {
                 if l.known && l.v == 0 {
                     out.known = true

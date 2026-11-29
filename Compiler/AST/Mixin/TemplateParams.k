@@ -59,7 +59,7 @@ pub class <T> TemplateParams {
     fn TemplateParams(self, other: Self) = default
     fn TemplateParams(self) = default
     pub var generic_params:  FrozenList<unsafe *GenericParamDecl>
-    pub var requires_clause: unsafe *Expr                         = &null ///< `requires <expr>`; null if none.
+    pub var requires_clause: *Expr?                               = null ///< `requires <expr>`; null if none.
 
     /// Specialization classification. `spec_kind == None` for ordinary decls.
     pub var spec_kind: SpecKind = SpecKind::None

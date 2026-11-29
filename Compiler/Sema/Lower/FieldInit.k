@@ -233,7 +233,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
             }
 
             if !f->is_poisoned()
-                && !f->init->is_poisoned()
+                && !unwrap!(f->init)->is_poisoned()
                 && self.tu.array_field_list(f) != &null {
                 self._mint_elems(f, unsafe &rw)
                 continue
@@ -256,7 +256,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// The initializers that stay on the field (file header, Not lowered),
     /// and a poisoned one, which is not this pass's to judge.
     priv fn _kept(self, f: unsafe *FieldDecl) -> bool {
-        if f->is_poisoned() || f->init->is_poisoned() || f->type_ == &null {
+        if f->is_poisoned() || unwrap!(f->init)->is_poisoned() || f->type_ == &null {
             return true
         }
 
@@ -268,8 +268,8 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// on the field. An integer that does not fit the field's type is left
     /// to the thunk, where C++ converts it as the typer allowed.
     priv fn _fold(self, f: unsafe *FieldDecl) -> bool {
-        var unsafe *t = f->type_->canonical
-        var unsafe *e = f->init
+        var unsafe *t  = f->type_->canonical
+        var        *e? = f->init
         if self.tu.is_integer(t) {
             var c = self.ce.eval_int(e)
             if !c.ok || c.overflow || !self.ce.fits(c, t) {
@@ -279,12 +279,12 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
             f->init_fold = FieldFold::Int
             f->init_neg  = c.neg
             f->init_mag  = c.mag
-        } else if self.tu.is_bool(t) && isa<BooleanLiteralExpr>(e) {
-            f->init_fold = if (cast<BooleanLiteralExpr>(e)->value) => (FieldFold::True)
+        } else if self.tu.is_bool(t) && isa<BooleanLiteralExpr>(unwrap!(e)) {
+            f->init_fold = if (cast<BooleanLiteralExpr>(unwrap!(e))->value) => (FieldFold::True)
                            else => FieldFold::False
         } else if self.tu.is_unsafe_ptr(t)
-            && isa<NullLiteralExpr>(e)
-            && cast<NullLiteralExpr>(e)->is_ref {
+            && isa<NullLiteralExpr>(unwrap!(e))
+            && cast<NullLiteralExpr>(unwrap!(e))->is_ref {
             f->init_fold = FieldFold::Null
         } else {
             return false
@@ -300,10 +300,10 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// definition is written under. A static field's thunk has no `self`
     /// (file header, Statics).
     priv fn _mint(self, f: unsafe *FieldDecl) -> unsafe *FunctionDecl {
-        var unsafe *e = f->init
+        var *e? = f->init
         var unsafe *th = self._thunk(
             f,
-            e,
+            unwrap!(e),
             LowerTargets::field_init_thunk(
                 self.tu.decl_name(unsafe (f as unsafe *Decl)),
             ),
@@ -320,7 +320,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// of a field's whole initializer, or of one element of it.
     priv fn _thunk(self,
                    f:          unsafe *FieldDecl,
-                   e:          unsafe *Expr,
+                   e:          *Expr,
                    const name: string,
                    rt:         unsafe *Type) -> unsafe *FunctionDecl {
         var at = e->range
@@ -377,10 +377,10 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     priv fn _mint_elems(self,
                         f:  unsafe *FieldDecl,
                         rw: unsafe *ListRewriter<unsafe *FunctionDecl>) {
-        var unsafe *lit                   = self.tu.array_field_list(f)
-        var        leaves: [unsafe *Expr]
+        var *lit?           = self.tu.array_field_list(f)
+        var leaves: [*Expr]
         var unsafe *el = self.tu.array_field_leaves(
-            lit,
+            unwrap!(lit),
             canon_unqual(f->type_->canonical),
             unsafe &leaves,
         )
@@ -388,7 +388,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
         var nm  = self.tu.decl_name(unsafe (f as unsafe *Decl))
         var out = self.list_builder<unsafe *Decl>()
         for var i: usize = 0; i < leaves.size(); ++i {
-            var unsafe *e = leaves[i]
+            var *e = leaves[i]
             var unsafe *th = self._thunk(
                 f,
                 e,

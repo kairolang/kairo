@@ -94,8 +94,11 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::{
     cast,
+    cast_present,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -194,7 +197,7 @@ import std
 /// The operand of a `&e` written as a call argument, or null when `e` is
 /// not that shape. Bare `&e` only: `(&e)` is address-of, as in C++. One
 /// decoder, three readers (arg_info, finish_call_args, _call_through).
-pub fn mode_marker_operand(e: unsafe *Expr) -> unsafe *Expr {
+pub fn mode_marker_operand(e: *Expr?) -> *Expr? {
     if e == &null {
         return &null
     }
@@ -203,7 +206,7 @@ pub fn mode_marker_operand(e: unsafe *Expr) -> unsafe *Expr {
         return &null
     }
 
-    var unsafe *u = cast<UnaryOperatorExpr>(e)
+    var *u = cast<UnaryOperatorExpr>(e)
     if u->op_token.kind != TokenKind::OpAmp || u->const_addr {
         return &null
     }
@@ -213,8 +216,8 @@ pub fn mode_marker_operand(e: unsafe *Expr) -> unsafe *Expr {
 
 /// `e` as written is `const &x`, which is never the `&` marker: it is a
 /// `*const T` wherever it is passed. Null otherwise.
-pub fn const_addr_arg(e: unsafe *Expr) -> unsafe *UnaryOperatorExpr {
-    var unsafe *u = dyn_cast<UnaryOperatorExpr>(e)
+pub fn const_addr_arg(e: *Expr) -> *UnaryOperatorExpr? {
+    var u: *UnaryOperatorExpr? = dyn_cast<UnaryOperatorExpr>(e)
     if u == &null || !u->const_addr {
         return &null
     }
@@ -245,13 +248,13 @@ pub class <T: type> CallTyping {
     /// everything downstream: literal shapes, conversion checks, the
     /// diagnostics, sees the VALUE, with the name carried beside it for
     /// OverloadResolution to place.
-    fn arg_info(self, e_in: unsafe *Expr) -> ArgInfo {
-        var        a  = ArgInfo()
-        var unsafe *e = e_in
+    fn arg_info(self, e_in: *Expr) -> ArgInfo {
+        var a  = ArgInfo()
+        var *e = e_in
         a.carrier = e_in
-        var unsafe *value = named_call_arg_value(e_in)
+        var value: *Expr? = named_call_arg_value(e_in)
         if value != &null {
-            var unsafe *na = cast<NamedArgExpr>(e_in)
+            var *na = cast<NamedArgExpr>(e_in)
             a.name       = self.dyn()->sc->ctx->get_spelling(na->name)
             a.name_range = na->name.range
             e            = value
@@ -264,7 +267,7 @@ pub class <T: type> CallTyping {
         // typed. Both views exist until selection decides which one the
         // parameter reads; typing the operand first makes the outer typing a
         // memo hit on it.
-        var unsafe *_op = mode_marker_operand(e)
+        var _op: *Expr? = mode_marker_operand(e)
         if _op != &null {
             // `&x[i]` before the parameter is known: an `@inout` / `T&`
             // argument writes it, a pointer argument may. The place form of
@@ -344,13 +347,13 @@ pub class <T: type> CallTyping {
     /// reads a narrowed nullable or never returns is no lvalue of it. One
     /// const arm makes the conditional const (`any_const`), as
     /// [expr.cond]/4 converts the other arm to it.
-    fn if_of_lvalues(self, e: unsafe *Expr, join: unsafe *Type, any_const: *bool) -> bool {
+    fn if_of_lvalues(self, e: *Expr, join: unsafe *Type, any_const: *bool) -> bool {
         var x = self.dyn()->tu.strip_parens(e)
-        if x == &null || join == &null || !isa<IfExpr>(x) {
+        if x == &null || join == &null || !isa_and_present<IfExpr>(x) {
             return false
         }
 
-        var unsafe *n = cast<IfExpr>(x)
+        var unsafe *n = cast_present<IfExpr>(x)
         if !self._lvalue_arm(n->then_expr, join, any_const)
             || !self._lvalue_arm(n->else_expr, join, any_const) {
             return false
@@ -365,8 +368,8 @@ pub class <T: type> CallTyping {
         return true
     }
 
-    priv fn _lvalue_arm(self, arm: unsafe *Expr, join: unsafe *Type, any_const: *bool) -> bool {
-        var y = self.dyn()->tu.strip_parens(arm)
+    priv fn _lvalue_arm(self, arm: *Expr, join: unsafe *Type, any_const: *bool) -> bool {
+        var y: *Expr? = self.dyn()->tu.strip_parens(arm)
         if y == &null || y->type_ == &null {
             return false
         }
@@ -375,7 +378,7 @@ pub class <T: type> CallTyping {
             return false
         }
 
-        if isa<IfExpr>(y) {
+        if isa_and_present<IfExpr>(y) {
             return self.if_of_lvalues(y, join, any_const)
         }
 
@@ -393,8 +396,8 @@ pub class <T: type> CallTyping {
     /// An lvalue's const-ness as far as a reference parameter can see it: a
     /// `const` binding or parameter, or a `const T&`-typed result. Only a
     /// plain `T&` reads it: a const lvalue does not bind there.
-    priv fn _const_lvalue(self, e: unsafe *Expr) -> bool {
-        var x = self.dyn()->tu.strip_parens(e)
+    priv fn _const_lvalue(self, e: *Expr) -> bool {
+        var x: *Expr? = self.dyn()->tu.strip_parens(e)
         if x == &null {
             return false
         }
@@ -402,7 +405,7 @@ pub class <T: type> CallTyping {
         if x->type_ != &null {
             // The type says so: `*p` through a `*const i32`, a field of a
             // const object, a `const T&` result.
-            var t = x->type_
+            var unsafe *t = x->type_
             if isa<CXXLValueRefType>(t) {
                 t = cast<CXXLValueRefType>(t)->referee
             }
@@ -412,11 +415,11 @@ pub class <T: type> CallTyping {
             }
         }
 
-        if !isa<NamedIdentExpr>(x) {
+        if !isa_and_present<NamedIdentExpr>(x) {
             return false
         }
 
-        var d = cast<NamedIdentExpr>(x)->resolved_decl
+        var unsafe *d = cast_present<NamedIdentExpr>(x)->resolved_decl
         if d == &null {
             return false
         }
@@ -435,7 +438,7 @@ pub class <T: type> CallTyping {
     /// `const &x` given to an `@inout` parameter (`what` names it): the
     /// parameter writes the variable, and `const &x` is a pointer to const.
     /// The fix-it drops `const `, leaving the `&x` marker.
-    priv fn _const_addr_to_inout(self, u: unsafe *UnaryOperatorExpr, what: string) {
+    priv fn _const_addr_to_inout(self, u: *UnaryOperatorExpr, what: string) {
         var inout = LangAttrs::quoted(LangAttrs::param_inout())
         var b = self.dyn()->sc->diag->report(
             DiagID::SC097E,
@@ -454,12 +457,12 @@ pub class <T: type> CallTyping {
     }
 
     fn build_args(self,
-                  list:       FrozenList<unsafe *Expr>,
+                  list:       FrozenList<*Expr>,
                   @inout out: [ArgInfo],
                   cands:      unsafe *cxx::std::vector<unsafe *Decl> = &null) -> bool {
         var ok = true
         for var i: usize = 0; i < list.size(); ++i {
-            var unsafe *e = list[i]
+            var *e = list[i]
             if e == &null {
                 continue
             }
@@ -471,8 +474,9 @@ pub class <T: type> CallTyping {
                 self.dyn()->mark_subscript_use(e, SUB_SOFT)
             }
 
-            var a = self.arg_info(e)
-            if a.expr->is_poisoned() {
+            var a                = self.arg_info(e)
+            var arg_expr: *Expr? = a.expr
+            if unwrap!(arg_expr)->is_poisoned() {
                 ok = false
             }
 
@@ -529,12 +533,12 @@ pub class <T: type> CallTyping {
     /// dependent; the binding is re-checked against it so a deduced
     /// `@inout x: T` is judged on the type it actually became.
     priv fn _commit_marker(self, a: *ArgInfo, pt: unsafe *Type) {
-        var unsafe *_op = mode_marker_operand(a->expr)
+        var _op: *Expr? = mode_marker_operand(a->expr)
         if _op == &null {
             return
         }
 
-        var unsafe *u = cast<UnaryOperatorExpr>(a->expr)
+        var *u = cast<UnaryOperatorExpr>(unwrap!(a->expr))
         u->is_mode_marker = true
         u->type_          = _op->type_
         u->value_category = Expr::ValueCategory::LValue
@@ -624,7 +628,7 @@ pub class <T: type> CallTyping {
     /// at -O1 and above: the assert that checks the promise at -O0 is gone
     /// there, so a false condition is undefined behavior the compiler no
     /// longer catches.
-    priv fn _warn_unchecked_assumption(self, n: unsafe *CallExpr, f: unsafe *FunctionDecl) {
+    priv fn _warn_unchecked_assumption(self, n: *CallExpr, f: unsafe *FunctionDecl) {
         if f == &null || self.dyn()->sc->ctx->ci->codegen.opt_level < 1 || self.dyn()->in_unsafe() {
             return
         }
@@ -668,8 +672,8 @@ pub class <T: type> CallTyping {
 
             var unsafe *pd = if (k < r->inout_params.size()) => (r->inout_params[k]) else => &null
             var unsafe *bare = self.dyn()->tu.strip_parens(a->expr)
-            if bare != &null && isa<IfExpr>(bare) {
-                self._if_to_lref(a->expr, pd, pn)
+            if bare != &null && isa_and_present<IfExpr>(bare) {
+                self._if_to_lref(unwrap!(a->expr), pd, pn)
                 continue
             }
 
@@ -677,12 +681,12 @@ pub class <T: type> CallTyping {
             // missing, so poisoning would cascade into the rest of the call.
             var ub = self.dyn()->sc->diag->report(
                 DiagID::SC097E,
-                a->expr->range.start,
+                unwrap!(a->expr)->range.start,
                 f"argument to {LangAttrs::quoted(LangAttrs::param_inout())} parameter '{pn}' must be marked with '&'",
             )
 
-            ub.first(a->expr->range)
-            ub.insert(a->expr->range.start, "&", "mark the argument with '&'")
+            ub.first(unwrap!(a->expr)->range)
+            ub.insert(unwrap!(a->expr)->range.start, "&", "mark the argument with '&'")
             ub.emit()
         }
     }
@@ -691,7 +695,7 @@ pub class <T: type> CallTyping {
     /// `@inout`. C++ binds `T&` to the conditional of two lvalues, so the
     /// callee would write an arm, while to Kairo the expression is a value.
     /// No `&` fix-it: `&(if ...)` is the address of a temporary (SC069E).
-    priv fn _if_to_lref(self, e: unsafe *Expr, p: unsafe *ParamDecl, pn: string) {
+    priv fn _if_to_lref(self, e: *Expr, p: unsafe *ParamDecl, pn: string) {
         var cxx_ref = p != &null
             && p->type_ != &null
             && isa<CXXLValueRefType>(canon_unqual(p->type_->canonical))
@@ -786,13 +790,16 @@ pub class <T: type> CallTyping {
             // class, which C's varargs cannot carry: clang would reject it
             // in the generated C++, so it is said here, with the edit.
             if pi == ARG_C_VARARG && f->ffi_c_variadic {
-                var sl = self.dyn()->tu.c_string_literal(a->expr)
+                var sl: *StringLiteralExpr? = self.dyn()->tu.c_string_literal(
+                    a->expr,
+                )
+
                 if sl != &null {
                     self.dyn()->tu.mark_c_string(sl)
                     continue
                 }
 
-                if a->ty != &null && self.dyn()->tu.is_string(a->ty) && !a->expr->is_poisoned() {
+                if a->ty != &null && self.dyn()->tu.is_string(a->ty) && !unwrap!(a->expr)->is_poisoned() {
                     var b = self.dyn()->sc->diag->report(
                         DiagID::SC245E,
                         a->range.start,
@@ -807,7 +814,7 @@ pub class <T: type> CallTyping {
                     )
 
                     b.emit()
-                    a->expr->poison()
+                    unwrap!(a->expr)->poison()
                     continue
                 }
             }
@@ -851,7 +858,7 @@ pub class <T: type> CallTyping {
                 )
 
                 b.emit()
-                a->expr->poison()
+                unwrap!(a->expr)->poison()
                 continue
             }
 
@@ -860,7 +867,10 @@ pub class <T: type> CallTyping {
             // it, so the argument is emitted as written: a string literal
             // as its bytes, the `const char[N]` C++ converts from.
             if self._listed(&r->user_convs, i) {
-                var sl = self.dyn()->tu.c_string_literal(a->expr)
+                var sl: *StringLiteralExpr? = self.dyn()->tu.c_string_literal(
+                    a->expr,
+                )
+
                 if sl != &null {
                     self.dyn()->tu.mark_c_string(sl)
                 }
@@ -907,7 +917,10 @@ pub class <T: type> CallTyping {
             // a builtin::string temporary, which clang then deduces instead
             // and no C++ template knows how to format or store.
             if f->is_imported() && (!a->marked) && self._forwards_cstr_slot(p, pt) {
-                var sl = self.dyn()->tu.c_string_literal(a->expr)
+                var sl: *StringLiteralExpr? = self.dyn()->tu.c_string_literal(
+                    a->expr,
+                )
+
                 if sl != &null {
                     self.dyn()->tu.mark_c_string(sl)
                     continue
@@ -922,7 +935,7 @@ pub class <T: type> CallTyping {
                     et = self.dyn()->tu.nullptr_t_type()
                 }
 
-                self.dyn()->push_null_target(a->expr, p->type_, p)
+                self.dyn()->push_null_target(unwrap!(a->expr), p->type_, p)
                 self.dyn()->type_of(a->expr, et)
                 self.dyn()->pop_null_target()
                 continue
@@ -936,7 +949,10 @@ pub class <T: type> CallTyping {
                 && !inout
                 && !a->marked
                 && self.dyn()->tu.is_c_string_param(pt) {
-                var sl = self.dyn()->tu.c_string_literal(a->expr)
+                var sl: *StringLiteralExpr? = self.dyn()->tu.c_string_literal(
+                    a->expr,
+                )
+
                 if sl != &null {
                     sl->c_string = self.dyn()->tu.as_value(pt)
                     continue
@@ -951,7 +967,7 @@ pub class <T: type> CallTyping {
             // value, narrowed when the place is proven non-null and the
             // nullness error otherwise, as it is at a concrete `T`.
             if pt != &null && pt->is_dependent() {
-                if !a->marked && a->expr->type_ != &null {
+                if !a->marked && unwrap!(a->expr)->type_ != &null {
                     // A member's parameter is read at the receiver's own
                     // arguments: on a dependent receiver the record's
                     // parameters were deduced from the arguments, and
@@ -975,7 +991,7 @@ pub class <T: type> CallTyping {
                     }
 
                     var unsafe *din = self.dyn()->flow.narrowed_type(
-                        a->expr->type_,
+                        unwrap!(a->expr)->type_,
                     )
 
                     if din != &null
@@ -1011,9 +1027,9 @@ pub class <T: type> CallTyping {
 
             if by_ref
                 && pt != &null
-                && a->expr->type_ != &null
+                && unwrap!(a->expr)->type_ != &null
                 && Substitution(self.dyn()->sc).derives_from(
-                    self.dyn()->tu.as_value(a->expr->type_),
+                    self.dyn()->tu.as_value(unwrap!(a->expr)->type_),
                     canon_unqual(pt),
                 ) {
                 continue
@@ -1021,7 +1037,7 @@ pub class <T: type> CallTyping {
 
             if pt != &null {
                 self.dyn()->lint_cast_into_slot(
-                    a->expr,
+                    unwrap!(a->expr),
                     pt,
                     r->overloaded || slot_deduced,
                 )
@@ -1030,8 +1046,8 @@ pub class <T: type> CallTyping {
                 // check_convertible asks the plain lattice and would refuse
                 // the very widening that picked the winner.
                 if f->is_imported()
-                    && a->expr->type_ != &null
-                    && self.dyn()->conv.abi_widen(a->expr->type_, pt) != ImplicitRank::None {
+                    && unwrap!(a->expr)->type_ != &null
+                    && self.dyn()->conv.abi_widen(unwrap!(a->expr)->type_, pt) != ImplicitRank::None {
                     continue
                 }
 
@@ -1048,12 +1064,12 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            if a->expr->is_poisoned() {
-                a->carrier->poison()
+            if unwrap!(a->expr)->is_poisoned() {
+                unwrap!(a->carrier)->poison()
             }
 
-            a->carrier->value_category = a->expr->value_category // the wrapper IS its value.
-            self.dyn()->finish(a->carrier, a->expr->type_)
+            unwrap!(a->carrier)->value_category = unwrap!(a->expr)->value_category // the wrapper IS its value.
+            self.dyn()->finish(unwrap!(a->carrier), unwrap!(a->expr)->type_)
         }
     }
 
@@ -1089,10 +1105,10 @@ pub class <T: type> CallTyping {
             return
         }
 
-        var scan                   = GenericArrayCopyScan(r->ded.bindings)
-        var site:     unsafe *Expr = &null
-        var copied                 = ""
-        var by_return              = false
+        var scan             = GenericArrayCopyScan(r->ded.bindings)
+        var site:     *Expr? = null
+        var copied           = ""
+        var by_return        = false
         if f->return_type != &null && scan.array_param(f->return_type) {
             copied    = "it returns"
             by_return = true
@@ -1111,7 +1127,7 @@ pub class <T: type> CallTyping {
         }
 
         // The argument T is deduced from: the first whose parameter is T.
-        var unsafe *at = (*args)[0].expr
+        var at: *Expr? = (*args)[0].expr
         for var i: usize = 0; i < args->size() && i < r->arg_to_param.size(); ++i {
             var pi = r->arg_to_param[i]
             if pi == ARG_PACK_TAIL || pi == ARG_C_VARARG {
@@ -1141,7 +1157,7 @@ pub class <T: type> CallTyping {
 
         var fname = self.dyn()->sc->ctx->get_spelling(f->name)
         var tname = if (scan.param->param_name != &null) => (self.dyn()->sc->ctx->get_spelling(
-                        scan.param->param_name->name,
+                        unwrap!(scan.param->param_name)->name,
                     ))
                     else => "T"
         var arr = self.dyn()->tu.str(scan.array)
@@ -1370,20 +1386,20 @@ pub class <T: type> CallTyping {
     /// when it has none). The bound table holds only this module's
     /// declarations, so an imported callee's bounds (a library function's,
     /// a library type's constructor's) are read from the clause itself.
-    priv fn _impl_bounds_of(self, f: unsafe *FunctionDecl) -> [unsafe *ConstraintExpr] {
-        var out: [unsafe *ConstraintExpr]
+    priv fn _impl_bounds_of(self, f: unsafe *FunctionDecl) -> [*ConstraintExpr] {
+        var out: [*ConstraintExpr]
         if f == &null {
             return out
         }
 
-        var unsafe *req = f->requires_clause
+        var req: *Expr? = f->requires_clause
         if req == &null {
             req = decl_requires_clause(
                 NameLookup::representative(unsafe (f as unsafe *Decl)),
             )
         }
 
-        var cs: [unsafe *ConstraintExpr]
+        var cs: [*ConstraintExpr]
         constraint_conjuncts(req, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if !cs[i]->is_derives() {
@@ -1405,26 +1421,18 @@ pub class <T: type> CallTyping {
     /// False on the first bound the caller's parameter does not grant,
     /// reported at `n` unless `n` is null (a conversion's constructor rung
     /// reports the conversion's own bound error instead).
-    fn check_forwarded_bounds(self,
-                              n: unsafe *CallExpr,
-                              f: unsafe *FunctionDecl,
-                              r: *OvlResult) -> bool {
+    fn check_forwarded_bounds(self, n: *CallExpr, f: unsafe *FunctionDecl, r: *OvlResult) -> bool {
         if f == &null || f->generic_params.size() == 0 {
             return true
         }
 
-        var unsafe *fd  = unsafe (f as unsafe *Decl)
-        var unsafe *req = f->requires_clause
+        var unsafe *fd         = unsafe (f as unsafe *Decl)
+        var        req: *Expr? = f->requires_clause
         if req == &null {
             req = decl_requires_clause(NameLookup::representative(fd))
         }
 
-        return self._forwarded_clause_ok(
-            unsafe (n as unsafe *Expr),
-            fd,
-            req,
-            unsafe &r->ded,
-        )
+        return self._forwarded_clause_ok(n, fd, req, unsafe &r->ded)
     }
 
     /// The bounds of the generic record `rec` a generic body constructs
@@ -1434,7 +1442,7 @@ pub class <T: type> CallTyping {
     /// parameter of the caller needs its bounds to grant the record's. A
     /// concrete argument is ConformanceChecking's, at the instance. False on
     /// the first bound not granted, reported at `at`.
-    fn check_record_bounds(self, at: unsafe *Expr, rec: unsafe *Type) -> bool {
+    fn check_record_bounds(self, at: *Expr, rec: unsafe *Type) -> bool {
         if rec == &null || !rec->is_dependent() {
             return true
         }
@@ -1469,23 +1477,23 @@ pub class <T: type> CallTyping {
     /// bound grants (a disjunction of conformances). Reported at `at`
     /// unless it is null.
     priv fn _forwarded_clause_ok(self,
-                                 at:    unsafe *Expr,
+                                 at:    *Expr?,
                                  owner: unsafe *Decl,
-                                 req:   unsafe *Expr,
+                                 req:   *Expr?,
                                  ded:   unsafe *Deduction) -> bool {
         if req == &null {
             return true
         }
 
-        var cs: [unsafe *ConstraintExpr]
+        var cs: [*ConstraintExpr]
         constraint_conjuncts(req, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            var k = cs[i]
+            var *k = cs[i]
             if k->is_derives() {
                 continue
             }
 
-            var id = dyn_cast<NamedIdentExpr>(k->lhs)
+            var id: *NamedIdentExpr? = dyn_cast<NamedIdentExpr>(k->lhs)
             if id == &null || k->rhs == &null || k->rhs->canonical == &null {
                 continue
             }
@@ -1535,15 +1543,15 @@ pub class <T: type> CallTyping {
                 }
 
                 if at != &null {
-                    var none = llvm::SmallVector<unsafe *ConstraintExpr, 8>()
+                    var none = llvm::SmallVector<*ConstraintExpr, 8>()
                     self._report_forwarded(
-                        at,
+                        unwrap!(at),
                         owner,
                         k,
                         cgp,
                         x,
                         iface,
-                        Slice<const unsafe *ConstraintExpr>(
+                        Slice<const *ConstraintExpr>(
                             none.data(),
                             none.size(),
                         ),
@@ -1556,7 +1564,7 @@ pub class <T: type> CallTyping {
         }
 
         var open: unsafe *GenericParamType = &null
-        var unsafe *part = ConformanceChecking(self.dyn()->sc).ungranted_conjunct(
+        var part: *Expr? = ConformanceChecking(self.dyn()->sc).ungranted_conjunct(
             req,
             ded,
             unsafe &open,
@@ -1573,7 +1581,7 @@ pub class <T: type> CallTyping {
         }
 
         if at != &null {
-            self._report_ungranted(at, owner, part, cgp, ot)
+            self._report_ungranted(unwrap!(at), owner, unwrap!(part), cgp, ot)
         }
 
         return false
@@ -1635,7 +1643,7 @@ pub class <T: type> CallTyping {
 
         var unsafe *rec = r->ded.lookup(f, 0)
         if rec != &null && rec->is_dependent() {
-            return self.check_record_bounds(unsafe (n as unsafe *Expr), rec)
+            return self.check_record_bounds(n, rec)
         }
 
         if rec == &null || n->args.size() == 0 {
@@ -1724,7 +1732,7 @@ pub class <T: type> CallTyping {
     /// that may take the expansion (no pack, no bound on it, a bound met,
     /// a C++ or non-generic function) leaves the call to the instance.
     priv fn _check_forwarded_pack(self,
-                                  n:          unsafe *CallExpr,
+                                  n:          *CallExpr,
                                   const all:  cxx::std::vector<unsafe *Decl>,
                                   const args: [ArgInfo]) {
         if all.size() == 0 {
@@ -1733,7 +1741,7 @@ pub class <T: type> CallTyping {
 
         var x: unsafe *Type = &null
         for var i: usize = 0; i < args.size(); ++i {
-            var pe = dyn_cast<PackExpansionExpr>(
+            var pe: *PackExpansionExpr? = dyn_cast_if_present<PackExpansionExpr>(
                 self.dyn()->tu.strip_parens((args)[i].expr),
             )
 
@@ -1741,7 +1749,7 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            var id = dyn_cast<NamedIdentExpr>(
+            var id: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(
                 self.dyn()->tu.strip_parens(pe->operand),
             )
 
@@ -1749,12 +1757,12 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            var pd = dyn_cast<ParamDecl>(id->resolved_decl)
+            var unsafe *pd = dyn_cast<ParamDecl>(id->resolved_decl)
             if pd == &null {
                 continue
             }
 
-            var cp = param_type_pack_param(pd)
+            var unsafe *cp = param_type_pack_param(pd)
             if cp != &null {
                 x = unsafe (cp as unsafe *Type)
                 break
@@ -1773,7 +1781,7 @@ pub class <T: type> CallTyping {
         // A forward declaration and its definition are one candidate.
         var seen  = llvm::SmallVector<unsafe *Decl, 2>()
         var fs    = llvm::SmallVector<unsafe *FunctionDecl, 2>()
-        var unmet = llvm::SmallVector<unsafe *ConstraintExpr, 2>()
+        var unmet = llvm::SmallVector<*ConstraintExpr, 2>()
         for var i: usize = 0; i < all.size(); ++i {
             var unsafe *rep = NameLookup::representative((all)[i])
             var        dup  = false
@@ -1788,8 +1796,8 @@ pub class <T: type> CallTyping {
             }
 
             seen.push_back(rep)
-            var unsafe *f = dyn_cast<FunctionDecl>((all)[i])
-            var        k  = self._unmet_pack_bound(f, x)
+            var unsafe *f  = dyn_cast<FunctionDecl>((all)[i])
+            var        *k? = self._unmet_pack_bound(f, x)
             if k == &null {
                 return
             }
@@ -1803,7 +1811,7 @@ pub class <T: type> CallTyping {
         }
 
         var iface = canon_unqual(unmet[0]->rhs->canonical)
-        var more  = llvm::SmallVector<unsafe *ConstraintExpr, 8>()
+        var more  = llvm::SmallVector<*ConstraintExpr, 8>()
         var same  = true
         for var i: usize = 1; i < unmet.size(); ++i {
             more.push_back(unmet[i])
@@ -1813,13 +1821,13 @@ pub class <T: type> CallTyping {
         }
 
         self._report_forwarded(
-            unsafe (n as unsafe *Expr),
+            n,
             unsafe (fs[0] as unsafe *Decl),
             unmet[0],
             cgp,
             x,
             iface,
-            Slice<const unsafe *ConstraintExpr>(more.data(), more.size()),
+            Slice<const *ConstraintExpr>(more.data(), more.size()),
             same,
         )
     }
@@ -1827,9 +1835,7 @@ pub class <T: type> CallTyping {
     /// The first `impl` bound on `f`'s type pack that the forwarded pack
     /// `x` does not meet, or null when `f` may take the expansion: no
     /// Kairo generic function, no type pack, or every bound on it met.
-    priv fn _unmet_pack_bound(self,
-                              f: unsafe *FunctionDecl,
-                              x: unsafe *Type) -> unsafe *ConstraintExpr {
+    priv fn _unmet_pack_bound(self, f: unsafe *FunctionDecl, x: unsafe *Type) -> *ConstraintExpr? {
         if f == &null
             || f->generic_params.size() == 0
             || decl_is_imported(unsafe (f as unsafe *Decl)) {
@@ -1850,8 +1856,8 @@ pub class <T: type> CallTyping {
 
         var ks = self._impl_bounds_of(f)
         for var i: usize = 0; i < ks.size(); ++i {
-            var k   = ks[i]
-            var kid = dyn_cast<NamedIdentExpr>(k->lhs)
+            var *k                    = ks[i]
+            var kid: *NamedIdentExpr? = dyn_cast<NamedIdentExpr>(k->lhs)
             if kid == &null || k->rhs == &null || k->rhs->canonical == &null {
                 continue
             }
@@ -1919,13 +1925,13 @@ pub class <T: type> CallTyping {
     /// `more` are the unmet bounds of the set's other candidates, one note
     /// each.
     priv fn _report_forwarded(self,
-                              at:    unsafe *Expr,
+                              at:    *Expr,
                               owner: unsafe *Decl,
-                              k:     unsafe *ConstraintExpr,
+                              k:     *ConstraintExpr,
                               cgp:   unsafe *GenericParamDecl,
                               xt:    unsafe *Type,
                               iface: unsafe *Type,
-                              more:  [const unsafe *ConstraintExpr;],
+                              more:  [const *ConstraintExpr;],
                               fixit: bool) {
         var pname   = self.dyn()->tu.decl_name(cgp)
         var fname   = self.dyn()->tu.decl_name(owner)
@@ -1994,9 +2000,9 @@ pub class <T: type> CallTyping {
     /// bounds grant none of the conjunct's operands. No fix-it: which bound
     /// to add is the author's choice.
     priv fn _report_ungranted(self,
-                              at:    unsafe *Expr,
+                              at:    *Expr,
                               owner: unsafe *Decl,
-                              part:  unsafe *Expr,
+                              part:  *Expr,
                               cgp:   unsafe *GenericParamDecl,
                               xt:    unsafe *Type) {
         var pname   = self.dyn()->tu.decl_name(cgp)
@@ -2088,7 +2094,7 @@ pub class <T: type> CallTyping {
 
     /// `ce` is `x.finally` / `x.op finally`: the callee of the explicit
     /// early destructor call.
-    priv fn _is_finally_callee(self, ce: unsafe *ChainExpr) -> bool {
+    priv fn _is_finally_callee(self, ce: *ChainExpr) -> bool {
         if ce->steps.size() == 0 {
             return false
         }
@@ -2105,7 +2111,7 @@ pub class <T: type> CallTyping {
     /// whether `x` is a local this body can end, and what the call does, is
     /// MoveCheck's (it needs the lifecycle facts and the paths). A receiver
     /// that is not a plain name is never a local, so it is refused here.
-    priv fn _type_finally(self, n: unsafe *CallExpr, ce: unsafe *ChainExpr) -> unsafe *Type {
+    priv fn _type_finally(self, n: *CallExpr, ce: *ChainExpr) -> unsafe *Type {
         var unsafe *v = self.dyn()->tu.builtin(BuiltinKind::Void)
         if n->args.size() > 0 {
             self.dyn()->fail(
@@ -2117,11 +2123,11 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        var unsafe *recv = self.dyn()->tu.strip_parens(ce->base)
+        var recv: *Expr? = self.dyn()->tu.strip_parens(ce->base)
         if ce->steps.size() != 1 || recv == &null || !isa<NamedIdentExpr>(recv) {
             var shown = "this receiver"
             if ce->base != &null {
-                var rr = ce->base->range
+                var rr = unwrap!(ce->base)->range
                 if ce->steps.size() > 1 {
                     rr = rr | ce->steps.get(ce->steps.size() - 2)->range
                 }
@@ -2139,7 +2145,7 @@ pub class <T: type> CallTyping {
         }
 
         self.dyn()->type_of(ce->base, &null)
-        if ce->base->is_poisoned() {
+        if unwrap!(ce->base)->is_poisoned() {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -2152,16 +2158,16 @@ pub class <T: type> CallTyping {
         return v
     }
 
-    fn type_call(self, n: unsafe *CallExpr, expected: unsafe *Type) -> unsafe *Type {
-        var callee = self.dyn()->tu.strip_parens(n->callee)
+    fn type_call(self, n: *CallExpr, expected: unsafe *Type) -> unsafe *Type {
+        var callee: *Expr? = self.dyn()->tu.strip_parens(n->callee)
         if callee == &null {
             self.dyn()->fail(n, DiagID::SC093E, "call with no callee")
             return &null
         }
 
         /// ## name
-        if isa<NamedIdentExpr>(callee) {
-            var id = cast<NamedIdentExpr>(callee)
+        if isa_and_present<NamedIdentExpr>(callee) {
+            var *id = cast_present<NamedIdentExpr>(callee)
             if id->is_poisoned() {
                 self.dyn()->poison_only(n)
                 return &null
@@ -2170,7 +2176,9 @@ pub class <T: type> CallTyping {
             if id->is_deferred() {
                 var cands = cxx::std::vector<*Decl>()
                 for var i: usize = 0; i < id->candidate_cell->size(); ++i {
-                    cands.push_back(id->candidate_cell->get(i))
+                    cands.push_back(
+                        unsafe (id->candidate_cell->get(i) as *Decl),
+                    )
                 }
 
                 self._set_explicit(&id->generic_args)
@@ -2211,10 +2219,10 @@ pub class <T: type> CallTyping {
                 return &null
             }
 
-            var d = id->resolved_decl
+            var unsafe *d = id->resolved_decl
             if isa<FunctionDecl>(d) {
                 var cands = cxx::std::vector<*Decl>()
-                cands.push_back(d)
+                cands.push_back(unsafe (d as *Decl))
 
                 // An allocation attribute's callee is bound to the first
                 // overload of its alloc.k function (AllocSugarDesugar); the
@@ -2281,7 +2289,7 @@ pub class <T: type> CallTyping {
                     // T, so the construction is the instance's, as written
                     // (like `T::Guard(x)` itself). Poisoning it would make codegen
                     // ICE on a call that is only unknown.
-                    if self._dependent_alias(d) {
+                    if self._dependent_alias(unsafe (d as *Decl)) {
                         self.dyn()->mark_unknown(n)
                         self._type_args_blind(n)
                         return &null
@@ -2295,7 +2303,10 @@ pub class <T: type> CallTyping {
             }
 
             if isa<GenericParamDecl>(d) {
-                return self._param_ctor_call(n, cast<GenericParamDecl>(d))
+                return self._param_ctor_call(
+                    n,
+                    unsafe (cast<GenericParamDecl>(d) as *GenericParamDecl),
+                )
             }
 
             // A module is not callable. `import A::B::both` with both
@@ -2329,8 +2340,8 @@ pub class <T: type> CallTyping {
         }
 
         /// ## chain
-        if isa<ChainExpr>(callee) {
-            var ce = cast<ChainExpr>(callee)
+        if isa_and_present<ChainExpr>(callee) {
+            var *ce = cast_present<ChainExpr>(callee)
             if self._is_finally_callee(ce) {
                 return self._type_finally(n, ce)
             }
@@ -2343,7 +2354,7 @@ pub class <T: type> CallTyping {
                 && ce->steps.size() > 0
                 && ce->steps.get(ce->steps.size() - 1)->access_kind == ChainExpr::AccessKind::Dot
                 && self.dyn()->member_path(ce, ce->steps.size() - 1) {
-                self.dyn()->mark_subscript_use(ce->base, SUB_RECV)
+                self.dyn()->mark_subscript_use(unwrap!(ce->base), SUB_RECV)
             }
 
             self.dyn()->type_of(callee, &null)
@@ -2376,10 +2387,10 @@ pub class <T: type> CallTyping {
             }
 
             if info->callable_cands.size() > 0 {
-                var last = ce->steps.get(ce->steps.size() - 1)
-                var nm   = "<operator>"
+                var unsafe *last = ce->steps.get(ce->steps.size() - 1)
+                var        nm    = "<operator>"
                 if last->name != &null {
-                    nm = self.dyn()->sc->ctx->get_spelling(last->name->name)
+                    nm = self.dyn()->sc->ctx->get_spelling(unwrap!(last->name)->name)
                 }
 
                 self._set_explicit(&last->generic_args)
@@ -2415,7 +2426,7 @@ pub class <T: type> CallTyping {
                     // Not for a member reached through a conversion or an
                     // array's view (hop_type): its receiver is that result,
                     // never the subscript's own type.
-                    var unsafe *rb = self.dyn()->tu.strip_parens(ce->base)
+                    var rb: *Expr? = self.dyn()->tu.strip_parens(ce->base)
                     var unsafe *sel                  = last->resolved_decl
                     var        sel_dc: *DeclContext? = null
                     if sel != &null {
@@ -2561,31 +2572,34 @@ pub class <T: type> CallTyping {
     /// left short and the arity error stands, as it is when the variable can
     /// hold another function (_holds_init).
     priv fn _closure_defaults(self, n: *CallExpr, want: usize) {
-        var c  = self.dyn()->tu.strip_parens(n->callee)
-        var id = dyn_cast<NamedIdentExpr>(c)
+        var c                    = self.dyn()->tu.strip_parens(n->callee)
+        var id: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(c)
         if id == &null {
             return
         }
 
-        var vd = dyn_cast<VariableDecl>(id->resolved_decl)
+        var unsafe *vd = dyn_cast<VariableDecl>(id->resolved_decl)
         if vd == &null || vd->init == &null {
             return
         }
 
-        var ce = dyn_cast<ClosureExpr>(self.dyn()->tu.strip_parens(vd->init))
+        var ce: *ClosureExpr? = dyn_cast_if_present<ClosureExpr>(
+            self.dyn()->tu.strip_parens(vd->init),
+        )
+
         if ce == &null || ce->params.size() != want || !self._holds_init(vd) {
             return
         }
 
-        var have                  = n->args.size()
-        var extra: [unsafe *Expr]
+        var have           = n->args.size()
+        var extra: [*Expr]
         for var i: usize = have; i < want; ++i {
-            var p = ce->params[i]
+            var unsafe *p = ce->params[i]
             if p == &null || p->default_val == &null {
                 return
             }
 
-            var x = self._copy_literal(p->default_val, n->range)
+            var *x? = self._copy_literal(p->default_val, n->range)
             if x == &null {
                 return
             }
@@ -2593,7 +2607,7 @@ pub class <T: type> CallTyping {
             extra.push(x)
         }
 
-        var all = llvm::SmallVector<unsafe *Expr, 4>()
+        var all = llvm::SmallVector<*Expr, 4>()
         for var i: usize = 0; i < have; ++i {
             all.push_back(n->args[i])
         }
@@ -2647,32 +2661,32 @@ pub class <T: type> CallTyping {
 
     /// A fresh, untyped copy of the literal `e` (its token and immediate
     /// data shared, both immutable), or null for anything else.
-    priv fn _copy_literal(self, e: *Expr, at: SourceRange) -> unsafe *Expr {
-        var ctx               = self.dyn()->sc->ctx
-        var out: unsafe *Expr = &null
-        if isa<IntegerLiteralExpr>(e) {
+    priv fn _copy_literal(self, e: *Expr?, at: SourceRange) -> *Expr? {
+        var ctx         = self.dyn()->sc->ctx
+        var out: *Expr? = null
+        if isa<IntegerLiteralExpr>(unwrap!(e)) {
             var x = ctx->alloc<IntegerLiteralExpr>()
-            *x  = std::move(*cast<IntegerLiteralExpr>(e))
+            *x  = std::move(*cast<IntegerLiteralExpr>(unwrap!(e)))
             out = x
-        } else if isa<FloatingLiteralExpr>(e) {
+        } else if isa<FloatingLiteralExpr>(unwrap!(e)) {
             var x = ctx->alloc<FloatingLiteralExpr>()
-            *x  = std::move(*cast<FloatingLiteralExpr>(e))
+            *x  = std::move(*cast<FloatingLiteralExpr>(unwrap!(e)))
             out = x
-        } else if isa<BooleanLiteralExpr>(e) {
+        } else if isa<BooleanLiteralExpr>(unwrap!(e)) {
             var x = ctx->alloc<BooleanLiteralExpr>()
-            *x  = std::move(*cast<BooleanLiteralExpr>(e))
+            *x  = std::move(*cast<BooleanLiteralExpr>(unwrap!(e)))
             out = x
-        } else if isa<CharacterLiteralExpr>(e) {
+        } else if isa<CharacterLiteralExpr>(unwrap!(e)) {
             var x = ctx->alloc<CharacterLiteralExpr>()
-            *x  = std::move(*cast<CharacterLiteralExpr>(e))
+            *x  = std::move(*cast<CharacterLiteralExpr>(unwrap!(e)))
             out = x
-        } else if isa<NullLiteralExpr>(e) {
+        } else if isa<NullLiteralExpr>(unwrap!(e)) {
             var x = ctx->alloc<NullLiteralExpr>()
-            *x  = std::move(*cast<NullLiteralExpr>(e))
+            *x  = std::move(*cast<NullLiteralExpr>(unwrap!(e)))
             out = x
-        } else if isa<StringLiteralExpr>(e) && !cast<StringLiteralExpr>(e)->is_format() {
+        } else if isa<StringLiteralExpr>(unwrap!(e)) && !cast<StringLiteralExpr>(unwrap!(e))->is_format() {
             var x = ctx->alloc<StringLiteralExpr>()
-            *x  = std::move(*cast<StringLiteralExpr>(e))
+            *x  = std::move(*cast<StringLiteralExpr>(unwrap!(e)))
             out = x
         }
 
@@ -2688,7 +2702,7 @@ pub class <T: type> CallTyping {
         return out
     }
 
-    priv fn _type_args_blind(self, n: unsafe *CallExpr) {
+    priv fn _type_args_blind(self, n: *CallExpr) {
         for var i: usize = 0; i < n->args.size(); ++i {
             self.dyn()->type_of(n->args[i], &null)
         }
@@ -2701,10 +2715,13 @@ pub class <T: type> CallTyping {
     /// pointer the parameter clang picks takes, so it is left untyped
     /// (instantiation-dependent) rather than SC076E "cannot infer": the
     /// self-host mixins' `dyn()->type_of(e, &null)`.
-    priv fn _type_args_dependent(self, n: unsafe *CallExpr) {
+    priv fn _type_args_dependent(self, n: *CallExpr) {
         for var i: usize = 0; i < n->args.size(); ++i {
-            var unsafe *a = n->args[i]
-            var nl = dyn_cast<NullLiteralExpr>(self.dyn()->tu.strip_parens(a))
+            var *a = n->args[i]
+            var nl: *NullLiteralExpr? = dyn_cast_if_present<NullLiteralExpr>(
+                self.dyn()->tu.strip_parens(a),
+            )
+
             if nl != &null && nl->is_ref {
                 self.dyn()->mark_unknown(a)
                 continue
@@ -2779,8 +2796,11 @@ pub class <T: type> CallTyping {
 
         var nm   = self.dyn()->tu.decl_name(fd)
         var what = if (req) => ("static requirement") else => "static extension member"
-        var ch   = dyn_cast<ChainExpr>(self.dyn()->tu.strip_parens(n->callee))
-        var at   = if (step->name != &null) => (step->name->range.start) else => step->range.start
+        var ch: *ChainExpr? = dyn_cast_if_present<ChainExpr>(
+            self.dyn()->tu.strip_parens(n->callee),
+        )
+
+        var at = if (step->name != &null) => (unwrap!(step->name)->range.start) else => step->range.start
         var b = self.dyn()->sc->diag->report(
             DiagID::SC247E,
             at,
@@ -2788,7 +2808,7 @@ pub class <T: type> CallTyping {
         )
 
         if step->name != &null {
-            b.first(step->name->range)
+            b.first(unwrap!(step->name)->range)
         } else {
             b.first(step->range)
         }
@@ -2807,7 +2827,7 @@ pub class <T: type> CallTyping {
         if ch != &null && recv != &null && step->name != &null {
             var ty: string = self.dyn()->tu.str(self.dyn()->tu.as_value(recv))
             b.fix(
-                SourceRange(ch->range.start, step->name->range.start),
+                SourceRange(ch->range.start, unwrap!(step->name)->range.start),
                 ty.copy() + "::",
                 f"call it through the type: '{ty}::{nm}'",
             )
@@ -2855,13 +2875,13 @@ pub class <T: type> CallTyping {
     /// the bound's method. A itself, as the qualifier EmitIR spells; null
     /// for every other call. A static member is the bound's own, as it was
     /// resolved: an argument may redeclare one with another type.
-    priv fn _param_base_qualifier(self, n: unsafe *CallExpr) -> unsafe *Type {
-        var unsafe *ce = dyn_cast<ChainExpr>(n->callee)
+    priv fn _param_base_qualifier(self, n: *CallExpr) -> unsafe *Type {
+        var ce: *ChainExpr? = dyn_cast<ChainExpr>(n->callee)
         if ce == &null || ce->steps.size() != 1 {
             return &null
         }
 
-        var unsafe *id = dyn_cast<NamedIdentExpr>(ce->base)
+        var id: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(ce->base)
         if id == &null {
             return &null
         }
@@ -2892,12 +2912,12 @@ pub class <T: type> CallTyping {
     /// - `adl`: the callee was an unqualified name: widen `cands` with
     ///   argument-dependent lookup before resolving.
     priv fn _call_candidates(self,
-                             n:            unsafe *CallExpr,
+                             n:            *CallExpr,
                              cands:        unsafe *cxx::std::vector<unsafe *Decl>,
                              has_receiver: bool,
                              receiver:     unsafe *Type,
                              const name:   string,
-                             ident:        unsafe *NamedIdentExpr,
+                             ident:        *NamedIdentExpr?,
                              step:         unsafe *ChainExpr::Step,
                              adl:          bool = false) -> unsafe *Type {
         var args: [ArgInfo]
@@ -3111,7 +3131,10 @@ pub class <T: type> CallTyping {
             && r.decl->is_method()
             && !r.decl->is_const()
             && !r.decl->params[0]->is_const {
-            var ce = dyn_cast<ChainExpr>(self.dyn()->tu.strip_parens(n->callee))
+            var ce = dyn_cast_if_present<ChainExpr>(
+                self.dyn()->tu.strip_parens(n->callee),
+            )
+
             if ce != &null {
                 self.dyn()->flow.mutable_self_call(ce, n->range)
             }
@@ -3286,7 +3309,7 @@ pub class <T: type> CallTyping {
             }
 
             if o == NULL_READ_NARROWED {
-                a->ty = a->expr->type_
+                a->ty = unwrap!(a->expr)->type_
                 if fargs != &null {
                     (*fargs)[need[j] + 1].ty = a->ty
                 }
@@ -3343,15 +3366,15 @@ pub class <T: type> CallTyping {
         return ok
     }
 
-    priv fn _is_constant_arg(self, e_in: unsafe *Expr) -> bool {
-        var e = self.dyn()->tu.strip_parens(e_in)
+    priv fn _is_constant_arg(self, e_in: *Expr?) -> bool {
+        var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
         if e == &null {
             return false
         }
 
-        if isa<UnaryOperatorExpr>(e) {
-            var u = cast<UnaryOperatorExpr>(e)
-            var k = u->op_token.kind
+        if isa_and_present<UnaryOperatorExpr>(e) {
+            var *u = cast_present<UnaryOperatorExpr>(e)
+            var k  = u->op_token.kind
             if k == TokenKind::OpMinus
                 || k == TokenKind::OpPlus
                 || k == TokenKind::OpTilde
@@ -3362,15 +3385,15 @@ pub class <T: type> CallTyping {
             return false
         }
 
-        if isa<TypeCastExpr>(e) {
+        if isa_and_present<TypeCastExpr>(e) {
             // `alignof(T) as i32`: a cast keeps an ICE an ICE only when it
             // lands on an integer (or bool); `as f64` does not.
-            var c = cast<TypeCastExpr>(e)
+            var *c = cast_present<TypeCastExpr>(e)
             if c->target == &null || c->target->canonical == &null {
                 return false
             }
 
-            var tt = c->target->canonical
+            var unsafe *tt = c->target->canonical
             if !self.dyn()->tu.is_integer(tt) && !self.dyn()->tu.is_bool(tt) {
                 return false
             }
@@ -3386,8 +3409,8 @@ pub class <T: type> CallTyping {
         // floats and `null` (not constants here) and refuses a bool, the
         // very literal `__builtin_coro_promise`'s third slot wants.
         return isa<IntegerLiteralExpr>(e)
-            || isa<BooleanLiteralExpr>(e)
-            || isa<CharacterLiteralExpr>(e)
+            || isa_and_present<BooleanLiteralExpr>(e)
+            || isa_and_present<CharacterLiteralExpr>(e)
     }
 
     /// `CallExpr::arg_map`, written once, at Selected. Parallel to the CALLEE'S
@@ -3399,7 +3422,7 @@ pub class <T: type> CallTyping {
     /// receiver-EXCLUDED view, so it cannot be handed to CallLowering as-is:
     /// inverting it here means nothing downstream re-derives the mapping.
     priv fn _write_arg_map(self,
-                           n:          unsafe *CallExpr,
+                           n:          *CallExpr?,
                            f:          unsafe *FunctionDecl,
                            const args: [ArgInfo],
                            r:          *OvlResult) {
@@ -3532,7 +3555,7 @@ pub class <T: type> CallTyping {
         return td->aliased->is_dependent() && td->aliased->canonical == &null
     }
 
-    priv fn _ctor_call(self, n: unsafe *CallExpr, rec: unsafe *Type) -> unsafe *Type {
+    priv fn _ctor_call(self, n: *CallExpr, rec: unsafe *Type) -> unsafe *Type {
         // `T::Node(args)`: only a constructor the associated type's bounds
         // promise (see ControlTyping::_assoc_init).
         if isa<AssocType>(canon_unqual(rec)) {
@@ -3566,7 +3589,7 @@ pub class <T: type> CallTyping {
         // Before the constructor is chosen: a dependent argument may leave
         // that choice to the instance, and an implicit constructor has
         // none to choose.
-        if dep && !self.check_record_bounds(unsafe (n as unsafe *Expr), rec) {
+        if dep && !self.check_record_bounds(n, rec) {
             self._type_args_blind(n)
             self.dyn()->poison_only(n)
             return &null
@@ -3732,7 +3755,7 @@ pub class <T: type> CallTyping {
     /// call that was rejected. The arguments are not checked against the
     /// requirement: a conformer's constructor is matched exactly, so the
     /// C++ `T(args)` reaches it or fails at the concept.
-    priv fn _param_ctor_call(self, n: unsafe *CallExpr, gp: *GenericParamDecl) -> unsafe *Type {
+    priv fn _param_ctor_call(self, n: *CallExpr, gp: *GenericParamDecl) -> unsafe *Type {
         self._type_args_blind(n)
         var t = self.dyn()->sc->types->generic_param(
             NameLookup::representative(gp->owner),
@@ -3751,7 +3774,7 @@ pub class <T: type> CallTyping {
         return &null
     }
 
-    priv fn _assoc_ctor_call(self, n: unsafe *CallExpr, rec: unsafe *Type) -> unsafe *Type {
+    priv fn _assoc_ctor_call(self, n: *CallExpr, rec: unsafe *Type) -> unsafe *Type {
         self._type_args_blind(n)
         if Substitution(self.dyn()->sc).bounds_construct(rec, n->args.size()) {
             n->value_category = Expr::ValueCategory::RValue
@@ -3799,12 +3822,12 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            if a->expr->is_poisoned() {
-                a->carrier->poison()
+            if unwrap!(a->expr)->is_poisoned() {
+                unwrap!(a->carrier)->poison()
             }
 
-            a->carrier->value_category = a->expr->value_category
-            self.dyn()->finish(a->carrier, a->expr->type_)
+            unwrap!(a->carrier)->value_category = unwrap!(a->expr)->value_category
+            self.dyn()->finish(unwrap!(a->carrier), unwrap!(a->expr)->type_)
         }
     }
 
@@ -3821,10 +3844,7 @@ pub class <T: type> CallTyping {
     /// `(*p)(x)` through a pointer); a pointer to a functor is not callable,
     /// as in C++. False: no function object, the caller goes on as before;
     /// true: the call is typed (or reported), its type in `out`.
-    priv fn _functor_call(self,
-                          n:   unsafe *CallExpr,
-                          t:   unsafe *Type,
-                          out: unsafe *unsafe *Type) -> bool {
+    priv fn _functor_call(self, n: *CallExpr, t: unsafe *Type, out: unsafe *unsafe *Type) -> bool {
         var unsafe *ct = canon_unqual(t)
         if ct == &null || !isa<RecordType>(ct) {
             return false
@@ -3860,7 +3880,7 @@ pub class <T: type> CallTyping {
     }
 
     /// Call through a function-pointer-typed value.
-    priv fn _call_through(self, n: unsafe *CallExpr, t: unsafe *Type) -> unsafe *Type {
+    priv fn _call_through(self, n: *CallExpr, t: unsafe *Type) -> unsafe *Type {
         if t == &null {
             self._type_args_blind(n)
             if !n->callee->is_poisoned() {
@@ -3946,7 +3966,7 @@ pub class <T: type> CallTyping {
 
         var bad = false
         for var i: usize = 0; i < n->args.size(); ++i {
-            var unsafe *a = n->args[i]
+            var *a = n->args[i]
             if a == &null {
                 continue
             }
@@ -3959,7 +3979,7 @@ pub class <T: type> CallTyping {
                 // a `&` marker, or (tolerated, warned) an unmarked lvalue. It
                 // is judged as a `T&` binding, exactly as a declared
                 // parameter's would be, and lends no type to a literal.
-                var unsafe *ca = const_addr_arg(a)
+                var ca: *UnaryOperatorExpr? = const_addr_arg(a)
                 if ca != &null {
                     self._const_addr_to_inout(
                         ca,
@@ -3970,8 +3990,8 @@ pub class <T: type> CallTyping {
                     continue
                 }
 
-                var unsafe *_op    = mode_marker_operand(a)
-                var unsafe *target = if (_op != &null) => (_op) else => a
+                var _op:    *Expr? = mode_marker_operand(a)
+                var *target        = if (_op != &null) => (_op) else => a
                 self.dyn()->type_of(target, &null)
                 if target->is_poisoned() {
                     if _op != &null {
@@ -4019,15 +4039,22 @@ pub class <T: type> CallTyping {
                     // Never typed as address-of on this path: the type said
                     // `@inout` before the node was reached. Commit it as its
                     // operand and record it as done for the RAV's later visit.
-                    var unsafe *u = cast<UnaryOperatorExpr>(a)
+                    var *u = cast<UnaryOperatorExpr>(a)
                     u->is_mode_marker = true
                     u->value_category = Expr::ValueCategory::LValue
                     self.dyn()->finish(a, _op->type_)
                 }
 
+                var marker: *Expr? = null
+
+                if _op != &null {
+                    marker = a
+                }
+
+
                 self.dyn()->flow.inout_arg( // Compiler/Spec/Nullables.md#weakening.
                     target,
-                    if (_op != &null) => (a) else => &null,
+                    marker,
                 )
 
                 continue

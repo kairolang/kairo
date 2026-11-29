@@ -234,8 +234,8 @@ pub fn pattern_string_bytes(sc:  *SemaContext,
         return false
     }
 
-    var tu              = TypeUtil(sc)
-    var e: unsafe *Expr = &null
+    var tu        = TypeUtil(sc)
+    var e: *Expr? = null
     if p->kind == PatternKind::LiteralPattern {
         e = cast<LiteralPattern>(p)->value
     } else if p->kind == PatternKind::ConstructorPattern
@@ -257,7 +257,7 @@ pub fn pattern_string_bytes(sc:  *SemaContext,
         return false
     }
 
-    var unsafe *lit = cast<StringLiteralExpr>(e)
+    var *lit = cast<StringLiteralExpr>(e)
     if lit->is_format() || lit->is_bytes() || lit->imm == &null {
         return false
     }
@@ -364,7 +364,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         return true
     }
 
-    fn visit_match_expr(self, n: unsafe *MatchExpr) -> bool {
+    fn visit_match_expr(self, n: *MatchExpr) -> bool {
         if n == &null || !n->is_exhaustive {
             return true
         }
@@ -381,7 +381,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     /// scrutinee is a place proven non-null. So the rows start at arm 1
     /// (arm numbers kept) and the root is `T`.
     priv fn _compile(self,
-                     scrutinee: unsafe *Expr,
+                     scrutinee: *Expr?,
                      cases:     *FrozenList<MatchCase>,
                      null_arm:  bool) -> unsafe *DecisionTree {
         self._bad = false

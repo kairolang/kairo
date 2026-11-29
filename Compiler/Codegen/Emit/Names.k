@@ -39,7 +39,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AbiKind,
@@ -98,7 +100,7 @@ extend EmitIR {
     /// receiver) here, and a chain base in _chain_prefix (`this->x`).
     /// Everything else is qualified from its decl; an overload set here is
     /// an X gate failure.
-    prot fn _name(self, n: unsafe *NamedIdentExpr) {
+    prot fn _name(self, n: *NamedIdentExpr) {
         var unsafe *d = n->resolved_decl
         if d == &null && n->candidate_cell != &null {
             self._ice(
@@ -136,7 +138,7 @@ extend EmitIR {
         }
 
         if self._is_self_decl(d) {
-            if self._is_pointer(unsafe (n as unsafe *Expr)) {
+            if self._is_pointer(n) {
                 self._self_ptr(n)
                 return
             }
@@ -150,7 +152,7 @@ extend EmitIR {
         var ur = self._ul_use(d)
         if ur != usize::MAX {
             var obj = self._ul_obj[ur].copy()
-            if unsafe (n as unsafe *Expr) == self._ret_move {
+            if n == self._ret_move {
                 obj = "static_cast<decltype(" + obj + ")&&>(" + obj + ")"
             }
 
@@ -274,7 +276,7 @@ extend EmitIR {
 
     /// `self` as C++ has it: `this` in a method, the receiver parameter in an
     /// extension member. Always the pointer.
-    priv fn _self_ptr(self, n: unsafe *NamedIdentExpr) {
+    priv fn _self_ptr(self, n: *NamedIdentExpr) {
         self._cg->sink->spell(n->range, (if (self._cur_ext != &null) => (LowerTargets::ext_receiver_name()) else => "this"))
     }
 
@@ -282,13 +284,13 @@ extend EmitIR {
     /// entity (aliases vanish); value steps emit `.`/`->` from the base's
     /// canonical. An extension member arrives as a plain call, receiver
     /// first; a step naming one here ICEs.
-    prot fn _chain(self, n: unsafe *ChainExpr) {
+    prot fn _chain(self, n: *ChainExpr) {
         self._chain_prefix(n, n->steps.size())
     }
 
     /// Emit the chain up to (not including) step `upto`. Returns true when
     /// the emitted value is a pointer (the next step would be `->`).
-    prot fn _chain_prefix(self, n: unsafe *ChainExpr, upto: usize) -> bool {
+    prot fn _chain_prefix(self, n: *ChainExpr, upto: usize) -> bool {
         var k            = self._last_scope_step(n, upto)
         var i:     usize = 0
         var is_ptr       = false
@@ -299,7 +301,7 @@ extend EmitIR {
             // `T::classof(n)` under `<T: type>`: a static member of a type
             // only the instance knows, written through the parameter. As
             // written, `T::f`, and clang looks it up per instance.
-            self.emit(n->base)
+            self.emit(unwrap!(n->base))
             for var j: usize = 0; j <= k; ++j {
                 self._dependent_member_named(n->steps.get(j), "::")
             }
@@ -405,7 +407,7 @@ extend EmitIR {
             // is not built yet: `self.x` is x's slot (file header), and only
             // a base's field, built before S_pre runs, is `this->x`.
             var pre_slot = self._ci_pre
-                && self._base_is_self(n->base)
+                && self._base_is_self(unwrap!(n->base))
                 && !(upto > 0 && self._base_field_step(n->steps.get(0)))
             if pre_slot {
                 if upto == 0 {
@@ -434,25 +436,25 @@ extend EmitIR {
                 is_ptr = self._type_is_pointer(st0->resolved_type)
                 i      = 1
             } else {
-                if self._base_is_self(n->base) {
-                    self._self_ptr(cast<NamedIdentExpr>(n->base))
+                if self._base_is_self(unwrap!(n->base)) {
+                    self._self_ptr(cast<NamedIdentExpr>(unwrap!(n->base)))
                 } else if self._dot_on_unknown_call(n, i, upto) {
                     // `b.first(r).note(m)` in a duck body: `first`'s result
                     // is whatever the instance returns, a value or (Kairo's
                     // `.` derefs either) a pointer, and C++ needs `.` or
                     // `->` to match. The lambda yields the object either way.
                     self._cg->sink->spell(
-                        n->base->range,
+                        unwrap!(n->base)->range,
                         "([](auto&& __kv) -> decltype(auto) { if constexpr (__is_pointer(__remove_cvref(decltype(__kv)))) { return (*__kv); } else { return (__kv); } }(",
                     )
 
-                    self.emit(n->base)
-                    self._cg->sink->spell(n->base->range, "))")
+                    self.emit(unwrap!(n->base))
+                    self._cg->sink->spell(unwrap!(n->base)->range, "))")
                 } else {
-                    self.emit(n->base)
+                    self.emit(unwrap!(n->base))
                 }
 
-                is_ptr = self._base_is_self(n->base)
+                is_ptr = self._base_is_self(unwrap!(n->base))
                     || !self._dot_on_unknown_call(n, i, upto) && self._is_pointer(n->base)
             }
         }
@@ -525,7 +527,7 @@ extend EmitIR {
             // record's `op ->`, Substitution::arrow_target) stays `->`: C++
             // calls the class's operator-> for it.
             var sep_arrow = is_ptr || st->access_kind == ChainExpr::AccessKind::Arrow
-            var bq = if (j == i && j == 0 && self._base_is_self(n->base)) => (self._bound_qual(
+            var bq = if (j == i && j == 0 && self._base_is_self(unwrap!(n->base))) => (self._bound_qual(
                          st,
                      ))
                      else => ""
@@ -534,7 +536,7 @@ extend EmitIR {
                 (if (sep_arrow) => ("->") else => ".") + bq,
             )
 
-            self._name(st->name->name)
+            self._name(unwrap!(st->name)->name)
             // A pack-expanded variant's member holds one payload per element:
             // element K is its getter's (EnumLayoutQuery::payload_ref).
             if st->pack_index >= 0 {
@@ -553,7 +555,7 @@ extend EmitIR {
     /// Step `i` of `n` is a `.` member the instance resolves, on a call
     /// whose result type only the instance knows: whether that result is a
     /// pointer decides `.` against `->`, and Sema cannot say.
-    priv fn _dot_on_unknown_call(self, n: unsafe *ChainExpr, i: usize, upto: usize) -> bool {
+    priv fn _dot_on_unknown_call(self, n: *ChainExpr, i: usize, upto: usize) -> bool {
         if i >= upto || i >= n->steps.size() || n->base == &null {
             return false
         }
@@ -563,11 +565,11 @@ extend EmitIR {
             return false
         }
 
-        if !isa<CallExpr>(self._strip(n->base)) {
+        if !isa_and_present<CallExpr>(self._strip(n->base)) {
             return false
         }
 
-        var unsafe *bt = n->base->type_
+        var unsafe *bt = unwrap!(n->base)->type_
         if bt != &null && !bt->is_dependent() && !bt->is_instantiation_dependent() {
             return false
         }
@@ -581,8 +583,8 @@ extend EmitIR {
     /// D1). Anything else unbound still ICEs: a bounded body is Kairo's to
     /// check (D0), and an unbound step there (a bound call's dependent
     /// result, `c.get(1).w`) is a Sema gap, not a request for clang.
-    prot fn _dependent_step(self, n: unsafe *ChainExpr, st: unsafe *ChainExpr::Step) -> bool {
-        if st->name == &null || st->name->is_poisoned() {
+    prot fn _dependent_step(self, n: *ChainExpr, st: unsafe *ChainExpr::Step) -> bool {
+        if st->name == &null || unwrap!(st->name)->is_poisoned() {
             return false
         }
 
@@ -590,8 +592,8 @@ extend EmitIR {
         // flagged dependent: Sema only knows its base's type is inferred.
         // The local is `auto` (_duck_local), so the step is the instance's.
         var via_local = n->base != &null
-            && isa<NamedIdentExpr>(n->base)
-            && self._duck_local(cast<NamedIdentExpr>(n->base)->resolved_decl)
+            && isa_and_present<NamedIdentExpr>(n->base)
+            && self._duck_local(cast<NamedIdentExpr>(unwrap!(n->base))->resolved_decl)
         var k = st->access_kind
         if k != ChainExpr::AccessKind::Dot
             && k != ChainExpr::AccessKind::Arrow
@@ -618,10 +620,8 @@ extend EmitIR {
 
     /// The receiver of step `st` of `n` is a dependent instance of an
     /// imported class template (or a pointer to one).
-    priv fn _foreign_dependent_receiver(self,
-                                        n:  unsafe *ChainExpr,
-                                        st: unsafe *ChainExpr::Step) -> bool {
-        var recv: unsafe *Type = if (n->base != &null) => (n->base->type_) else => &null
+    priv fn _foreign_dependent_receiver(self, n: *ChainExpr, st: unsafe *ChainExpr::Step) -> bool {
+        var recv: unsafe *Type = if (n->base != &null) => (unwrap!(n->base)->type_) else => &null
         for var i: usize = 0; i < n->steps.size(); ++i {
             var unsafe *s0 = n->steps.get(i)
             if s0 == st {
@@ -669,10 +669,10 @@ extend EmitIR {
     /// receiver of that step has the parameter's type, or points to it
     /// (`t.f`, `d->f`). Steps after it hang off a result only the instance
     /// knows, so they go with it.
-    priv fn _duck_rooted(self, n: unsafe *ChainExpr) -> bool {
+    priv fn _duck_rooted(self, n: *ChainExpr) -> bool {
         var recv: unsafe *Type = &null
         if n->base != &null {
-            var unsafe *ni = dyn_cast<NamedIdentExpr>(n->base)
+            var *ni? = dyn_cast_if_present<NamedIdentExpr>(n->base)
             if ni != &null
                 && ni->resolved_decl != &null
                 && isa<GenericParamDecl>(ni->resolved_decl) {
@@ -681,7 +681,7 @@ extend EmitIR {
                 )->kind_bound == GenericParamKindBound::Duck
             }
 
-            recv = n->base->type_
+            recv = unwrap!(n->base)->type_
         }
 
         for var i: usize = 0; i < n->steps.size(); ++i {
@@ -707,8 +707,8 @@ extend EmitIR {
     }
 
     /// An unknown expression that is a duck chain, or a call through one.
-    prot fn _duck_rooted_expr(self, e: unsafe *Expr) -> bool {
-        var unsafe *c = dyn_cast<CallExpr>(e)
+    prot fn _duck_rooted_expr(self, e: *Expr?) -> bool {
+        var *c? = dyn_cast<CallExpr>(unwrap!(e))
         // A call Sema left untyped because an argument is dependent
         // (`self.prec_of(cur)`, `cur` deduced from a duck call): its result is
         // the instance's, so a local initialised from it is `auto` too.
@@ -723,33 +723,33 @@ extend EmitIR {
         // `unsafe &self.dyn()->frames[i]`: the address of / index into
         // a duck chain is the instance's too, so a local initialised from it
         // is `auto` and its member steps go with the instance.
-        var unsafe *ue = dyn_cast<UnsafeExpr>(e)
+        var *ue? = dyn_cast<UnsafeExpr>(unwrap!(e))
         if ue != &null {
             return self._duck_rooted_expr(ue->operand)
         }
 
-        var unsafe *tc = dyn_cast<TypeCastExpr>(e)
+        var *tc? = dyn_cast<TypeCastExpr>(unwrap!(e))
         if tc != &null {
             return self._duck_rooted_expr(tc->operand)
         }
 
-        var unsafe *pe = dyn_cast<ParenExpr>(e)
+        var *pe? = dyn_cast<ParenExpr>(unwrap!(e))
         if pe != &null {
             return self._duck_rooted_expr(pe->inner)
         }
 
-        var unsafe *uo = dyn_cast<UnaryOperatorExpr>(e)
+        var *uo? = dyn_cast<UnaryOperatorExpr>(unwrap!(e))
         if uo != &null {
             return self._duck_rooted_expr(uo->operand)
         }
 
         // `m.flag != Kind::None` with a duck operand: C++ types the result.
-        var unsafe *be = dyn_cast<BinaryOperatorExpr>(e)
+        var *be? = dyn_cast<BinaryOperatorExpr>(unwrap!(e))
         if be != &null {
             return self._duck_rooted_expr(be->lhs) || self._duck_rooted_expr(be->rhs)
         }
 
-        var unsafe *se = dyn_cast<SubscriptExpr>(e)
+        var *se? = dyn_cast<SubscriptExpr>(unwrap!(e))
         // `self.ops[j].kind`: an element of a C++ vector whose argument
         // is a record nested in a generic class is the instance's, since
         // `vector<Op>` is instantiation-dependent and so is its operator[].
@@ -760,7 +760,7 @@ extend EmitIR {
         // `if (x != &null) => (cast<T>(x)) else => &null` (O26b): an arm that
         // is the instance's makes the whole conditional the instance's; the
         // `&null` arm has no type of its own to contradict that.
-        var unsafe *ie = dyn_cast<IfExpr>(e)
+        var *ie? = dyn_cast<IfExpr>(unwrap!(e))
         if ie != &null {
             if self._duck_rooted_expr(ie->then_expr) || self._duck_rooted_expr(ie->else_expr) {
                 return true
@@ -780,12 +780,12 @@ extend EmitIR {
         // emitted `auto`, so a step through it is the instance's to look up
         // like any later step of the chain it came from. Without this the
         // step would be an "unbound member step" ICE (Redeclarable::set_prev).
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(e)
+        var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(e))
         if ni != &null {
             return self._duck_local(ni->resolved_decl)
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(e)
+        var *ch? = dyn_cast<ChainExpr>(unwrap!(e))
         if ch == &null {
             return false
         }
@@ -885,7 +885,7 @@ extend EmitIR {
     /// `n` names, when MemberTyping left that member to each instance
     /// (unbound, the expression instantiation-dependent, the step before it
     /// bound to an imported record over a parameter); else null.
-    priv fn _foreign_dependent_scope(self, n: unsafe *ChainExpr, k: usize) -> unsafe *Type {
+    priv fn _foreign_dependent_scope(self, n: *ChainExpr, k: usize) -> unsafe *Type {
         if k == 0 || !n->is_instantiation_dependent() {
             return &null
         }
@@ -894,7 +894,7 @@ extend EmitIR {
         if st->resolved_decl != &null
             || st->candidate_cell != &null
             || st->name == &null
-            || st->name->is_poisoned() {
+            || unwrap!(st->name)->is_poisoned() {
             return &null
         }
 
@@ -925,12 +925,12 @@ extend EmitIR {
         }
 
         if st->generic_args.size() == 0 {
-            self._name(st->name->name)
+            self._name(unwrap!(st->name)->name)
             return
         }
 
         self._cg->sink->spell(st->range, "template ")
-        self._name(st->name->name)
+        self._name(unwrap!(st->name)->name)
         var s = "<"
         for var i: usize = 0; i < st->generic_args.size(); ++i {
             if i > 0 {
@@ -953,7 +953,7 @@ extend EmitIR {
     }
 
     /// Index of the last `::` step before `upto`, or usize(-1).
-    priv fn _last_scope_step(self, n: unsafe *ChainExpr, upto: usize) -> usize {
+    priv fn _last_scope_step(self, n: *ChainExpr, upto: usize) -> usize {
         var last = usize::MAX
         for var j: usize = 0; j < upto; ++j {
             if n->steps.get(j)->access_kind == ChainExpr::AccessKind::ColonColon {
@@ -964,7 +964,7 @@ extend EmitIR {
         return last
     }
 
-    priv fn _is_pointer(self, e: unsafe *Expr) -> bool {
+    priv fn _is_pointer(self, e: *Expr?) -> bool {
         if e == &null {
             return false
         }

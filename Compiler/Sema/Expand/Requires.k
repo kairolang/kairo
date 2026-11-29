@@ -215,12 +215,12 @@ pub class RequiresDesugar {
     /// requires, then per param derives, then impl.
     priv fn _hoist_bounds(self,
                           params:   *FrozenList<unsafe *GenericParamDecl>,
-                          req_slot: unsafe *(unsafe *Expr)) {
+                          req_slot: unsafe *(*Expr?)) {
         if params->is_empty() {
             return
         }
 
-        var acc: unsafe *Expr = *req_slot // existing requires (may be null)
+        var acc: *Expr? = *req_slot // existing requires (may be null)
 
         for var pi: usize = 0; pi < params->size(); pi++ {
             var unsafe *gp = *params->get(pi)
@@ -264,25 +264,21 @@ pub class RequiresDesugar {
     priv fn _make_constraint(self,
                              gp:   unsafe *GenericParamDecl,
                              base: unsafe *Type,
-                             opr:  TokenKind) -> unsafe *Expr {
-        var unsafe *lhs = NamedIdentExpr::create(
-            self.ctx,
-            gp->name.range,
-            gp->name,
-        )
+                             opr:  TokenKind) -> *Expr {
+        var *lhs = NamedIdentExpr::create(self.ctx, gp->name.range, gp->name)
 
         var op_tok = Token(gp->name.range, opr)
-        return (unsafe (ConstraintExpr::create(
+        return (ConstraintExpr::create(
             self.ctx,
             gp->name.range | base->range,
             lhs,
             base,
-            op_tok
-        ) as unsafe *Expr))
+            op_tok,
+        ))
     }
 
     /// lhs && rhs, dropping a null lhs (first-conjunct case).
-    priv fn _conjoin(self, lhs: unsafe *Expr, rhs: unsafe *Expr) -> unsafe *Expr {
+    priv fn _conjoin(self, lhs: *Expr?, rhs: *Expr) -> *Expr {
         if lhs == &null {
             return rhs
         }

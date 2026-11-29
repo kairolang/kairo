@@ -50,7 +50,9 @@ import AST::ExprFacts::strip_parens
 import AST::Node::Base::Expr
 import AST::Node::Casting::{
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     FunctionDecl,
@@ -119,8 +121,8 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
     }
 
     /// `e` names a candidate: its slot, plus one, or 0.
-    priv fn _cand_of(self, e: unsafe *Expr) -> u64 {
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(strip_parens(e))
+    priv fn _cand_of(self, e: *Expr?) -> u64 {
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(strip_parens(e))
         if ni == &null || ni->resolved_decl == &null {
             return 0
         }
@@ -134,14 +136,19 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
     }
 
     /// The reference `e` (a candidate's name) is a read.
-    priv fn _approve(self, e: unsafe *Expr) {
+    priv fn _approve(self, e: *Expr?) {
         var slot = self._cand_of(e)
         if slot == 0 {
             return
         }
 
-        var unsafe *ni = strip_parens(e)
-        var        key = ni as usize as u64
+        var *ni?     = strip_parens(e)
+        var key: u64 = 0
+        if ni? {
+            var p: *Expr = ni
+            key = (unsafe (p as unsafe *Expr) as usize) as u64
+        }
+
         if self._approved.count(key) != 0 {
             return
         }
@@ -160,12 +167,12 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
             return true
         }
 
-        var unsafe *s = dyn_cast<SubscriptExpr>(strip_parens(v->init))
+        var *s? = dyn_cast_if_present<SubscriptExpr>(strip_parens(v->init))
         if s == &null || s->place_ctx != SUB_BIND || s->resolved_op == &null {
             return true
         }
 
-        if s->index == &null || !isa<RangeExpr>(strip_parens(s->index)) {
+        if s->index == &null || !isa_and_present<RangeExpr>(strip_parens(s->index)) {
             return true
         }
 
@@ -205,7 +212,7 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
 
     /// `t.m()` with `m` taking `const self`, or a static.
     fn visit_call_expr(self, n: *CallExpr) -> bool {
-        var unsafe *ce = dyn_cast<ChainExpr>(strip_parens(n->callee))
+        var *ce? = dyn_cast_if_present<ChainExpr>(strip_parens(n->callee))
         if ce == &null || ce->base == &null || ce->steps.size() != 1 {
             return true
         }
@@ -239,7 +246,7 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
         )
 
         b.first(v->name.range)
-        b.second(v->init->range, "this calls 'op []='")
+        b.second(unwrap!(v->init)->range, "this calls 'op []='")
         if v->storage_kw.is_valid() {
             b.fix(v->storage_kw, "const", f"make '{nm}' const")
         }

@@ -67,6 +67,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::FunctionDecl
@@ -569,8 +570,8 @@ pub class Conversion {
     /// `e` is a tuple literal whose every element converts implicitly to
     /// the element of `to` at the same place (a nested literal by the same
     /// rule). Silent: nothing is diagnosed or rewritten.
-    fn tuple_literal_fits(self, e: unsafe *Expr, to: unsafe *Type) -> bool {
-        var unsafe *lit = dyn_cast<Expressions::TupleLiteralExpr>(
+    fn tuple_literal_fits(self, e: *Expr?, to: unsafe *Type) -> bool {
+        var *lit? = dyn_cast_if_present<Expressions::TupleLiteralExpr>(
             self.tu.strip_parens(e),
         )
 
@@ -585,7 +586,7 @@ pub class Conversion {
 
         var elems = self.tu.tuple_elems(tt)
         for var i: usize = 0; i < lit->elements.size(); ++i {
-            var unsafe *el = lit->elements[i]
+            var *el = lit->elements[i]
             if el == &null || el->is_poisoned() || el->type_ == &null {
                 return false
             }
@@ -669,15 +670,15 @@ pub class Conversion {
     /// the body knows only by its bounds; an equality of two types that
     /// are neither is no fact a body can use and is left out.
     priv fn _same_from(self,
-                       req: unsafe *Expr,
+                       req: *Expr?,
                        s:   unsafe *Substitution,
                        out: unsafe *cxx::std::vector<unsafe *Type>) {
-        var unsafe *e = self.tu.strip_parens(req)
+        var *e? = self.tu.strip_parens(req)
         if e == &null {
             return
         }
 
-        var unsafe *b = dyn_cast<Expressions::BinaryOperatorExpr>(e)
+        var *b? = dyn_cast<Expressions::BinaryOperatorExpr>(e)
         if b != &null {
             if b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd {
                 self._same_from(b->lhs, s, out)
@@ -687,7 +688,7 @@ pub class Conversion {
             return
         }
 
-        var unsafe *c = dyn_cast<Expressions::CallExpr>(e)
+        var *c? = dyn_cast<Expressions::CallExpr>(e)
         if c == &null || c->args.size() != 0 {
             return
         }
@@ -697,7 +698,7 @@ pub class Conversion {
             return
         }
 
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(
             self.tu.strip_parens(c->callee),
         )
 

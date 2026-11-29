@@ -98,8 +98,8 @@ pub class StringLowering derives ASTWriter<StringLowering> {
         ASTWriter<StringLowering>::run(self, run_tu)
     }
 
-    fn transform_string_literal_expr(self, n: unsafe *StringLiteralExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<StringLowering>::transform_string_literal_expr(
+    fn transform_string_literal_expr(self, n: *StringLiteralExpr) -> *Expr {
+        var *out = ASTWriter<StringLowering>::transform_string_literal_expr(
             self,
             n,
         )
@@ -168,8 +168,8 @@ pub class StringLowering derives ASTWriter<StringLowering> {
             )
         }
 
-        var unsafe *lit = self.synth.bytes_literal(n->range, unsafe &bytes, pu8)
-        var unsafe *data = lit
+        var *lit  = self.synth.bytes_literal(n->range, unsafe &bytes, pu8)
+        var *data = lit
         if self.sc->well_known->two_word() {
             // The two-word string reads a literal's codepoint count from the
             // word before its bytes: the literal is a constant object with
@@ -187,7 +187,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
             data = self.synth.cast_to(n->range, lit, pu8, CastMode::Unsafe) // `"..."` is const char*; the parameter is const unsigned char*.
         }
 
-        var args = self.list_builder<unsafe *Expr>()
+        var args = self.list_builder<*Expr>()
         args.push(data)
         args.push(
             self.synth.int_literal(
@@ -213,7 +213,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
     /// `Slice(<bytes> as unsafe *const u8, <len>)`, typed `[const u8;]`: the
     /// address of the literal's static bytes and how many there are. Each
     /// escape is one byte (string_chain_bytes reads the Bytes prefix).
-    priv fn _byte_slice(self, n: unsafe *StringLiteralExpr) -> unsafe *Expr {
+    priv fn _byte_slice(self, n: *StringLiteralExpr) -> *Expr {
         if n->bytes_ctor == &null || n->type_ == &null {
             kairo::std::ice_fail(
                 "StringLowering: byte string with no constructor bound; LiteralTyping must bind it",
@@ -229,7 +229,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
         )
 
         var unsafe *pu8 = self.sc->types->pointer(u8t)
-        var        args = self.list_builder<unsafe *Expr>()
+        var        args = self.list_builder<*Expr>()
         args.push(
             self.synth.cast_to(
                 n->range,
@@ -259,9 +259,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
     /// `operator""_x(<bytes>, <len>)`: C++'s own explicit spelling of what
     /// `"..."_x` means, so the emitter needs nothing new. The first parameter
     /// is the C string (`const char *`), cast as a C string argument is.
-    priv fn _udl_call(self,
-                      n:     unsafe *StringLiteralExpr,
-                      bytes: unsafe *cxx::std::vector<u8>) -> unsafe *Expr {
+    priv fn _udl_call(self, n: *StringLiteralExpr, bytes: unsafe *cxx::std::vector<u8>) -> *Expr {
         var unsafe *f = cast<FunctionDecl>(n->udl_op)
         var unsafe *u8t = self.sc->types->qualified(
             self.sc->builtin(BuiltinKind::U8),
@@ -270,7 +268,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
 
         var unsafe *pu8 = self.sc->types->pointer(u8t)
         var unsafe *pt  = f->params[0]->type_->canonical
-        var unsafe *arg = self.synth.cast_to(
+        var *arg = self.synth.cast_to(
             n->range,
             self.synth.bytes_literal(n->range, bytes, pu8),
             pt,
@@ -284,7 +282,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
             arg = self.synth.bytes_literal(n->range, bytes, pt)
         }
 
-        var args = self.list_builder<unsafe *Expr>()
+        var args = self.list_builder<*Expr>()
         args.push(arg)
         args.push(
             self.synth.int_literal(
@@ -300,7 +298,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
     /// The literal's decoded bytes: its own body, then every chained part.
     /// Reads only: the chain is the lexer's, and the same literal reaches
     /// lowering again from every expansion of a macro that writes it.
-    priv fn _collect(self, n: unsafe *StringLiteralExpr, out: unsafe *cxx::std::vector<u8>) {
+    priv fn _collect(self, n: *StringLiteralExpr, out: unsafe *cxx::std::vector<u8>) {
         // The chain lives in the table that holds n->imm: the file that
         // wrote the literal, which for an imported macro's body is not this
         // one (the parser found it through get_payload_table). Following

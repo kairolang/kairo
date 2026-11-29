@@ -110,8 +110,8 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
     /// Written for a member's `op as` as well as an extension's: C++ applies
     /// a conversion function to an argument, never to the object of a
     /// member access.
-    pub fn transform_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<ImplicitConvLowering>::transform_chain_expr(
+    pub fn transform_chain_expr(self, n: *ChainExpr) -> *Expr {
+        var *out = ASTWriter<ImplicitConvLowering>::transform_chain_expr(
             self,
             n,
         )
@@ -126,10 +126,10 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
             return out
         }
 
-        var unsafe *recv = n->base
+        var *recv? = n->base
         if k > 0 {
             var unsafe *last = n->steps.get(k - 1)
-            var unsafe *pre = ChainExpr::create(
+            var *pre = ChainExpr::create(
                 self.ctx,
                 SourceRange(n->range.start, last->range.end),
                 n->base,
@@ -141,7 +141,7 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
             }
 
             psteps.freeze_into(&pre->steps)
-            recv                 = unsafe (pre as unsafe *Expr)
+            recv                 = pre
             recv->expr_flags     = n->expr_flags
             recv->type_          = last->resolved_type
             recv->value_category = Expr::ValueCategory::LValue
@@ -164,14 +164,14 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
             recv = self.synth.deref(recv->range, recv, pt->pointee)
         }
 
-        var unsafe *to              = mark->hop_type
-        var        c:  unsafe *Expr = &null
+        var unsafe *to        = mark->hop_type
+        var        c:  *Expr? = null
         if mark->hop_conv == &null {
             // A fixed array's member is its slice view's: the view over the
             // array's own storage, as `var s: [T;] = a` builds it.
             c = self._array_view(recv, to)
         } else {
-            var unsafe *tc = TypeCastExpr::create(
+            var *tc = TypeCastExpr::create(
                 self.ctx,
                 recv->range,
                 recv,
@@ -190,13 +190,13 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
         step.hop_conv    = &null
         step.hop_type    = &null
         step.access_kind = ChainExpr::AccessKind::Dot
-        var unsafe *rest = ChainExpr::create(self.ctx, n->range, c)
+        var *rest = ChainExpr::create(self.ctx, n->range, c)
 
         var rsteps = ListBuilder<ChainExpr::Step>(self.ctx)
         rsteps.push(step)
         rsteps.freeze_into(&rest->steps)
         rest->variant_decl = n->variant_decl
-        var unsafe *re = unsafe (rest as unsafe *Expr)
+        var *re = rest
         re->adopt_sema(n)
         return re
     }
@@ -205,12 +205,9 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
     /// (ConstEval::array_extent_call): written as the constant, so neither
     /// the view nor the call is emitted, and an eval context that reads it
     /// is a C++ constant expression.
-    pub fn transform_call_expr(self, n: unsafe *CallExpr) -> unsafe *Expr {
+    pub fn transform_call_expr(self, n: *CallExpr) -> *Expr {
         var extent: u64 = 0
-        var which = ConstEval(self.sc).array_extent_call(
-            unsafe (n as unsafe *Expr),
-            &extent,
-        )
+        var which       = ConstEval(self.sc).array_extent_call(n, &extent)
 
         if which == ArrayExtentCall::Size {
             return self.synth.int_literal(n->range, extent, BuiltinKind::USize)
@@ -225,8 +222,8 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
 
     /// `[T; N]` `recv` viewed as the slice `view`, a value over its
     /// storage (Conversion::array_views_as); EmitIR spells it.
-    priv fn _array_view(self, recv: unsafe *Expr, view: unsafe *Type) -> unsafe *Expr {
-        var unsafe *c = ImplicitBoundaryCastExpr::create(
+    priv fn _array_view(self, recv: *Expr, view: unsafe *Type) -> *Expr {
+        var *c = ImplicitBoundaryCastExpr::create(
             self.ctx,
             recv->range,
             recv,
@@ -239,11 +236,8 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
         return c
     }
 
-    pub fn transform_expr(self, e: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<ImplicitConvLowering>::transform_expr(
-            self,
-            e,
-        )
+    pub fn transform_expr(self, e: *Expr?) -> *Expr? {
+        var *out? = ASTWriter<ImplicitConvLowering>::transform_expr(self, e)
 
         if e == &null || out == &null {
             return out
@@ -275,7 +269,7 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
         }
 
         var unsafe *to = tt->second
-        var unsafe *c = TypeCastExpr::create(
+        var *c = TypeCastExpr::create(
             self.ctx,
             out->range,
             out,

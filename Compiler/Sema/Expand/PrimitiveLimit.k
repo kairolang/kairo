@@ -61,6 +61,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Expressions::{
     ParenExpr,
@@ -112,13 +113,13 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         ASTWriter<PrimitiveLimitDesugar>::run(self, run_tu)
     }
 
-    fn transform_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<PrimitiveLimitDesugar>::transform_chain_expr(
+    fn transform_chain_expr(self, n: *ChainExpr) -> *Expr {
+        var *out = ASTWriter<PrimitiveLimitDesugar>::transform_chain_expr(
             self,
             n,
         )
 
-        if n->base == &null || !isa<NamedIdentExpr>(n->base) || n->steps.size() == 0 {
+        if n->base == &null || !isa_and_present<NamedIdentExpr>(n->base) || n->steps.size() == 0 {
             return out
         }
 
@@ -133,7 +134,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
             }
         }
 
-        var unsafe *id = cast<NamedIdentExpr>(n->base)
+        var *id = cast<NamedIdentExpr>(unwrap!(n->base))
         if !is_annotation(id->name.kind) || !id->generic_args.is_empty() {
             return out
         }
@@ -153,7 +154,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         }
 
         var k = PrimitiveLimits::of_name(
-            self.sc->ctx->get_spelling(st->name->name),
+            self.sc->ctx->get_spelling(unwrap!(st->name)->name),
         )
 
         if k == PrimLimit::None { // ChainBinding: "no member".
@@ -161,7 +162,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         }
 
         if n->steps.size() == 1 {
-            var unsafe *e = self._mint(n->range, b, k)
+            var *e? = self._mint(n->range, b, k)
             if e == &null {
                 id->poison()
                 n->poison()
@@ -176,8 +177,8 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         // negative integer limit already is, so the steps after it apply to
         // the whole literal. The steps stay in their arena array: the view
         // just starts one later.
-        var        lr   = SourceRange(n->range.start, st->range.end)
-        var unsafe *lim = self._mint(lr, b, k)
+        var lr    = SourceRange(n->range.start, st->range.end)
+        var *lim? = self._mint(lr, b, k)
         if lim == &null {
             id->poison()
             n->poison()
@@ -185,7 +186,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         }
 
         if !isa<ParenExpr>(lim) {
-            lim = unsafe (ParenExpr::create(self.sc->ctx, lr, lim) as unsafe *Expr)
+            lim = ParenExpr::create(self.sc->ctx, lr, lim)
         }
 
         var rest = FrozenList<ChainExpr::Step>::empty()
@@ -233,7 +234,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
             return
         }
 
-        var unsafe *e = self._mint(ct->range, b, k)
+        var *e? = self._mint(ct->range, b, k)
         if e == &null {
             ct->poison()
             return
@@ -244,7 +245,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
 
     /// `b`'s `k` as the literal it is, or null after the error saying why
     /// it has none.
-    priv fn _mint(self, range: SourceRange, b: BuiltinKind, k: PrimLimit) -> unsafe *Expr {
+    priv fn _mint(self, range: SourceRange, b: BuiltinKind, k: PrimLimit) -> *Expr? {
         var sp   = builtin_info(b)->spelling.copy()
         var name = PrimitiveLimits::name_of(k)
         if !PrimitiveLimits::exists(b, k) {
@@ -341,7 +342,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         return t->long_double_is_x87
     }
 
-    priv fn _int(self, range: SourceRange, rk: BuiltinKind, v: PrimLimitInt) -> unsafe *Expr {
+    priv fn _int(self, range: SourceRange, rk: BuiltinKind, v: PrimLimitInt) -> *Expr {
         var        *tbl = self.sc->imm_table()
         var        idx  = tbl->create<Immediate::IntData>()
         var unsafe *d   = tbl->get<Immediate::IntData>(idx)
@@ -365,7 +366,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         t.kind  = TokenKind::LitInt
         t.range = range
         t.imm   = idx
-        var unsafe *lit = IntegerLiteralExpr::create(self.sc->ctx, range, t)
+        var *lit = IntegerLiteralExpr::create(self.sc->ctx, range, t)
         lit->pinned_kind = (rk as u8)
         self.n_minted += 1
         if !v.neg {
@@ -375,7 +376,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         var minus = Token()
         minus.kind  = TokenKind::OpMinus
         minus.range = range
-        var unsafe *neg = UnaryOperatorExpr::create(
+        var *neg = UnaryOperatorExpr::create(
             self.sc->ctx,
             range,
             lit,
@@ -385,10 +386,10 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
 
         // Parenthesized: the chain was a primary, and `i32::MIN.abs()` must
         // stay the call on the negated value.
-        return unsafe (ParenExpr::create(self.sc->ctx, range, unsafe (neg as unsafe *Expr)) as unsafe *Expr)
+        return ParenExpr::create(self.sc->ctx, range, unsafe (neg as *Expr))
     }
 
-    priv fn _float(self, range: SourceRange, b: BuiltinKind, k: PrimLimit) -> unsafe *Expr {
+    priv fn _float(self, range: SourceRange, b: BuiltinKind, k: PrimLimit) -> *Expr {
         var        *tbl = self.sc->imm_table()
         var        idx  = tbl->create<Immediate::FloatData>()
         var unsafe *d   = tbl->get<Immediate::FloatData>(idx)
@@ -405,7 +406,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         t.kind  = TokenKind::LitFloat
         t.range = range
         t.imm   = idx
-        var unsafe *lit = FloatingLiteralExpr::create(self.sc->ctx, range, t)
+        var *lit = FloatingLiteralExpr::create(self.sc->ctx, range, t)
         lit->pinned_kind = (b as u8)
         lit->limit       = (k as u8)
         self.n_minted += 1

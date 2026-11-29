@@ -73,8 +73,11 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::{
     cast,
+    cast_present,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
@@ -142,7 +145,7 @@ pub class <T: type> ControlTyping {
     priv fn _join_into(self,
                        acc:        unsafe *(unsafe *Type),
                        t:          unsafe *Type,
-                       at:         unsafe *Expr,
+                       at:         *Expr,
                        const what: string) -> bool {
         if t == &null { // unknown/poisoned arm: nothing to join, already reported.
             return true
@@ -173,7 +176,7 @@ pub class <T: type> ControlTyping {
         return true
     }
 
-    fn require_bool(self, e: unsafe *Expr, const what: string) -> bool {
+    fn require_bool(self, e: *Expr, const what: string) -> bool {
         var t = self.dyn()->type_of(
             e,
             self.dyn()->tu.builtin(BuiltinKind::Bool),
@@ -254,7 +257,7 @@ pub class <T: type> ControlTyping {
     /// is, so it is left untyped as `_type_args_dependent` does
     /// for a bare `&null` argument, rather than SC076E "cannot infer".
     priv fn _dependent_null_arm(self,
-                                e:        unsafe *Expr,
+                                e:        *Expr,
                                 expected: unsafe *Type,
                                 acc:      unsafe *Type,
                                 dep_seen: bool) -> bool {
@@ -262,7 +265,10 @@ pub class <T: type> ControlTyping {
             return false
         }
 
-        var nl = dyn_cast<NullLiteralExpr>(self.dyn()->tu.strip_parens(e))
+        var nl: *NullLiteralExpr? = dyn_cast_if_present<NullLiteralExpr>(
+            self.dyn()->tu.strip_parens(e),
+        )
+
         if nl == &null || !nl->is_ref {
             return false
         }
@@ -274,7 +280,7 @@ pub class <T: type> ControlTyping {
     /// Each arm is typed under its condition's true set, the next
     /// condition under the false sets before it (Compiler/Spec/Nullables.md#definitions-and-conditions); after
     /// the expression, the join of every arm's end.
-    fn type_if_expr(self, n: unsafe *Expressions::IfExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_if_expr(self, n: *Expressions::IfExpr, expected: unsafe *Type) -> unsafe *Type {
         self.require_bool(n->condition, "the 'if' condition")
         var c                 = self.dyn()->flow.cond_of(n->condition)
         var acc: unsafe *Type = &null
@@ -347,7 +353,7 @@ pub class <T: type> ControlTyping {
     /// proved is its value (`if a? => a else 0` is an `i32`, the `??`
     /// expansion of Compiler/Spec/Nullables.md#coalesce); one not proven stays the nullable,
     /// which the join may well want.
-    priv fn _arm_value(self, e: unsafe *Expr, expected: unsafe *Type) -> unsafe *Type {
+    priv fn _arm_value(self, e: *Expr, expected: unsafe *Type) -> unsafe *Type {
         return self.dyn()->value_if_proven(e, self.dyn()->type_of(e, expected))
     }
 
@@ -452,7 +458,7 @@ pub class <T: type> ControlTyping {
 
         if late == 0 && first->guard != &null {
             b.note(
-                first->guard->range.start,
+                unwrap!(first->guard)->range.start,
                 "'case null' takes no 'where' guard: null is answered once, by the first arm",
             )
         } else if late == 0 {
@@ -496,7 +502,7 @@ pub class <T: type> ControlTyping {
     /// an arm other than a lone, unguarded first `case null` mentions null:
     /// the rules of a match on `T?` then report it as they would unproven.
     fn match_proven_column(self,
-                           scrutinee: unsafe *Expr,
+                           scrutinee: *Expr,
                            cases:     *FrozenList<MatchCase>,
                            st:        unsafe *Type) -> unsafe *Type {
         if st == &null {
@@ -627,8 +633,8 @@ pub class <T: type> ControlTyping {
             return
         }
 
-        self.require_bool(mc->guard, "a 'where' guard")
-        self.dyn()->flow.env = self.dyn()->flow.cond_of(mc->guard).t
+        self.require_bool(unwrap!(mc->guard), "a 'where' guard")
+        self.dyn()->flow.env = self.dyn()->flow.cond_of(unwrap!(mc->guard)).t
     }
 
     /// A scrutinee typed only through a dependent call (`self.dyn()->kind()`
@@ -640,7 +646,7 @@ pub class <T: type> ControlTyping {
     /// yields it or the lowered `==` fails in C++, as the written test would.
     /// Returns `st` untouched when it is known or nothing names an enum.
     fn match_infer_column(self,
-                          scrutinee: unsafe *Expr,
+                          scrutinee: *Expr?,
                           cases:     unsafe *FrozenList<MatchCase>,
                           st:        unsafe *Type) -> unsafe *Type {
         if st != &null {
@@ -720,12 +726,10 @@ pub class <T: type> ControlTyping {
         return u
     }
 
-    fn type_match_expr(self,
-                       n:        unsafe *Expressions::MatchExpr,
-                       expected: unsafe *Type) -> unsafe *Type {
+    fn type_match_expr(self, n: *Expressions::MatchExpr, expected: unsafe *Type) -> unsafe *Type {
         var decl = self.dyn()->type_of(n->scrutinee, &null)
         decl = self.match_infer_column(n->scrutinee, &n->cases, decl)
-        var st = self.match_proven_column(n->scrutinee, &n->cases, decl)
+        var st                = self.match_proven_column(unwrap!(n->scrutinee), &n->cases, decl)
         var acc: unsafe *Type = &null
         var ok                = true
         // As the statement form (StmtTyping::traverse_match_stmt).
@@ -734,7 +738,7 @@ pub class <T: type> ControlTyping {
             n->null_arm = self.match_proven_null_arm(&n->cases)
         } else {
             n->null_arm = self.match_null_first(
-                n->scrutinee,
+                unwrap!(n->scrutinee),
                 &n->cases,
                 st,
                 n->range,
@@ -753,7 +757,7 @@ pub class <T: type> ControlTyping {
 
             var col = self.match_arm_enter(
                 n->null_arm,
-                n->scrutinee,
+                unwrap!(n->scrutinee),
                 mc,
                 i,
                 st,
@@ -776,7 +780,7 @@ pub class <T: type> ControlTyping {
                     if (expected != &null) => (expected) else => acc,
                 )
 
-                ok = self._join_into(&acc, t, mc->expression, "this 'case' value") && ok
+                ok = self._join_into(&acc, t, unwrap!(mc->expression), "this 'case' value") && ok
             } else if mc->body != &null {
                 self.dyn()->dispatch_stmt(unwrap!(mc->body))
             }
@@ -790,7 +794,7 @@ pub class <T: type> ControlTyping {
         self.dyn()->flow.env = null_env_copy(fl)
         if bad_null {
             self.dyn()->flow.restore_place(&entry, n->scrutinee)
-            n->scrutinee->poison()
+            unwrap!(n->scrutinee)->poison()
         }
 
         if !ok {
@@ -813,9 +817,7 @@ pub class <T: type> ControlTyping {
         return acc
     }
 
-    fn type_try_expr(self,
-                     n:        unsafe *Expressions::TryCatchExpr,
-                     expected: unsafe *Type) -> unsafe *Type {
+    fn type_try_expr(self, n: *Expressions::TryCatchExpr, expected: unsafe *Type) -> unsafe *Type {
         var acc: unsafe *Type = &null
         var ok                = true
         // A catch arm may start after any part of the `try` value ran: from
@@ -836,7 +838,7 @@ pub class <T: type> ControlTyping {
 
             var arm_end = null_env_copy(self.dyn()->flow.env)
             fl = self.dyn()->flow.join(&fl, &arm_end)
-            ok = self._join_into(&acc, at, arm->body, "this 'catch' value") && ok
+            ok = self._join_into(&acc, at, unwrap!(arm->body), "this 'catch' value") && ok
         }
 
         self.dyn()->flow.env = null_env_copy(fl)
@@ -860,7 +862,7 @@ pub class <T: type> ControlTyping {
 
     /// # ranges, async
 
-    fn type_range(self, n: unsafe *Expressions::RangeExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_range(self, n: *Expressions::RangeExpr, expected: unsafe *Type) -> unsafe *Type {
         // The range record the context asks for and its element type: a
         // `Range<usize>` parameter or declared type, as a literal's expected
         // type is (primitives.md §5).
@@ -941,7 +943,7 @@ pub class <T: type> ControlTyping {
         if b_inst || e_inst {
             // The other bound's type as `_bound_type` read it: a narrowed
             // nullable bound is its value.
-            var other:   unsafe *Expr = &null
+            var other:   *Expr?       = null
             var other_t: unsafe *Type = &null
             if b_inst && !e_inst {
                 other   = n->end
@@ -1039,13 +1041,13 @@ pub class <T: type> ControlTyping {
     /// value (Compiler/Spec/Nullables.md#narrowed-reads), as an operator's
     /// operand is, before it hints the other bound or unifies with it. One
     /// not proven stays the nullable, which the integer check rejects.
-    priv fn _bound_type(self, e: unsafe *Expr, hint: unsafe *Type) -> unsafe *Type {
+    priv fn _bound_type(self, e: *Expr, hint: unsafe *Type) -> unsafe *Type {
         return self.dyn()->value_if_proven(e, self.dyn()->type_of(e, hint))
     }
 
     /// `e` is a range bound with no type of its own: an untyped literal, or
     /// arithmetic over literals only (`1 + 1`).
-    priv fn _untyped_bound(self, e: unsafe *Expr) -> bool {
+    priv fn _untyped_bound(self, e: *Expr) -> bool {
         var shape = ArgInfo()
         return self.dyn()->is_untyped_literal(e) || self.dyn()->literal_expr_shape(e, &shape)
     }
@@ -1054,7 +1056,7 @@ pub class <T: type> ControlTyping {
     /// whose other bound and context give it no element type, has no record
     /// to be built as: per instance it would be the instance bound's type,
     /// which this body cannot spell.
-    priv fn _range_needs_type(self, n: unsafe *Expressions::RangeExpr, inst: unsafe *Expr) {
+    priv fn _range_needs_type(self, n: *Expressions::RangeExpr, inst: *Expr) {
         if !n->is_poisoned() {
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC001E,
@@ -1080,7 +1082,7 @@ pub class <T: type> ControlTyping {
 
     /// `e` is a range bound left untyped for the instance to decide, not
     /// one that failed.
-    fn instance_typed(self, e: unsafe *Expr) -> bool {
+    fn instance_typed(self, e: *Expr?) -> bool {
         return e != &null
             && e->type_ == &null
             && !e->is_poisoned()
@@ -1091,9 +1093,7 @@ pub class <T: type> ControlTyping {
     /// builds, at `X`: `Range<X>` for `a..b` and `a..=b`, `RangeFrom<X>` for
     /// `a..` and `..`, `RangeTo<X>` for `..b` and `..=b`. Null otherwise: no
     /// expected type, another record, or a dependent element.
-    fn range_element_of(self,
-                        n:        unsafe *Expressions::RangeExpr,
-                        expected: unsafe *Type) -> unsafe *Type {
+    fn range_element_of(self, n: *Expressions::RangeExpr, expected: unsafe *Type) -> unsafe *Type {
         if expected == &null {
             return &null
         }
@@ -1121,7 +1121,7 @@ pub class <T: type> ControlTyping {
         return canon_unqual(args[0])
     }
 
-    fn type_await(self, n: unsafe *Expressions::AwaitExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_await(self, n: *Expressions::AwaitExpr, expected: unsafe *Type) -> unsafe *Type {
         var ot = self.dyn()->type_of(n->operand, &null)
         if self.dyn()->propagate(n, n->operand) {
             return &null
@@ -1158,10 +1158,7 @@ pub class <T: type> ControlTyping {
         return args[0]
     }
 
-    fn type_spawn(self,
-                  n:        unsafe *Expr,
-                  operand:  unsafe *Expr,
-                  expected: unsafe *Type) -> unsafe *Type {
+    fn type_spawn(self, n: *Expr, operand: *Expr, expected: unsafe *Type) -> unsafe *Type {
         var ot = self.dyn()->type_of(operand, &null)
         if self.dyn()->propagate(n, operand) {
             return &null
@@ -1184,9 +1181,7 @@ pub class <T: type> ControlTyping {
 
     /// # closures
 
-    fn type_closure(self,
-                    n:        unsafe *Expressions::ClosureExpr,
-                    expected: unsafe *Type) -> unsafe *Type {
+    fn type_closure(self, n: *Expressions::ClosureExpr, expected: unsafe *Type) -> unsafe *Type {
         // parameter types are required; the frame gives `return` its target.
         // Modes ride parallel: a closure's type IS the fn-pointer canonical,
         // so a mode not collected here does not exist for closures.
@@ -1218,7 +1213,7 @@ pub class <T: type> ControlTyping {
             params.push(canon_unqual(p->type_->canonical))
             modes.push(p->mode)
             if p->default_val != &null {
-                self.dyn()->push_null_target(p->default_val, p->type_, p)
+                self.dyn()->push_null_target(unwrap!(p->default_val), p->type_, p)
                 self.dyn()->type_of(p->default_val, p->type_->canonical)
                 self.dyn()->pop_null_target()
                 self.dyn()->check_convertible(
@@ -1231,8 +1226,8 @@ pub class <T: type> ControlTyping {
         for var i: usize = 0; i < n->captures.size(); ++i {
             var unsafe *c = n->captures.get(i)
             if c->name != &null {
-                self.dyn()->type_of(c->name, &null)
-                self.dyn()->flow.consumed(c->name) // the closure holds it: closure_made.
+                self.dyn()->type_of((c->name as *Expr?), &null)
+                self.dyn()->flow.consumed((c->name as *Expr?)) // the closure holds it: closure_made.
             }
         }
 
@@ -1276,7 +1271,7 @@ pub class <T: type> ControlTyping {
             }
         }
 
-        if n->body_expr != &null && n->body_expr->type_ == &null && !n->body_expr->is_poisoned() {
+        if n->body_expr != &null && unwrap!(n->body_expr)->type_ == &null && !unwrap!(n->body_expr)->is_poisoned() {
             self.dyn()->mark_unknown(n)
             return &null
         }
@@ -1308,7 +1303,7 @@ pub class <T: type> ControlTyping {
     /// `n`'s free bindings (FreeVarScan, the scan ClosureCaptures decides
     /// from) hold no local, parameter or `self` of a function around it:
     /// the lambda would have an empty capture list.
-    priv fn _captures_nothing(self, n: unsafe *Expressions::ClosureExpr) -> bool {
+    priv fn _captures_nothing(self, n: *Expressions::ClosureExpr) -> bool {
         var scan = FreeVarScan()
         scan.run_closure(n)
         for var i: usize = 0; i < scan.free.size(); ++i {
@@ -1349,7 +1344,7 @@ pub class <T: type> ControlTyping {
     /// `Shape::Rect { w: 1, h: 2 }` / `Opt<i32>::Some { v: 1 }`, or written
     /// dotted, `.Rect { .. }` / `.Empty`, with the expected type's enum.
     fn type_named_init(self,
-                       n:        unsafe *Expressions::NamedInitializerExpr,
+                       n:        *Expressions::NamedInitializerExpr,
                        expected: unsafe *Type) -> unsafe *Type {
         if n->is_dotted {
             return self._type_dotted_init(n, expected)
@@ -1360,7 +1355,7 @@ pub class <T: type> ControlTyping {
         self.type_head(n->type_expr)
         var rec = self.dyn()->denoted_type(n->type_expr)
         if rec == &null {
-            if n->type_expr->is_poisoned() {
+            if unwrap!(n->type_expr)->is_poisoned() {
                 self.dyn()->poison_only(n)
                 return &null
             }
@@ -1382,7 +1377,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        if !self.dyn()->check_record_bounds(unsafe (n as unsafe *Expr), rec) {
+        if !self.dyn()->check_record_bounds(n, rec) {
             for var i: usize = 0; i < n->fields.size(); ++i {
                 self.dyn()->type_of(n->fields.get(i)->value, &null)
             }
@@ -1396,7 +1391,7 @@ pub class <T: type> ControlTyping {
 
     /// `{ .x: 1, .y: 2 }`: the type comes from context.
     fn type_anon_init(self,
-                      n:        unsafe *Expressions::AnonInitializerExpr,
+                      n:        *Expressions::AnonInitializerExpr,
                       expected: unsafe *Type) -> unsafe *Type {
         var rec = self.dyn()->tu.strip_nullable(expected)
         if rec == &null || self.dyn()->tu.record_decl(rec) == &null {
@@ -1500,23 +1495,23 @@ pub class <T: type> ControlTyping {
                 ft = self.dyn()->ded_scratch()->member_through(rec, ft)
             }
 
-            self.dyn()->push_null_target(f->value, fd->type_, fd)
+            self.dyn()->push_null_target(unwrap!(f->value), fd->type_, fd)
             self.dyn()->type_of(f->value, ft)
             self.dyn()->pop_null_target()
-            if self.dyn()->reject_slice_literal(f->value, "stored in a field") {
+            if self.dyn()->reject_slice_literal(unwrap!(f->value), "stored in a field") {
                 ok = false
                 continue
             }
 
             // `Full{ buf: self.buf }` reached clang as an array copy.
-            if ft != &null && self.dyn()->reject_array_copy(f->value, ft) {
+            if ft != &null && self.dyn()->reject_array_copy(unwrap!(f->value), ft) {
                 ok = false
                 continue
             }
 
             // Either side dependent: whether `v: T` converts to `.x: T` is the
             // instance's question, asked again once T is known.
-            var unsafe *vt = f->value->type_
+            var unsafe *vt = unwrap!(f->value)->type_
             if ft != &null && ft->is_dependent() {
                 continue
             }
@@ -1598,7 +1593,7 @@ pub class <T: type> ControlTyping {
     /// pattern's payload) rather than as a value. A variant it names is
     /// what the initializer builds or the pattern matches, so it must not
     /// become a construction of its own (type_variant_value).
-    fn type_head(self, e: unsafe *Expr) -> unsafe *Type {
+    fn type_head(self, e: *Expr?) -> unsafe *Type {
         if e == &null {
             return &null
         }
@@ -1617,7 +1612,7 @@ pub class <T: type> ControlTyping {
     /// enum's stays the value it names; so does a head (type_head), and a
     /// variant read inside its enum's discriminants, where it is an integer.
     fn type_variant_value(self,
-                          at: unsafe *Expr,
+                          at: *Expr,
                           v:  unsafe *EnumVariantDecl,
                           t:  unsafe *Type) -> unsafe *Type {
         if t == &null || at == self.dyn()->variant_head || self.dyn()->discr_enum != &null {
@@ -1650,11 +1645,11 @@ pub class <T: type> ControlTyping {
     /// typed against the parameter selection picked (finish_call_args).
     fn dotted_variant_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
         var e = self.dyn()->tu.strip_parens(e_in)
-        if e == &null || !isa<Expressions::NamedInitializerExpr>(e) {
+        if e == &null || !isa_and_present<Expressions::NamedInitializerExpr>(e) {
             return false
         }
 
-        var n = cast<Expressions::NamedInitializerExpr>(e)
+        var n = cast_present<Expressions::NamedInitializerExpr>(e)
         if !n->is_dotted || n->type_ != &null || n->is_poisoned() {
             return false
         }
@@ -1672,7 +1667,7 @@ pub class <T: type> ControlTyping {
     priv fn _type_variant_head(self,
                                n: *Expressions::NamedInitializerExpr,
                                v: *EnumVariantDecl) -> unsafe *Type {
-        var unsafe *rec                  = n->type_expr->type_
+        var unsafe *rec                  = unwrap!(n->type_expr)->type_
         var        en:  unsafe *EnumDecl = &null
         if rec != &null {
             en = self.dyn()->_enum_of(rec)
@@ -1691,14 +1686,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        return self._check_variant(
-            unsafe (n as unsafe *Expr),
-            en,
-            idx as usize,
-            rec,
-            true,
-            n->fields,
-        )
+        return self._check_variant(n, en, idx as usize, rec, true, n->fields)
     }
 
     /// `.Rect { .. }` / `.Empty`. The expected type names the enum, as the
@@ -1707,7 +1695,7 @@ pub class <T: type> ControlTyping {
     /// parameter has no enum to resolve against until the instance: unknown,
     /// as an initializer whose head is one is (_init_fields).
     priv fn _type_dotted_init(self,
-                              n:        unsafe *Expressions::NamedInitializerExpr,
+                              n:        *Expressions::NamedInitializerExpr,
                               expected: unsafe *Type) -> unsafe *Type {
         var nm               = self.dyn()->sc->ctx->get_spelling(n->dotted_name)
         var st: unsafe *Type = &null
@@ -1781,7 +1769,7 @@ pub class <T: type> ControlTyping {
     /// _init_fields' SC040E; a field given twice, a field left out, braces on
     /// a variant without a payload and none on one with a payload are SC131E.
     priv fn _check_variant(self,
-                           n:      unsafe *Expr,
+                           n:      *Expr,
                            en:     unsafe *EnumDecl,
                            idx:    usize,
                            rec:    unsafe *Type,
@@ -1929,21 +1917,21 @@ pub class <T: type> ControlTyping {
                 ft = self.dyn()->ded_scratch()->member_through(rec, ft)
             }
 
-            self.dyn()->push_null_target(f->value, fd->type_, fd)
+            self.dyn()->push_null_target(unwrap!(f->value), fd->type_, fd)
             self.dyn()->type_of(f->value, ft)
             self.dyn()->pop_null_target()
-            if self.dyn()->reject_slice_literal(f->value, "stored in a field") {
+            if self.dyn()->reject_slice_literal(unwrap!(f->value), "stored in a field") {
                 ok = false
                 continue
             }
 
-            if ft != &null && self.dyn()->reject_array_copy(f->value, ft) {
+            if ft != &null && self.dyn()->reject_array_copy(unwrap!(f->value), ft) {
                 ok = false
                 continue
             }
 
             // Either side dependent: the instance's question, as for a record.
-            var unsafe *vt = f->value->type_
+            var unsafe *vt = unwrap!(f->value)->type_
             if ft != &null && ft->is_dependent() {
                 continue
             }
@@ -2022,35 +2010,35 @@ pub class <T: type> ControlTyping {
     /// they all convert to; -1 after reporting none or several. Each value
     /// is then checked against the element picked.
     priv fn _init_pick_element(self,
-                               n:        unsafe *Expr,
+                               n:        *Expr,
                                v:        unsafe *EnumVariantDecl,
                                rec:      unsafe *Type,
                                const nm: string,
                                given:    [const unsafe *Expressions::InitField;],
                                ve:       *VariadicEnum,
                                pes:      [const unsafe *Type;]) -> i32 {
-        var pick: i32            = -1
-        var vals: [unsafe *Expr]
+        var pick: i32     = -1
+        var vals: [*Expr]
         for var k: usize = 0; k < v->payload.size(); ++k {
             if !ve->is_pack_field(v->payload[k]) {
                 continue
             }
 
-            var unsafe *e = (given)[k]->value
-            if e->is_poisoned() {
+            var e: *Expr? = (given)[k]->value
+            if unwrap!(e)->is_poisoned() {
                 return -1
             }
 
-            if e->type_ == &null {
+            if unwrap!(e)->type_ == &null {
                 self.dyn()->sc->diag->report(
                     DiagID::SC256E,
-                    e->range.start,
+                    unwrap!(e)->range.start,
                     f"the type of this value decides which '{nm}' is built, and it is not known here",
-                ).first(e->range)->emit()
+                ).first(unwrap!(e)->range)->emit()
                 return -1
             }
 
-            vals.push(e)
+            vals.push(unwrap!(e))
         }
 
         if vals.size() == 0 { // PackChecking: a pack-expanded payload names the pack.
@@ -2118,7 +2106,7 @@ pub class <T: type> ControlTyping {
 
     /// The one writer of `variant_decl`, on whichever node the construction
     /// was written as.
-    priv fn _set_variant_decl(self, n: unsafe *Expr, v: unsafe *Decl) {
+    priv fn _set_variant_decl(self, n: *Expr, v: unsafe *Decl) {
         if isa<Expressions::NamedInitializerExpr>(n) {
             cast<Expressions::NamedInitializerExpr>(n)->variant_decl = v
             return
@@ -2162,9 +2150,7 @@ pub class <T: type> ControlTyping {
 
     /// # keyword expressions
 
-    fn type_sizeof(self,
-                   n:        unsafe *Expressions::SizeOfExpr,
-                   expected: unsafe *Type) -> unsafe *Type {
+    fn type_sizeof(self, n: *Expressions::SizeOfExpr, expected: unsafe *Type) -> unsafe *Type {
         if n->type_arg != &null && n->type_arg->is_poisoned() {
             self.dyn()->poison_only(n)
             return &null
@@ -2173,9 +2159,7 @@ pub class <T: type> ControlTyping {
         return self.dyn()->tu.builtin(BuiltinKind::USize)
     }
 
-    fn type_alignof(self,
-                    n:        unsafe *Expressions::AlignOfExpr,
-                    expected: unsafe *Type) -> unsafe *Type {
+    fn type_alignof(self, n: *Expressions::AlignOfExpr, expected: unsafe *Type) -> unsafe *Type {
         if n->type_arg != &null && n->type_arg->is_poisoned() {
             self.dyn()->poison_only(n)
             return &null
@@ -2187,7 +2171,7 @@ pub class <T: type> ControlTyping {
     /// `is_trivially_copyable!(T)` and its kin: a bool C++ computes (Compiler/Spec/Eval.md
     /// 4.2b); a dependent T is fine, the instance's C++ answers it.
     fn type_type_trait(self,
-                       n:        unsafe *Expressions::TypeTraitExpr,
+                       n:        *Expressions::TypeTraitExpr,
                        expected: unsafe *Type) -> unsafe *Type {
         if n->type_arg != &null && n->type_arg->is_poisoned() {
             self.dyn()->poison_only(n)
@@ -2201,9 +2185,7 @@ pub class <T: type> ControlTyping {
     /// route that through the reflection library. Until it exists the
     /// operand is typed, `resolved_type` is written, and the expression is
     /// a type-denoting head (usable as `typeof(x)::Foo` or a ctor).
-    fn type_typeof(self,
-                   n:        unsafe *Expressions::TypeOfExpr,
-                   expected: unsafe *Type) -> unsafe *Type {
+    fn type_typeof(self, n: *Expressions::TypeOfExpr, expected: unsafe *Type) -> unsafe *Type {
         var t = self.dyn()->type_of(n->operand, &null)
         if t == &null {
             // A type operand (`typeof T`, `typeof Foo`) has no value type by
@@ -2233,7 +2215,7 @@ pub class <T: type> ControlTyping {
         return &null
     }
 
-    fn type_eval(self, n: unsafe *Expressions::EvalExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_eval(self, n: *Expressions::EvalExpr, expected: unsafe *Type) -> unsafe *Type {
         var t = self.dyn()->type_of(n->operand, expected)
         if self.dyn()->propagate(n, n->operand) {
             return &null
@@ -2242,9 +2224,7 @@ pub class <T: type> ControlTyping {
         return t
     }
 
-    fn type_unsafe(self,
-                   n:        unsafe *Expressions::UnsafeExpr,
-                   expected: unsafe *Type) -> unsafe *Type {
+    fn type_unsafe(self, n: *Expressions::UnsafeExpr, expected: unsafe *Type) -> unsafe *Type {
         self.dyn()->unsafe_depth += 1
         var t = self.dyn()->type_of(n->operand, expected)
         self.dyn()->unsafe_depth -= 1
@@ -2256,7 +2236,10 @@ pub class <T: type> ControlTyping {
         // the address leaves AMT, so its type is `unsafe *T`, not the `*T`
         // plain `&x` makes. Without this a C `T *` parameter, which imports
         // as `unsafe *T`, could not be reached from a safe binding at all.
-        var unsafe *u = dyn_cast<Expressions::UnaryOperatorExpr>(n->operand)
+        var u: *Expressions::UnaryOperatorExpr? = dyn_cast<Expressions::UnaryOperatorExpr>(
+            n->operand,
+        )
+
         if u != &null
             && u->is_prefix()
             && u->op_token.kind == TokenKind::OpAmp
@@ -2285,9 +2268,7 @@ pub class <T: type> ControlTyping {
     /// (an imported `T&` call) yields its referent, and top-level cv drops. A
     /// fixed array is rejected: it would be a copy out of the block, which
     /// Kairo does not do implicitly (see reject_array_copy).
-    fn type_stmt_expr(self,
-                      n:        unsafe *Expressions::StmtExpr,
-                      expected: unsafe *Type) -> unsafe *Type {
+    fn type_stmt_expr(self, n: *Expressions::StmtExpr, expected: unsafe *Type) -> unsafe *Type {
         var *body = n->body
         var count = if (body != &null) => (body->body.size()) else => 0
         // A `try` arm that leaves (`=> return v`, Compiler/Spec/Panic.md#try-and-arms): the jump is
@@ -2319,8 +2300,8 @@ pub class <T: type> ControlTyping {
             self.dyn()->dispatch_stmt(body->body[i])
         }
 
-        var unsafe *value = cast<ExpressionStmt>(last_stmt)->expr
-        var        t      = self.dyn()->type_of(value, expected)
+        var *value = cast<ExpressionStmt>(last_stmt)->expr
+        var t      = self.dyn()->type_of(value, expected)
         if self.dyn()->propagate(n, value) {
             return &null
         }
@@ -2352,9 +2333,7 @@ pub class <T: type> ControlTyping {
         return t
     }
 
-    fn type_delete(self,
-                   n:        unsafe *Expressions::DeleteExpr,
-                   expected: unsafe *Type) -> unsafe *Type {
+    fn type_delete(self, n: *Expressions::DeleteExpr, expected: unsafe *Type) -> unsafe *Type {
         var t = self.dyn()->type_of(n->operand, &null)
         if self.dyn()->propagate(n, n->operand) {
             return &null
@@ -2382,9 +2361,7 @@ pub class <T: type> ControlTyping {
     /// The single form's `T(args)` is typed as any construction, so the
     /// constructor is the one `T(args)` would call; the array form's count is
     /// any integer, as C++'s `new T[n]` takes.
-    fn type_cxx_new(self,
-                    n:        unsafe *Expressions::CxxNewExpr,
-                    expected: unsafe *Type) -> unsafe *Type {
+    fn type_cxx_new(self, n: *Expressions::CxxNewExpr, expected: unsafe *Type) -> unsafe *Type {
         var elem: unsafe *Type = &null
         if n->is_array() {
             self.dyn()->type_of(n->elem_size, &null)
@@ -2435,11 +2412,11 @@ pub class <T: type> ControlTyping {
         return self.dyn()->sc->types->pointer(elem, true)
     }
 
-    fn type_constraint(self, n: unsafe *Expr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_constraint(self, n: *Expr, expected: unsafe *Type) -> unsafe *Type {
         // `T impl I` / `T derives B` in a requires clause: bool at compile time.
         // The operands are types (already T-resolved) or a lhs expr naming one.
         if isa<Expressions::ConstraintExpr>(n) {
-            var unsafe *c = cast<Expressions::ConstraintExpr>(n)
+            var *c = cast<Expressions::ConstraintExpr>(n)
             if c->lhs != &null {
                 self.dyn()->type_of(c->lhs, &null)
             }

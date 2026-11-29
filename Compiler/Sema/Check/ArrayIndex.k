@@ -57,6 +57,7 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -98,7 +99,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     priv var _loop_hi:     [u64]
     /// `p + k` on a local `p` (SC363E), judged once the pass has seen every
     /// write: the locals assigned, stepped or taken `&` of (_ptr_written).
-    priv var _ptr_site:    [unsafe *BinaryOperatorExpr]
+    priv var _ptr_site:    [*BinaryOperatorExpr]
     priv var _ptr_written: [unsafe *Decl]
 
     fn ArrayIndexCheck(self, sc: *SemaContext) {
@@ -121,13 +122,16 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
     /// The fixed array of known extent `e` points into when it is `&a[c]`
     /// with a constant `c` in range, with `c` in `*at`; else null.
-    priv fn _array_element(self, e: unsafe *Expr, at: unsafe *u64) -> unsafe *FixedArrayType {
-        var unsafe *u = dyn_cast<UnaryOperatorExpr>(self._tu.strip_parens(e))
+    priv fn _array_element(self, e: *Expr?, at: unsafe *u64) -> unsafe *FixedArrayType {
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(
+            self._tu.strip_parens(e),
+        )
+
         if u == &null || u->op_token.kind != TokenKind::OpAmp || u->operand == &null {
             return &null
         }
 
-        var unsafe *s = dyn_cast<SubscriptExpr>(
+        var *s? = dyn_cast_if_present<SubscriptExpr>(
             self._tu.strip_parens(u->operand),
         )
 
@@ -160,8 +164,8 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
     /// The local variable `e` names, when it is one this check can follow:
     /// not a global or static, with an initializer.
-    priv fn _local_pointer(self, e: unsafe *Expr) -> unsafe *VariableDecl {
-        var unsafe *x = dyn_cast<NamedIdentExpr>(self._tu.strip_parens(e))
+    priv fn _local_pointer(self, e: *Expr) -> unsafe *VariableDecl {
+        var *x? = dyn_cast_if_present<NamedIdentExpr>(self._tu.strip_parens(e))
         if x == &null {
             return &null
         }
@@ -176,7 +180,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
     /// The pointer operand of `n`, a builtin `p + k`, `k + p` or `p - k` on
     /// a safe pointer, else null.
-    priv fn _pointer_operand(self, n: unsafe *BinaryOperatorExpr) -> unsafe *Expr {
+    priv fn _pointer_operand(self, n: *BinaryOperatorExpr) -> *Expr? {
         var k = n->op_token.kind
         if n->resolved_op != &null || n->lhs == &null || n->rhs == &null {
             return &null
@@ -197,7 +201,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         return &null
     }
 
-    priv fn _safe_pointer(self, e: unsafe *Expr) -> bool {
+    priv fn _safe_pointer(self, e: *Expr?) -> bool {
         if e == &null || e->type_ == &null || e->type_->canonical == &null {
             return false
         }
@@ -209,21 +213,21 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// Reports `n` when its constant offset leaves the array its pointer is
     /// an element of. `through_local`: the pointer may be a local whose
     /// initializer is the element (only once its writes are known).
-    priv fn _check_offset(self, n: unsafe *BinaryOperatorExpr, through_local: bool) {
-        var unsafe *p = self._pointer_operand(n)
+    priv fn _check_offset(self, n: *BinaryOperatorExpr, through_local: bool) {
+        var *p? = self._pointer_operand(n)
         if p == &null {
             return
         }
 
-        var unsafe *ke = if (p == n->lhs) => (n->rhs) else => n->lhs
-        var        kc  = self._ce.eval_int(ke)
+        var *ke = if (p == n->lhs) => (n->rhs) else => n->lhs
+        var kc  = self._ce.eval_int(ke)
         if !kc.ok || kc.overflow {
             return
         }
 
-        var        at:     u64 = 0
-        var unsafe *origin     = p
-        var unsafe *a          = self._array_element(p, unsafe &at)
+        var        at:      u64 = 0
+        var        *origin?     = p
+        var unsafe *a           = self._array_element(p, unsafe &at)
         if a == &null && through_local {
             var unsafe *v = self._local_pointer(p)
             if v == &null {
@@ -268,7 +272,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
         b.first(n->range)
         b.note(
-            origin->range.start,
+            unwrap!(origin)->range.start,
             f"the pointer is element {at} of the array, here",
         )->child_first(origin->range)
         b.emit()
@@ -277,9 +281,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// `p + k` on a safe pointer: judged now when the pointer is written in
     /// place, at the end of the pass when it is a local.
     fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
-        var unsafe *p = self._pointer_operand(
-            unsafe (n as unsafe *BinaryOperatorExpr),
-        )
+        var *p? = self._pointer_operand(n)
 
         if p == &null {
             return true
@@ -287,9 +289,9 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
         var at: u64 = 0
         if self._array_element(p, unsafe &at) != &null {
-            self._check_offset(unsafe (n as unsafe *BinaryOperatorExpr), false)
+            self._check_offset(n, false)
         } else if self._local_pointer(p) != &null {
-            self._ptr_site.push(unsafe (n as unsafe *BinaryOperatorExpr))
+            self._ptr_site.push(n)
         }
 
         return true
@@ -297,8 +299,11 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
     /// A local written after its initializer, which then says nothing of
     /// where it points.
-    priv fn _written(self, place: unsafe *Expr) {
-        var unsafe *x = dyn_cast<NamedIdentExpr>(self._tu.strip_parens(place))
+    priv fn _written(self, place: *Expr) {
+        var *x? = dyn_cast_if_present<NamedIdentExpr>(
+            self._tu.strip_parens(place),
+        )
+
         if x != &null && x->resolved_decl != &null && self._safe_pointer(place) {
             self._ptr_written.push(x->resolved_decl)
         }
@@ -328,7 +333,10 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         var unsafe *vd = n->bindings.get(0)->decl
-        var unsafe *r  = dyn_cast<RangeExpr>(self._tu.strip_parens(n->iterable))
+        var *r? = dyn_cast_if_present<RangeExpr>(
+            self._tu.strip_parens(n->iterable),
+        )
+
         if vd == &null || r == &null || r->begin == &null || r->end == &null {
             return true
         }
@@ -358,8 +366,8 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
     /// The bound `e` stays below when it names a recorded loop binder,
     /// else u64::MAX.
-    priv fn _binder_bound(self, e: unsafe *Expr) -> u64 {
-        var unsafe *x = dyn_cast<NamedIdentExpr>(self._tu.strip_parens(e))
+    priv fn _binder_bound(self, e: *Expr) -> u64 {
+        var *x? = dyn_cast_if_present<NamedIdentExpr>(self._tu.strip_parens(e))
         if x == &null || x->resolved_decl == &null {
             return u64::MAX
         }

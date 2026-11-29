@@ -77,6 +77,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -326,7 +327,7 @@ pub class PatternSpace {
                 continue
             }
 
-            var unsafe *e = self.tu.strip_parens(v->discriminant)
+            var *e? = self.tu.strip_parens(v->discriminant)
             if e == &null || !isa<BinaryOperatorExpr>(e) {
                 continue
             }
@@ -401,7 +402,7 @@ pub class PatternSpace {
 
     /// Evaluate `e` as an integer constant. A value past 64 bits is no
     /// key of any Int domain, so it reads as not a constant here.
-    fn eval_int(self, e: unsafe *Expr) -> IntConst {
+    fn eval_int(self, e: *Expr?) -> IntConst {
         var c = self.ce.eval_int(e)
         if c.overflow {
             c.ok = false
@@ -492,10 +493,10 @@ pub class PatternSpace {
 
         match p->kind {
             case PatternKind::LiteralPattern {
-                var unsafe *v = cast<LiteralPattern>(p)->value
-                if v != &null && isa<BooleanLiteralExpr>(self.tu.strip_parens(v)) {
+                var *v = cast<LiteralPattern>(p)->value
+                if v != &null && isa_and_present<BooleanLiteralExpr>(self.tu.strip_parens(v)) {
                     c.kind = CtorKind::Bool
-                    c.lo = if (cast<BooleanLiteralExpr>(self.tu.strip_parens(v))->value) => (1)
+                    c.lo = if (cast<BooleanLiteralExpr>(unwrap!(self.tu.strip_parens(v)))->value) => (1)
                            else => (0)
                     c.hi = c.lo
                     return c
@@ -627,17 +628,17 @@ pub class PatternSpace {
 
     /// Identity of a literal value: its spelling. Two spellings of one value
     /// (`"a"` / `"\x61"`) compare unequal, which only ever keeps an arm alive.
-    priv fn _expr_key(self, e: unsafe *Expr) -> string {
+    priv fn _expr_key(self, e: *Expr?) -> string {
         if e == &null {
             return "null-expr"
         }
 
-        var unsafe *s = self.tu.strip_parens(e)
-        if isa<NullLiteralExpr>(s) {
+        var *s? = self.tu.strip_parens(e)
+        if isa<NullLiteralExpr>(unwrap!(s)) {
             return "null"
         }
 
-        return f"lit:{self.sc->ctx->get_spelling(s->range)}"
+        return f"lit:{self.sc->ctx->get_spelling(unwrap!(s)->range)}"
     }
 
     /// Does a row whose head is `h` survive specialization by `c`? Integer

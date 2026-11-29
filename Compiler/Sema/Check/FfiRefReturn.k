@@ -592,8 +592,8 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
 /// down to its root through the steps that stay inside one object (`.`,
 /// `[i]` on a value, parentheses); a step through a pointer or a
 /// reference leaves it.
-pub fn ref_return_local_root(e: unsafe *Expr) -> unsafe *Decl {
-    var unsafe *x = e
+pub fn ref_return_local_root(e: *Expr?) -> unsafe *Decl {
+    var *x? = e
     while x != &null {
         if isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
@@ -601,7 +601,7 @@ pub fn ref_return_local_root(e: unsafe *Expr) -> unsafe *Decl {
         }
 
         if isa<SubscriptExpr>(x) {
-            var unsafe *b = cast<SubscriptExpr>(x)->base
+            var *b = cast<SubscriptExpr>(x)->base
             if b == &null || reaches_out(b->type_) {
                 return &null
             }
@@ -611,7 +611,7 @@ pub fn ref_return_local_root(e: unsafe *Expr) -> unsafe *Decl {
         }
 
         if isa<ChainExpr>(x) {
-            var unsafe *ch = cast<ChainExpr>(x)
+            var *ch = cast<ChainExpr>(x)
             for var i: usize = 0; i < ch->steps.size(); ++i {
                 var k = ch->steps.get(i)->access_kind
                 if k == ChainExpr::AccessKind::Arrow
@@ -621,11 +621,11 @@ pub fn ref_return_local_root(e: unsafe *Expr) -> unsafe *Decl {
                 }
             }
 
-            if ch->base == &null || reaches_out(ch->base->type_) {
+            if ch->base == &null || reaches_out(unwrap!(ch->base)->type_) {
                 return &null
             }
 
-            x = ch->base
+            x = unwrap!(ch->base)
             continue
         }
 
@@ -689,23 +689,23 @@ pub fn check_ref_return_value(sc:       *SemaContext,
         return // rejected by FfiRefReturnCheck, read as its referee.
     }
 
-    var unsafe *v = n->value
-    if v->is_poisoned() || v->type_ == &null {
+    var *v? = n->value
+    if unwrap!(v)->is_poisoned() || unwrap!(v)->type_ == &null {
         return
     }
 
-    var cat = v->value_category
+    var cat = unwrap!(v)->value_category
     var ok = cat == Expr::ValueCategory::LValue
         || (isa<CXXRValueRefType>(dc) && cat == Expr::ValueCategory::XValue)
     if !ok {
         var b = sc->diag->report(
             DiagID::SC295E,
-            v->range.start,
+            unwrap!(v)->range.start,
             "a reference return returns a place, and this is a temporary: the caller would be left a reference to nothing",
         )
 
         b.first(
-            v->range,
+            unwrap!(v)->range,
             "return a variable, a field or an element that outlives the call",
         )
 
@@ -723,11 +723,11 @@ pub fn check_ref_return_value(sc:       *SemaContext,
     var what = if (isa<ParamDecl>(loc)) => ("a by-value parameter") else => "a local variable"
     var b = sc->diag->report(
         DiagID::SC295E,
-        v->range.start,
+        unwrap!(v)->range.start,
         f"'{nm}' is {what}, so the reference returned would outlive it",
     )
 
-    b.first(v->range, "returned by reference")
+    b.first(unwrap!(v)->range, "returned by reference")
     b.note(
         DiagCode(DiagID::SC295N),
         loc->range.start,

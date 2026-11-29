@@ -418,15 +418,15 @@ extend EmitPlan {
             return
         }
 
-        var cs: [unsafe *ConstraintExpr]
-        var unsafe *x = DeclFacts::decl_extension_of(f)
+        var        cs: [*ConstraintExpr]
+        var unsafe *x                    = DeclFacts::decl_extension_of(f)
         if x != &null {
             Speller::impl_bounds(DeclFacts::decl_requires_clause(x), unsafe &cs)
         }
 
         Speller::impl_bounds(DeclFacts::decl_requires_clause(f), unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            var unsafe *c = cs[i]
+            var *c = cs[i]
             if c->rhs == &null
                 || c->rhs->canonical == &null
                 || !isa<RecordType>(canon_unqual(c->rhs->canonical)) {

@@ -111,12 +111,12 @@ pub class AttrFacts {
             return 0
         }
 
-        var unsafe *a = e->args[0]
+        var *a = e->args[0]
         if a == &null || !isa<IntegerLiteralExpr>(a) {
             return 0
         }
 
-        var unsafe *lit = cast<IntegerLiteralExpr>(a)
+        var *lit = cast<IntegerLiteralExpr>(a)
         if lit->imm == &null || lit->imm->big != &null || lit->imm->value_hi != 0 {
             return 0
         }
@@ -131,7 +131,7 @@ pub class AttrFacts {
 
     /// The text of string literal `sl`: its decoded value, else its
     /// spelling less the quotes.
-    pub static fn string_text(sl: unsafe *StringLiteralExpr) -> string {
+    pub static fn string_text(sl: *StringLiteralExpr?) -> string {
         if sl == &null {
             return ""
         }
@@ -185,12 +185,12 @@ pub class AttrFacts {
             return ""
         }
 
-        var unsafe *a = e->args[0]
+        var *a = e->args[0]
         if a == &null || !isa<StringLiteralExpr>(a) {
             return ""
         }
 
-        var unsafe *sl = cast<StringLiteralExpr>(a)
+        var *sl = cast<StringLiteralExpr>(a)
         if sl->is_format() || sl->is_bytes() {
             return ""
         }

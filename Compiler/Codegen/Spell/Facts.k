@@ -899,8 +899,8 @@ extend Speller {
             return false
         }
 
-        var unsafe *t = canon_unqual(v->type_->canonical)
-        var unsafe *e = v->init
+        var unsafe *t  = canon_unqual(v->type_->canonical)
+        var        *e? = v->init
         while e != &null && isa<ParenExpr>(e) {
             e = cast<ParenExpr>(e)->inner
         }
@@ -917,7 +917,7 @@ extend Speller {
             return false
         }
 
-        var unsafe *u = dyn_cast<UnaryOperatorExpr>(e)
+        var *u? = dyn_cast<UnaryOperatorExpr>(e)
         if u != &null && u->op_token.kind == TokenKind::OpMinus {
             e = u->operand
             while e != &null && isa<ParenExpr>(e) {

@@ -860,7 +860,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// by-value record type at any expression is Complete: that is how a
     /// call's return type enters at full strength while the callee's
     /// declaration only names it.
-    fn visit_expr(self, e: unsafe *Expr) -> bool {
+    fn visit_expr(self, e: *Expr) -> bool {
         if e == &null {
             return true
         }
@@ -902,11 +902,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         self._admit_derived_pointee(e->type_)
         match e->kind {
             case ExprKind::NamedIdentExpr {
-                var unsafe *n = cast<NamedIdentExpr>(e)
+                var *n = cast<NamedIdentExpr>(e)
                 self._admit_use(n->resolved_decl)
                 self._admit_cell(n->candidate_cell)
             } case ExprKind::ChainExpr {
-                var unsafe *c = cast<ChainExpr>(e)
+                var *c = cast<ChainExpr>(e)
                 for var i: usize = 0; i < c->steps.size(); ++i {
                     var unsafe *s = c->steps.get(i)
                     if s == &null {
@@ -926,7 +926,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                                 c->steps.get(i - 1)->resolved_type,
                             )
                         } else if c->base != &null {
-                            self._admit_receiver(c->base->type_)
+                            self._admit_receiver(unwrap!(c->base)->type_)
                         }
                     }
 
@@ -943,7 +943,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             } case ExprKind::StringLiteralExpr {
                 // A byte literal C++ reads at compile time (Compiler/Spec/Eval.md#strings-at-compile-time): a long
                 // one is a named array this plan's interface defines.
-                var unsafe *sl = cast<StringLiteralExpr>(e)
+                var *sl = cast<StringLiteralExpr>(e)
                 if sl->lit_header && sl->imm != &null && sl->imm->has_owned_text() {
                     self.note_lit_str(
                         sl->imm->owned_ptr,
@@ -958,7 +958,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             } case ExprKind::ConstraintExpr {
                 // `eval if A impl I` in a body is I's concept (EmitIR::_constraint),
                 // which only a requires clause would otherwise have planned.
-                var unsafe *ce = cast<ConstraintExpr>(e)
+                var *ce = cast<ConstraintExpr>(e)
                 if !ce->is_derives()
                     && ce->rhs != &null
                     && ce->rhs->canonical != &null
@@ -992,7 +992,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 )
             } case ExprKind::BinaryOperatorExpr {
                 // `typeof T == U`: `__is_same` only names its types.
-                var unsafe *bo = cast<BinaryOperatorExpr>(e)
+                var *bo = cast<BinaryOperatorExpr>(e)
                 if bo->type_cmp_lhs != &null {
                     self._admit_type(bo->type_cmp_lhs, PlanNeed::Fwd)
                     self._admit_type(bo->type_cmp_rhs, PlanNeed::Fwd)

@@ -92,10 +92,12 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
 
     /// Membership is read off the node as it arrives: the children's own
     /// rewrite may hand back a new one.
-    fn transform_expr(self, e: unsafe *Expr) -> unsafe *Expr {
-        if e == &null {
-            return e
+    fn transform_expr(self, en: *Expr?) -> *Expr? {
+        if en == null {
+            return null
         }
+
+        var e: *Expr = en
 
         var site = self.sc->move_sites.count(e as usize as u64) != 0
         var some = self.sc->instance_move_sites.count(e as usize as u64) != 0
@@ -106,7 +108,7 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
             to = unsafe (hand->second as unsafe *Decl)
         }
 
-        var unsafe *out = ASTWriter<CopyMoveLowering>::transform_expr(self, e)
+        var *out? = ASTWriter<CopyMoveLowering>::transform_expr(self, e)
         if out == &null || out->type_ == &null {
             return out
         }
@@ -118,7 +120,7 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
                 return out
             }
 
-            var unsafe *h = self.synth.cast_to(
+            var *h = self.synth.cast_to(
                 out->range,
                 out,
                 canon_unqual(out->type_),
@@ -129,7 +131,7 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
             return h
         }
 
-        var unsafe *c = self.synth.cast_to(
+        var *c = self.synth.cast_to(
             out->range,
             out,
             self.sc->types->cxx_rref(canon_unqual(out->type_)),

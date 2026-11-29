@@ -190,10 +190,9 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         return r
     }
 
-    fn traverse_closure_expr(self,
-                             n: unsafe *Expressions::ClosureExpr) -> unsafe *Expressions::ClosureExpr {
+    fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
         self._fn_depth++
-        var r = RecursiveASTVisitor<CxxNameCheck>::traverse_closure_expr(
+        var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_closure_expr(
             self,
             n,
         )

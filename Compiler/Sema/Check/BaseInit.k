@@ -120,12 +120,12 @@ pub fn base_init_is_ctor(f: unsafe *FunctionDecl) -> bool {
 
 /// The constructor `n` calls BY NAME (`Animal::Animal(self, 4)`), or null.
 /// A construction (`Animal(4)`) names the type and carries ctor_decl.
-pub fn base_init_ctor_of(n: unsafe *CallExpr) -> unsafe *FunctionDecl {
+pub fn base_init_ctor_of(n: *CallExpr?) -> unsafe *FunctionDecl {
     if n == &null || n->ctor_decl != &null {
         return &null
     }
 
-    var unsafe *ch = dyn_cast<ChainExpr>(n->callee)
+    var *ch? = dyn_cast<ChainExpr>(n->callee)
     if ch == &null || ch->steps.size() == 0 {
         return &null
     }
@@ -145,13 +145,13 @@ pub fn base_init_ctor_of(n: unsafe *CallExpr) -> unsafe *FunctionDecl {
 
 /// The call when `s` is a statement that is only a constructor called by
 /// name, else null.
-pub fn base_init_stmt(s: *Stmt) -> unsafe *CallExpr {
+pub fn base_init_stmt(s: *Stmt) -> *CallExpr? {
     var *es? = dyn_cast<ExpressionStmt>(s)
     if es == &null || es->expr == &null {
         return &null
     }
 
-    var unsafe *n = dyn_cast<CallExpr>(es->expr)
+    var *n? = dyn_cast<CallExpr>(es->expr)
     if base_init_ctor_of(n) == &null {
         return &null
     }
@@ -187,7 +187,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
     priv var _tu: TypeUtil
     /// The base initializers the constructor being walked admitted; any
     /// other call of a constructor by name is an error (visit_call_expr).
-    priv var _ok: [unsafe *CallExpr]
+    priv var _ok: [*CallExpr]
 
     fn BaseInitCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -400,7 +400,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         var unsafe *want = self._base_rep(t)
         var        stmts = unwrap!(f->body_block)->body
         for var i: usize = 0; i < stmts.size(); ++i {
-            var unsafe *n = base_init_stmt(stmts[i])
+            var *n? = base_init_stmt(stmts[i])
             if n == &null {
                 break
             }
@@ -454,7 +454,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         var        stmts                 = unwrap!(f->body_block)->body
         var        done:  [unsafe *Decl]
         for var i: usize = 0; i < stmts.size(); ++i {
-            var unsafe *n = base_init_stmt(stmts[i])
+            var *n? = base_init_stmt(stmts[i])
             if n == &null {
                 break
             }
@@ -533,14 +533,14 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
     }
 
     /// The object is argument zero and nowhere else.
-    priv fn _args(self, n: unsafe *CallExpr, const bname: string) {
+    priv fn _args(self, n: *CallExpr, const bname: string) {
         if n->args.size() == 0 {
             return
         }
 
-        var unsafe *a0   = n->args[0]
-        var unsafe *p0   = dyn_cast<NamedIdentExpr>(a0)
-        var        self0 = false
+        var *a0   = n->args[0]
+        var *p0?  = dyn_cast<NamedIdentExpr>(a0)
+        var self0 = false
         if p0 != &null {
             var unsafe *pd = dyn_cast<ParamDecl>(p0->resolved_decl)
             self0 = pd != &null && pd->is_self
@@ -620,7 +620,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
     /// A constructor called by name anywhere it is not an admitted base
     /// initializer.
-    fn visit_call_expr(self, n: unsafe *CallExpr) -> bool {
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
         if n->is_poisoned() {
             return true
         }

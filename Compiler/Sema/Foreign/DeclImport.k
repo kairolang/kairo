@@ -516,8 +516,10 @@ pub class DeclImport {
             return
         }
 
-        var        *tbl? = self.table_of(t, dc)
-        var unsafe *cell = unwrap!(tbl)->lookup(name)
+        var *tbl? = self.table_of(t, dc)
+        var *tbl_ = unwrap!(tbl)
+
+        var unsafe *cell = tbl_->lookup(name)
         if cell != &null {
             for var i: usize = 0; i < cell->size(); ++i {
                 if cell->get(i) == d {
@@ -535,12 +537,12 @@ pub class DeclImport {
         // onto the other header's record, accepted by Sema and rejected by
         // clang at codegen. An identical second definition binds members
         // already in the cell and never gets here.
-        if unwrap!(tbl)->is_frozen() && (!self.in_fill()) {
+        if tbl_->is_frozen() && (!self.in_fill()) {
             self._conflicting_definition(t, dc, name, d)
             return
         }
 
-        unwrap!(tbl)->append(name, d)
+        tbl_->append(name, d)
     }
 
     /// One error per entity (`dc`) that a second header defines

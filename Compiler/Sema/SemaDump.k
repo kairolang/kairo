@@ -1508,7 +1508,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         self._p.newline()
     }
 
-    fn visit_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> bool {
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if n == &null {
             return true
         }
@@ -1728,17 +1728,14 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// DeclContext, and without this its uses are filed under the enclosing
     /// function, which is exactly the row you are staring at when a capture
     /// bound to the wrong thing.
-    fn traverse_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *ClosureExpr {
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
         if n == &null {
             return n
         }
 
         var saved = self._scope.copy()
         self._scope = f"{self._scope}::<closure @ {sema_dump_loc(self.ctx, n->range.start)}>"
-        var unsafe *out = RecursiveASTVisitor<SemaDump>::traverse_closure_expr(
-            self,
-            n,
-        )
+        var *out = RecursiveASTVisitor<SemaDump>::traverse_closure_expr(self, n)
 
         self._scope = saved.copy()
         return out
@@ -1762,15 +1759,12 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
     /// The RAV skips step names; print them from AST state so the FINAL
     /// binding of every step is visible here, not only N's decision log.
-    fn traverse_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *ChainExpr {
+    fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
         if n == &null {
             return n
         }
 
-        var unsafe *out = RecursiveASTVisitor<SemaDump>::traverse_chain_expr(
-            self,
-            n,
-        )
+        var *out = RecursiveASTVisitor<SemaDump>::traverse_chain_expr(self, n)
 
         if self._expr_mode {
             return out
@@ -1798,13 +1792,13 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
                 }
             }
 
-            var nm = f"{sep}{self.ctx->get_spelling(st->name->name)}"
+            var nm = f"{sep}{self.ctx->get_spelling(unwrap!(st->name)->name)}"
             self._p.paint(Color::Tree, "    ")
             self._p.paint(Color::Ident, self._pad(nm, 12))
             self._p.paint(
                 Color::Dim,
                 self._pad(
-                    f"@ {sema_dump_loc(self.ctx, st->name->range.start)}",
+                    f"@ {sema_dump_loc(self.ctx, unwrap!(st->name)->range.start)}",
                     10,
                 ),
             )
@@ -1821,7 +1815,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
                     Color::Dim,
                     f"{st->candidate_cell->size()} candidate(s), awaiting overload resolution",
                 )
-            } else if st->name->is_poisoned() {
+            } else if unwrap!(st->name)->is_poisoned() {
                 self._n_step_err += 1
                 self._p.paint(Color::Error, "<UNRESOLVED>")
                 self._p.paint(Color::Dim, "  (diagnosed)")
@@ -1910,7 +1904,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     /// One row per expression. Runs only in the second walk.
-    fn visit_expr(self, n: unsafe *Expr) -> bool {
+    fn visit_expr(self, n: *Expr) -> bool {
         if !self._expr_mode || n == &null {
             return true
         }
@@ -1953,7 +1947,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// backing array gets, that a cast is a construction, how a comparison
     /// is derived or that it compares two ADT tags, and which instance a
     /// generic call or operator names.
-    priv fn _note_lowering_choices(self, n: unsafe *Expr) {
+    priv fn _note_lowering_choices(self, n: *Expr) {
         // A variant construction: which variant X matched, on the node it was
         // written as, which VariantInitLowering replaces.
         var unsafe *vd = variant_decl_of(n)
@@ -1970,7 +1964,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             // --print-lowered: the variant, and the written order of its
             // payload, which the tree stops showing once SequenceLowering has
             // bound it.
-            var unsafe *vi = cast<VariantInitExpr>(n)
+            var        *vi = cast<VariantInitExpr>(n)
             var unsafe *en = cast<Declarations::EnumDecl>(vi->en)
             var s = "  [variant=" + self._variant_name(
                 unsafe (en->variants[vi->variant as usize] as unsafe *Decl),
@@ -1988,7 +1982,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         if isa<CallExpr>(n) {
-            var unsafe *c = cast<CallExpr>(n)
+            var *c = cast<CallExpr>(n)
             if c->arg_map.size() > 0 {
                 var s = "  [arg_map"
                 for var i: usize = 0; i < c->arg_map.size(); ++i {
@@ -2008,7 +2002,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         if isa<BinaryOperatorExpr>(n) {
-            var unsafe *b = cast<BinaryOperatorExpr>(n)
+            var *b = cast<BinaryOperatorExpr>(n)
             if b->op_rewrite == OpRewrite::Not {
                 self._p.paint(Color::Dim, "  [rewrite: !(==)]")
             }
@@ -2026,7 +2020,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         if isa<UnaryOperatorExpr>(n) {
-            var unsafe *u = cast<UnaryOperatorExpr>(n)
+            var *u = cast<UnaryOperatorExpr>(n)
             if u->materialize {
                 self._p.paint(Color::Dim, "  [materialized]")
             }
@@ -2060,7 +2054,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         if isa<MatchExpr>(n) {
-            var unsafe *m = cast<MatchExpr>(n)
+            var *m = cast<MatchExpr>(n)
             self._note_match_facts(
                 m->is_exhaustive,
                 m->covering_arm,

@@ -113,10 +113,8 @@ pub class NamedIdentExpr derives Expr {
         return self.resolved_decl == &null && self.candidate_cell != &null
     }
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         name:  Token) -> unsafe *NamedIdentExpr {
-        var unsafe *node = ctx->alloc<NamedIdentExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, name: Token) -> *NamedIdentExpr {
+        var *node = unsafe (ctx->alloc<NamedIdentExpr>() as *NamedIdentExpr)
         node->kind  = ExprKind::NamedIdentExpr
         node->range = range
         // A keyword from a macro body (`i32`, `bool`, `Self`) arrives as
@@ -138,10 +136,8 @@ pub class NamedIdentExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx:   *ASTContext,
-                           range: SourceRange,
-                           name:  Token) -> unsafe *NamedIdentExpr {
-        var unsafe *node = Self::create(ctx, range, name)
+    static fn create_error(ctx: *ASTContext, range: SourceRange, name: Token) -> *NamedIdentExpr {
+        var *node = Self::create(ctx, range, name)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::NamedIdentExpr
         return node
@@ -205,7 +201,7 @@ pub class ChainExpr derives Expr {
         /// the identifier being accessed. set only when `target` is `Name`;
         /// null for an operator step (`Foo::op+` / `a->op[]`) and for a tuple
         /// index (`t.0`), neither of which names an identifier.
-        pub var name: unsafe *NamedIdentExpr
+        pub var name: *NamedIdentExpr?
 
         /// what this step names. selects which of `name` / `op_tokens` /
         /// `index` carries the target; never says anything about the separator.
@@ -295,7 +291,7 @@ pub class ChainExpr derives Expr {
 
     /// the root expression of the chain. any primary expression.
     /// null only for global-root paths (`::std::print`).
-    pub var base: unsafe *Expr
+    pub var base: *Expr?
     pub var ctx:  *ASTContext
 
     /// zero or more postfix access operations.
@@ -308,10 +304,8 @@ pub class ChainExpr derives Expr {
     /// (ControlTyping); read through variant_decl_of (Expressions.k).
     pub var variant_decl: unsafe *Decl = &null
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         base:  unsafe *Expr) -> unsafe *ChainExpr {
-        var unsafe *node = ctx->alloc<ChainExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, base: *Expr?) -> *ChainExpr {
+        var *node = unsafe (ctx->alloc<ChainExpr>() as *ChainExpr)
         node->kind         = ExprKind::ChainExpr
         node->range        = range
         node->base         = base
@@ -322,8 +316,8 @@ pub class ChainExpr derives Expr {
     }
 
     /// global-root chain: `::std::print` no base expression.
-    pub static fn create_global(ctx: *ASTContext, range: SourceRange) -> unsafe *ChainExpr {
-        var unsafe *node = ctx->alloc<ChainExpr>()
+    pub static fn create_global(ctx: *ASTContext, range: SourceRange) -> *ChainExpr {
+        var *node = unsafe (ctx->alloc<ChainExpr>() as *ChainExpr)
         node->kind         = ExprKind::ChainExpr
         node->range        = range
         node->base         = &null
@@ -333,8 +327,8 @@ pub class ChainExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ChainExpr {
-        var unsafe *node = ctx->alloc<ChainExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ChainExpr {
+        var *node = unsafe (ctx->alloc<ChainExpr>() as *ChainExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::ChainExpr
         node->range         = range
@@ -387,7 +381,7 @@ pub class ChainExpr derives Expr {
     }
 
     /// returns the identifier of the final step, or null if steps is empty.
-    fn trailing_name(self) -> unsafe *NamedIdentExpr {
+    fn trailing_name(self) -> *NamedIdentExpr? {
         if self.steps.is_empty() {
             return &null
         }
@@ -396,7 +390,7 @@ pub class ChainExpr derives Expr {
     }
 
     /// returns the base as a NamedIdentExpr if it is one, or null.
-    pub fn leading_name(self) -> unsafe *NamedIdentExpr {
+    pub fn leading_name(self) -> *NamedIdentExpr? {
         if self.base == &null {
             return &null
         }
@@ -425,8 +419,8 @@ pub class IntegerLiteralExpr derives Expr {
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         token: Token) -> unsafe *IntegerLiteralExpr {
-        var unsafe *node = ctx->alloc<IntegerLiteralExpr>()
+                         token: Token) -> *IntegerLiteralExpr {
+        var *node = unsafe (ctx->alloc<IntegerLiteralExpr>() as *IntegerLiteralExpr)
         node->kind  = ExprKind::IntegerLiteralExpr
         node->range = range
         node->token = token
@@ -443,8 +437,8 @@ pub class IntegerLiteralExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *IntegerLiteralExpr {
-        var unsafe *node = ctx->alloc<IntegerLiteralExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *IntegerLiteralExpr {
+        var *node = unsafe (ctx->alloc<IntegerLiteralExpr>() as *IntegerLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::IntegerLiteralExpr
         node->range         = range
@@ -719,8 +713,8 @@ pub class FloatingLiteralExpr derives Expr {
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         token: Token) -> unsafe *FloatingLiteralExpr {
-        var unsafe *node = ctx->alloc<FloatingLiteralExpr>()
+                         token: Token) -> *FloatingLiteralExpr {
+        var *node = unsafe (ctx->alloc<FloatingLiteralExpr>() as *FloatingLiteralExpr)
         node->kind  = ExprKind::FloatingLiteralExpr
         node->range = range
         node->token = token
@@ -738,8 +732,8 @@ pub class FloatingLiteralExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *FloatingLiteralExpr {
-        var unsafe *node = ctx->alloc<FloatingLiteralExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *FloatingLiteralExpr {
+        var *node = unsafe (ctx->alloc<FloatingLiteralExpr>() as *FloatingLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::FloatingLiteralExpr
         node->range         = range
@@ -992,7 +986,7 @@ pub class StringLiteralExpr derives Expr {
 
     pub var token:       Token
     pub var string_kind: FlagSet<Self::StringKind, u8>
-    pub var parts:       FrozenList<unsafe *Expr> ///< interpolation exprs for Format strings, empty otherwise.
+    pub var parts:       FrozenList<*Expr> ///< interpolation exprs for Format strings, empty otherwise.
     pub var ctx:         *ASTContext
     pub var imm:         unsafe *Immediate::StringData = &null ///< pointer to the immediate table entry
 
@@ -1029,8 +1023,8 @@ pub class StringLiteralExpr derives Expr {
     pub static fn create(ctx:         *ASTContext,
                          range:       SourceRange,
                          token:       Token,
-                         string_kind: FlagSet<Self::StringKind, u8>) -> unsafe *StringLiteralExpr {
-        var unsafe *node = ctx->alloc<StringLiteralExpr>()
+                         string_kind: FlagSet<Self::StringKind, u8>) -> *StringLiteralExpr {
+        var *node = unsafe (ctx->alloc<StringLiteralExpr>() as *StringLiteralExpr)
         node->kind        = ExprKind::StringLiteralExpr
         node->range       = range
         node->token       = token
@@ -1051,8 +1045,8 @@ pub class StringLiteralExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *StringLiteralExpr {
-        var unsafe *node = ctx->alloc<StringLiteralExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *StringLiteralExpr {
+        var *node = unsafe (ctx->alloc<StringLiteralExpr>() as *StringLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::StringLiteralExpr
         node->range         = range
@@ -1333,8 +1327,8 @@ pub class CharacterLiteralExpr derives Expr {
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         token: Token) -> unsafe *CharacterLiteralExpr {
-        var unsafe *node = ctx->alloc<CharacterLiteralExpr>()
+                         token: Token) -> *CharacterLiteralExpr {
+        var *node = unsafe (ctx->alloc<CharacterLiteralExpr>() as *CharacterLiteralExpr)
         node->kind  = ExprKind::CharacterLiteralExpr
         node->range = range
         node->token = token
@@ -1343,8 +1337,8 @@ pub class CharacterLiteralExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *CharacterLiteralExpr {
-        var unsafe *node = ctx->alloc<CharacterLiteralExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *CharacterLiteralExpr {
+        var *node = unsafe (ctx->alloc<CharacterLiteralExpr>() as *CharacterLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::CharacterLiteralExpr
         node->range         = range
@@ -1493,10 +1487,8 @@ pub class CharacterLiteralExpr derives Expr {
 pub class BooleanLiteralExpr derives Expr {
     pub var value: bool
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         value: bool) -> unsafe *BooleanLiteralExpr {
-        var unsafe *node = ctx->alloc<BooleanLiteralExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, value: bool) -> *BooleanLiteralExpr {
+        var *node = unsafe (ctx->alloc<BooleanLiteralExpr>() as *BooleanLiteralExpr)
         node->kind  = ExprKind::BooleanLiteralExpr
         node->range = range
         node->value = value
@@ -1504,8 +1496,8 @@ pub class BooleanLiteralExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *BooleanLiteralExpr {
-        var unsafe *node = ctx->alloc<BooleanLiteralExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *BooleanLiteralExpr {
+        var *node = unsafe (ctx->alloc<BooleanLiteralExpr>() as *BooleanLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::BooleanLiteralExpr
         node->range         = range
@@ -1529,10 +1521,8 @@ pub class BooleanLiteralExpr derives Expr {
 pub class NullLiteralExpr derives Expr {
     pub var is_ref: bool ///< true for &null (null pointer literal).
 
-    pub static fn create(ctx:    *ASTContext,
-                         range:  SourceRange,
-                         is_ref: bool) -> unsafe *NullLiteralExpr {
-        var unsafe *node = ctx->alloc<NullLiteralExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, is_ref: bool) -> *NullLiteralExpr {
+        var *node = unsafe (ctx->alloc<NullLiteralExpr>() as *NullLiteralExpr)
         node->kind   = ExprKind::NullLiteralExpr
         node->range  = range
         node->is_ref = is_ref
@@ -1540,8 +1530,8 @@ pub class NullLiteralExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *NullLiteralExpr {
-        var unsafe *node = ctx->alloc<NullLiteralExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *NullLiteralExpr {
+        var *node = unsafe (ctx->alloc<NullLiteralExpr>() as *NullLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::NullLiteralExpr
         node->range         = range

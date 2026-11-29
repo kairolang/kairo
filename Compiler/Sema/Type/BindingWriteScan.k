@@ -30,7 +30,10 @@ import AST::Node::Base::{
     Decl,
     Expr,
 }
-import AST::Node::Casting::dyn_cast
+import AST::Node::Casting::{
+    dyn_cast,
+    dyn_cast_if_present,
+}
 import AST::Node::Expressions::{
     AssignOperatorExpr,
     ClosureExpr,
@@ -52,18 +55,18 @@ pub class BindingWriteScan derives RecursiveASTVisitor<BindingWriteScan> {
     }
 
     /// `e` names the target, through parentheses and at most one `*`.
-    priv fn _names(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = strip_parens(e)
+    priv fn _names(self, e: *Expr) -> bool {
+        var *x? = strip_parens(e)
         if x == &null {
             return false
         }
 
-        var unsafe *u = dyn_cast<UnaryOperatorExpr>(x)
+        var *u? = dyn_cast<UnaryOperatorExpr>(x)
         if u != &null && u->op_token.kind == TokenKind::OpStar {
             x = strip_parens(u->operand)
         }
 
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(x)
+        var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(x))
         return ni != &null && ni->resolved_decl == self.target
     }
 
@@ -81,7 +84,7 @@ pub class BindingWriteScan derives RecursiveASTVisitor<BindingWriteScan> {
             return true
         }
 
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(strip_parens(n->operand))
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(strip_parens(n->operand))
         if ni != &null && ni->resolved_decl == self.target {
             self.written = true
             self.stop    = true
@@ -100,7 +103,7 @@ pub class BindingWriteScan derives RecursiveASTVisitor<BindingWriteScan> {
             if c->name == &null {
                 self._ptr_all.push(n->range.start.id)
                 self._ptr_all.push(n->range.end.id)
-            } else if c->name->resolved_decl == self.target {
+            } else if unwrap!(c->name)->resolved_decl == self.target {
                 self.written = true
                 self.stop    = true
             }

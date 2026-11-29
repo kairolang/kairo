@@ -174,8 +174,8 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
     priv var _exited:  bool        = false ///< a return / panic / jump came before the cursor.
     /// The child of the construct just entered that runs whenever the
     /// construct does; null once it has been visited.
-    priv var _lead:      unsafe *Expr = &null
-    priv var _lead_stmt: *Stmt?       = null
+    priv var _lead:      *Expr? = null
+    priv var _lead_stmt: *Stmt? = null
 
     fn ScriptUseScan(self, sc: *SemaContext) {
         self._tu = TypeUtil(sc)
@@ -203,7 +203,7 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
     /// A call of a named free function. One in a closure is not a call of
     /// the walked code: the closure may run at any time.
     fn traverse_call_expr(self, n: *CallExpr) -> *CallExpr {
-        var unsafe *c = self._tu.strip_parens(n->callee)
+        var *c? = self._tu.strip_parens(n->callee)
         if self._closure == 0 && c != &null && isa<NamedIdentExpr>(c) {
             var unsafe *d = cast<NamedIdentExpr>(c)->resolved_decl
             if d != &null && isa<FunctionDecl>(d) {
@@ -218,9 +218,9 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
         return RecursiveASTVisitor<ScriptUseScan>::traverse_call_expr(self, n)
     }
 
-    fn traverse_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *ClosureExpr {
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
         self._closure += 1
-        var unsafe *out = RecursiveASTVisitor<ScriptUseScan>::traverse_closure_expr(
+        var *out = RecursiveASTVisitor<ScriptUseScan>::traverse_closure_expr(
             self,
             n,
         )
@@ -236,7 +236,7 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
 
     /// Enters a construct whose `lead` always runs and whose other
     /// children may not. A null `lead`: every child may not run.
-    priv fn _enter(self, lead: unsafe *Expr) {
+    priv fn _enter(self, lead: *Expr?) {
         self._cond += 1
         self._lead = lead
     }
@@ -249,17 +249,14 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
 
     /// The lead is the first child its construct visits, so it is consumed
     /// before any other node can be compared with it.
-    fn dispatch_expr(self, e: unsafe *Expr) -> unsafe *Expr {
+    fn dispatch_expr(self, e: *Expr?) -> *Expr? {
         if e == &null || e != self._lead {
             return RecursiveASTVisitor<ScriptUseScan>::dispatch_expr(self, e)
         }
 
         self._lead = &null
         self._cond -= 1
-        var unsafe *out = RecursiveASTVisitor<ScriptUseScan>::dispatch_expr(
-            self,
-            e,
-        )
+        var *out? = RecursiveASTVisitor<ScriptUseScan>::dispatch_expr(self, e)
 
         self._cond += 1
         return out
@@ -474,7 +471,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     priv var _closure: u32   = 0     ///< closure bodies above the cursor.
     /// Those closures, innermost last: a name in one's capture list
     /// (`|*count|`) is the capture, not a read, and stays a name.
-    priv var _closures: [unsafe *ClosureExpr]
+    priv var _closures: [*ClosureExpr]
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -816,7 +813,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
             if item.kind == TopLevelKind::Stmt {
                 s = item.as_stmt()
             } else {
-                var unsafe *e = item.as_expr()
+                var *e = item.as_expr()
                 s = Statements::ExpressionStmt::create(self.ctx, e->range, e)
             }
 
@@ -838,7 +835,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
         // The end of the file returns 0 (the end of a `-> i32` body would
         // not; C++ only excuses `main` itself, and this keeps the tree
         // honest for every pass after this one).
-        var unsafe *zero = self.synth.int_literal(at, 0, BuiltinKind::I32)
+        var *zero = self.synth.int_literal(at, 0, BuiltinKind::I32)
         body.push(Statements::ReturnStmt::create(self.ctx, at, zero))
 
         var unsafe *m = self._main(at, &body)
@@ -857,23 +854,19 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
         var at = v->range
         self._in_main = true
         self._pos     = ord
-        var unsafe *init = self.dyn()->transform_expr(v->init)
+        var *init? = self.dyn()->transform_expr(v->init)
         self._in_main = false
-        var unsafe *asg = AssignOperatorExpr::create(
+        var *asg = AssignOperatorExpr::create(
             self.ctx,
             at,
             self._storage_use(g, at),
-            init,
+            unwrap!(init),
             self.synth.punct(at, TokenKind::OpEqual),
         )
 
         asg->type_          = self._storage[g]
         asg->value_category = Expr::ValueCategory::LValue
-        return Statements::ExpressionStmt::create(
-            self.ctx,
-            at,
-            unsafe (asg as unsafe *Expr),
-        )
+        return Statements::ExpressionStmt::create(self.ctx, at, asg)
     }
 
     /// The global itself becomes its storage: `T?`, starting null. A
@@ -903,7 +896,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
         while i > 0 {
             i -= 1
             var r = self._deferred[i]->range
-            var unsafe *asg = AssignOperatorExpr::create(
+            var *asg = AssignOperatorExpr::create(
                 self.ctx,
                 r,
                 self._storage_use(i, r),
@@ -913,13 +906,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
             asg->type_          = self._storage[i]
             asg->value_category = Expr::ValueCategory::LValue
-            b.push(
-                Statements::ExpressionStmt::create(
-                    self.ctx,
-                    r,
-                    unsafe (asg as unsafe *Expr),
-                ),
-            )
+            b.push(Statements::ExpressionStmt::create(self.ctx, r, asg))
         }
 
         b.freeze_into(&blk->body)
@@ -958,8 +945,8 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// # reads
 
     /// A read of a deferred global, by where it is (file header).
-    fn transform_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<ScriptLowering>::transform_named_ident_expr(
+    fn transform_named_ident_expr(self, n: *NamedIdentExpr) -> *Expr {
+        var *out = ASTWriter<ScriptLowering>::transform_named_ident_expr(
             self,
             n,
         )
@@ -995,13 +982,10 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
     /// A closure's body runs whenever the closure is called, which main's
     /// order does not decide: its reads are guarded, even in main.
-    fn transform_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *Expr {
+    fn transform_closure_expr(self, n: *ClosureExpr) -> *Expr {
         self._closure += 1
         self._closures.push(n)
-        var unsafe *out = ASTWriter<ScriptLowering>::transform_closure_expr(
-            self,
-            n,
-        )
+        var *out = ASTWriter<ScriptLowering>::transform_closure_expr(self, n)
 
         self._closures.pop()
         self._closure -= 1
@@ -1010,12 +994,12 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
     /// `n` names a capture of the closure being walked (ASTWriter keeps
     /// a capture's name a NamedIdentExpr, and a guarded read is not one).
-    priv fn _capture_name(self, n: unsafe *NamedIdentExpr) -> bool {
+    priv fn _capture_name(self, n: *NamedIdentExpr) -> bool {
         if self._closures.is_empty() {
             return false
         }
 
-        var unsafe *c = self._closures[self._closures.size() - 1]
+        var *c = self._closures[self._closures.size() - 1]
         for var i: usize = 0; i < c->captures.size(); ++i {
             if c->captures.get(i)->name == n {
                 return true
@@ -1029,19 +1013,19 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// and no value is read, so it needs no guard and is no early read.
     /// The left side is retyped to the storage it now names.
     fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> cxx::std::vector<*Stmt> {
-        var unsafe *a = dyn_cast<AssignOperatorExpr>(n->expr)
+        var *a? = dyn_cast<AssignOperatorExpr>(n->expr)
         if a != &null && a->op_token.kind == TokenKind::OpEqual && a->resolved_op == &null {
-            var unsafe *l      = self.tu.strip_parens(a->lhs)
-            var unsafe *li     = dyn_cast<NamedIdentExpr>(l)
-            var        gi: i64 = -1
+            var *l?      = self.tu.strip_parens(a->lhs)
+            var *li?     = dyn_cast<NamedIdentExpr>(unwrap!(l))
+            var gi:  i64 = -1
             if li != &null {
                 gi = self._index_of(li->resolved_decl)
             }
 
             if gi >= 0 {
                 var g = (gi as usize)
-                a->rhs   = self.dyn()->transform_expr(a->rhs)
-                l->type_ = self._storage[g]
+                a->rhs   = unwrap!(self.dyn()->transform_expr(a->rhs))
+                unwrap!(l)->type_ = self._storage[g]
                 a->type_ = self._storage[g]
                 return self._one_stmt(n)
             }
@@ -1063,15 +1047,15 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
             return out
         }
 
-        var unsafe *t = n->value->type_
-        if t != &null && !t->is_dependent() && !self.tu.is_integer(t) && !n->value->is_poisoned() {
+        var unsafe *t = unwrap!(n->value)->type_
+        if t != &null && !t->is_dependent() && !self.tu.is_integer(t) && !unwrap!(n->value)->is_poisoned() {
             var b = self.sc->diag->report(
                 DiagID::SC237E,
-                n->value->range.start,
+                unwrap!(n->value)->range.start,
                 f"a top-level 'return' gives the program's exit status, an integer; this value is a '{self.tu.str(t)}'",
             )
 
-            b.first(n->value->range)
+            b.first(unwrap!(n->value)->range)
             b.emit()
         }
 
@@ -1080,7 +1064,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
     /// SC001E: a read in main at or before the line that gives the global
     /// its value.
-    priv fn _early_read(self, n: unsafe *NamedIdentExpr, g: usize) {
+    priv fn _early_read(self, n: *NamedIdentExpr, g: usize) {
         var unsafe *v   = self._deferred[g]
         var        name = self.tu.decl_name(unsafe (v as unsafe *Decl))
         var b = self.sc->diag->report(
@@ -1100,11 +1084,11 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
     /// A NEW read of g marked as the nullness analysis marks a proven one:
     /// typed as the use was (`T`, its cv kept), its `T?` in narrowed_from.
-    priv fn _marked(self, n: unsafe *NamedIdentExpr, g: usize) -> unsafe *Expr {
-        var unsafe *id = NamedIdentExpr::create(self.ctx, n->range, n->name)
+    priv fn _marked(self, n: *NamedIdentExpr, g: usize) -> *Expr {
+        var *id = NamedIdentExpr::create(self.ctx, n->range, n->name)
         id->resolved_decl = n->resolved_decl
-        var unsafe *e = unsafe (id as unsafe *Expr)
-        e->adopt_sema(unsafe (n as unsafe *Expr))
+        var *e = id
+        e->adopt_sema(n)
         id->narrowed_from = self._storage[g]
         e->type_          = n->type_
         e->value_category = Expr::ValueCategory::LValue
@@ -1114,19 +1098,15 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// `*({ if !g? { unwrap_failed("<message>", <len>) }  &g })`: the
     /// `unwrap!` place form (CoalesceLowering::transform_unwrap_expr), an
     /// lvalue of the global's value, so `g.v = 4` from a function writes it.
-    priv fn _guarded(self, n: unsafe *NamedIdentExpr, g: usize) -> unsafe *Expr {
+    priv fn _guarded(self, n: *NamedIdentExpr, g: usize) -> *Expr {
         var at    = n->range
         var stmts = self.list_builder<*Stmt>()
         stmts.push(self._abort_unless(at, g, self._storage_use(g, at)))
-        var unsafe *addr = self._addr(self._marked(n, g))
+        var *addr = self._addr(self._marked(n, g))
         stmts.push(Statements::ExpressionStmt::create(self.ctx, at, addr))
-        var unsafe *se = self.synth.stmt_expr(
-            unsafe (n as unsafe *Expr),
-            &stmts,
-            addr->type_,
-        )
+        var *se = self.synth.stmt_expr(n, &stmts, addr->type_)
 
-        var unsafe *d = UnaryOperatorExpr::create(
+        var *d = UnaryOperatorExpr::create(
             self.ctx,
             at,
             se,
@@ -1134,7 +1114,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
             UnaryOperatorExpr::Fix::Prefix,
         )
 
-        var unsafe *de = unsafe (d as unsafe *Expr)
+        var *de = d
         de->adopt_sema(n)
         de->type_          = n->type_
         de->value_category = Expr::ValueCategory::LValue
@@ -1144,30 +1124,26 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// `({ if !g? { unwrap_failed(...) }  &g })`: _guarded without the
     /// dereference, for a name the typer views as `*T` (capture_ptr). The
     /// name read inside is the `T` the pointer points at.
-    priv fn _guarded_addr(self, n: unsafe *NamedIdentExpr, g: usize) -> unsafe *Expr {
+    priv fn _guarded_addr(self, n: *NamedIdentExpr, g: usize) -> *Expr {
         var at    = n->range
         var stmts = self.list_builder<*Stmt>()
         stmts.push(self._abort_unless(at, g, self._storage_use(g, at)))
-        var unsafe *m = self._marked(n, g)
+        var *m = self._marked(n, g)
         m->type_ = self.tu.pointee(n->type_)
-        var unsafe *addr = self._addr(m)
+        var *addr = self._addr(m)
         stmts.push(Statements::ExpressionStmt::create(self.ctx, at, addr))
-        return self.synth.stmt_expr(
-            unsafe (n as unsafe *Expr),
-            &stmts,
-            n->type_,
-        )
+        return self.synth.stmt_expr(n, &stmts, n->type_)
     }
 
     /// `&e`, typed `*T` with `e`'s cv kept: a `const T` read is a
     /// `const T*` in C++, and LowerSynth::addr_of drops the cv.
-    priv fn _addr(self, e: unsafe *Expr) -> unsafe *Expr {
+    priv fn _addr(self, e: *Expr) -> *Expr {
         var unsafe *c = e->type_
         if c->canonical != &null {
             c = c->canonical
         }
 
-        var unsafe *u = UnaryOperatorExpr::create(
+        var *u = UnaryOperatorExpr::create(
             self.ctx,
             e->range,
             e,
@@ -1183,15 +1159,15 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// `if !test? { unwrap_failed("<message>", <len>) }`. The message names
     /// the global and its line; the UnwrapFailed lang item writes it to fd 2
     /// and aborts (Lib/rt/crash.c), in every build mode.
-    priv fn _abort_unless(self, at: SourceRange, g: usize, #test: unsafe *Expr) -> *Stmt {
+    priv fn _abort_unless(self, at: SourceRange, g: usize, #test: *Expr) -> *Stmt {
         var unsafe *v    = self._deferred[g]
         var        name  = self.tu.decl_name(unsafe (v as unsafe *Decl))
         var        full  = self.ctx->sm->get_line_col(v->range.start)
         var        file  = self.ctx->sm->get_filename(v->range.start)
         var        text  = f"script variable '{name}' used before its line ran ({file}:{full.line})"
-        var unsafe *call = self.synth.crash_call(at, text, "ScriptLowering")
+        var        *call = self.synth.crash_call(at, text, "ScriptLowering")
 
-        var unsafe *q = UnaryOperatorExpr::create(
+        var *q = UnaryOperatorExpr::create(
             self.ctx,
             at,
             #test,
@@ -1201,7 +1177,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
         q->type_          = self.sc->builtin(BuiltinKind::Bool)
         q->value_category = Expr::ValueCategory::RValue
-        var unsafe *no = UnaryOperatorExpr::create(
+        var *no = UnaryOperatorExpr::create(
             self.ctx,
             at,
             q,
@@ -1216,20 +1192,20 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
     /// The storage of global `g` read whole: typed `T?`, an lvalue. One
     /// node per use.
-    priv fn _storage_use(self, g: usize, at: SourceRange) -> unsafe *Expr {
+    priv fn _storage_use(self, g: usize, at: SourceRange) -> *Expr {
         var unsafe *v  = self._deferred[g]
-        var unsafe *id = NamedIdentExpr::create(self.ctx, at, v->name)
+        var        *id = NamedIdentExpr::create(self.ctx, at, v->name)
         id->resolved_decl = unsafe (v as unsafe *Decl)
-        var unsafe *e = unsafe (id as unsafe *Expr)
+        var *e = id
         e->type_          = self._storage[g]
         e->value_category = Expr::ValueCategory::LValue
         return e
     }
 
     /// `null` typed `t`: NullableTypeLowering makes it that record's null.
-    priv fn _null(self, at: SourceRange, t: unsafe *Type) -> unsafe *Expr {
-        var unsafe *z = NullLiteralExpr::create(self.ctx, at, false)
-        var unsafe *e = unsafe (z as unsafe *Expr)
+    priv fn _null(self, at: SourceRange, t: unsafe *Type) -> *Expr {
+        var *z = NullLiteralExpr::create(self.ctx, at, false)
+        var *e = z
         e->type_          = t
         e->value_category = Expr::ValueCategory::RValue
         return e

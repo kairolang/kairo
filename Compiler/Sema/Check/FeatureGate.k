@@ -110,7 +110,9 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -252,7 +254,7 @@ pub class OuterGenericScan derives RecursiveASTVisitor<OuterGenericScan> {
         return true
     }
 
-    fn visit_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> bool {
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if n != &null && n->resolved_decl != &null {
             self._check(dyn_cast<GenericParamDecl>(n->resolved_decl))
         }
@@ -289,18 +291,18 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        if n->iterable->is_poisoned() || n->iterable->type_ == &null {
+        if unwrap!(n->iterable)->is_poisoned() || unwrap!(n->iterable)->type_ == &null {
             return true
         }
 
         // IterLowering counts an array by its extent, which for `[T; N]` over
         // a generic value parameter is the parameter (Compiler/Spec/Eval.md#generic-value-parameters).
-        var unsafe *at = canon_unqual(n->iterable->type_)
+        var unsafe *at = canon_unqual(unwrap!(n->iterable)->type_)
         if at != &null
             && isa<FixedArrayType>(at)
             && cast<FixedArrayType>(at)->extent_param != &null {
             self._gate(
-                n->iterable->range,
+                unwrap!(n->iterable)->range,
                 "iterating an array whose length is a generic value parameter",
             )
 
@@ -324,11 +326,11 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
         var b = self.sc->diag->report(
             DiagID::SC116E,
-            n->iterable->range.start,
+            unwrap!(n->iterable)->range.start,
             f"{what} is not yet supported",
         )
 
-        b.first(n->iterable->range)
+        b.first(unwrap!(n->iterable)->range)
         b.emit()
         return true
     }
@@ -349,8 +351,8 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// on this one; nothing builds the table yet. Reported at the
     /// member step; a `::` call keeps its own path.
     fn visit_call_expr(self, n: *CallExpr) -> bool {
-        var        tu  = TypeUtil(self.sc)
-        var unsafe *ch = dyn_cast<ChainExpr>(tu.strip_parens(n->callee))
+        var tu   = TypeUtil(self.sc)
+        var *ch? = dyn_cast_if_present<ChainExpr>(tu.strip_parens(n->callee))
         if ch == &null || ch->steps.size() == 0 {
             return true
         }
@@ -373,7 +375,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         var rt: unsafe *Type = &null
         if ch->steps.size() == 1 {
             if ch->base != &null {
-                rt = ch->base->type_
+                rt = unwrap!(ch->base)->type_
             }
         } else {
             rt = ch->steps.get(ch->steps.size() - 2)->resolved_type
@@ -628,7 +630,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// shares its pattern's fields.
     fn visit_field_decl(self, n: unsafe *FieldDecl) -> bool {
         self._no_interface_type(unsafe (n as unsafe *Decl), n->type_)
-        if n->init == &null || n->is_poisoned() || n->init->is_poisoned() || n->type_ == &null {
+        if n->init == &null || n->is_poisoned() || unwrap!(n->init)->is_poisoned() || n->type_ == &null {
             return true
         }
 
@@ -661,7 +663,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             what = "an initializer on an eval array-typed field"
         }
 
-        self._gate(n->init->range, what)
+        self._gate(unwrap!(n->init)->range, what)
         return true
     }
 
@@ -984,10 +986,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     priv fn _alloc_misuse(self, n: *AttributedExpr, const nm: string) {
         var at = SourceRange::from_bounds(n->range.start, 1 as u32) | n->name.range
         var q = LangAttrs::quoted(nm)
-        var u = AllocAttrTable::classify(
-            self.sc->ctx,
-            unsafe (n as unsafe *AttributedExpr),
-        )
+        var u = AllocAttrTable::classify(self.sc->ctx, n)
 
         match u.why {
             case AllocMismatch::Positional {
@@ -995,14 +994,14 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             } case AllocMismatch::UnknownKw {
                 self._alloc_unknown_kw(at, q, u)
             } case AllocMismatch::RepeatedKw {
-                var kw = self.sc->ctx->get_spelling(u.repeated->name)
+                var kw = self.sc->ctx->get_spelling(unwrap!(u.repeated)->name)
                 var b = self.sc->diag->report(
                     DiagID::SC365E,
-                    u.repeated->range.start,
+                    unwrap!(u.repeated)->range.start,
                     q.copy() + " is given '" + kw + ":' twice",
                 )
 
-                b.first(u.repeated->range)
+                b.first(unwrap!(u.repeated)->range)
                 if u.repeated_first != &null {
                     b.note(
                         DiagCode(DiagID::SC365N),
@@ -1013,8 +1012,8 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
                 b.emit()
             } case AllocMismatch::InNotType {
-                var vr = if (u.kw_in->value != &null) => (u.kw_in->value->range)
-                         else => u.kw_in->range
+                var vr = if (unwrap!(u.kw_in)->value != &null) => (unwrap!(u.kw_in)->value->range)
+                         else => unwrap!(u.kw_in)->range
                 var b = self.sc->diag->report(
                     DiagID::SC365E,
                     vr.start,
@@ -1078,9 +1077,11 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
                               at:      SourceRange,
                               const q: string,
                               const u: AllocAttrUse) {
-        var unsafe *arg = u.positional
-        var        tu   = TypeUtil(self.sc)
-        var unsafe *id  = dyn_cast<NamedIdentExpr>(arg)
+        var *arg? = u.positional
+        var tu    = TypeUtil(self.sc)
+        var *arg_ = unwrap!(arg)
+
+        var *id? = dyn_cast<NamedIdentExpr>(arg_)
         var is_type = n->args.size() == 1
             && id != &null
             && id->is_bound()
@@ -1095,12 +1096,12 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             b.first(at)
             b.note(
                 DiagCode(DiagID::SC364N),
-                arg->range.start,
+                arg_->range.start,
                 "the one argument it takes is the allocator, by keyword: " + q.copy() + " with 'in: A'",
             )->child_first(arg->range)
             if is_type {
                 b.insert(
-                    arg->range.start,
+                    arg_->range.start,
                     "in: ",
                     "name the allocator with 'in:'",
                 )
@@ -1112,15 +1113,15 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
         var b = self.sc->diag->report(
             DiagID::SC365E,
-            arg->range.start,
+            arg_->range.start,
             q.copy() + " takes keyword arguments only: it is written " + self._alloc_forms(
                 u.attr,
             ),
         )
 
-        b.first(arg->range)
+        b.first(arg_->range)
         if is_type {
-            b.insert(arg->range.start, "in: ", "name the allocator with 'in:'")
+            b.insert(arg_->range.start, "in: ", "name the allocator with 'in:'")
         }
 
         b.emit()
@@ -1129,15 +1130,15 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// A keyword no form of the attribute takes, with the closest one it
     /// does take as the fix-it.
     priv fn _alloc_unknown_kw(self, at: SourceRange, const q: string, const u: AllocAttrUse) {
-        var kw      = self.sc->ctx->get_spelling(u.unknown->name)
+        var kw      = self.sc->ctx->get_spelling(unwrap!(u.unknown)->name)
         var allowed = AllocAttrTable::kws_of(u.attr) | ALLOC_KW_IN
         var b = self.sc->diag->report(
             DiagID::SC365E,
-            u.unknown->name.range.start,
+            unwrap!(u.unknown)->name.range.start,
             q.copy() + " has no keyword argument '" + kw + ":'",
         )
 
-        b.first(u.unknown->name.range)
+        b.first(unwrap!(u.unknown)->name.range)
         b.note(
             DiagCode(DiagID::SC365N),
             at.start,
@@ -1168,7 +1169,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         }
 
         if best.size() > 0 && best_d <= 2 && best_d < kw.size() {
-            b.fix(u.unknown->name.range, best, "did you mean '" + best + ":'?")
+            b.fix(unwrap!(u.unknown)->name.range, best, "did you mean '" + best + ":'?")
         }
 
         b.emit()
@@ -1198,8 +1199,8 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
                         const q:  string,
                         const nm: string,
                         const u:  AllocAttrUse) {
-        var unsafe *opd = n->operand
-        var        row  = AllocAttrTable::row(u.row as usize)
+        var *opd = n->operand
+        var row  = AllocAttrTable::row(u.row as usize)
         if row.node == AllocNode::Type {
             var b = self.sc->diag->report(
                 DiagID::SC364E,
@@ -1254,13 +1255,14 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return
         }
 
-        var unsafe *ch = if (opd != &null && isa<ChainExpr>(opd)) => (cast<ChainExpr>(
-                             opd,
-                         ))
-                         else => &null
+        var ch: *ChainExpr? = if (opd != &null && isa<ChainExpr>(opd)) => (cast<ChainExpr>(
+                                  opd,
+                              ))
+                              else => &null
         if ch != &null
             && ch->base != &null
-            && (isa<CallExpr>(ch->base) || isa<NamedInitializerExpr>(ch->base))
+            && (isa_and_present<CallExpr>(ch->base)
+                || isa_and_present<NamedInitializerExpr>(ch->base))
             && ch->steps.size() > 0 {
             var unsafe *st = ch->steps.get(0)
             var        dot = st->access_kind == ChainExpr::AccessKind::Dot
@@ -1279,7 +1281,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
                 )->child_first(st->range)
                 b.insert(n->range.start, "(", "parenthesize the allocation")
                 b.insert(
-                    ch->base->range.end,
+                    unwrap!(ch->base)->range.end,
                     ")",
                     "parenthesize the allocation",
                 )

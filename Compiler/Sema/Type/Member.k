@@ -66,8 +66,11 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::{
     cast,
+    cast_present,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumVariantDecl,
@@ -187,12 +190,12 @@ pub class <T: type> MemberTyping {
 
     /// Step `i` of `n` is `?.` / `?->` on `val`, which is not nullable:
     /// SC001E, with the fix-it that drops the `?`.
-    priv fn _not_nullable_step(self, n: unsafe *ChainExpr, i: usize, val: unsafe *Type) {
+    priv fn _not_nullable_step(self, n: *ChainExpr, i: usize, val: unsafe *Type) {
         var unsafe *st = n->steps.get(i)
         var sep = if (st->access_kind == ChainExpr::AccessKind::QuestionArrow) => ("?->")
                   else => "?."
         var to = if (st->access_kind == ChainExpr::AccessKind::QuestionArrow) => ("->") else => "."
-        var end = if (i == 0) => (n->base->range.end) else => n->steps.get(i - 1)->range.end
+        var end = if (i == 0) => (unwrap!(n->base)->range.end) else => n->steps.get(i - 1)->range.end
         var r    = SourceRange(n->range.start, end)
         var text = self.dyn()->sc->ctx->get_spelling(r)
         var b = self.dyn()->sc->diag->report(
@@ -206,8 +209,12 @@ pub class <T: type> MemberTyping {
         var d: unsafe *Decl = &null
         if i > 0 {
             d = n->steps.get(i - 1)->resolved_decl
-        } else if isa<NamedIdentExpr>(self.dyn()->tu.strip_parens(n->base)) {
-            d = cast<NamedIdentExpr>(self.dyn()->tu.strip_parens(n->base))->resolved_decl
+        } else if isa_and_present<NamedIdentExpr>(
+            self.dyn()->tu.strip_parens(n->base),
+        ) {
+            d = cast_present<NamedIdentExpr>(
+                self.dyn()->tu.strip_parens(n->base),
+            )->resolved_decl
         }
 
         if d != &null && d->range.is_valid() {
@@ -314,9 +321,9 @@ pub class <T: type> MemberTyping {
 
     /// The method's own `self` parameter when `n`'s base is it; null
     /// otherwise.
-    fn chain_self_param(self, n: unsafe *ChainExpr) -> unsafe *ParamDecl {
-        var unsafe *b  = self.dyn()->tu.strip_parens(n->base)
-        var unsafe *id = dyn_cast<NamedIdentExpr>(b)
+    fn chain_self_param(self, n: *ChainExpr) -> unsafe *ParamDecl {
+        var b:   *Expr? = self.dyn()->tu.strip_parens(n->base)
+        var *id?        = dyn_cast<NamedIdentExpr>(unwrap!(b))
         if id == &null || id->resolved_decl == &null {
             return &null
         }
@@ -325,7 +332,7 @@ pub class <T: type> MemberTyping {
         return if (p != &null && p->is_self) => (p) else => &null
     }
 
-    fn type_chain(self, n: unsafe *ChainExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_chain(self, n: *ChainExpr, expected: unsafe *Type) -> unsafe *Type {
         var info = self.dyn()->new_chain_info(n)
 
         /// ## base
@@ -341,11 +348,11 @@ pub class <T: type> MemberTyping {
             // `cxx` as a chain HEAD is the overlay's scope, which is what it
             // is for; _type_ident's R053E is for `cxx` standing alone, and
             // typing the head through it rejected `cxx::std::vector<i32>()`.
-            self.dyn()->note_module_expr(n->base)
+            self.dyn()->note_module_expr(unwrap!(n->base))
             cur_kind = ChainKind::Module
         } else {
             var bt = self.dyn()->type_of(n->base, &null)
-            if n->base->is_poisoned() {
+            if unwrap!(n->base)->is_poisoned() {
                 self.dyn()->poison_only(n)
                 return &null
             }
@@ -380,8 +387,8 @@ pub class <T: type> MemberTyping {
         // receiver_cat). The base's own when it is a value; Unknown is a
         // name whose arm decided nothing, which is an lvalue's place.
         var obj_cat = Expr::ValueCategory::LValue
-        if n->base != &null && n->base->value_category != Expr::ValueCategory::Unknown {
-            obj_cat = n->base->value_category
+        if n->base != &null && unwrap!(n->base)->value_category != Expr::ValueCategory::Unknown {
+            obj_cat = unwrap!(n->base)->value_category
         }
 
         /// ## steps
@@ -438,14 +445,14 @@ pub class <T: type> MemberTyping {
                 }
 
                 if o == NULL_READ_NARROWED {
-                    cur = if (i == 0) => (n->base->type_) else => n->steps.get(i - 1)->resolved_type
+                    cur = if (i == 0) => (unwrap!(n->base)->type_) else => n->steps.get(i - 1)->resolved_type
                 }
             }
 
             // NeedsInference: bind now with the anchor T could not see.
             if st->resolved_decl == &null
                 && st->candidate_cell == &null
-                && (st->name == &null || !st->name->is_poisoned())
+                && (st->name == &null || !unwrap!(st->name)->is_poisoned())
                 && !st->is_tuple_index() {
                 // A value of an associated type (`x.show()`, `x: T::Item`)
                 // binds through the associated type's own bounds: the
@@ -467,7 +474,7 @@ pub class <T: type> MemberTyping {
                         var at = self._assoc_step(
                             head0,
                             st,
-                            self.dyn()->sc->ctx->get_spelling(st->name->name),
+                            self.dyn()->sc->ctx->get_spelling(unwrap!(st->name)->name),
                         )
 
                         if at != &null {
@@ -511,7 +518,7 @@ pub class <T: type> MemberTyping {
                         && st->access_kind == ChainExpr::AccessKind::ColonColon
                         && st->name != &null {
                         var imm0 = self.dyn()->sc->ctx->get_ident_imm(
-                            st->name->name,
+                            unwrap!(st->name)->name,
                         )
 
                         var probe = cxx::std::vector<*Decl>()
@@ -537,7 +544,7 @@ pub class <T: type> MemberTyping {
                 }
             }
 
-            if st->name != &null && st->name->is_poisoned() {
+            if st->name != &null && unwrap!(st->name)->is_poisoned() {
                 self.dyn()->poison_only(n)
                 return &null
             }
@@ -556,7 +563,7 @@ pub class <T: type> MemberTyping {
                 // is picked by that const. The chain's category is not
                 // read from it: to Kairo the `if` is a value, no place.
                 var arms_const = false
-                if i == 0 && self.dyn()->if_of_lvalues(n->base, val, &arms_const) && arms_const {
+                if i == 0 && self.dyn()->if_of_lvalues(unwrap!(n->base), val, &arms_const) && arms_const {
                     recv_q = recv_q | QUAL_CONST
                 }
 
@@ -1047,12 +1054,12 @@ pub class <T: type> MemberTyping {
     /// The cv of the object `t` denotes: through any C++ reference (a
     /// reference is its referee), not through a pointer.
     /// `e` is the bare identifier `cxx`, bound to this TU's std overlay.
-    priv fn _is_cxx_head(self, e: unsafe *Expr) -> bool {
-        if !isa<NamedIdentExpr>(e) {
+    priv fn _is_cxx_head(self, e: *Expr?) -> bool {
+        if !isa<NamedIdentExpr>(unwrap!(e)) {
             return false
         }
 
-        var unsafe *id = cast<NamedIdentExpr>(e)
+        var *id = cast<NamedIdentExpr>(unwrap!(e))
         if !id->is_bound() || !id->generic_args.is_empty() {
             return false
         }
@@ -1219,16 +1226,18 @@ pub class <T: type> MemberTyping {
     /// prefers the place form there. Not through `->`, `*p` or a call: what
     /// they reach is not the container's own storage. `.` never reads
     /// through a pointer (R027E), so a `.field` path stays in the element.
-    fn mark_subscript_use(self, e: unsafe *Expr, ctx: u8) {
-        var unsafe *cur = e
-        var        c    = ctx
+    fn mark_subscript_use(self, e: *Expr, ctx: u8) {
+        var *cur = e
+        var c    = ctx
         for var guard: usize = 0; cur != &null && guard < 256; ++guard {
-            cur = self.dyn()->tu.strip_parens(cur)
-            if cur == &null {
+            var next_cur: *Expr? = self.dyn()->tu.strip_parens(cur)
+            if next_cur == &null {
                 return
             }
 
-            var unsafe *s = dyn_cast<SubscriptExpr>(cur)
+            cur = next_cur
+
+            var s: *SubscriptExpr? = dyn_cast<SubscriptExpr>(cur)
             if s != &null {
                 // A STORE mark is the assignment statement's own: the write
                 // it is keeps it, and writes the container.
@@ -1244,9 +1253,9 @@ pub class <T: type> MemberTyping {
                 continue
             }
 
-            var unsafe *ch = dyn_cast<ChainExpr>(cur)
+            var ch: *ChainExpr? = dyn_cast<ChainExpr>(cur)
             if ch != &null && ch->base != &null && self.member_path(ch, ch->steps.size()) {
-                cur = ch->base
+                cur = unwrap!(ch->base)
                 continue
             }
 
@@ -1256,7 +1265,7 @@ pub class <T: type> MemberTyping {
 
     /// Steps [0, `upto`) of `ch` are `.field` / `.0` steps: the object
     /// they reach is a member of the chain's base.
-    fn member_path(self, ch: unsafe *ChainExpr, upto: usize) -> bool {
+    fn member_path(self, ch: *ChainExpr, upto: usize) -> bool {
         if upto > ch->steps.size() {
             return false
         }
@@ -1288,7 +1297,7 @@ pub class <T: type> MemberTyping {
                                   obj:   *Type,
                                   gets:  unsafe *cxx::std::vector<*Decl>,
                                   sets:  unsafe *cxx::std::vector<*Decl>,
-                                  value: unsafe *Expr) -> unsafe *Type {
+                                  value: *Expr?) -> unsafe *Type {
         var ctx        = n->place_ctx
         var recv_const = canon_has_const(unsafe (obj as unsafe *Type))
         // A setter that failed its own signature rules is left with the
@@ -1316,7 +1325,10 @@ pub class <T: type> MemberTyping {
             // go through it is left untouched for that.
             var targeted = value != &null
                 && places.size() > 0
-                && isa<AnonInitializerExpr>(self.dyn()->tu.strip_parens(value))
+                && isa_and_present<AnonInitializerExpr>(
+                    self.dyn()->tu.strip_parens(value),
+                )
+
             if setters.size() > 0 && value != &null && !recv_const && !targeted {
                 var sargs: [ArgInfo]
                 sargs.push(self.dyn()->arg_info(n->index))
@@ -1473,7 +1485,7 @@ pub class <T: type> MemberTyping {
 
         var unsafe *vt = self.dyn()->param_slot_type(fd, &r, vp)
         if vt == &null && args->size() > 1 && (*args)[1].expr != &null {
-            vt = (*args)[1].expr->type_
+            vt = unwrap!((*args)[1].expr)->type_
         }
 
         if vt == &null {
@@ -1582,9 +1594,9 @@ pub class <T: type> MemberTyping {
             return
         }
 
-        var unsafe *b0              = self.dyn()->tu.strip_parens(n->base)
-        var        d:  unsafe *Decl = &null
-        var unsafe *id              = dyn_cast<NamedIdentExpr>(b0)
+        var b0:  *Expr?       = self.dyn()->tu.strip_parens(n->base)
+        var d:   unsafe *Decl = &null
+        var *id?              = dyn_cast<NamedIdentExpr>(unwrap!(b0))
         if id != &null {
             d = id->resolved_decl
         }
@@ -1661,7 +1673,7 @@ pub class <T: type> MemberTyping {
     /// pointer, and `->` is not marked a receiver at all). The
     /// two forms name one element (OperatorSignatureCheck::_agree), so only
     /// const changes, and nothing the call resolved against.
-    fn settle_receiver_subscript(self, ce: unsafe *ChainExpr, w: unsafe *Decl) {
+    fn settle_receiver_subscript(self, ce: *ChainExpr?, w: unsafe *Decl) {
         if ce == &null || ce->base == &null || ce->steps.size() == 0 {
             return
         }
@@ -1684,7 +1696,7 @@ pub class <T: type> MemberTyping {
     /// `for e in x[i]`: as settle_receiver_subscript, for the iteration's
     /// `op in` `w` (RangedForStmt::iter_op). Null is an iteration with no
     /// user operator (an array, a slice): a read.
-    fn settle_iterable_subscript(self, iterable: unsafe *Expr, w: unsafe *Decl) {
+    fn settle_iterable_subscript(self, iterable: *Expr, w: unsafe *Decl) {
         self._settle_walk(iterable, self._takes_self(w))
     }
 
@@ -1704,19 +1716,19 @@ pub class <T: type> MemberTyping {
     /// in the same walk (parens, `.field` / `.0`, a subscript's container),
     /// keeps the place form when `keep`, else moves to the read form: a
     /// RECV mark is never left standing.
-    priv fn _settle_walk(self, e: unsafe *Expr, keep: bool) {
+    priv fn _settle_walk(self, e: *Expr?, keep: bool) {
         if keep {
             return
         }
 
-        var unsafe *cur = e
+        var cur: *Expr? = e
         for var guard: usize = 0; cur != &null && guard < 256; ++guard {
             cur = self.dyn()->tu.strip_parens(cur)
             if cur == &null {
                 return
             }
 
-            var unsafe *s = dyn_cast<SubscriptExpr>(cur)
+            var s: *SubscriptExpr? = dyn_cast<SubscriptExpr>(cur)
             if s != &null {
                 if self._holds_place_form(s) {
                     self._demote(s)
@@ -1726,7 +1738,7 @@ pub class <T: type> MemberTyping {
                 continue
             }
 
-            var unsafe *ch = dyn_cast<ChainExpr>(cur)
+            var ch: *ChainExpr? = dyn_cast<ChainExpr>(cur)
             if ch != &null && ch->base != &null && self.member_path(ch, ch->steps.size()) {
                 cur = ch->base
                 continue
@@ -1737,7 +1749,7 @@ pub class <T: type> MemberTyping {
     }
 
     /// `s` was typed with the place form while it was only a receiver.
-    priv fn _holds_place_form(self, s: unsafe *SubscriptExpr) -> bool {
+    priv fn _holds_place_form(self, s: *SubscriptExpr) -> bool {
         if s->place_ctx != SUB_RECV || s->resolved_op == &null || s->is_poisoned() {
             return false
         }
@@ -1750,13 +1762,13 @@ pub class <T: type> MemberTyping {
     /// container first when that was a receiver's container too
     /// (`x[i][j].get()` reads `x[i]` as well). In place: the base and the
     /// index are typed already and stay so.
-    priv fn _demote(self, s: unsafe *SubscriptExpr) {
-        var unsafe *bs = dyn_cast<SubscriptExpr>(
+    priv fn _demote(self, s: *SubscriptExpr) {
+        var bs: *SubscriptExpr? = dyn_cast_if_present<SubscriptExpr>(
             self.dyn()->tu.strip_parens(s->base),
         )
 
-        if bs != &null && self._holds_place_form(bs) {
-            self._demote(bs)
+        if bs != &null && self._holds_place_form(unwrap!(bs)) {
+            self._demote(unwrap!(bs))
         }
 
         s->place_ctx = SUB_READ
@@ -1787,7 +1799,8 @@ pub class <T: type> MemberTyping {
         var obj_q = canon_quals(bt)
         bt = canon_unqual(bt)
         var unsafe *recv = self.dyn()->tu.strip_nullable(bt)
-        var is_range = s->index != &null && isa<RangeExpr>(self.dyn()->tu.strip_parens(s->index))
+        var is_range = s->index != &null
+            && isa_and_present<RangeExpr>(self.dyn()->tu.strip_parens(s->index))
         var array_range = is_range && self.dyn()->tu.element_of(bt) != &null
         if array_range {
             recv = self.dyn()->tu.array_view(s->base->type_)
@@ -1828,11 +1841,7 @@ pub class <T: type> MemberTyping {
         }
 
         if gets.size() == 0 {
-            self._missing_read_form(
-                unsafe (s as *SubscriptExpr),
-                unsafe (bt as *Type),
-                unsafe &sets,
-            )
+            self._missing_read_form(s, unsafe (bt as *Type), unsafe &sets)
 
             return
         }
@@ -1850,11 +1859,11 @@ pub class <T: type> MemberTyping {
         s->type_ = t
     }
 
-    fn type_subscript(self, n: unsafe *SubscriptExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_subscript(self, n: *SubscriptExpr, expected: unsafe *Type) -> unsafe *Type {
         // The right side of the `=` statement this subscript is the whole
         // left side of (OperatorTyping::type_assign). Taken before the base
         // and the index are typed: a statement nested in them has its own.
-        var store_value: unsafe *Expr = &null
+        var store_value: *Expr? = null
         if n->place_ctx == SUB_STORE {
             store_value             = self.dyn()->store_value
             self.dyn()->store_value = &null
@@ -1862,7 +1871,10 @@ pub class <T: type> MemberTyping {
 
         // Marked before the base is typed: an unknown base returns early, and
         // its open range index (`self.dyn()->xs()[1..]`) is still an index.
-        var ri = dyn_cast<RangeExpr>(self.dyn()->tu.strip_parens(n->index))
+        var ri: *RangeExpr? = dyn_cast_if_present<RangeExpr>(
+            self.dyn()->tu.strip_parens(n->index),
+        )
+
         if ri != &null {
             ri->as_index = true
         }
@@ -1916,7 +1928,8 @@ pub class <T: type> MemberTyping {
         var obj_q = canon_quals(bt)
         bt = canon_unqual(bt)
 
-        var is_range = n->index != &null && isa<RangeExpr>(self.dyn()->tu.strip_parens(n->index))
+        var is_range = n->index != &null
+            && isa_and_present<RangeExpr>(self.dyn()->tu.strip_parens(n->index))
         var usize_t = self.dyn()->tu.builtin(BuiltinKind::USize)
 
         // `a[i..j]` on an array is the slice's: the array is viewed as

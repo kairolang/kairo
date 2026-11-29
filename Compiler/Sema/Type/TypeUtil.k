@@ -80,6 +80,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations
@@ -131,12 +132,12 @@ pub struct LiteralBuild {
 /// Every leaf of requires clause `e`, in clause order: the operands of
 /// its `&&` / `and` tree, to any depth. A leaf is a `T impl I` / `T derives
 /// B` ConstraintExpr or a value predicate; a null clause has none.
-pub fn conjuncts(e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
+pub fn conjuncts(e: *Expr?, out: unsafe *[*Expr]) {
     if e == &null {
         return
     }
 
-    var unsafe *b = dyn_cast<BinaryOperatorExpr>(e)
+    var *b? = dyn_cast<BinaryOperatorExpr>(e)
     if b != &null
         && (b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd) {
         conjuncts(b->lhs, out)
@@ -150,12 +151,12 @@ pub fn conjuncts(e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
 /// The `impl` / `derives` leaves of requires clause `e` (conjuncts), in
 /// clause order. False when `e` also has a value predicate; those are
 /// left out of `out`.
-pub fn constraint_conjuncts(e: unsafe *Expr, out: unsafe *[unsafe *ConstraintExpr]) -> bool {
-    var leaves: [unsafe *Expr]
+pub fn constraint_conjuncts(e: *Expr?, out: unsafe *[*ConstraintExpr]) -> bool {
+    var leaves: [*Expr]
     conjuncts(e, unsafe &leaves)
     var only = true
     for var i: usize = 0; i < leaves.size(); ++i {
-        var unsafe *c = dyn_cast<ConstraintExpr>(leaves[i])
+        var *c? = dyn_cast<ConstraintExpr>(leaves[i])
         if c == &null {
             only = false
             continue
@@ -335,7 +336,7 @@ pub class TypeUtil {
         }
 
         if f->is_const() && !self.const_iterable(n) {
-            var unsafe *g = self.iteration_form(n->iterable->type_, false)
+            var unsafe *g = self.iteration_form(unwrap!(n->iterable)->type_, false)
             if g == &null {
                 return true
             }
@@ -396,17 +397,17 @@ pub class TypeUtil {
             return false
         }
 
-        return self.const_iterable(n) || self.iteration_form(n->iterable->type_, false) == &null
+        return self.const_iterable(n) || self.iteration_form(unwrap!(n->iterable)->type_, false) == &null
     }
 
     /// `n`'s iterable is const to its `op in` (a const binding or
     /// parameter, a field through `const self`, a `const T&`).
     fn const_iterable(self, n: *Statements::RangedForStmt) -> bool {
-        if n->iterable == &null || n->iterable->type_ == &null {
+        if n->iterable == &null || unwrap!(n->iterable)->type_ == &null {
             return false
         }
 
-        var unsafe *o = n->iterable->type_
+        var unsafe *o = unwrap!(n->iterable)->type_
         if isa<Types::CXXLValueRefType>(o) {
             o = cast<Types::CXXLValueRefType>(o)->referee
         } else if isa<Types::CXXRValueRefType>(o) {
@@ -611,7 +612,7 @@ pub class TypeUtil {
     /// with no call names x's copy constructor, which is no value:
     /// ConformanceChecking reports it (SC001E), so the typer's callable
     /// check leaves it alone.
-    pub fn lang_copy_receiver(self, ch: unsafe *ChainExpr) -> unsafe *Type {
+    pub fn lang_copy_receiver(self, ch: *ChainExpr?) -> unsafe *Type {
         if ch == &null || ch->is_poisoned() || ch->steps.size() == 0 {
             return &null
         }
@@ -639,7 +640,7 @@ pub class TypeUtil {
             return &null
         }
 
-        var unsafe *rt = if (k == 1) => (if (ch->base != &null) => (ch->base->type_) else => &null)
+        var unsafe *rt = if (k == 1) => (if (ch->base != &null) => (unwrap!(ch->base)->type_) else => &null)
                          else => ch->steps.get(k - 2)->resolved_type
         if rt == &null {
             return &null
@@ -700,8 +701,8 @@ pub class TypeUtil {
 
         var *_set = &it->second
         for var i: usize = 0; i < _set->impl_constraints.size(); ++i {
-            var unsafe *k  = _set->impl_constraints[i]
-            var unsafe *id = dyn_cast<NamedIdentExpr>(k->lhs)
+            var *k   = _set->impl_constraints[i]
+            var *id? = dyn_cast<NamedIdentExpr>(k->lhs)
             if id == &null {
                 continue
             }
@@ -747,8 +748,8 @@ pub class TypeUtil {
 
         var *_set = &it->second
         for var i: usize = 0; i < _set->derives_constraints.size(); ++i {
-            var unsafe *k  = _set->derives_constraints[i]
-            var unsafe *id = dyn_cast<NamedIdentExpr>(k->lhs)
+            var *k   = _set->derives_constraints[i]
+            var *id? = dyn_cast<NamedIdentExpr>(k->lhs)
             if id == &null {
                 continue
             }
@@ -790,8 +791,8 @@ pub class TypeUtil {
     /// that does not meet its clause (Speller::member_requires), so the
     /// body is never instantiated where they do not hold.
     fn body_clauses(self,
-                    f: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<unsafe *ConstraintExpr> {
-        var        out     = cxx::std::vector<unsafe *ConstraintExpr>()
+                    f: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<*ConstraintExpr> {
+        var        out     = cxx::std::vector<*ConstraintExpr>()
         var unsafe *d      = unsafe (f as unsafe *Decl)
         var        n:  u32 = 0
         while d != &null && n < 64 {
@@ -811,13 +812,13 @@ pub class TypeUtil {
     /// and return those they replace, for leave_body. A body typed on demand
     /// in the middle of another one sees its own clauses only.
     fn enter_body(self,
-                  f: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<unsafe *ConstraintExpr> {
+                  f: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<*ConstraintExpr> {
         var saved = self.sc->clause_bounds
         self.sc->clause_bounds = self.body_clauses(f)
         return saved
     }
 
-    fn leave_body(self, const saved: cxx::std::vector<unsafe *ConstraintExpr>) {
+    fn leave_body(self, const saved: cxx::std::vector<*ConstraintExpr>) {
         self.sc->clause_bounds = saved
     }
 
@@ -831,7 +832,7 @@ pub class TypeUtil {
         }
 
         for var i: usize = 0; i < self.sc->clause_bounds.size(); ++i {
-            var unsafe *k = self.sc->clause_bounds[i]
+            var *k = self.sc->clause_bounds[i]
             if k->rhs == &null || k->rhs->canonical == &null || !self._clause_names(k, c) {
                 continue
             }
@@ -853,13 +854,13 @@ pub class TypeUtil {
 
     /// Whether conjunct `k` constrains canonical `c`: the same parameter
     /// (index and declaring owner), or the same associated type.
-    fn clause_names(self, k: unsafe *ConstraintExpr, c: unsafe *Type) -> bool {
+    fn clause_names(self, k: *ConstraintExpr, c: unsafe *Type) -> bool {
         return self._clause_names(k, canon_unqual(c))
     }
 
-    priv fn _clause_names(self, k: unsafe *ConstraintExpr, c: unsafe *Type) -> bool {
-        var unsafe *e  = self.strip_parens(k->lhs)
-        var unsafe *id = dyn_cast<NamedIdentExpr>(e)
+    priv fn _clause_names(self, k: *ConstraintExpr, c: unsafe *Type) -> bool {
+        var *e?  = self.strip_parens(k->lhs)
+        var *id? = dyn_cast<NamedIdentExpr>(unwrap!(e))
         if id != &null {
             var unsafe *gp = dyn_cast<Declarations::GenericParamDecl>(
                 id->resolved_decl,
@@ -880,7 +881,7 @@ pub class TypeUtil {
             return false
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(e)
+        var *ch? = dyn_cast<ChainExpr>(unwrap!(e))
         if ch == &null || ch->steps.size() == 0 {
             return false
         }
@@ -891,13 +892,11 @@ pub class TypeUtil {
 
     /// The `impl` conjuncts of declaration `d`'s clause that body_clauses
     /// keeps (see there).
-    priv fn _clause_extras(self,
-                           d:          unsafe *Decl,
-                           @inout out: cxx::std::vector<unsafe *ConstraintExpr>) {
-        var cs: [unsafe *ConstraintExpr]
+    priv fn _clause_extras(self, d: unsafe *Decl, @inout out: cxx::std::vector<*ConstraintExpr>) {
+        var cs: [*ConstraintExpr]
         self.impl_conjuncts(decl_requires_clause(d), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            var unsafe *id = dyn_cast<NamedIdentExpr>(
+            var *id? = dyn_cast_if_present<NamedIdentExpr>(
                 self.strip_parens(cs[i]->lhs),
             )
 
@@ -967,20 +966,20 @@ pub class TypeUtil {
             return out
         }
 
-        var unsafe *req = decl_requires_clause(g->owner)
+        var *req? = decl_requires_clause(g->owner)
         if req == &null {
             req = decl_requires_clause(NameLookup::representative(g->owner))
         }
 
-        var cs: [unsafe *ConstraintExpr]
+        var cs: [*ConstraintExpr]
         constraint_conjuncts(req, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            var unsafe *k = cs[i]
+            var *k = cs[i]
             if !k->is_derives() || k->rhs == &null || k->rhs->canonical == &null {
                 continue
             }
 
-            var unsafe *id = dyn_cast<NamedIdentExpr>(k->lhs)
+            var *id? = dyn_cast<NamedIdentExpr>(k->lhs)
             if id == &null {
                 continue
             }
@@ -1166,8 +1165,8 @@ pub class TypeUtil {
 
         var *_set = &it->second
         for var i: usize = 0; i < _set->derives_constraints.size(); ++i {
-            var unsafe *k  = _set->derives_constraints[i]
-            var unsafe *id = dyn_cast<NamedIdentExpr>(k->lhs)
+            var *k   = _set->derives_constraints[i]
+            var *id? = dyn_cast<NamedIdentExpr>(k->lhs)
             if id != &null && id->resolved_decl == gp {
                 return &null
             }
@@ -1257,8 +1256,8 @@ pub class TypeUtil {
     }
 
     /// The `impl` conjuncts of clause `e`, in clause order.
-    fn impl_conjuncts(self, e: unsafe *Expr, @inout out: [unsafe *ConstraintExpr]) {
-        var cs: [unsafe *ConstraintExpr]
+    fn impl_conjuncts(self, e: *Expr?, @inout out: [*ConstraintExpr]) {
+        var cs: [*ConstraintExpr]
         constraint_conjuncts(e, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if !cs[i]->is_derives() {
@@ -1273,8 +1272,8 @@ pub class TypeUtil {
     /// bound K, not the type.
     fn assoc_own_bounds(self,
                         ta:         unsafe *Declarations::TypeAliasDecl,
-                        @inout out: [unsafe *ConstraintExpr]) {
-        var cs: [unsafe *ConstraintExpr]
+                        @inout out: [*ConstraintExpr]) {
+        var cs: [*ConstraintExpr]
         self.impl_conjuncts(ta->requires_clause, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if self._assoc_param_index(ta, cs[i]) == usize::MAX {
@@ -1287,8 +1286,8 @@ pub class TypeUtil {
     fn assoc_param_bounds(self,
                           ta:         unsafe *Declarations::TypeAliasDecl,
                           k:          usize,
-                          @inout out: [unsafe *ConstraintExpr]) {
-        var cs: [unsafe *ConstraintExpr]
+                          @inout out: [*ConstraintExpr]) {
+        var cs: [*ConstraintExpr]
         self.impl_conjuncts(ta->requires_clause, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if self._assoc_param_index(ta, cs[i]) == k {
@@ -1301,8 +1300,8 @@ pub class TypeUtil {
     /// usize(-1) for one about `ta` itself.
     priv fn _assoc_param_index(self,
                                ta: unsafe *Declarations::TypeAliasDecl,
-                               c:  unsafe *ConstraintExpr) -> usize {
-        var unsafe *id = dyn_cast<NamedIdentExpr>(c->lhs)
+                               c:  *ConstraintExpr) -> usize {
+        var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
         if id == &null || id->resolved_decl == &null {
             return usize::MAX
         }
@@ -1900,12 +1899,12 @@ pub class TypeUtil {
     /// converts to no pointer): what a C string parameter of an imported
     /// function takes without a `string` being made. The bare
     /// literal only; a parenthesized one stays a `string`.
-    fn c_string_literal(self, e: unsafe *Expr) -> unsafe *StringLiteralExpr {
+    fn c_string_literal(self, e: *Expr?) -> *StringLiteralExpr? {
         if e == &null || e->is_poisoned() || !isa<StringLiteralExpr>(e) {
             return &null
         }
 
-        var unsafe *s = cast<StringLiteralExpr>(e)
+        var *s = cast<StringLiteralExpr>(e)
         if s->is_format() || s->is_bytes() {
             return &null
         }
@@ -1926,7 +1925,7 @@ pub class TypeUtil {
 
     /// `lit` (c_string_literal said yes) goes out as its bytes, typed
     /// c_string_ptr_type, and no `string` is built from it.
-    pub fn mark_c_string(self, lit: unsafe *StringLiteralExpr) {
+    pub fn mark_c_string(self, lit: *StringLiteralExpr) {
         lit->c_string = self.c_string_ptr_type()
     }
 
@@ -2255,7 +2254,7 @@ pub class TypeUtil {
     /// container is transferred out of the literal. A `const` local cannot be
     /// written, a `static` one is initialized once, and a namespace-scope
     /// variable has no statement to fill it in.
-    fn literal_fills(self, vd: unsafe *Declarations::VariableDecl, lit: unsafe *Expr) -> bool {
+    fn literal_fills(self, vd: unsafe *Declarations::VariableDecl, lit: *Expr?) -> bool {
         if vd == &null
             || lit == &null
             || vd->init == &null
@@ -2754,7 +2753,7 @@ pub class TypeUtil {
     /// consteval definition waits on a single thunk, Compiler/Spec/Eval.md#eval-bindings), and one
     /// that copies an array (SC083E, reject_array_copy; the typer has
     /// already said so).
-    fn array_field_list(self, f: unsafe *Declarations::FieldDecl) -> unsafe *ListLiteralExpr {
+    fn array_field_list(self, f: unsafe *Declarations::FieldDecl) -> *ListLiteralExpr? {
         if f == &null || f->init == &null || f->is_eval() || f->type_ == &null {
             return &null
         }
@@ -2764,7 +2763,7 @@ pub class TypeUtil {
             return &null
         }
 
-        var unsafe *e = self.strip_parens(f->init)
+        var *e? = self.strip_parens(f->init)
         if e == &null || !isa<ListLiteralExpr>(e) {
             return &null
         }
@@ -2778,14 +2777,14 @@ pub class TypeUtil {
 
     /// Every element of `lit` whose type `at` says is an array is a
     /// list literal of its own, to the innermost level.
-    priv fn _nested_lists(self, lit: unsafe *ListLiteralExpr, at: unsafe *Type) -> bool {
+    priv fn _nested_lists(self, lit: *ListLiteralExpr, at: unsafe *Type) -> bool {
         var unsafe *el = canon_unqual(cast<Types::FixedArrayType>(at)->element)
         if el == &null || !isa<Types::FixedArrayType>(el) {
             return true
         }
 
         for var i: usize = 0; i < lit->elements.size(); ++i {
-            var unsafe *e = self.strip_parens(lit->elements[i])
+            var *e? = self.strip_parens(lit->elements[i])
             if e == &null || !isa<ListLiteralExpr>(e) {
                 return false
             }
@@ -2802,9 +2801,9 @@ pub class TypeUtil {
     /// said yes), in row-major order, appended to `out`; the innermost
     /// element type is the return.
     fn array_field_leaves(self,
-                          lit: unsafe *ListLiteralExpr,
+                          lit: *ListLiteralExpr,
                           at:  unsafe *Type,
-                          out: unsafe *[unsafe *Expr]) -> unsafe *Type {
+                          out: unsafe *[*Expr]) -> unsafe *Type {
         var unsafe *el = canon_unqual(cast<Types::FixedArrayType>(at)->element)
         if el == &null || !isa<Types::FixedArrayType>(el) {
             for var i: usize = 0; i < lit->elements.size(); ++i {
@@ -2817,7 +2816,7 @@ pub class TypeUtil {
         var leaf: unsafe *Type = &null
         for var i: usize = 0; i < lit->elements.size(); ++i {
             leaf = self.array_field_leaves(
-                cast<ListLiteralExpr>(self.strip_parens(lit->elements[i])),
+                cast<ListLiteralExpr>(unwrap!(self.strip_parens(lit->elements[i]))),
                 el,
                 out,
             )
@@ -2829,8 +2828,8 @@ pub class TypeUtil {
     /// Some list literal in `e`, an array initializer, or one nested in
     /// it, was rejected already (SC083E on a copied element, say): the
     /// typer has spoken, and no gate needs to.
-    fn array_init_poisoned(self, e_in: unsafe *Expr) -> bool {
-        var unsafe *e = self.strip_parens(e_in)
+    fn array_init_poisoned(self, e_in: *Expr?) -> bool {
+        var *e? = self.strip_parens(e_in)
         if e == &null {
             return false
         }
@@ -2843,7 +2842,7 @@ pub class TypeUtil {
             return false
         }
 
-        var unsafe *lit = cast<ListLiteralExpr>(e)
+        var *lit = cast<ListLiteralExpr>(e)
         for var i: usize = 0; i < lit->elements.size(); ++i {
             if self.array_init_poisoned(lit->elements[i]) {
                 return true
@@ -2855,7 +2854,7 @@ pub class TypeUtil {
 
     /// # expr helpers
 
-    pub fn strip_parens(self, e: unsafe *Expr) -> unsafe *Expr {
+    pub fn strip_parens(self, e: *Expr?) -> *Expr? {
         return ExprFacts::strip_parens(e)
     }
 

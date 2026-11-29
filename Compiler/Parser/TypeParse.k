@@ -635,7 +635,7 @@ pub class <T: type> TypeParse {
         // A prefix-level operand: the `=` of `var y: typeof x = 100` is the
         // declaration's, not an assignment inside the typeof. No struct
         // literal: the `{` of `-> typeof x { ... }` opens the body.
-        var inner = self.dyn()->parse_typeof_operand(
+        var inner: *Expr? = self.dyn()->parse_typeof_operand(
             self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
         )
 
@@ -652,7 +652,7 @@ pub class <T: type> TypeParse {
         var ty = Types::TypeOfType::create(
             self.dyn()->ctx,
             start_range | inner->range,
-            inner,
+            unwrap!(inner),
         )
 
         return ty
@@ -1080,7 +1080,7 @@ pub class <T: type> TypeParse {
             return arr
         }
 
-        var unsafe *size_expr = self._parse_const_expr()
+        var size_expr: *Expr? = self._parse_const_expr()
         self.dyn()->advance(T::SkipNL::Only)
 
         if size_expr == &null {
@@ -1140,7 +1140,7 @@ pub class <T: type> TypeParse {
             self.dyn()->ctx,
             full_range,
             elem_type,
-            size_expr,
+            unwrap!(size_expr),
         )
 
         Types::propagate_flags(at, elem_type)
@@ -1979,11 +1979,11 @@ pub class <T: type> TypeParse {
         // param_index is 0 here sema resolves the actual index during
         // generic parameter binding when it matches this name against the
         // enclosing generic parameter list
-        var unsafe *name_expr = chain->trailing_name()
+        var name_expr: *NamedIdentExpr? = chain->trailing_name()
         var gpt = Types::GenericParamType::create(
             self.dyn()->ctx,
             chain->range,
-            name_expr,
+            unwrap!(name_expr),
             0,     // param_index placeholder, sema resolves
             true   // is_pack
         )
@@ -2425,7 +2425,7 @@ pub class <T: type> TypeParse {
     /// ### Returns
     /// the size expression node, or `&null` if no expression could be
     /// parsed.
-    priv inline fn _parse_const_expr(self) -> unsafe *Expr {
+    priv inline fn _parse_const_expr(self) -> *Expr? {
         var expr = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::StopSquare).plus(
                 T::ExprStopKind::StopComma,
@@ -2449,7 +2449,7 @@ pub class <T: type> TypeParse {
     // member of T is instantiated while T (the CRTP parser) is incomplete.
     priv inline fn _parse_type_expr(self,
                                     stop: FlagSet<ExprStopBit, u8>) -> unsafe *Types::TypeExpr {
-        var expr = self.dyn()->parse_expr(stop)
+        var expr: *Expr? = self.dyn()->parse_expr(stop)
         if expr == &null {
             self.dyn()->report_tok(
                 DiagID::S053E,
@@ -2467,7 +2467,7 @@ pub class <T: type> TypeParse {
             return Types::TypeExpr::create_error(self.dyn()->ctx, expr->range)
         }
 
-        var te = Types::TypeExpr::create(self.dyn()->ctx, expr->range, expr)
+        var te = Types::TypeExpr::create(self.dyn()->ctx, expr->range, unwrap!(expr))
         return te
     }
 

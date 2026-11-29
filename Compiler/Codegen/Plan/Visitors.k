@@ -337,7 +337,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
         }
     }
 
-    fn visit_expr(self, e: unsafe *Expr) -> bool {
+    fn visit_expr(self, e: *Expr) -> bool {
         if e == &null {
             return true
         }
@@ -350,7 +350,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
             case ExprKind::NamedIdentExpr {
                 self.named(cast<NamedIdentExpr>(e)->resolved_decl)
             } case ExprKind::ChainExpr {
-                var unsafe *ch = cast<ChainExpr>(e)
+                var *ch = cast<ChainExpr>(e)
                 for var i: usize = 0; i < ch->steps.size(); ++i {
                     var unsafe *st = ch->steps.get(i)
                     if st != &null {
@@ -360,7 +360,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
             } case ExprKind::CallExpr {
                 self.named(cast<CallExpr>(e)->ctor_decl)
             } case ExprKind::BinaryOperatorExpr {
-                var unsafe *bo = cast<BinaryOperatorExpr>(e)
+                var *bo = cast<BinaryOperatorExpr>(e)
                 self.named(bo->resolved_op)
                 // `typeof T == U`: EmitIR spells both types (__is_same).
                 if bo->type_cmp_lhs != &null {
@@ -557,13 +557,13 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
     pub var  written: bool           = false
     priv var _held:   [unsafe *Decl]
     priv var _mode:   [CaptureMode]
-    priv var _reads:  [unsafe *Expr]
+    priv var _reads:  [*Expr]
     /// A call's callee is a read (run_var).
     priv var _calls: bool = false
 
     fn CaptureWrites(self) { }
 
-    fn run(self, c: unsafe *ClosureExpr) {
+    fn run(self, c: *ClosureExpr) {
         for var i: usize = 0; i < c->held.size(); ++i {
             if c->held[i].mode == CaptureMode::Receiver {
                 continue
@@ -601,8 +601,8 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return usize::MAX
     }
 
-    priv fn _read(self, e: unsafe *Expr) {
-        var unsafe *x = e
+    priv fn _read(self, e: *Expr?) {
+        var *x? = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
@@ -612,13 +612,13 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         }
     }
 
-    fn visit_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> bool {
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if n->resolved_decl == &null || self._slot(n->resolved_decl) == usize::MAX {
             return true
         }
 
         for var i: usize = 0; i < self._reads.size(); ++i {
-            if self._reads[i] == unsafe (n as unsafe *Expr) {
+            if self._reads[i] == n {
                 return true
             }
         }
@@ -628,7 +628,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return false
     }
 
-    fn visit_closure_expr(self, n: unsafe *ClosureExpr) -> bool {
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
         for var i: usize = 0; i < n->held.size(); ++i {
             var k = self._slot(n->held[i].decl)
             if k == usize::MAX {
@@ -646,7 +646,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return false
     }
 
-    fn visit_binary_operator_expr(self, n: unsafe *BinaryOperatorExpr) -> bool {
+    fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
         if n->resolved_op == &null {
             self._read(n->lhs)
             self._read(n->rhs)
@@ -655,7 +655,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return true
     }
 
-    fn visit_assign_operator_expr(self, n: unsafe *AssignOperatorExpr) -> bool {
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
         if n->resolved_op == &null {
             self._read(n->rhs)
         }
@@ -663,7 +663,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return true
     }
 
-    fn visit_unary_operator_expr(self, n: unsafe *UnaryOperatorExpr) -> bool {
+    fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
         var k = n->op_token.kind
         if n->resolved_op == &null
             && (k == TokenKind::OpStar
@@ -677,7 +677,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return true
     }
 
-    fn visit_type_cast_expr(self, n: unsafe *TypeCastExpr) -> bool {
+    fn visit_type_cast_expr(self, n: *TypeCastExpr) -> bool {
         if n->resolved_op == &null && n->resolved_ctor == &null && n->disarms == &null {
             self._read(n->operand)
         }
@@ -685,7 +685,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return true
     }
 
-    fn visit_chain_expr(self, n: unsafe *ChainExpr) -> bool {
+    fn visit_chain_expr(self, n: *ChainExpr) -> bool {
         if n->steps.size() > 0 && n->steps.get(0)->access_kind == ChainExpr::AccessKind::Arrow {
             self._read(n->base)
         }
@@ -693,7 +693,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return true
     }
 
-    fn visit_subscript_expr(self, n: unsafe *SubscriptExpr) -> bool {
+    fn visit_subscript_expr(self, n: *SubscriptExpr) -> bool {
         self._read(n->index)
         if n->resolved_op == &null {
             self._read(n->base)
@@ -702,7 +702,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return true
     }
 
-    fn visit_call_expr(self, n: unsafe *CallExpr) -> bool {
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
         if self._calls {
             self._read(n->callee)
         }
@@ -721,18 +721,18 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
     /// The call's callee takes every argument by value: a Kairo function
     /// with no `@inout` / `@move` parameter and no pack, or a `fn` value
     /// whose type has none.
-    priv fn _by_value_callee(self, n: unsafe *CallExpr) -> bool {
+    priv fn _by_value_callee(self, n: *CallExpr) -> bool {
         if n->callee == &null || n->ctor_decl != &null || n->functor_op != &null {
             return false
         }
 
-        var        d:  unsafe *Decl = &null
-        var unsafe *ni              = dyn_cast<NamedIdentExpr>(n->callee)
+        var d:   unsafe *Decl = &null
+        var *ni?              = dyn_cast<NamedIdentExpr>(n->callee)
         if ni != &null {
             d = ni->resolved_decl
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(n->callee)
+        var *ch? = dyn_cast<ChainExpr>(n->callee)
         if ch != &null && ch->steps.size() > 0 {
             d = ch->steps.get(ch->steps.size() - 1)->resolved_decl
         }
@@ -794,7 +794,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return true
     }
 
-    fn visit_if_expr(self, n: unsafe *IfExpr) -> bool {
+    fn visit_if_expr(self, n: *IfExpr) -> bool {
         self._read(n->condition)
         self._read(n->then_expr)
         self._read(n->else_expr)
@@ -861,7 +861,7 @@ pub class PushBodyScan derives RecursiveASTVisitor<PushBodyScan> {
         return true
     }
 
-    fn visit_closure_expr(self, n: unsafe *ClosureExpr) -> bool {
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
         return false
     }
 
@@ -875,7 +875,7 @@ pub class PushBodyScan derives RecursiveASTVisitor<PushBodyScan> {
         return true
     }
 
-    fn visit_await_expr(self, n: unsafe *AwaitExpr) -> bool {
+    fn visit_await_expr(self, n: *AwaitExpr) -> bool {
         self.blocked = true
         return true
     }
@@ -916,7 +916,7 @@ pub class GenBodyScan derives RecursiveASTVisitor<GenBodyScan> {
 
     fn GenBodyScan(self) { }
 
-    fn visit_closure_expr(self, n: unsafe *ClosureExpr) -> bool {
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
         return false
     }
 
@@ -933,7 +933,7 @@ pub class GenBodyScan derives RecursiveASTVisitor<GenBodyScan> {
         return true
     }
 
-    fn visit_await_expr(self, n: unsafe *AwaitExpr) -> bool {
+    fn visit_await_expr(self, n: *AwaitExpr) -> bool {
         self.blocked = true
         return true
     }
