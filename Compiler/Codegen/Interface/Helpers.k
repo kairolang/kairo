@@ -693,8 +693,8 @@ extend InterfaceEmitter {
         var b1  = LowerTargets::panic_sites_end_sym()
         // Unresolved: no target read yet (a hand-built invocation), which
         // this has always treated as ELF.
-        var        fmt = ObjectFormat::Unresolved
-        var unsafe *ci = self._cg->ctx->ci
+        var fmt = ObjectFormat::Unresolved
+        var *ci = self._cg->ctx->ci
         if ci != &null {
             fmt = ci->target.object_format_kind
         }

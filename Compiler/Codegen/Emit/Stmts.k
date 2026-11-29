@@ -779,7 +779,7 @@ extend EmitIR {
             return BranchHint::None as u8
         }
 
-        var unsafe *tbl = self._cg->ctx->tcm->get_imm_table_for_fid(
+        var *tbl? = self._cg->ctx->tcm->get_imm_table_for_fid(
             self._owning_fid(),
         )
 
@@ -806,7 +806,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *tbl = self._cg->ctx->tcm->get_imm_table_for_fid(
+        var *tbl? = self._cg->ctx->tcm->get_imm_table_for_fid(
             self._owning_fid(),
         )
 

@@ -65,7 +65,7 @@ pub class WaveExecutor {
     fn run(self,
            graph:   *DepGraph,
            task_fn: fn(u32, ModulePath) -> void,
-           diag:    unsafe *DiagEngine,
+           diag:    *DiagEngine?,
            sm:      *SourceManager) -> usize {
         self._pending = graph->in_degree.copy()
         var ready             = graph->roots()
@@ -73,12 +73,12 @@ pub class WaveExecutor {
 
         while ready.size() > 0 {
             dispatched += ready.size()
-            var sinks: [unsafe *BufferedDiagSink]
+            var sinks: [*BufferedDiagSink]
             for fid in ready {
-                var mod_path = graph->mod_paths[fid].copy()
-                var sink: unsafe *BufferedDiagSink = &null
+                var mod_path                    = graph->mod_paths[fid].copy()
+                var sink:    *BufferedDiagSink? = null
                 if diag != &null {
-                    sink = unsafe (@create BufferedDiagSink() as unsafe *BufferedDiagSink)
+                    sink = @create BufferedDiagSink()
                     sinks.push(sink)
                 }
 
@@ -104,9 +104,9 @@ pub class WaveExecutor {
             // drain this wave - worker_loop decrements group 1 after each task
             self._pool->wait_group(1)
             for var i: usize = 0; i < sinks.size(); ++i {
-                sinks[i]->drain_into(diag, sm)
+                sinks[i]->drain_into(unwrap!(diag), sm)
                 if sinks[i] != &null {
-                    @destroy unsafe (sinks[i] as *BufferedDiagSink)
+                    @destroy sinks[i]
                 }
             }
 

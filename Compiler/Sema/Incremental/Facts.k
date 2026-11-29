@@ -243,7 +243,7 @@ pub fn incr_key_name(ctx: unsafe *ASTContext, name: DeclName) -> string {
                 return "?"
             }
 
-            var unsafe *tbl = ctx->get_imm_table()
+            var *tbl? = ctx->get_imm_table()
             if tbl == &null {
                 return "?"
             }
@@ -1443,8 +1443,8 @@ pub fn incr_resolve_deps(tu:       unsafe *TranslationUnit,
             continue
         }
 
-        var unsafe *imms = home->ctx->get_imm_table()
-        var        key   = (log->overlay_keys[i] & 0xFFFFFFFF) as u32
+        var *imms? = home->ctx->get_imm_table()
+        var key    = (log->overlay_keys[i] & 0xFFFFFFFF) as u32
         if imms == &null || key == u32::MAX {
             continue
         }

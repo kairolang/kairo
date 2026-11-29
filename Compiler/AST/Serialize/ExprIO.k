@@ -244,7 +244,7 @@ fn io_integer_literal_expr(ar: unsafe *ASTArchive, n: unsafe *IntegerLiteralExpr
     if ar->reading() {
         n->ctx = ar->ctx
         if has {
-            n->imm = ar->ctx->get_payload_table(n->token)->get<Immediate::IntData>(
+            n->imm = unwrap!(ar->ctx->get_payload_table(n->token))->get<Immediate::IntData>(
                 ar->ctx->unwrap_token(n->token).imm,
             )
         }
@@ -270,7 +270,7 @@ fn io_floating_literal_expr(ar: unsafe *ASTArchive, n: unsafe *FloatingLiteralEx
     if ar->reading() {
         n->ctx = ar->ctx
         if has {
-            n->imm = ar->ctx->get_payload_table(n->token)->get<Immediate::FloatData>(
+            n->imm = unwrap!(ar->ctx->get_payload_table(n->token))->get<Immediate::FloatData>(
                 ar->ctx->unwrap_token(n->token).imm,
             )
         }
@@ -298,7 +298,7 @@ fn io_string_literal_expr(ar: unsafe *ASTArchive, n: unsafe *StringLiteralExpr) 
     if ar->reading() {
         n->ctx = ar->ctx
         if has {
-            n->imm = ar->ctx->get_payload_table(n->token)->get<Immediate::StringData>(
+            n->imm = unwrap!(ar->ctx->get_payload_table(n->token))->get<Immediate::StringData>(
                 ar->ctx->unwrap_token(n->token).imm,
             )
         }

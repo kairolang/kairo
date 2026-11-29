@@ -115,9 +115,9 @@ pub class Command {
     }
 
 
-    priv var _args:  [string]           ///< copy of argv for parsing (owned by Command)
+    priv var _args:  [string]    ///< copy of argv for parsing (owned by Command)
     priv var _table: [FlagDef]
-    priv var _diag:  unsafe *DiagEngine
+    priv var _diag:  *DiagEngine
     /// The flag whose current value tags every positional input (the -x
     /// language). "" = no tagging. Positional order is lost once files are a
     /// flat list, and -x applies to the inputs AFTER it, so the tag is taken
@@ -132,7 +132,7 @@ pub class Command {
     priv var _waive_keys: [string]
 
 
-    fn Command(self, argc: i32, argv: unsafe *(unsafe *c_char), diag: unsafe *DiagEngine) {
+    fn Command(self, argc: i32, argv: unsafe *(unsafe *c_char), diag: *DiagEngine) {
         self._diag = diag
         self._table.reserve(64) // typical CLI has ~20 flags, reserve a bit more
         self._args.reserve(argc as usize)
@@ -147,7 +147,7 @@ pub class Command {
     }
 
     // ONLY FOR TESTING: production code uses Command(argc, argv, diag).
-    fn Command(self, diag: unsafe *DiagEngine) {
+    fn Command(self, diag: *DiagEngine) {
         self._diag = diag
         self._table.reserve(64)
     }

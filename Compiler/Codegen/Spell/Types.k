@@ -33,8 +33,16 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
-    AssocType,  BuiltinKind,  BuiltinType,     QUAL_CONST,   QUAL_VOLATILE, QualifiedType,
-    RecordType, builtin_info, canon_has_const, canon_unqual,
+    AssocType,
+    BuiltinKind,
+    BuiltinType,
+    QUAL_CONST,
+    QUAL_VOLATILE,
+    QualifiedType,
+    RecordType,
+    builtin_info,
+    canon_has_const,
+    canon_unqual,
 }
 import AST::Node::Casting::{
     cast,
@@ -43,8 +51,16 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import AST::Node::Types::{
-    CXXLValueRefType, CXXRValueRefType, ChainType,     FixedArrayType, FunctionPointerType,
-    GenericParamType, NullableType,     OpaqueFFIType, PointerType,    TypeExpr,
+    CXXLValueRefType,
+    CXXRValueRefType,
+    ChainType,
+    FixedArrayType,
+    FunctionPointerType,
+    GenericParamType,
+    NullableType,
+    OpaqueFFIType,
+    PointerType,
+    TypeExpr,
     ValueOp,
 }
 import AST::OperatorFacts::OperatorFacts
@@ -1106,10 +1122,10 @@ extend Speller {
             return k
         }
 
-        var        sgn         = k == BuiltinKind::ISize
-        var        fixed       = true
-        var        pw:   usize = 64
-        var unsafe *ci         = self._cg->ctx->ci
+        var sgn         = k == BuiltinKind::ISize
+        var fixed       = true
+        var pw:   usize = 64
+        var *ci         = self._cg->ctx->ci
         if ci != &null {
             fixed = if (sgn) => (ci->target.isize_is_fixed) else => ci->target.usize_is_fixed
             if ci->target.pointer_width != (0 as usize) {

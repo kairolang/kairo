@@ -293,7 +293,7 @@ pub class ImportResolution {
             return
         }
 
-        var unsafe *src_imms = self.sc->ctx->tcm->get_imm_table_for_fid(fid)
+        var *src_imms? = self.sc->ctx->tcm->get_imm_table_for_fid(fid)
         if src_imms == &null {
             return
         }
@@ -359,7 +359,7 @@ pub class ImportResolution {
             return
         }
 
-        var unsafe *src_imms = src_ctx->get_imm_table()
+        var *src_imms? = src_ctx->get_imm_table()
         if src_imms == &null {
             return
         }
@@ -452,7 +452,7 @@ pub class ImportResolution {
                               overlay:  unsafe *ImportOverlay,
                               src_tu:   unsafe *TranslationUnit,
                               src_syms: unsafe *SymbolTable,
-                              src_imms: unsafe *ImmediateTable,
+                              src_imms: *ImmediateTable,
                               fid:      u32) {
         var start = (id->file_seg_count as usize)
         if start == 0 {
@@ -516,7 +516,7 @@ pub class ImportResolution {
                           const prev_name: string,
                           prev_is_module:  bool,
                           src_syms:        unsafe *SymbolTable,
-                          src_imms:        unsafe *ImmediateTable,
+                          src_imms:        *ImmediateTable,
                           const name:      string,
                           at:              SourceRange,
                           src_tu:          unsafe *TranslationUnit) -> unsafe *OverloadCell {
@@ -612,7 +612,7 @@ pub class ImportResolution {
 
     priv fn _reexported_cell(self,
                              src_tu:     unsafe *TranslationUnit,
-                             src_imms:   unsafe *ImmediateTable,
+                             src_imms:   *ImmediateTable,
                              const name: string) -> unsafe *OverloadCell {
         if src_tu == &null || src_tu->import_overlay == &null {
             return &null
@@ -646,7 +646,7 @@ pub class ImportResolution {
                             id:       unsafe *ImportDecl,
                             overlay:  unsafe *ImportOverlay,
                             src_syms: unsafe *SymbolTable,
-                            src_imms: unsafe *ImmediateTable,
+                            src_imms: *ImmediateTable,
                             fid:      u32,
                             src_tu:   unsafe *TranslationUnit) {
         for var j: usize = 0; j < id->items.size(); ++j {
@@ -1029,9 +1029,7 @@ pub class ImportResolution {
                     }
 
                     var unsafe *hsyms = src->symbols()
-                    var unsafe *imms = self.sc->ctx->tcm->get_imm_table_for_fid(
-                        fid,
-                    )
+                    var *imms? = self.sc->ctx->tcm->get_imm_table_for_fid(fid)
 
                     if hsyms == &null || imms == &null {
                         continue
@@ -1087,7 +1085,7 @@ pub class ImportResolution {
             return
         }
 
-        var unsafe *imms = self.sc->ctx->tcm->get_imm_table_for_fid(fid)
+        var *imms? = self.sc->ctx->tcm->get_imm_table_for_fid(fid)
         if imms == &null {
             return
         }

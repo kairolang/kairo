@@ -194,7 +194,7 @@ pub class NameLookup {
             return &null
         }
 
-        var unsafe *imms = ctx->tcm->get_imm_table_for_fid(other->fid)
+        var *imms? = ctx->tcm->get_imm_table_for_fid(other->fid)
         if imms == &null {
             return &null
         }
@@ -283,7 +283,7 @@ pub class NameLookup {
                            from: unsafe *DeclContext,
                            imm:  u32,
                            ool:  unsafe *DeclContext,
-                           imms: unsafe *ImmediateTable) -> SemaLookupResult {
+                           imms: *ImmediateTable?) -> SemaLookupResult {
         var name = DeclName::ident(imm)
         if ool == &null || from == &null {
             return self.unqualified(from, name)

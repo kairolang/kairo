@@ -224,7 +224,7 @@ pub class CompilerInvocation {
     /// no consumer attached for it would swallow the flag errors.
     pub static fn from_args(argc: i32,
                             argv: unsafe *(unsafe *c_char),
-                            diag: unsafe *DiagEngine) -> CompilerInvocation {
+                            diag: *DiagEngine?) -> CompilerInvocation {
         var inv = CompilerInvocation()
 
         if diag == &null {
@@ -232,7 +232,7 @@ pub class CompilerInvocation {
             return inv
         }
 
-        var unsafe *cmd = unsafe (@create Command(argc, argv, diag) as unsafe *Command)
+        var unsafe *cmd = unsafe (@create Command(argc, argv, unwrap!(diag)) as unsafe *Command)
         finally {
             @destroy unsafe (cmd as *Command)
         }

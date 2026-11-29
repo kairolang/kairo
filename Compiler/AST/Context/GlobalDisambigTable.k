@@ -179,10 +179,10 @@ pub class GlobalDisambigTable {
     pub fn get_or_create_context(self,
                                  fid:            u32,
                                  sm:             *SourceManager,
-                                 tcm:            unsafe *TokenCacheManager,
+                                 tcm:            *TokenCacheManager,
                                  diag:           *DiagEngine,
                                  resolver:       *ImportResolver,
-                                 ci:             unsafe *CompilerInvocation,
+                                 ci:             *CompilerInvocation,
                                  const mod_path: ModulePath) -> unsafe *ASTContext {
         var unsafe *known = self.get_context(fid)
         if known != &null {
@@ -193,7 +193,7 @@ pub class GlobalDisambigTable {
             fid,
             sm,
             tcm,
-            unsafe (diag as unsafe *DiagEngine),
+            diag,
             unsafe &*resolver,
             ci,
         ) as unsafe *ASTContext)
@@ -336,7 +336,7 @@ pub class GlobalDisambigTable {
     /// buffered sink into `engine`, in fid order, so what each TU reported
     /// before the abort is printed. No lock: the process aborts next, and
     /// the thread that ICE'd may be the one holding it.
-    pub fn drain_sinks_for_ice(self, engine: unsafe *DiagEngine) {
+    pub fn drain_sinks_for_ice(self, engine: *DiagEngine) {
         var fids: [u64]
         for var it = self._by_fid.begin(); it != self._by_fid.end(); ++it {
             fids.push(it->first)

@@ -127,14 +127,14 @@ pub enum WalkPhase derives u8 {
 /// `imm`); feed_as classifies it by the kind it was before the wrap, while
 /// the buffers keep the wrapped token so diagnostics still read its origin.
 class ArgSplitter {
-    var args:    [unsafe *TokenBuffer<512>]
-    var current: unsafe *TokenBuffer<512>   = &null
-    var paren:   i32                        = 0
-    var square:  i32                        = 0
-    var brace:   i32                        = 0
+    var args:    [*TokenBuffer<512>]
+    var current: *TokenBuffer<512>
+    var paren:   i32                 = 0
+    var square:  i32                 = 0
+    var brace:   i32                 = 0
 
     fn ArgSplitter(self) {
-        self.current = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+        self.current = @create TokenBuffer<512>()
     }
 
     fn feed(self, tok: Token) {
@@ -160,7 +160,7 @@ class ArgSplitter {
             && self.square == 0
             && self.brace == 0 {
             self.args.push(self.current)
-            self.current = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+            self.current = @create TokenBuffer<512>()
             return
         }
 
@@ -169,9 +169,8 @@ class ArgSplitter {
 
     /// Every argument fed, the run after the last top-level comma included;
     /// the caller owns the buffers.
-    fn finish(self) -> [unsafe *TokenBuffer<512>] {
+    fn finish(self) -> [*TokenBuffer<512>] {
         self.args.push(self.current)
-        self.current = &null
         return self.args
     }
 }
@@ -206,26 +205,26 @@ const CHAIN_TAKEN: u8 = 1
 const CHAIN_OPEN:  u8 = 2
 
 pub class PPWalker {
-    priv var _splices:          [unsafe *TokenBuffer<512>] ///< frame backing; freed in finalize
+    priv var _splices:          [*TokenBuffer<512>] ///< frame backing; freed in finalize
     priv var _opts:             PreprocessorOptions
     priv var _src:              unsafe *TokenSource
     priv var _imports:          unsafe *FileImportIndex
     priv var _tracker:          unsafe *ScopeTracker
-    priv var _out:              unsafe *TokenBuffer<512>
+    priv var _out:              *TokenBuffer<512>?
     priv var _ctx:              unsafe *ASTContext
     priv var _tu:               unsafe *TranslationUnit
-    priv var _macros:           unsafe *MacroTable
+    priv var _macros:           *MacroTable
     priv var _sym:              *PreprocessorSymbolTable
     priv var _sm:               *SourceManager
-    priv var _tcm:              unsafe *TokenCacheManager
-    priv var _diag:             unsafe *DiagEngine
-    priv var _imm:              unsafe *ImmediateTable
-    priv var _lexer:            unsafe *Lexer
+    priv var _tcm:              *TokenCacheManager
+    priv var _diag:             *DiagEngine
+    priv var _imm:              *ImmediateTable
+    priv var _lexer:            *Lexer
     priv var _inv:              *CompilerInvocation?
-    priv var _sink:             unsafe *TokenBuffer<512>
+    priv var _sink:             *TokenBuffer<512>
     priv var _unique_tag_cache: llvm::StringMap<u32> ///< probed only, never iterated
-    priv var _fid:              u32                        = u32::MAX //< invalid sentinel
-    priv var _expansion_count:  i32                        = 0
+    priv var _fid:              u32                      = u32::MAX //< invalid sentinel
+    priv var _expansion_count:  i32                      = 0
     /// Outermost-invocation sites whose chain already hit --cmax-macro-depth.
     /// Every deeper hop of a runaway chain trips the same limit; one R008E per
     /// chain says it, the rest are noise that buries the real error.
@@ -240,8 +239,8 @@ pub class PPWalker {
     /// of that block and never in the MacroTable: no other file and no
     /// sibling block can name it.
     struct BlockMacro {
-        var entry: unsafe *MacroEntry
-        var depth: i32                ///< the defining block's place in _braces, from 1.
+        var entry: *MacroEntry
+        var depth: i32         ///< the defining block's place in _braces, from 1.
     }
 
     priv var _block_macros: [Self::BlockMacro] ///< innermost block last.
@@ -261,9 +260,9 @@ pub class PPWalker {
     /// One entry per BRACE_BRANCH in _braces, innermost last: the branch's
     /// BRANCH_* in the low two bits, its chain's CHAIN_* bits above them.
     priv var _branches:    [u8]
-    priv var _open_depth:  i32                  = 0 ///< BRANCH_OPEN branches the walk is inside.
-    priv var _skip_dead:   bool                 = false ///< the `{` just emitted opened a BRANCH_DEAD branch.
-    priv var _block_owned: [unsafe *MacroEntry] ///< every block macro of the walk; freed with it.
+    priv var _open_depth:  i32           = 0 ///< BRANCH_OPEN branches the walk is inside.
+    priv var _skip_dead:   bool          = false ///< the `{` just emitted opened a BRANCH_DEAD branch.
+    priv var _block_owned: [*MacroEntry] ///< every block macro of the walk; freed with it.
 
     /// ffi headers this file imports, spelled as HeaderSet::unquote does,
     /// deduped, in SOURCE ORDER: the key of the one HeaderSet _finalize
@@ -321,15 +320,15 @@ pub class PPWalker {
 
     fn PPWalker(self,
                 fid:         u32,
-                lexer:       unsafe *Lexer,
+                lexer:       *Lexer,
                 ctx:         unsafe *ASTContext,
                 tu:          unsafe *TranslationUnit,
-                macros:      unsafe *MacroTable,
+                macros:      *MacroTable,
                 resolver:    unsafe *ImportResolver,
                 sym:         *PreprocessorSymbolTable,
                 sm:          *SourceManager,
-                tcm:         unsafe *TokenCacheManager,
-                diag:        unsafe *DiagEngine,
+                tcm:         *TokenCacheManager,
+                diag:        *DiagEngine,
                 const opts:  PreprocessorOptions,
                 module_base: ModulePath,
                 headers:     unsafe *HeaderSetCache = &null) {
@@ -345,7 +344,7 @@ pub class PPWalker {
         self._diag    = diag
         self._opts    = opts.copy()
         self._imm     = lexer->get_imm_tbl()
-        self._out     = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+        self._out     = @create TokenBuffer<512>()
         self._src = unsafe (@create TokenSource(
             lexer,
             opts.max_token_count,
@@ -359,15 +358,15 @@ pub class PPWalker {
             sm,
             tcm,
             unsafe (resolver as *ImportResolver),
-            unsafe (macros as *MacroTable),
-            unsafe (diag as *DiagEngine),
+            macros,
+            diag,
             fid,
         ) as unsafe *FileImportIndex)
 
         self._tracker = unsafe (@create ScopeTracker(
             sym,
             sm,
-            unsafe (self._imm as *ImmediateTable),
+            self._imm,
             tcm,
             module_base,
         ) as unsafe *ScopeTracker)
@@ -420,19 +419,19 @@ pub class PPWalker {
 
     fn op finally (self) {
         if self._out != &null {
-            @destroy unsafe (self._out as *TokenBuffer<512>)
+            @destroy self._out
             self._out = &null
         }
 
         for b in self._splices {
             if b != &null {
-                @destroy unsafe (b as *TokenBuffer<512>)
+                @destroy b
             }
         }
 
         for e in self._block_owned {
             if e != &null {
-                @destroy unsafe (e as *MacroEntry)
+                @destroy e
             }
         }
 
@@ -463,7 +462,7 @@ pub class PPWalker {
     }
 
     priv fn _cursor(self) -> StreamCursor {
-        var diag: unsafe *DiagEngine = &null
+        var diag: *DiagEngine? = null
         if !self._quiet {
             diag = self._diag
         }
@@ -1696,7 +1695,7 @@ pub class PPWalker {
             return
         }
 
-        var unsafe *tbl = self._tcm->get_imm_table_for_token(tok)
+        var *tbl? = self._tcm->get_imm_table_for_token(tok)
         if tbl == &null {
             return
         }
@@ -1896,7 +1895,7 @@ pub class PPWalker {
 
         var lbrace = self._src->next().range // `{`
 
-        var unsafe *storage = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+        var *storage         = @create TokenBuffer<512>()
         var depth:       i32 = 1
         var seen_content     = false
 
@@ -1935,7 +1934,7 @@ pub class PPWalker {
                 lbrace.start,
                 "unmatched '{' in macro body",
             ).first(lbrace)->emit()
-            @destroy unsafe (storage as *TokenBuffer<512>)
+            @destroy storage
             return
         }
 
@@ -1951,12 +1950,12 @@ pub class PPWalker {
         }
 
         if lead > 0 {
-            var unsafe *trimmed = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+            var *trimmed = @create TokenBuffer<512>()
             for var i: usize = lead; i < storage->size(); ++i {
                 trimmed->append(*storage->get(i))
             }
 
-            @destroy unsafe (storage as *TokenBuffer<512>)
+            @destroy storage
             storage = trimmed
         }
 
@@ -2011,7 +2010,7 @@ pub class PPWalker {
         decl->set_visibility(vis, kw.range | lbrace)
         self._tu->macros.push(decl)
 
-        var unsafe *entry = unsafe (@create MacroEntry() as unsafe *MacroEntry)
+        var *entry = @create MacroEntry()
         entry->decl     = decl
         entry->storage  = storage
         entry->body_len = body_len
@@ -2312,7 +2311,7 @@ pub class PPWalker {
             }
         }
 
-        var unsafe *b = self._try_builtin(inv)
+        var *b? = self._try_builtin(inv)
         if b != &null {
             self._push_splice(
                 b,
@@ -2324,7 +2323,7 @@ pub class PPWalker {
             return
         }
 
-        var unsafe *entry = self._resolve(*inv)
+        var *entry? = self._resolve(*inv)
         if entry == &null {
             // `import lib::getter` then `getter!`: the import named the
             // macro without its `!`. Said at the import, with the
@@ -2472,7 +2471,7 @@ pub class PPWalker {
         //    CURRENT chain by recursively running a nested expansion over a
         //    temporary TokenSource seeded with the arg tokens. Because the
         //    callee is NOT yet on the stack, square!(square!(x)) is legal.
-        var unsafe *bound = self._bind_and_substitute(entry, inv)
+        var *bound? = self._bind_and_substitute(entry, inv)
         if bound == &null {
             return
         }
@@ -2488,7 +2487,7 @@ pub class PPWalker {
     }
 
     priv fn _push_splice(self,
-                         buf:          unsafe *(TokenBuffer<512>),
+                         buf:          *(TokenBuffer<512>),
                          name:         SymbolID,
                          loc:          SourceRange,
                          parent_chain: unsafe *[InvokeHop]) {
@@ -2496,7 +2495,7 @@ pub class PPWalker {
         self._src->push_splice(buf, name, loc, *parent_chain)
     }
 
-    priv fn _buf_has_invocation(self, b: unsafe *(TokenBuffer<512>)) -> bool {
+    priv fn _buf_has_invocation(self, b: *(TokenBuffer<512>)) -> bool {
         for var i: usize = 0; i + 1 < b->size(); ++i {
             if b->get(i)->kind == TokenKind::LitIdentifier
                 && b->get(i + 1)->kind == TokenKind::OpExclaim {
@@ -2508,12 +2507,12 @@ pub class PPWalker {
     }
 
     priv fn _expand_buffer(self,
-                           src_buf:      unsafe *(TokenBuffer<512>),
-                           parent_chain: unsafe *[InvokeHop]) -> unsafe *(TokenBuffer<512>) {
+                           src_buf:      *(TokenBuffer<512>),
+                           parent_chain: unsafe *[InvokeHop]) -> *(TokenBuffer<512>) {
         // The sink is redirected for this expansion only: restored on every
         // way out, so a nested expansion hands its caller's sink back intact.
-        var unsafe *out   = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var unsafe *saved = self._sink
+        var *out   = @create TokenBuffer<512>()
+        var *saved = self._sink
         self._sink = out
         finally {
             self._sink = saved
@@ -2548,8 +2547,8 @@ pub class PPWalker {
     }
 
     priv fn _bind_and_substitute(self,
-                                 e:   unsafe *MacroEntry,
-                                 inv: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
+                                 e:   *MacroEntry,
+                                 inv: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>)? {
         // Args pre-expand in CALLER context: the callee's frame is not on the
         // stack yet, so square!(square!(x)) is legal. Cycle detection then only
         // fires on true body-recursion (boom!).
@@ -2560,13 +2559,13 @@ pub class PPWalker {
 
         for var k: usize = 0; k < args.size(); ++k {
             if self._buf_has_invocation(args[k]) {
-                var unsafe *ex = self._expand_buffer(
+                var *ex = self._expand_buffer(
                     args[k],
                     unsafe &inv->parent_chain,
                 )
 
                 if args[k] != &null {
-                    @destroy unsafe (args[k] as *TokenBuffer<512>)
+                    @destroy args[k]
                 }
 
                 args[k] = ex
@@ -2615,7 +2614,7 @@ pub class PPWalker {
         // One per expansion, a handful of parameters: inline buckets, no
         // heap node per parameter. Keyed `sym as u64`, clear of the two
         // reserved keys a u32 key would take from the SymbolID range.
-        var bindings = llvm::SmallDenseMap<u64, unsafe *(TokenBuffer<512>), 8>()
+        var bindings = llvm::SmallDenseMap<u64, *(TokenBuffer<512>), 8>()
         for var k: usize = 0; k < non_variadic_count; ++k {
             var unsafe *p = params->get(k)
             var name_sym = self._sym->intern(
@@ -2625,9 +2624,9 @@ pub class PPWalker {
             if k < args.size() {
                 bindings[name_sym as u64] = args[k]
             } else if p->has_default {
-                var unsafe *dflt = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+                var *dflt = @create TokenBuffer<512>()
                 for var d: usize = ((p->default_off) as usize); d < ((p->default_off) as usize) + (p->default_len as usize); ++d {
-                    dflt->append(*e->storage->get(d))
+                    dflt->append(*e->tokens()->get(d))
                 }
 
                 bindings[name_sym as u64] = dflt
@@ -2635,8 +2634,8 @@ pub class PPWalker {
             }
         }
 
-        var variadic_name:     SymbolID                     = 0
-        var variadic_bindings: [unsafe *(TokenBuffer<512>)]
+        var variadic_name:     SymbolID              = 0
+        var variadic_bindings: [*(TokenBuffer<512>)]
         if has_variadic {
             var unsafe *vp = params->get(variadic_idx)
             variadic_name = self._sym->intern(
@@ -2679,24 +2678,24 @@ pub class PPWalker {
     /// An empty pack consumes the whole splat and emits nothing.
     priv fn _substitute_body(
         self,
-        e:                       unsafe *MacroEntry,
-        bindings:                unsafe *llvm::SmallDenseMap<u64, unsafe *(TokenBuffer<512>), 8>,
+        e:                       *MacroEntry,
+        bindings:                unsafe *llvm::SmallDenseMap<u64, *(TokenBuffer<512>), 8>,
         variadic_name:           SymbolID,
-        const variadic_bindings: [unsafe *(TokenBuffer<512>)],
+        const variadic_bindings: [*(TokenBuffer<512>)],
         invoke_loc:              SourceRange,
         anchor:                  SourceRange,
-    ) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *output       = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        i:      usize = 0
+    ) -> *(TokenBuffer<512>) {
+        var *output       = @create TokenBuffer<512>()
+        var i:      usize = 0
         while i < ((e->body_len) as usize) {
-            var unsafe *tok = e->storage->get(i)
+            var unsafe *tok = e->tokens()->get(i)
 
             /// ### pattern splat: `(` pattern `)` `...`
             if tok->kind == TokenKind::OpLParen && variadic_name != 0 {
                 var close = self._find_matching_rparen(e, i)
                 if close != 0
                     && close + 1 < (e->body_len as usize)
-                    && e->storage->get(close + 1)->kind == TokenKind::OpEllipsis
+                    && e->tokens()->get(close + 1)->kind == TokenKind::OpEllipsis
                     && self._pattern_mentions_pack(
                         e,
                         i + 1,
@@ -2735,13 +2734,13 @@ pub class PPWalker {
                 /// ### bare splat: `xs` `...`
                 if tok_name == variadic_name
                     && i + 1 < (e->body_len as usize)
-                    && e->storage->get(i + 1)->kind == TokenKind::OpEllipsis {
+                    && e->tokens()->get(i + 1)->kind == TokenKind::OpEllipsis {
                     for var k: usize = 0; k < variadic_bindings.size(); ++k {
                         if k > 0 {
                             self._append_builtin_comma(output, invoke_loc)
                         }
 
-                        var unsafe *span = (variadic_bindings)[k]
+                        var *span = (variadic_bindings)[k]
                         for var j: usize = 0; j < span->size(); ++j {
                             output->append(*span->get(j))
                         }
@@ -2753,7 +2752,7 @@ pub class PPWalker {
 
                 var bit = bindings->find(tok_name as u64)
                 if bit != bindings->end() {
-                    var unsafe *bound = bit->second
+                    var *bound = bit->second
                     for var j: usize = 0; j < bound->size(); ++j {
                         output->append(*bound->get(j))
                     }
@@ -2781,10 +2780,10 @@ pub class PPWalker {
 
     /// index of the `)` matching the `(` at `open`, or 0 if unbalanced
     /// (0 can never be a valid answer: the match is always past `open`).
-    priv fn _find_matching_rparen(self, e: unsafe *MacroEntry, open: usize) -> usize {
+    priv fn _find_matching_rparen(self, e: *MacroEntry, open: usize) -> usize {
         var depth: i32 = 0
         for var i: usize = open; i < ((e->body_len) as usize); ++i {
-            var k = e->storage->get(i)->kind
+            var k = e->tokens()->get(i)->kind
             if k == TokenKind::OpLParen {
                 depth += 1
             }
@@ -2802,12 +2801,12 @@ pub class PPWalker {
 
     /// does the token run [lo, hi) mention the pack name?
     priv fn _pattern_mentions_pack(self,
-                                   e:             unsafe *MacroEntry,
+                                   e:             *MacroEntry,
                                    lo:            usize,
                                    hi:            usize,
                                    variadic_name: SymbolID) -> bool {
         for var i: usize = lo; i < hi; ++i {
-            var unsafe *t = e->storage->get(i)
+            var unsafe *t = e->tokens()->get(i)
             if t->kind != TokenKind::LitIdentifier {
                 continue
             }
@@ -2825,17 +2824,17 @@ pub class PPWalker {
     /// everything else is copied verbatim.
     priv fn _emit_pattern_instance(
         self,
-        output:        unsafe *(TokenBuffer<512>),
-        e:             unsafe *MacroEntry,
+        output:        *(TokenBuffer<512>),
+        e:             *MacroEntry,
         lo:            usize,
         hi:            usize,
-        bindings:      unsafe *llvm::SmallDenseMap<u64, unsafe *(TokenBuffer<512>), 8>,
+        bindings:      unsafe *llvm::SmallDenseMap<u64, *(TokenBuffer<512>), 8>,
         variadic_name: SymbolID,
-        element:       unsafe *(TokenBuffer<512>),
+        element:       *(TokenBuffer<512>),
         anchor:        SourceRange,
     ) {
         for var i: usize = lo; i < hi; ++i {
-            var unsafe *tok = e->storage->get(i)
+            var unsafe *tok = e->tokens()->get(i)
 
             if tok->kind == TokenKind::LitIdentifier {
                 var tok_name = self._sym->intern(
@@ -2852,7 +2851,7 @@ pub class PPWalker {
 
                 var bit = bindings->find(tok_name as u64)
                 if bit != bindings->end() {
-                    var unsafe *bound = bit->second
+                    var *bound = bit->second
                     for var j: usize = 0; j < bound->size(); ++j {
                         output->append(*bound->get(j))
                     }
@@ -2892,7 +2891,7 @@ pub class PPWalker {
     /// the holes can sit in any segment of the chain: `"a" f"{x}"` is one.
     priv fn _fstring_data(self,
                           tok:        Token,
-                          @inout tbl: unsafe *ImmediateTable) -> unsafe *Immediate::StringData {
+                          @inout tbl: *ImmediateTable?) -> unsafe *Immediate::StringData {
         if tok.kind != TokenKind::LitString {
             return &null
         }
@@ -2918,7 +2917,7 @@ pub class PPWalker {
     /// `tok` is a string literal the lexer made from source (its range is
     /// its spelling), not one with owned text (file!, stringify!).
     priv fn _lexed_string(self, tok: Token) -> bool {
-        var unsafe *tbl = self._tcm->get_imm_table_for_token(tok)
+        var *tbl? = self._tcm->get_imm_table_for_token(tok)
         if tbl == &null {
             return false
         }
@@ -2929,7 +2928,7 @@ pub class PPWalker {
 
     /// `tok` is a string literal with an adjacent one chained after it.
     priv fn _chained_string(self, tok: Token) -> bool {
-        var unsafe *tbl = self._tcm->get_imm_table_for_token(tok)
+        var *tbl? = self._tcm->get_imm_table_for_token(tok)
         if tbl == &null {
             return false
         }
@@ -2967,7 +2966,7 @@ pub class PPWalker {
     /// and the source chain may live in another file's.
     priv fn _fstring_chain(self,
                            d:      unsafe *Immediate::StringData,
-                           tbl:    unsafe *ImmediateTable,
+                           tbl:    *ImmediateTable,
                            segs:   unsafe *[unsafe *Immediate::StringData],
                            copies: unsafe *[u32]) -> u32 {
         var unsafe *seg = d
@@ -2997,12 +2996,12 @@ pub class PPWalker {
     /// stay raw; _expand_fstring wraps them on the way out.
     priv fn _subst_fstring(self,
                            tok:            Token,
-                           const bindings: llvm::SmallDenseMap<u64, unsafe *(TokenBuffer<512>), 8>,
+                           const bindings: llvm::SmallDenseMap<u64, *(TokenBuffer<512>), 8>,
                            variadic_name:  SymbolID,
-                           element:        unsafe *(TokenBuffer<512>),
+                           element:        *(TokenBuffer<512>)?,
                            anchor:         SourceRange) -> Token {
-        var        tbl: unsafe *ImmediateTable = &null
-        var unsafe *d                          = self._fstring_data(tok, &tbl)
+        var        tbl: *ImmediateTable? = null
+        var unsafe *d                    = self._fstring_data(tok, &tbl)
         if d == &null {
             return tok
         }
@@ -3010,14 +3009,14 @@ pub class PPWalker {
         var same_tbl                                 = tbl == self._imm
         var segs:    [unsafe *Immediate::StringData]
         var copies:  [u32]
-        var idx = self._fstring_chain(d, tbl, unsafe &segs, unsafe &copies)
+        var idx = self._fstring_chain(d, unwrap!(tbl), unsafe &segs, unsafe &copies)
         for var s: usize = 0; s < segs.size(); ++s {
             var unsafe *sd = segs[s]
             var unsafe *nd = self._imm->get<Immediate::StringData>(copies[s])
             for var h: usize = 0; h < sd->exprs.size(); ++h {
-                var unsafe *src = sd->exprs[h].0
-                var        rng  = sd->exprs[h].1
-                var unsafe *nb  = unsafe (@create TokenBuffer<16>() as unsafe *TokenBuffer<16>)
+                var *src = sd->exprs[h].0
+                var rng  = sd->exprs[h].1
+                var *nb  = @create TokenBuffer<16>()
                 if src != &null {
                     for var k: usize = 0; k < src->size(); ++k {
                         var unsafe *ht = src->get(k)
@@ -3036,7 +3035,7 @@ pub class PPWalker {
 
                             var bit = bindings.find(nm as u64)
                             if bit != bindings.end() {
-                                var unsafe *bound = bit->second
+                                var *bound = bit->second
                                 for var j: usize = 0; j < bound->size(); ++j {
                                     nb->append(*bound->get(j))
                                 }
@@ -3072,8 +3071,8 @@ pub class PPWalker {
     /// lexed that no body rewrote (an argument from a macro of that file)
     /// is left to the parser (ASTContext::wrap_foreign_token).
     priv fn _expand_fstring(self, t: Token, chain: unsafe *[InvokeHop]) -> Token {
-        var        tbl: unsafe *ImmediateTable = &null
-        var unsafe *d                          = self._fstring_data(t, &tbl)
+        var        tbl: *ImmediateTable? = null
+        var unsafe *d                    = self._fstring_data(t, &tbl)
         if d == &null {
             return t
         }
@@ -3088,7 +3087,7 @@ pub class PPWalker {
         var unsafe *seg = d
         while seg != &null {
             for var h: usize = 0; h < seg->exprs.size(); ++h {
-                var unsafe *src = seg->exprs[h].0
+                var *src = seg->exprs[h].0
                 for var k: usize = 0; src != &null && k < src->size(); ++k {
                     var unsafe *tk = src->get(k)
                     if tk->kind == TokenKind::TkUnknown && tk->imm != u32::MAX {
@@ -3105,7 +3104,7 @@ pub class PPWalker {
         var unsafe *scan     = d
         while scan != &null && !any {
             for var h: usize = 0; h < scan->exprs.size() && !any; ++h {
-                var unsafe *src = scan->exprs[h].0
+                var *src = scan->exprs[h].0
                 if src == &null {
                     continue
                 }
@@ -3130,31 +3129,31 @@ pub class PPWalker {
         var unsafe *pc = if (chain != &null) => (chain) else => unsafe &empty
         var segs:   [unsafe *Immediate::StringData]
         var copies: [u32]
-        var idx = self._fstring_chain(d, tbl, unsafe &segs, unsafe &copies)
+        var idx = self._fstring_chain(d, unwrap!(tbl), unsafe &segs, unsafe &copies)
         for var s: usize = 0; s < segs.size(); ++s {
             var unsafe *sd = segs[s]
             for var h: usize = 0; h < sd->exprs.size(); ++h {
-                var unsafe *src = sd->exprs[h].0
-                var        rng  = sd->exprs[h].1
-                var unsafe *nb  = unsafe (@create TokenBuffer<16>() as unsafe *TokenBuffer<16>)
+                var *src = sd->exprs[h].0
+                var rng  = sd->exprs[h].1
+                var *nb  = @create TokenBuffer<16>()
                 if src != &null {
                     // An EOF in the run would end _expand_buffer's walk with its
                     // frame still pushed; the hole's parse needs none.
-                    var unsafe *run = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+                    var *run = @create TokenBuffer<512>()
                     for var k: usize = 0; k < src->size(); ++k {
                         if src->get(k)->kind != TokenKind::TkEof {
                             run->append(*src->get(k))
                         }
                     }
 
-                    var unsafe *ex = self._expand_buffer(run, pc)
+                    var *ex = self._expand_buffer(run, pc)
                     for var k: usize = 0; k < ex->size(); ++k {
                         nb->append(*ex->get(k))
                     }
 
                     self._splices.push(run) // owned for the run, as a splice frame's tokens.
                     if ex != &null {
-                        @destroy unsafe (ex as *TokenBuffer<512>)
+                        @destroy ex
                     }
                 }
 
@@ -3209,7 +3208,7 @@ pub class PPWalker {
 
     //  Builtins
 
-    priv fn _try_builtin(self, invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
+    priv fn _try_builtin(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>)? {
         // Builtins are unqualified. `foo::count!` must resolve as an ordinary
         // macro instead of being hijacked by the builtin dispatcher.
         if invoke->is_qualified {
@@ -3397,8 +3396,8 @@ pub class PPWalker {
     /// `invoke.arg_toks` already excludes the outer `(` and `)`. There is no
     /// whole-file buffer and therefore no args_start/args_end arithmetic.
     priv fn _parse_builtin_arguments(self,
-                                     invoke: unsafe *Self::InvocationInfo) -> [unsafe *TokenBuffer<512>] {
-        var args: [unsafe *TokenBuffer<512>]
+                                     invoke: unsafe *Self::InvocationInfo) -> [*TokenBuffer<512>] {
+        var args: [*TokenBuffer<512>]
 
         if !invoke->has_args {
             return args
@@ -3438,8 +3437,8 @@ pub class PPWalker {
     /// silently arity-1. User macros keep C semantics (split, then expand each
     /// arg) so expansion cannot change a call's arity.
     priv fn _parse_expanded_builtin_arguments(self,
-                                              invoke: unsafe *Self::InvocationInfo) -> [unsafe *TokenBuffer<512>] {
-        var args: [unsafe *TokenBuffer<512>]
+                                              invoke: unsafe *Self::InvocationInfo) -> [*TokenBuffer<512>] {
+        var args: [*TokenBuffer<512>]
 
         if !invoke->has_args {
             return args
@@ -3450,19 +3449,16 @@ pub class PPWalker {
         }
 
         // 1. gather the raw argument token run
-        var unsafe *run = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+        var *run = @create TokenBuffer<512>()
         for var i: usize = 0; i < invoke->arg_toks.size(); ++i {
             run->append(invoke->arg_toks[i])
         }
 
         // 2. expand invocations within it, in caller context
         if self._buf_has_invocation(run) {
-            var unsafe *ex = self._expand_buffer(
-                run,
-                unsafe &invoke->parent_chain,
-            )
+            var *ex = self._expand_buffer(run, unsafe &invoke->parent_chain)
 
-            @destroy unsafe (run as *TokenBuffer<512>)
+            @destroy run
             run = ex
         }
 
@@ -3470,7 +3466,7 @@ pub class PPWalker {
         // that is zero arguments, not one empty argument
         if run->size() == 0 {
             if run != &null {
-                @destroy unsafe (run as *TokenBuffer<512>)
+                @destroy run
             }
 
             return args
@@ -3487,7 +3483,7 @@ pub class PPWalker {
         }
 
         if run != &null {
-            @destroy unsafe (run as *TokenBuffer<512>)
+            @destroy run
         }
 
         return split.finish()
@@ -3519,15 +3515,13 @@ pub class PPWalker {
         return kind
     }
 
-    priv fn _append_builtin_argument(self,
-                                     out: unsafe *(TokenBuffer<512>),
-                                     arg: unsafe *(TokenBuffer<512>)) {
+    priv fn _append_builtin_argument(self, out: *(TokenBuffer<512>), arg: *(TokenBuffer<512>)) {
         for var i: usize = 0; i < arg->size(); ++i {
             out->append(*arg->get(i))
         }
     }
 
-    priv fn _append_builtin_comma(self, out: unsafe *(TokenBuffer<512>), range: SourceRange) {
+    priv fn _append_builtin_comma(self, out: *(TokenBuffer<512>), range: SourceRange) {
         var comma = Token()
         comma.kind  = TokenKind::OpComma
         comma.range = range
@@ -3540,9 +3534,8 @@ pub class PPWalker {
 
     //  Source-location builtins
 
-    priv fn _builtin_file(self,
-                          invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+    priv fn _builtin_file(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
 
         var loc      = self._sm->get_full_loc(invoke->name.range.start)
         var filename = self._sm->get_filename((loc.file_id as u32))
@@ -3559,20 +3552,18 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_line(self,
-                          invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        loc  = self._sm->get_full_loc(invoke->name.range.start)
+    priv fn _builtin_line(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
+        var loc  = self._sm->get_full_loc(invoke->name.range.start)
 
         out->append(self.make_int_token(loc.line as u64, invoke->name.range))
 
         return out
     }
 
-    priv fn _builtin_column(self,
-                            invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        loc  = self._sm->get_full_loc(invoke->name.range.start)
+    priv fn _builtin_column(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
+        var loc  = self._sm->get_full_loc(invoke->name.range.start)
 
         out->append(self.make_int_token(loc.column as u64, invoke->name.range))
 
@@ -3580,9 +3571,9 @@ pub class PPWalker {
     }
 
     priv fn _builtin_module_path(self,
-                                 invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out  = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        *path = self._tracker->current_scope()
+                                 invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out  = @create TokenBuffer<512>()
+        var *path = self._tracker->current_scope()
 
         for var i: usize = 0; i < path->segments.size(); ++i {
             if i != 0 {
@@ -3602,9 +3593,8 @@ pub class PPWalker {
 
     //  Argument manipulation builtins
 
-    priv fn _builtin_count(self,
-                           invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+    priv fn _builtin_count(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
 
         if !invoke->has_args {
             self._builtin_report(
@@ -3623,10 +3613,9 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_first(self,
-                           invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        args = self._parse_expanded_builtin_arguments(invoke)
+    priv fn _builtin_first(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
+        var args = self._parse_expanded_builtin_arguments(invoke)
 
         if args.size() == 0 {
             self._builtin_report(
@@ -3642,10 +3631,9 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_last(self,
-                          invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        args = self._parse_expanded_builtin_arguments(invoke)
+    priv fn _builtin_last(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
+        var args = self._parse_expanded_builtin_arguments(invoke)
 
         if args.size() == 0 {
             self._builtin_report(
@@ -3661,10 +3649,9 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_rest(self,
-                          invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        args = self._parse_expanded_builtin_arguments(invoke)
+    priv fn _builtin_rest(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
+        var args = self._parse_expanded_builtin_arguments(invoke)
 
         for var k: usize = 1; k < args.size(); ++k {
             if k > 1 {
@@ -3677,10 +3664,9 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_butlast(self,
-                             invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        args = self._parse_expanded_builtin_arguments(invoke)
+    priv fn _builtin_butlast(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
+        var args = self._parse_expanded_builtin_arguments(invoke)
 
         if args.size() == 0 {
             return out
@@ -3702,10 +3688,9 @@ pub class PPWalker {
     ///   paste!(get_, name) -> `get_name`
     /// Non-identifier results (numbers, operators) are not yet supported: they
     /// need owned imm payloads, which StringData/IntData do not have.
-    priv fn _builtin_paste(self,
-                           invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        args = self._parse_expanded_builtin_arguments(invoke)
+    priv fn _builtin_paste(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
+        var args = self._parse_expanded_builtin_arguments(invoke)
 
         if args.size() == 0 {
             self._builtin_report(
@@ -3719,7 +3704,7 @@ pub class PPWalker {
 
         var text = string()
         for var k: usize = 0; k < args.size(); ++k {
-            var unsafe *a = args[k]
+            var *a = args[k]
             for var i: usize = 0; i < a->size(); ++i {
                 text += self._builtin_token_text(a->get(i))
             }
@@ -3771,9 +3756,8 @@ pub class PPWalker {
     ///  - SYNTHESIZED/discontiguous run (tokens from paste!, unique_id!,
     ///    spliced defaults, ...): canonical spellings joined with single
     ///    spaces. `body` stays invalid.
-    priv fn _builtin_stringify(self,
-                               invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+    priv fn _builtin_stringify(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
 
         if !invoke->has_args || invoke->arg_toks.size() == 0 {
             self._builtin_report(
@@ -3825,8 +3809,8 @@ pub class PPWalker {
         // `r`. A later argument's prefix is inside the slice anyway.
         var head = first->range.start
         if source_backed && first->kind == TokenKind::LitString && self._lexed_string(*first) {
-            var unsafe *ftbl = self._tcm->get_imm_table_for_token(*first)
-            var unsafe *fd   = ftbl->get<Immediate::StringData>(first->imm)
+            var        *ftbl? = self._tcm->get_imm_table_for_token(*first)
+            var unsafe *fd    = unwrap!(ftbl)->get<Immediate::StringData>(first->imm)
             if fd->prefix.range.is_valid() && fd->prefix.range.start.id < head.id {
                 head = fd->prefix.range.start
             }
@@ -3864,9 +3848,9 @@ pub class PPWalker {
     }
 
     priv fn _builtin_unstringify(self,
-                                 invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        args = self._parse_expanded_builtin_arguments(invoke)
+                                 invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
+        var args = self._parse_expanded_builtin_arguments(invoke)
 
         if args.size() != 1 || args[0]->size() != 1 {
             self._builtin_report(
@@ -3946,7 +3930,7 @@ pub class PPWalker {
         var start_off = self._sm->get_offset(body.start)
         var body_len  = ((body.end.id - body.start.id) as usize)
 
-        var unsafe *lexed = self._lexer->lex_slice<512>(
+        var *lexed = self._lexer->lex_slice<512>(
             start_off as u32,
             ((start_off + body_len) as u32)
         )
@@ -3963,7 +3947,7 @@ pub class PPWalker {
 
         finally {
             if lexed != &null {
-                @destroy unsafe (lexed as *TokenBuffer<512>)
+                @destroy lexed
             }
         }
 
@@ -3991,11 +3975,10 @@ pub class PPWalker {
 
     //  Macro visibility builtins
 
-    priv fn _builtin_defined(self,
-                             invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out       = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        found: u64 = 0
-        var        args       = self._parse_builtin_arguments(invoke)
+    priv fn _builtin_defined(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out       = @create TokenBuffer<512>()
+        var found: u64 = 0
+        var args       = self._parse_builtin_arguments(invoke)
 
         if args.size() == 1 && args[0]->size() == 1 {
             var unsafe *name_tok = args[0]->get(0)
@@ -4063,8 +4046,8 @@ pub class PPWalker {
     priv fn _builtin_sentinel(self,
                               invoke:   unsafe *Self::InvocationInfo,
                               kind:     TokenKind,
-                              sentinel: MacroSentinel) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
+                              sentinel: MacroSentinel) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
 
         var tok = Token()
         tok.kind  = kind
@@ -4080,11 +4063,10 @@ pub class PPWalker {
     /// TokenSource must expose the serial of the currently active splice frame.
     /// A source location is not a valid substitute because the same source token
     /// can be duplicated and expanded more than once.
-    priv fn _builtin_unique_id(self,
-                               invoke: unsafe *Self::InvocationInfo) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out         = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        range        = invoke->name.range
-        var        tag:  string = ""
+    priv fn _builtin_unique_id(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+        var *out         = @create TokenBuffer<512>()
+        var range        = invoke->name.range
+        var tag:  string = ""
 
         if invoke->has_args {
             var args = self._parse_builtin_arguments(invoke)
@@ -4153,9 +4135,9 @@ pub class PPWalker {
 
     priv fn _builtin_diag(self,
                           invoke: unsafe *Self::InvocationInfo,
-                          level:  DiagSeverity) -> unsafe *(TokenBuffer<512>) {
-        var unsafe *out = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        args = self._parse_builtin_arguments(invoke)
+                          level:  DiagSeverity) -> *(TokenBuffer<512>) {
+        var *out = @create TokenBuffer<512>()
+        var args = self._parse_builtin_arguments(invoke)
 
         if args.size() == 0 {
             return out
@@ -4183,7 +4165,7 @@ pub class PPWalker {
 
     //  Resolution
 
-    priv fn _resolve(self, const inv: Self::InvocationInfo) -> unsafe *MacroEntry {
+    priv fn _resolve(self, const inv: Self::InvocationInfo) -> *MacroEntry? {
         if inv.is_qualified {
             // The rule Sema uses for a qualified name (Compiler/Spec/NameResolution.md#name-resolution N,
             // T "Heads"): the HEAD is looked up in the scopes that LEXICALLY
@@ -4215,7 +4197,7 @@ pub class PPWalker {
                     rel.segments.push_back(seg)
                 }
 
-                var unsafe *r = self._macros->find_same_fid(
+                var *r? = self._macros->find_same_fid(
                     rel,
                     inv.name_sym,
                     self._fid,
@@ -4227,11 +4209,7 @@ pub class PPWalker {
             }
 
             // exact scope
-            var unsafe *e = self._macros->find(
-                inv.qualified,
-                inv.name_sym,
-                self._fid,
-            )
+            var *e? = self._macros->find(inv.qualified, inv.name_sym, self._fid)
 
             if e != &null {
                 return e
@@ -4258,17 +4236,13 @@ pub class PPWalker {
         // chain (same-fid, order irrelevant under the two-phase-free single
         // walk since defs before this point are the only ones registered)
         // -> named imports -> wildcards -> global
-        var unsafe *bm = self._block_macro(inv.name_sym)
+        var *bm? = self._block_macro(inv.name_sym)
         if bm != &null {
             return bm
         }
 
         var *scope = self._tracker->current_scope()
-        var unsafe *e = self._macros->find_same_fid(
-            *scope,
-            inv.name_sym,
-            self._fid,
-        )
+        var *e? = self._macros->find_same_fid(*scope, inv.name_sym, self._fid)
 
         if e != &null {
             return e
@@ -4280,7 +4254,7 @@ pub class PPWalker {
         }
 
         for *wscope in self._imports->wildcards {
-            var unsafe *w = self._macros->find(*wscope, inv.name_sym, self._fid)
+            var *w? = self._macros->find(*wscope, inv.name_sym, self._fid)
             if w != &null {
                 return w
             }
@@ -4288,7 +4262,7 @@ pub class PPWalker {
 
         // the prelude's own `import builtin::*`, last of the imports
         if self._has_prelude {
-            var unsafe *pm = self._macros->find(
+            var *pm? = self._macros->find(
                 self._prelude,
                 inv.name_sym,
                 self._fid,
@@ -4304,7 +4278,7 @@ pub class PPWalker {
     }
 
     /// The macro `name` of an open block, innermost first, or null.
-    priv fn _block_macro(self, name: SymbolID) -> unsafe *MacroEntry {
+    priv fn _block_macro(self, name: SymbolID) -> *MacroEntry? {
         var i = self._block_macros.size()
         while i > 0 {
             i -= 1
@@ -4337,7 +4311,7 @@ pub class PPWalker {
 
     priv fn _finalize(self) {
         // hand the produced buffer to the TCM as this fid's tokens.
-        self._tcm->close_stream(self._fid, self._out)
+        self._tcm->close_stream(self._fid, unwrap!(self._out))
         self._out = &null // ownership transferred to the slot
         // splice buffers stay owned here until the `op finally` runs: their tokens were
         // copied into _out via wrap/append, so freeing them post-handoff is safe.

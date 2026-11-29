@@ -160,7 +160,7 @@ pub class LowerSynth {
     /// An integer literal typed `kind`, its IntData slot minted and written
     /// straight in: no source text, so EmitIR spells it from the value.
     pub fn int_literal(self, range: SourceRange, value: u64, kind: BuiltinKind) -> unsafe *Expr {
-        var unsafe *tbl = self.sc->imm_table()
+        var        *tbl = self.sc->imm_table()
         var        idx  = tbl->create<Immediate::IntData>()
         var unsafe *d   = tbl->get<Immediate::IntData>(idx)
         d->value_lo = value
@@ -196,7 +196,7 @@ pub class LowerSynth {
                      range: SourceRange,
                      bytes: unsafe *cxx::std::vector<u8>,
                      ty:    unsafe *Type) -> unsafe *Expr {
-        var unsafe *tbl = self.sc->imm_table()
+        var *tbl = self.sc->imm_table()
         var idx = tbl->intern_bytes_copy(self._bytes_ptr(*bytes), bytes->size())
 
         var t = Token()
@@ -815,9 +815,9 @@ pub class LowerSynth {
 
         // The writing file's table: a literal from an imported macro's body
         // chains through that file's table, not ours.
-        var unsafe *tbl = self.sc->imm_table()
+        var *tbl = self.sc->imm_table()
         if sl->ctx != &null {
-            tbl = sl->ctx->get_payload_table(sl->token)
+            tbl = unwrap!(sl->ctx->get_payload_table(sl->token))
         }
 
         var out = cxx::std::vector<u8>()

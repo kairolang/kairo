@@ -238,7 +238,7 @@ pub class SemaOptions {
     fn SemaOptions(self) { }
 
     /// Populate from the invocation. The single flag -> option boundary.
-    fn load(self, ci: unsafe *CompilerInvocation) {
+    fn load(self, ci: *CompilerInvocation?) {
         if ci == &null {
             return
         }
@@ -337,7 +337,7 @@ pub class SemaContext {
     pub var ctx:   unsafe *ASTContext
     pub var tu:    unsafe *TranslationUnit
     pub var g:     unsafe *GlobalDisambigTable ///< cross-TU context access (fid -> ctx).
-    pub var diag:  unsafe *BufferedDiagSink
+    pub var diag:  *BufferedDiagSink
     pub var opts:  SemaOptions
     pub var phase: SemaPhase                   = SemaPhase::Parsed
     /// The last lowering that started (Sema/Lower/LowerStep.k): written
@@ -652,7 +652,6 @@ pub class SemaContext {
         self.ctx              = &null
         self.g                = &null
         self.tu               = &null
-        self.diag             = &null
         self.types            = &null
         self.instances        = &null
         self.well_known       = &null
@@ -664,7 +663,7 @@ pub class SemaContext {
         self.ctx   = ctx
         self.g     = g
         self.tu    = ctx->tu
-        self.diag  = unsafe &ctx->diag_sink
+        self.diag  = &ctx->diag_sink
         self.phase = SemaPhase::Parsed
         self.opts.load(ctx->ci)
         self.lookup.init(self.tu)
@@ -937,8 +936,8 @@ pub class SemaContext {
 
     /// ## Conveniences (the every-node-hot ones only)
 
-    pub fn imm_table(self) -> unsafe *ImmediateTable {
-        return self.ctx->get_imm_table()
+    pub fn imm_table(self) -> *ImmediateTable {
+        return unwrap!(self.ctx->get_imm_table())
     }
 
     /// Shorthand for the single most-requested canonical.

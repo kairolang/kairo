@@ -47,16 +47,16 @@ pub class TokenCacheManager {
     }
 
     struct ScanStream {
-        pub var lexer: unsafe *Lexer          = &null
-        var     imm:   unsafe *ImmediateTable = &null
+        pub var lexer: *Lexer?          = null
+        var     imm:   *ImmediateTable? = null
     }
 
 
     struct Slot {
-        var state:  SlotState                = SlotState::NotLexed
-        var lexer:  unsafe *Lexer            = &null
-        var imm:    unsafe *ImmediateTable   = &null // slot-owned, outlives the stream
-        var tokens: unsafe *TokenBuffer<512> = &null // PP output; null until Ready
+        var state:  SlotState          = SlotState::NotLexed
+        var lexer:  *Lexer?            = null
+        var imm:    *ImmediateTable?   = null                // slot-owned, outlives the stream
+        var tokens: *TokenBuffer<512>? = null                // PP output; null until Ready
     }
 
     priv var _lex_mu: kairo::std::SharedMutex
@@ -89,7 +89,12 @@ pub class TokenCacheManager {
     }
 
     /// Mirrors slot `fid`'s imm into _imm_dir. Caller holds _lex_mu exclusively.
-    priv fn _publish_imm(self, fid: u32, imm: unsafe *ImmediateTable) {
+    priv fn _publish_imm(self, fid: u32, imm: *ImmediateTable?) {
+        var word: unsafe *ImmediateTable = &null
+        if imm? {
+            word = unsafe (imm as unsafe *ImmediateTable)
+        }
+
         var pi = (fid as usize) >> 12
         if pi >= 1024 {
             kairo::std::ice_fail("TokenCacheManager: more than 4M file ids")
@@ -109,7 +114,7 @@ pub class TokenCacheManager {
         }
 
         page->e[(fid as usize) & 4095].store(
-            imm,
+            word,
             kairo::std::MemoryOrder::release,
         )
     }
@@ -128,15 +133,15 @@ pub class TokenCacheManager {
     /// transient scan-only stream. NEVER touches _slots the PP later
     /// opens the real stream on this fid and asserts NotLexed.
     pub fn open_scan_stream(self, fid: u32) -> Self::ScanStream {
-        var        s    = Self::ScanStream()
-        var unsafe *imm = unsafe (@create ImmediateTable() as unsafe *ImmediateTable)
+        var s    = Self::ScanStream()
+        var *imm = @create ImmediateTable()
         imm->initialize(self._sm)
-        var unsafe *lexer = unsafe (@create Lexer(
+        var *lexer = @create Lexer(
             self._sm,
-            unsafe (self._pool as unsafe *ThreadPool),
-            unsafe (self._diag as unsafe *DiagEngine),
+            self._pool,
+            self._diag,
             imm,
-        ) as unsafe *Lexer)
+        )
 
         // Bound explicitly, under the caller's region (DepScan), so this scan
         // lex does not merge with the walk's lex into a single row. They are
@@ -147,8 +152,8 @@ pub class TokenCacheManager {
         }
 
         if !lexer->open(fid) {
-            @destroy unsafe (lexer as *Lexer)
-            @destroy unsafe (imm as *ImmediateTable)
+            @destroy lexer
+            @destroy imm
             return s // lexer == &null signals failure
         }
 
@@ -159,13 +164,13 @@ pub class TokenCacheManager {
 
     pub fn close_scan_stream(self, s: *Self::ScanStream) {
         if s->lexer != &null {
-            s->lexer->close()
-            @destroy unsafe (s->lexer as *Lexer)
+            unwrap!(s->lexer)->close()
+            @destroy unwrap!(s->lexer)
             s->lexer = &null
         }
 
         if s->imm != &null {
-            @destroy unsafe (s->imm as *ImmediateTable)
+            @destroy unwrap!(s->imm)
             s->imm = &null
         }
     }
@@ -175,7 +180,7 @@ pub class TokenCacheManager {
     /// slot transitions NotLexed -> Streaming. get_tokens(fid) returns
     /// null (and asserts) until close_stream() moves it to Ready.
     /// returns null on failure (slot -> Failed).
-    pub fn open_stream(self, fid: u32) -> unsafe *Lexer {
+    pub fn open_stream(self, fid: u32) -> *Lexer? {
         var wlock = kairo::std::UniqueLock(self._lex_mu)
 
         while self._slots.size() <= (fid as usize) {
@@ -187,19 +192,19 @@ pub class TokenCacheManager {
             kairo::std::ice_fail("open_stream: fid already open or closed")
         }
 
-        var unsafe *imm = unsafe (@create ImmediateTable() as unsafe *ImmediateTable)
+        var *imm = @create ImmediateTable()
         imm->initialize(self._sm)
 
-        var unsafe *lexer = unsafe (@create Lexer(
+        var *lexer = @create Lexer(
             self._sm,
-            unsafe (self._pool as unsafe *ThreadPool),
-            unsafe (self._diag as unsafe *DiagEngine),
+            self._pool,
+            self._diag,
             imm,
-        ) as unsafe *Lexer)
+        )
 
         if !lexer->open(fid) {
-            @destroy unsafe (lexer as *Lexer)
-            @destroy unsafe (imm as *ImmediateTable)
+            @destroy lexer
+            @destroy imm
             self._slots[fid as usize].state = Self::SlotState::Failed
             kairo::Logger::error(
                 kairo::Logger::Stage::Lexer,
@@ -220,7 +225,7 @@ pub class TokenCacheManager {
     ///
     /// slot transitions Streaming -> Ready. lexer is destroyed;
     /// the ImmediateTable is NOT freed: its indices are stable forever.
-    pub fn close_stream(self, fid: u32, tokens: unsafe *TokenBuffer<512>) {
+    pub fn close_stream(self, fid: u32, tokens: *TokenBuffer<512>) {
         var wlock = kairo::std::UniqueLock(self._lex_mu)
 
         eval if defined!(DEBUG) {
@@ -229,9 +234,9 @@ pub class TokenCacheManager {
             }
         }
 
-        self._slots[fid as usize].lexer->close()
+        unwrap!(self._slots[fid as usize].lexer)->close()
         if self._slots[fid as usize].lexer != &null {
-            @destroy unsafe (self._slots[fid as usize].lexer as *Lexer)
+            @destroy unwrap!(self._slots[fid as usize].lexer)
         }
 
         self._slots[fid as usize].lexer = &null
@@ -243,14 +248,14 @@ pub class TokenCacheManager {
     fn abort_stream(self, fid: u32) {
         var wlock = kairo::std::UniqueLock(self._lex_mu)
         if self._slots[fid as usize].lexer != &null {
-            @destroy unsafe (self._slots[fid as usize].lexer as *Lexer)
+            @destroy unwrap!(self._slots[fid as usize].lexer)
             self._slots[fid as usize].lexer = &null
         }
 
         self._slots[fid as usize].state = Self::SlotState::Failed
     }
 
-    pub fn get_tokens(self, fid: u32) -> unsafe *(TokenBuffer<512>) {
+    pub fn get_tokens(self, fid: u32) -> *(TokenBuffer<512>)? {
         var rlock = kairo::std::SharedLock(self._lex_mu)
 
         if (fid as usize) >= self._slots.size() {
@@ -272,7 +277,7 @@ pub class TokenCacheManager {
 
     /// imm table for fid. valid from open_stream() onward, for the
     /// lifetime of the TCM. append-safe while the stream is live.
-    pub fn get_imm_table_for_fid(self, fid: u32) -> unsafe *ImmediateTable {
+    pub fn get_imm_table_for_fid(self, fid: u32) -> *ImmediateTable? {
         // Lock-free: see _imm_dir. Valid even while Streaming.
         var pi = (fid as usize) >> 12
         if pi >= 1024 {
@@ -287,9 +292,9 @@ pub class TokenCacheManager {
             return &null
         }
 
-        return page->e[(fid as usize) & 4095].load(
+        return unsafe (page->e[(fid as usize) & 4095].load(
             kairo::std::MemoryOrder::acquire,
-        )
+        ) as *ImmediateTable?)
     }
 
     /// A fid that is not Kairo source (a C++ header): an identifier table
@@ -304,7 +309,7 @@ pub class TokenCacheManager {
             return
         }
 
-        var unsafe *imm = unsafe (@create ImmediateTable() as unsafe *ImmediateTable)
+        var *imm = @create ImmediateTable()
         imm->initialize(self._sm)
         self._slots[fid as usize].imm = imm
         self._publish_imm(fid, imm)
@@ -323,17 +328,17 @@ pub class TokenCacheManager {
 
         for *slot in self._slots {
             if slot->lexer != &null {
-                @destroy unsafe (slot->lexer as *Lexer)
+                @destroy unwrap!(slot->lexer)
                 slot->lexer = &null
             }
 
             if slot->tokens != &null {
-                @destroy unsafe (slot->tokens as *TokenBuffer<512>)
+                @destroy unwrap!(slot->tokens)
                 slot->tokens = &null
             }
 
             if slot->imm != &null {
-                @destroy unsafe (slot->imm as *ImmediateTable)
+                @destroy unwrap!(slot->imm)
                 slot->imm = &null
             }
         }
@@ -383,18 +388,18 @@ pub class TokenCacheManager {
             || slot->imm != &null
 
         if slot->lexer != &null {
-            @destroy unsafe (slot->lexer as *Lexer)
+            @destroy unwrap!(slot->lexer)
             slot->lexer = &null
         }
 
         if slot->tokens != &null {
-            @destroy unsafe (slot->tokens as *TokenBuffer<512>)
+            @destroy unwrap!(slot->tokens)
             slot->tokens = &null
         }
 
         if slot->imm != &null {
             self._publish_imm(fid, &null)
-            @destroy unsafe (slot->imm as *ImmediateTable)
+            @destroy unwrap!(slot->imm)
             slot->imm = &null
         }
 
@@ -431,36 +436,36 @@ pub class TokenCacheManager {
     }
 
     pub fn intern_ident(self, fid: u32, data: unsafe *const u8, len: usize, hash: u32) -> u32 {
-        var unsafe *tbl = self.get_imm_table_for_fid(fid)
+        var *tbl? = self.get_imm_table_for_fid(fid)
         eval if defined!(DEBUG) {
             if !(tbl != &null) {
                 kairo::std::ice_fail(r"intern_ident: no imm table for fid")
             }
         }
 
-        return tbl->intern_ident(data, len, hash)
+        return unwrap!(tbl)->intern_ident(data, len, hash)
     }
 
     fn <T> create_imm(self, fid: u32) -> u32 {
-        var unsafe *tbl = self.get_imm_table_for_fid(fid)
+        var *tbl? = self.get_imm_table_for_fid(fid)
         eval if defined!(DEBUG) {
             if !(tbl != &null) {
                 kairo::std::ice_fail(r"create_imm: no imm table for fid")
             }
         }
 
-        return tbl->create<T>()
+        return unwrap!(tbl)->create<T>()
     }
 
     fn <T> get_imm(self, fid: u32, idx: u32) -> unsafe *T {
-        var unsafe *tbl = self.get_imm_table_for_fid(fid)
+        var *tbl? = self.get_imm_table_for_fid(fid)
         eval if defined!(DEBUG) {
             if !(tbl != &null) {
                 kairo::std::ice_fail(r"get_imm: no imm table for fid")
             }
         }
 
-        return tbl->get<T>(idx)
+        return unwrap!(tbl)->get<T>(idx)
     }
 
     fn get_fid_for_token(self, tok: Token) -> u32 {
@@ -471,7 +476,7 @@ pub class TokenCacheManager {
         return self._sm
     }
 
-    pub fn get_imm_table_for_token(self, tok: Token) -> unsafe *ImmediateTable {
+    pub fn get_imm_table_for_token(self, tok: Token) -> *ImmediateTable? {
         var fid = self.get_fid_for_token(tok)
         return self.get_imm_table_for_fid(fid)
     }

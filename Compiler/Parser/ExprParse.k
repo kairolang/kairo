@@ -80,7 +80,10 @@ import AST::Node::Types::{
 import AST::ParamMode::ParamMode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
-import Lexer::Immediate::Immediate
+import Lexer::Immediate::{
+    Immediate,
+    ImmediateTable,
+}
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Macro::Sentinel::MacroSentinel
@@ -2649,16 +2652,15 @@ pub class <T: type> ExprParse {
     /// wrapped one's imm is its expansion record, and its payload is in the
     /// table of the file that wrote the literal (ASTContext::get_payload_table).
     priv fn _read_tuple_index(self, raw: Token, out: unsafe *u32, too_large: unsafe *bool) -> bool {
-        var imm_tbl = self.dyn()->ctx->get_payload_table(raw)
+        var imm_tbl: *ImmediateTable? = self.dyn()->ctx->get_payload_table(raw)
         if imm_tbl == &null {
             return false
         }
 
         var tok = self.dyn()->ctx->unwrap_token(raw)
 
-        // `imm_tbl` is dependent inside this CRTP mixin, so the member template
-        // needs an explicit `template` keyword   not expressible in Kairo yet.
-        var idata = imm_tbl->get<Immediate::IntData>(tok.imm)
+        var itbl: *ImmediateTable = imm_tbl
+        var idata                 = itbl->get<Immediate::IntData>(tok.imm)
         if idata == &null {
             return false
         }
@@ -4202,7 +4204,7 @@ pub class <T: type> ExprParse {
 
         // the payload's table, not this file's: a string from an imported
         // macro's body indexes the defining file's literals.
-        var imm_tbl = self.dyn()->ctx->get_payload_table(tok)
+        var imm_tbl: *ImmediateTable? = self.dyn()->ctx->get_payload_table(tok)
         if imm_tbl == &null {
             // no imm table: bare plain node so the null-imm accessors are never hit.
             return ((StringLiteralExpr::create(
@@ -4213,7 +4215,8 @@ pub class <T: type> ExprParse {
             )))
         }
 
-        var sdata = imm_tbl->get<Immediate::StringData>(resolved.imm)
+        var stbl: *ImmediateTable = imm_tbl
+        var sdata = stbl->get<Immediate::StringData>(resolved.imm)
 
         // map prefix_kind flags -> StringKind flags, bit by bit: the two
         // enums number Raw and Format differently. Both are sets, so raw|format
@@ -4271,7 +4274,8 @@ pub class <T: type> ExprParse {
         var parts: llvm::SmallVector<unsafe *Expr, 8>
         // A string another file wrote (an imported macro's body): its holes
         // are that file's raw tokens, whose imms index its tables, not ours.
-        var foreign = imm_tbl != self.dyn()->ctx->get_imm_table()
+        var here:   *ImmediateTable? = self.dyn()->ctx->get_imm_table()
+        var foreign                  = here == null || here != stbl
 
         // Every hole of every segment, in source order: parts is parallel to
         // StringLiteralExpr::hole_segment / hole_index, which walk the chain

@@ -95,7 +95,7 @@ fn caret_span_order(a: *const CaretSpan, b: *const CaretSpan) -> Ordering {
 /// Group of diagnostics on the same file:line, to be rendered together.
 pub struct DiagGroup {
     pub var key:      DiagGroupKey
-    pub var diags:    [unsafe *Diagnostic]
+    pub var diags:    [*Diagnostic]
     pub var filename: string
     pub var line_num: u32
     pub var col_num:  u32 ///< 1-based column of the group's first diagnostic (the header's :col)
@@ -111,12 +111,12 @@ pub struct DiagGroup {
 /// Overlapping caret spans use the color of the highest severity diagnostic.
 pub class PrettyDiagConsumer derives DiagConsumer {
     /// Pre-rendered text written before the buffer (ModuleRecords' replay).
-    pub var  replay:        string               = ""
-    priv var _diags:        [unsafe *Diagnostic]
+    pub var  replay:        string          = ""
+    priv var _diags:        [*Diagnostic]
     priv var _sm:           *SourceManager?
-    priv var _show_context: bool                 = true ///< --diag-show-context: false hides the source snippet
-    priv var _ctx_lines:    u32                  = 3 ///< --cmax-diag-context-lines: lines shown up to the caret line; 0 = no limit
-    priv var _abs_paths:    bool                 = false ///< --diag-absolute-paths
+    priv var _show_context: bool            = true ///< --diag-show-context: false hides the source snippet
+    priv var _ctx_lines:    u32             = 3 ///< --cmax-diag-context-lines: lines shown up to the caret line; 0 = no limit
+    priv var _abs_paths:    bool            = false ///< --diag-absolute-paths
 
     /// # ANSI escape codes
 
@@ -147,7 +147,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
 
     /// # DiagConsumer interface
 
-    fn handle(self, diag: unsafe *Diagnostic) {
+    fn handle(self, diag: *Diagnostic) {
         self._diags.push(diag)
     }
 
@@ -227,8 +227,8 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     /// replay is exact only when nothing outside it shares a line with it
     /// (Compiler/Spec/IncrementalSema.md#phase-2).
     pub fn render_range(self, a: usize, b: usize) -> string {
-        var all                        = self._diags.copy()
-        var part: [unsafe *Diagnostic]
+        var all                 = self._diags.copy()
+        var part: [*Diagnostic]
         for var i: usize = a; i < b && i < all.size(); ++i {
             part.push(all[i])
         }
@@ -331,7 +331,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         var groups: [DiagGroup]
 
         for var i: usize = 0; i < self._diags.size(); ++i {
-            var unsafe *diag = self._diags[i]
+            var *diag = self._diags[i]
             if !diag->has_loc {
                 var g: DiagGroup
                 g.key.file_id = u32::MAX
@@ -412,9 +412,9 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         /// ## Children (deduped: identical child notes render once)
         var seen_children: [string]
         for var i: usize = 0; i < group.diags.size(); ++i {
-            var unsafe *diag = group.diags[i]
+            var *diag = group.diags[i]
             for var j: usize = 0; j < diag->children.size(); ++j {
-                var unsafe *c = diag->children[j]
+                var *c = diag->children[j]
 
                 var key = f"{(c->code) as string}|{c->message}|{c->loc.id}"
 
@@ -442,7 +442,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     /// "[CODE] message": render_group gives the message to the first label on
     /// the line only when that label has no text of its own.
     priv fn _labels_hide_message(self,
-                                 d:    unsafe *Diagnostic,
+                                 d:    *Diagnostic,
                                  sm:   *SourceManager,
                                  fid:  u32,
                                  line: usize) -> bool {
@@ -517,7 +517,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         // Otherwise the code and message would not appear at all.
         if self._show_context {
             for var i: usize = 0; i < group.diags.size(); ++i {
-                var unsafe *nd = group.diags[i]
+                var *nd = group.diags[i]
                 if self._labels_hide_message(
                     nd,
                     sm,
@@ -538,7 +538,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         // caret rows that normally carry the message.
         if !self._show_context {
             for var i: usize = 0; i < group.diags.size(); ++i {
-                var unsafe *nd = group.diags[i]
+                var *nd = group.diags[i]
                 out += "  " + self.code_prefix(
                     nd->code,
                     nd->code.severity(),
@@ -553,15 +553,15 @@ pub class PrettyDiagConsumer derives DiagConsumer {
 
         /// ## Build caret spans
 
-        var unsafe *first_diag = group.diags[0]
-        var        line_text   = sm->get_full_line(first_diag->loc)
-        var        lang        = self.snippet_lang(group.filename.copy())
+        var *first_diag = group.diags[0]
+        var line_text   = sm->get_full_line(first_diag->loc)
+        var lang        = self.snippet_lang(group.filename.copy())
 
         var spans: [CaretSpan]
 
         for var i: usize = 0; i < group.diags.size(); ++i {
-            var unsafe *diag = group.diags[i]
-            var        dsev  = diag->code.severity()
+            var *diag = group.diags[i]
+            var dsev  = diag->code.severity()
 
             var default_text = if color => (f"{self.severity_color(dsev)}[{(diag->code) as string}]{self.RESET} ")
                                else => f"[{(diag->code) as string}] "
@@ -633,7 +633,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         var has_primary_fix: bool          = false
         var primary_fix:     unsafe *FixIt = &null
         for var di: usize = 0; di < group.diags.size(); ++di {
-            var unsafe *dg = group.diags[di]
+            var *dg = group.diags[di]
             for var fj: usize = 0; fj < dg->fixits.size(); ++fj {
                 var *pf = &dg->fixits[fj]
                 if pf->range.is_valid()
@@ -871,7 +871,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     }
 
     priv fn render_single(self,
-                          diag:     unsafe *Diagnostic,
+                          diag:     *Diagnostic,
                           color:    bool,
                           indent:   string,
                           is_child: bool = false) -> string {
@@ -1111,10 +1111,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
 
     /// One `> fix: <message>` line, after `lead`, per fix-it of `diag`
     /// that has a message (the edit itself is drawn on the source line).
-    priv fn _fix_messages(self,
-                          diag:       unsafe *Diagnostic,
-                          const lead: string,
-                          color:      bool) -> string {
+    priv fn _fix_messages(self, diag: *Diagnostic, const lead: string, color: bool) -> string {
         var fix_pfx = if (color) => (f"{self.BOLD}{self.CYAN}fix{self.RESET}") else => "fix"
         var out     = ""
         for var i: usize = 0; i < diag->fixits.size(); ++i {

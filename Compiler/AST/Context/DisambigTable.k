@@ -296,8 +296,8 @@ pub class DisambigTable {
     /// segments spanning multiple tokens) are copied in via intern_ident_copy;
     /// token inputs use their resolved imm directly (see lookup_tok / intern_tok).
 
-    priv fn _tbl(self) -> unsafe *ImmediateTable {
-        return self._ctx->get_imm_table()
+    priv fn _tbl(self) -> *ImmediateTable {
+        return unwrap!(self._ctx->get_imm_table())
     }
 
     /// Interns `s` and returns its imm ident index. String path only prefer
@@ -388,7 +388,7 @@ pub class DisambigTable {
             return LookupResult::not_found()
         }
 
-        var unsafe *tbl  = self._tbl()
+        var        *tbl  = self._tbl()
         var unsafe *node = unsafe &self._root
         for var i: usize = 0; i < segments->size() - 1; ++i {
             var k = tbl->find_ident((*segments)[i])

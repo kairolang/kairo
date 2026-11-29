@@ -4139,16 +4139,16 @@ pub fn Test() -> i32 {
 
     // shared fixture, used by non-error tests
     var diag = DiagEngine()
-    var cmd  = Command(unsafe &diag)
+    var cmd  = Command(&diag)
     register_test_flags(&cmd)
     // The test lambdas capture by copy (stage1 semantics); parse_string
     // mutates the fixture, so they share it through this pointer.
     var *cmd_p = &cmd
 
     // isolated fixture for tests that expect errors
-    fn fresh() -> (unsafe *DiagEngine, Command) {
-        var unsafe *d = unsafe (@create DiagEngine() as unsafe *DiagEngine)
-        var        c  = Command(d)
+    fn fresh() -> (*DiagEngine, Command) {
+        var *d = @create DiagEngine()
+        var c  = Command(d)
         register_test_flags(&c)
         return (d, std::move(c))
     }
@@ -4293,21 +4293,21 @@ pub fn Test() -> i32 {
         "-O9 not a choice -> error + ok=false",
         "pass",
         fn () -> string {
-            var        pair = fresh()
-            var unsafe *d   = pair.0
-            var        c    = pair.1
-            var        r    = c.parse_string("-O9 main.k")
+            var pair = fresh()
+            var *d   = pair.0
+            var c    = pair.1
+            var r    = c.parse_string("-O9 main.k")
             if !d->has_errors() {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected bounds error for -O9"
             }
 
             if r.ok {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected ok=false"
             }
 
-            @destroy unsafe (d as *DiagEngine)
+            @destroy d
             return "pass"
         },
         1000,
@@ -4349,21 +4349,21 @@ pub fn Test() -> i32 {
         "-Ofast -> error",
         "pass",
         fn () -> string {
-            var        pair = fresh()
-            var unsafe *d   = pair.0
-            var        c    = pair.1
-            var        r    = c.parse_string("-Ofast main.k")
+            var pair = fresh()
+            var *d   = pair.0
+            var c    = pair.1
+            var r    = c.parse_string("-Ofast main.k")
             if !d->has_errors() {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected error for -Ofast"
             }
 
             if r.ok {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected ok=false"
             }
 
-            @destroy unsafe (d as *DiagEngine)
+            @destroy d
             return "pass"
         },
         1000,
@@ -4387,16 +4387,16 @@ pub fn Test() -> i32 {
         "--opt=fast non-numeric -> error",
         "pass",
         fn () -> string {
-            var        pair = fresh()
-            var unsafe *d   = pair.0
-            var        c    = pair.1
+            var pair = fresh()
+            var *d   = pair.0
+            var c    = pair.1
             c.parse_string("--opt=fast main.k")
             if !d->has_errors() {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected parse error for --opt=fast"
             }
 
-            @destroy unsafe (d as *DiagEngine)
+            @destroy d
             return "pass"
         },
         1000,
@@ -4423,16 +4423,16 @@ pub fn Test() -> i32 {
         "--threshold=1.5 out-of-bounds -> error",
         "pass",
         fn () -> string {
-            var        pair = fresh()
-            var unsafe *d   = pair.0
-            var        c    = pair.1
+            var pair = fresh()
+            var *d   = pair.0
+            var c    = pair.1
             c.parse_string("--threshold=1.5 main.k")
             if !d->has_errors() {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected bounds error for threshold=1.5"
             }
 
-            @destroy unsafe (d as *DiagEngine)
+            @destroy d
             return "pass"
         },
         1000,
@@ -4748,21 +4748,21 @@ pub fn Test() -> i32 {
         "unknown flag -> U002E, ok=false",
         "pass",
         fn () -> string {
-            var        pair = fresh()
-            var unsafe *d   = pair.0
-            var        c    = pair.1
-            var        r    = c.parse_string("--totally-unknown main.k")
+            var pair = fresh()
+            var *d   = pair.0
+            var c    = pair.1
+            var r    = c.parse_string("--totally-unknown main.k")
             if !d->has_errors() {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected U002E"
             }
 
             if r.ok {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected ok=false"
             }
 
-            @destroy unsafe (d as *DiagEngine)
+            @destroy d
             return "pass"
         },
         1000,
@@ -4772,16 +4772,16 @@ pub fn Test() -> i32 {
         "'/-' prefix -> U003E",
         "pass",
         fn () -> string {
-            var        pair = fresh()
-            var unsafe *d   = pair.0
-            var        c    = pair.1
+            var pair = fresh()
+            var *d   = pair.0
+            var c    = pair.1
             c.parse_string("/-g")
             if !d->has_errors() {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected U003E"
             }
 
-            @destroy unsafe (d as *DiagEngine)
+            @destroy d
             return "pass"
         },
         1000,
@@ -4791,21 +4791,21 @@ pub fn Test() -> i32 {
         "required --output missing -> U004E",
         "pass",
         fn () -> string {
-            var        pair = fresh()
-            var unsafe *d   = pair.0
-            var        c    = pair.1
-            var        r    = c.parse_string("main.k")
+            var pair = fresh()
+            var *d   = pair.0
+            var c    = pair.1
+            var r    = c.parse_string("main.k")
             if !d->has_errors() {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected required-field error"
             }
 
             if r.ok {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected ok=false"
             }
 
-            @destroy unsafe (d as *DiagEngine)
+            @destroy d
             return "pass"
         },
         1000,
@@ -4815,21 +4815,21 @@ pub fn Test() -> i32 {
         "no files -> required-file error",
         "pass",
         fn () -> string {
-            var        pair = fresh()
-            var unsafe *d   = pair.0
-            var        c    = pair.1
-            var        r    = c.parse_string("-g --output=app")
+            var pair = fresh()
+            var *d   = pair.0
+            var c    = pair.1
+            var r    = c.parse_string("-g --output=app")
             if !d->has_errors() {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected required-file error"
             }
 
             if r.ok {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected ok=false"
             }
 
-            @destroy unsafe (d as *DiagEngine)
+            @destroy d
             return "pass"
         },
         1000,
@@ -4839,17 +4839,17 @@ pub fn Test() -> i32 {
         "known flags only -> no errors",
         "pass",
         fn () -> string {
-            var        pair = fresh()
-            var unsafe *d   = pair.0
-            var        c    = pair.1
+            var pair = fresh()
+            var *d   = pair.0
+            var c    = pair.1
             // suppress the required-field errors by providing required flags
             c.parse_string("-g -O2 --verbose --output=app main.k")
             if d->has_errors() {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return f"unexpected {d->error_count()} error(s) for valid input"
             }
 
-            @destroy unsafe (d as *DiagEngine)
+            @destroy d
             return "pass"
         },
         1000,
@@ -5016,16 +5016,16 @@ pub fn Test() -> i32 {
         "config i32 out-of-bounds -> error",
         "pass",
         fn () -> string {
-            var        pair = fresh()
-            var unsafe *d   = pair.0
-            var        c    = pair.1
+            var pair = fresh()
+            var *d   = pair.0
+            var c    = pair.1
             c.parse_string("--cmax-recursion-depth=99999 main.k")
             if !d->has_errors() {
-                @destroy unsafe (d as *DiagEngine)
+                @destroy d
                 return "expected bounds error"
             }
 
-            @destroy unsafe (d as *DiagEngine)
+            @destroy d
             return "pass"
         },
         1000,

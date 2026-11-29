@@ -1020,7 +1020,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// f256's are from builtin. Bound from that one std TU, typed before
     /// its users by the implicit import's edge. Any other std TU misses.
     priv fn _fill_std_lang_items(self) {
-        var unsafe *ci = self.sc->ctx->ci
+        var *ci = self.sc->ctx->ci
         if ci == &null || self.sc->ctx->sm == &null {
             return
         }

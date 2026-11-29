@@ -1231,14 +1231,14 @@ pub class Substitution {
             nargs = args->size()
         }
 
-        var        nm    = self.tu.decl_name(req)
-        var unsafe *imms = self.sc->ctx->get_imm_table()
-        var        ml    = MemberLookup(self.sc)
+        var nm     = self.tu.decl_name(req)
+        var *imms? = self.sc->ctx->get_imm_table()
+        var ml     = MemberLookup(self.sc)
         ml.index_extensions()
         var cands = cxx::std::vector<unsafe *Decl>()
         ml.lookup(
             x,
-            DeclName::ident(imms->intern_ident_copy(nm)),
+            DeclName::ident(unwrap!(imms)->intern_ident_copy(nm)),
             unsafe &cands,
         )
 

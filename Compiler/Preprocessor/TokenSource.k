@@ -43,7 +43,7 @@ pub struct InvokeHop {
 
 pub class TokenSource {
     struct SpliceFrame {
-        var tokens: unsafe *TokenBuffer<512> ///< NOT owned here; owner is the
+        var tokens: *TokenBuffer<512> ///< NOT owned here; owner is the
         ///  PP's per-run splice scratch list
         var cursor:     usize
         var macro_name: SymbolID        ///< producer; identifies chain membership
@@ -60,17 +60,17 @@ pub class TokenSource {
         var chain: [InvokeHop]
     }
 
-    priv var _lexer:       unsafe *Lexer
+    priv var _lexer:       *Lexer
     priv var _ring:        [Token]                     ///< frame-0 lookahead
     priv var _frames:      [Self::SpliceFrame]
-    priv var _next_serial: u64                                 = 0
-    priv var _eof_seen:    bool                                = false ///< lexer has emitted its TkEof
+    priv var _next_serial: u64                 = 0
+    priv var _eof_seen:    bool                = false ///< lexer has emitted its TkEof
 
-    priv var _diag:            unsafe *DiagEngine = &null ///< null = no budget enforced (DAG scan pass)
-    priv var _max_token_count: i32                = 0 ///< 0 = unlimited; --cmax-token-count
-    priv var _pulled_count:    usize              = 0 ///< frame-0 tokens pulled from the lexer
-    priv var _budget_reported: bool               = false
-    priv var _file_name:       string             = "" ///< named in S065E; the diagnostic has no location of its own
+    priv var _diag:            *DiagEngine? = null ///< null = no budget enforced (DAG scan pass)
+    priv var _max_token_count: i32          = 0 ///< 0 = unlimited; --cmax-token-count
+    priv var _pulled_count:    usize        = 0 ///< frame-0 tokens pulled from the lexer
+    priv var _budget_reported: bool         = false
+    priv var _file_name:       string       = "" ///< named in S065E; the diagnostic has no location of its own
 
     /// Drop AtComment on the way out of the lexer, so nothing downstream ever
     /// sees one. Comments reach the AST as annotations (ASTParse::_stash_comment
@@ -88,9 +88,9 @@ pub class TokenSource {
     /// Frame 0 read back from tokens the lexer already produced, instead of
     /// from the lexer (set_replay). Null: the lexer.
     priv var _replay:    unsafe *[Token] = &null
-    priv var _replay_at: usize                           = 0
+    priv var _replay_at: usize           = 0
 
-    fn TokenSource(self, lexer: unsafe *Lexer) {
+    fn TokenSource(self, lexer: *Lexer) {
         self._lexer = lexer
         self._ring.reserve(4)
     }
@@ -100,7 +100,7 @@ pub class TokenSource {
     /// - `diag`: used to report S065E once,
     ///   past the cap; pass &null (the other ctor) to enforce nothing, as the
     ///   DAG scanner's scan-only pass does: its budget belongs to the real walk.
-    fn TokenSource(self, lexer: unsafe *Lexer, max_token_count: i32, diag: unsafe *DiagEngine) {
+    fn TokenSource(self, lexer: *Lexer, max_token_count: i32, diag: *DiagEngine) {
         self._lexer           = lexer
         self._max_token_count = max_token_count
         self._diag            = diag
@@ -160,7 +160,7 @@ pub class TokenSource {
     ///   THOSE checks reading self._frames here would silently lose it.
     ///   See TokenSource::current_chain / PPWalker::_detect_invocation.
     fn push_splice(self,
-                   tokens:             unsafe *(TokenBuffer<512>),
+                   tokens:             *(TokenBuffer<512>),
                    name:               SymbolID,
                    loc:                SourceRange,
                    const parent_chain: [InvokeHop]) {

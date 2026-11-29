@@ -82,15 +82,15 @@ pub class ASTContext {
     /// --print-stats: the re-export fixpoint rounds an import cycle ran on
     /// this TU (ImportResolution::refold_reexports). One per round of the
     /// group's I; a group resumed past I runs none.
-    pub var refold_rounds: u32                        = 0
+    pub var refold_rounds: u32                     = 0
     pub var sm:            *SourceManager
-    pub var tcm:           unsafe *TokenCacheManager  = &null // we can get the imm table from the tcm
-    pub var diags:         unsafe *DiagEngine         = &null
-    pub var resolver:      unsafe *ImportResolver     = &null
-    pub var hoisted:       unsafe *DisambigTable      = &null
-    pub var ci:            unsafe *CompilerInvocation = &null
-    pub var tu:            unsafe *TranslationUnit    = &null
-    pub var fid:           u32 // needed to get the right lexer
+    pub var tcm:           *TokenCacheManager              // we can get the imm table from the tcm
+    pub var diags:         *DiagEngine
+    pub var resolver:      unsafe *ImportResolver  = &null
+    pub var hoisted:       unsafe *DisambigTable   = &null
+    pub var ci:            *CompilerInvocation
+    pub var tu:            unsafe *TranslationUnit = &null
+    pub var fid:           u32                             // needed to get the right lexer
 
     // Arena reset frees the BLOCKS; it does not run destructors. Anything
     // allocated into an arena whose type is not trivially destructible (it
@@ -118,10 +118,10 @@ pub class ASTContext {
     fn ASTContext(self,
                   fid:      u32,
                   sm:       *SourceManager,
-                  tcm:      unsafe *TokenCacheManager,
-                  diags:    unsafe *DiagEngine,
+                  tcm:      *TokenCacheManager,
+                  diags:    *DiagEngine,
                   resolver: unsafe *ImportResolver,
-                  ci:       unsafe *CompilerInvocation) {
+                  ci:       *CompilerInvocation) {
         self.fid      = fid
         self.sm       = sm
         self.tcm      = tcm
@@ -130,7 +130,7 @@ pub class ASTContext {
         self.ci       = ci
     }
 
-    pub fn get_imm_table(self) -> unsafe *ImmediateTable {
+    pub fn get_imm_table(self) -> *ImmediateTable? {
         if self.tcm != &null {
             return self.tcm->get_imm_table_for_fid(self.fid)
         }
@@ -139,7 +139,7 @@ pub class ASTContext {
     }
 
     pub fn get_tokens(self) -> TokenSpan {
-        var unsafe *token_buff = self.tcm->get_tokens(self.fid)
+        var *token_buff? = self.tcm->get_tokens(self.fid)
         if token_buff == &null {
             return TokenSpan(&null, 0, 0)
         }
@@ -501,7 +501,7 @@ pub class ASTContext {
     /// interned via intern_ident_copy, so token-keyed and text-keyed
     /// lookups agree within a file.
     pub fn get_ident_imm(self, tok: Token) -> u32 {
-        var unsafe *tbl = self.get_imm_table()
+        var *tbl? = self.get_imm_table()
         if tbl == &null {
             return u32::MAX
         }
@@ -570,8 +570,8 @@ pub class ASTContext {
     /// invoking file). Reading the record index against this file's
     /// literal list was SC073E when it ran off the end and, worse, a
     /// different literal of this file when it did not.
-    pub fn get_payload_table(self, tok: Token) -> unsafe *ImmediateTable {
-        var unsafe *tbl = self.get_imm_table()
+    pub fn get_payload_table(self, tok: Token) -> *ImmediateTable? {
+        var *tbl? = self.get_imm_table()
         if self.tcm == &null {
             return tbl
         }
@@ -664,7 +664,7 @@ pub class ASTContext {
     /// this file into that one (TokenSink I003E). The buffer's end
     /// marker stays as it is.
     fn wrap_foreign_token(self, tok: Token, site: Token) -> Token {
-        var unsafe *tbl = self.get_imm_table()
+        var *tbl? = self.get_imm_table()
         if tbl == &null || self.tcm == &null {
             return tok
         }
@@ -680,7 +680,7 @@ pub class ASTContext {
         // The invocation's macro name, for the "in expansion of" chain.
         var name = u32::MAX
         if (site.kind as u32) == (TokenKind::TkMacroExpand as u32) {
-            var unsafe *rec_tbl = self.tcm->get_imm_table_for_token(site)
+            var *rec_tbl? = self.tcm->get_imm_table_for_token(site)
             if rec_tbl != &null {
                 var unsafe *outer = rec_tbl->get<Immediate::MacroExpansionInfo>(
                     site.imm,

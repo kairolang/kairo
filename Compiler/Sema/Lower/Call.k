@@ -192,7 +192,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     priv var synth:       LowerSynth
     priv var _slots:      [ThunkSlot]
     priv var _entered:    [unsafe *FunctionDecl] ///< every function whose own walk has begun.
-    priv var _slice_ctor: unsafe *Decl                           = &null
+    priv var _slice_ctor: unsafe *Decl           = &null
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -425,7 +425,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         // the name must be interned there, or it spells nothing in C++.
         var unsafe *cctx = NameLookup::ctx_of(unsafe (carrier as unsafe *Decl))
         if cctx != &null && cctx != self.sc->ctx && cctx->get_imm_table() != &null {
-            nt.imm = cctx->get_imm_table()->intern_ident_copy(name)
+            nt.imm = unwrap!(cctx->get_imm_table())->intern_ident_copy(name)
         }
 
         var unsafe *th = FunctionDecl::create_synth(self.ctx, at, nt, sem)
@@ -497,9 +497,9 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return ""
         }
 
-        var unsafe *me  = NameLookup::representative(unsafe (f as unsafe *Decl))
+        var unsafe *me = NameLookup::representative(unsafe (f as unsafe *Decl))
         var reps: [unsafe *Decl]
-        var        at   = (0 as usize)
+        var at                   = (0 as usize)
         for var i: usize = 0; i < cell.cell->size(); ++i {
             var unsafe *r   = NameLookup::representative(cell.cell->get(i))
             var        seen = false
@@ -682,7 +682,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
         var vals: [unsafe *Expr]
         var used: [u8]
-        var named = false
+        var named                = false
         for var i: usize = 0; i < n->args.size(); ++i {
             var unsafe *a = n->args[i]
             if isa<NamedArgExpr>(a) {
@@ -695,10 +695,10 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         // (a) the plan, and whether it is the identity.
-        var plan: [PlanSlot]
-        var identity     = !named
-        var next:    i32 = 0
-        var omitted      = false
+        var plan:    [PlanSlot]
+        var identity            = !named
+        var next:    i32        = 0
+        var omitted             = false
         for var i: usize = 0; i < np; ++i {
             var unsafe *p = f->params[i]
             var        m  = n->arg_map[i]

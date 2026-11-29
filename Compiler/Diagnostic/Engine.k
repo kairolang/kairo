@@ -259,7 +259,7 @@ pub class DiagEngine derives DiagEngineVBase {
     ///
     /// Still unbounded within a run by design. A tool that reparses in a loop
     /// must call clear_retained() between passes.
-    priv var _all_diags:             [unsafe *Diagnostic]
+    priv var _all_diags:             [*Diagnostic]
     priv var _error_count:           u32                             = 0
     priv var _warn_count:            u32                             = 0
     priv var _note_count:            u32                             = 0
@@ -304,7 +304,7 @@ pub class DiagEngine derives DiagEngineVBase {
     fn op finally (self) {
         for var i: usize = 0; i < self._all_diags.size(); ++i {
             if self._all_diags[i] != &null {
-                @destroy unsafe (self._all_diags[i] as *Diagnostic)
+                @destroy self._all_diags[i]
             }
         }
     }
@@ -464,7 +464,7 @@ pub class DiagEngine derives DiagEngineVBase {
     ///   2. `-Werror`  warnings are promoted to errors before limit checking.
     ///   3. Error limit errors and fatals beyond `_error_limit` are counted,
     ///      then dropped.
-    fn emit(self, diag: unsafe *Diagnostic) {
+    fn emit(self, diag: *Diagnostic) {
         // A task of a parallel phase holding a capture (DiagCapture): the
         // diagnostic waits in the task's own sink, and the phase drains the
         // sinks into this engine in its fixed file order, which is where
@@ -482,7 +482,7 @@ pub class DiagEngine derives DiagEngineVBase {
 
         if self._suppress_depth > 0 {
             if diag != &null {
-                @destroy unsafe (diag as *Diagnostic)
+                @destroy diag
             }
 
             return
@@ -496,7 +496,7 @@ pub class DiagEngine derives DiagEngineVBase {
             var key: string = f"{diag->code.hash()}:{diag->loc.raw()}:{diag->message}"
             if !self._delivered.insert(kairo::sref(key)).second {
                 if diag != &null {
-                    @destroy unsafe (diag as *Diagnostic)
+                    @destroy diag
                 }
 
                 return
@@ -511,7 +511,7 @@ pub class DiagEngine derives DiagEngineVBase {
                 if self.is_poisoned(cat, diag->loc) {
                     self._suppressed_count += 1
                     if diag != &null { // suppressed: never reaches a consumer
-                        @destroy unsafe (diag as *Diagnostic)
+                        @destroy diag
                     }
 
                     return
@@ -561,7 +561,7 @@ pub class DiagEngine derives DiagEngineVBase {
                     if sev != DiagSeverity::Error && sev != DiagSeverity::Fatal {
                         self._suppressed_count += 1
                         if diag != &null { // suppressed: never reaches a consumer
-                            @destroy unsafe (diag as *Diagnostic)
+                            @destroy diag
                         }
 
                         return
@@ -581,7 +581,7 @@ pub class DiagEngine derives DiagEngineVBase {
         } else if self._suppress_all_warnings && sev == DiagSeverity::Warning {
             self._suppressed_count += 1
             if diag != &null { // suppressed: never reaches a consumer
-                @destroy unsafe (diag as *Diagnostic)
+                @destroy diag
             }
 
             return
@@ -602,7 +602,7 @@ pub class DiagEngine derives DiagEngineVBase {
                 || sev == DiagSeverity::Remark {
                 self._suppressed_count += 1
                 if diag != &null {
-                    @destroy unsafe (diag as *Diagnostic)
+                    @destroy diag
                 }
 
                 return
@@ -613,10 +613,10 @@ pub class DiagEngine derives DiagEngineVBase {
             if self._warn_count >= self._warning_limit {
                 if self._warn_limit_state == LimitState::Open {
                     self._warn_limit_state = LimitState::Reached
-                    var unsafe *wlimit_diag = unsafe (@create Diagnostic(
+                    var *wlimit_diag = @create Diagnostic(
                         DiagCode(DiagID::U024W),
                         f"too many warnings emitted, further warnings will be suppressed",
-                    ) as unsafe *Diagnostic)
+                    )
 
                     self._all_diags.push(wlimit_diag)
                     for var i: usize = 0; i < self._consumers.size(); ++i {
@@ -626,7 +626,7 @@ pub class DiagEngine derives DiagEngineVBase {
 
                 self._suppressed_count += 1
                 if diag != &null { // over the warning limit: nobody sees it
-                    @destroy unsafe (diag as *Diagnostic)
+                    @destroy diag
                 }
 
                 return
@@ -647,10 +647,10 @@ pub class DiagEngine derives DiagEngineVBase {
             if self._error_limit != 0 && self._errors_delivered >= self._error_limit {
                 if self._error_limit_state == LimitState::Open {
                     self._error_limit_state = LimitState::Reached
-                    var unsafe *limit_diag = unsafe (@create Diagnostic(
+                    var *limit_diag = @create Diagnostic(
                         DiagCode(DiagID::I957E),
                         f"too many errors emitted, further errors will be suppressed",
-                    ) as unsafe *Diagnostic)
+                    )
 
                     self._all_diags.push(limit_diag)
                     for var i: usize = 0; i < self._consumers.size(); ++i {
@@ -660,7 +660,7 @@ pub class DiagEngine derives DiagEngineVBase {
 
                 self._suppressed_count += 1
                 if diag != &null { // over the error limit: counted, nobody sees it
-                    @destroy unsafe (diag as *Diagnostic)
+                    @destroy diag
                 }
 
                 return
@@ -690,7 +690,7 @@ pub class DiagEngine derives DiagEngineVBase {
         if self._note_limit != 0 {
             while diag->children.size() > (self._note_limit as usize) {
                 if diag->children[diag->children.size() - 1] != &null {
-                    @destroy unsafe (diag->children[diag->children.size() - 1] as *Diagnostic)
+                    @destroy diag->children[diag->children.size() - 1]
                 }
 
                 diag->children.pop()
@@ -858,7 +858,7 @@ pub class DiagEngine derives DiagEngineVBase {
     /// old error's poison scope silences offsets that now hold
     /// other text, and the limits count reports that are gone.
     pub fn begin_recheck(self,
-                         kept:        *cxx::std::vector<unsafe *Diagnostic>,
+                         kept:        *cxx::std::vector<*Diagnostic>,
                          keep_poison: *cxx::std::vector<u8>) {
         var lock = kairo::std::LockGuard(self._mu)
         self._delivered.clear()
@@ -869,7 +869,7 @@ pub class DiagEngine derives DiagEngineVBase {
         self._error_limit_state = LimitState::Open
         self._warn_limit_state  = LimitState::Open
         for var i: usize = 0; i < kept->size(); ++i {
-            var unsafe *d = (*kept)[i]
+            var *d = (*kept)[i]
             if d->has_loc {
                 var key: string = f"{d->code.hash()}:{d->loc.raw()}:{d->message}"
                 self._delivered.insert(kairo::sref(key))
@@ -919,7 +919,7 @@ pub class DiagEngine derives DiagEngineVBase {
 
         for var i: usize = 0; i < self._all_diags.size(); ++i {
             if self._all_diags[i] != &null {
-                @destroy unsafe (self._all_diags[i] as *Diagnostic)
+                @destroy self._all_diags[i]
             }
         }
 

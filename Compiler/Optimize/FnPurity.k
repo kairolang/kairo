@@ -1180,7 +1180,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// callee destroys every parameter.
     priv fn _params_destroyed(self, f: unsafe *FunctionDecl) {
         var unsafe *lc = lifecycle_of(self.sc)
-        var unsafe *ci = self.sc->ctx->ci
+        var        *ci = self.sc->ctx->ci
         var ms_abi = ci != &null && ci->target.effective_triple.ends_with("-msvc")
         for var i: usize = 0; i < f->params.size(); ++i {
             var unsafe *p = f->params[i]

@@ -92,7 +92,7 @@ pub class ResourceLayout {
     /// the builtin root the import resolver loads the prelude from:
     /// --builtins-dir, else <resource-dir>/builtin; "" with neither.
     /// As spelled: the caller makes it absolute if it needs to.
-    pub static fn builtin_root_of(ci: unsafe *CompilerInvocation) -> string {
+    pub static fn builtin_root_of(ci: *CompilerInvocation) -> string {
         if ci == &null {
             return ""
         }
@@ -109,7 +109,7 @@ pub class ResourceLayout {
 
     /// the std root the library tests compare against: --std-dir,
     /// else <resource-dir>/std; "" with neither.
-    pub static fn std_root_of(ci: unsafe *CompilerInvocation) -> string {
+    pub static fn std_root_of(ci: *CompilerInvocation) -> string {
         if ci == &null {
             return ""
         }
@@ -124,8 +124,7 @@ pub class ResourceLayout {
 
     /// `file` is under the std root as spelled, without resolving
     /// a symlink on either side.
-    priv static fn _under_std_as_spelled(ci:         unsafe *CompilerInvocation,
-                                         const file: string) -> bool {
+    priv static fn _under_std_as_spelled(ci: *CompilerInvocation, const file: string) -> bool {
         var root = ResourceLayout::std_root_of(ci)
         if root.is_empty() {
             return false
@@ -140,7 +139,7 @@ pub class ResourceLayout {
 
     /// `file` is in std: under the root as spelled, or once both
     /// are resolved (a std file reached through a symlinked tree).
-    pub static fn is_std_file(ci: unsafe *CompilerInvocation, const file: string) -> bool {
+    pub static fn is_std_file(ci: *CompilerInvocation, const file: string) -> bool {
         if ResourceLayout::_under_std_as_spelled(ci, file) {
             return true
         }

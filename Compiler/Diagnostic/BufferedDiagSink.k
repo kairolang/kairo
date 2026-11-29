@@ -44,10 +44,10 @@ pub struct DiagSortKey {
 }
 
 pub class BufferedDiagSink derives DiagEngineVBase {
-    priv var _diags:          [unsafe *Diagnostic]
-    priv var _error_count:    u32                  = 0
-    priv var _suppress_depth: u32                  = 0
-    priv var _warn_count:     u32                  = 0
+    priv var _diags:          [*Diagnostic]
+    priv var _error_count:    u32           = 0
+    priv var _suppress_depth: u32           = 0
+    priv var _warn_count:     u32           = 0
     /// `@no_warn(CODE)` scopes (AttributeCheck::register_suppressions): a
     /// warning whose code is `key` (diag_policy_key) and whose location is
     /// inside `scope` is dropped at emit, before it is counted. Warnings
@@ -145,10 +145,10 @@ pub class BufferedDiagSink derives DiagEngineVBase {
 
         var kept: usize = 0
         for var i: usize = 0; i < self._diags.size(); ++i {
-            var unsafe *d = self._diags[i]
+            var *d = self._diags[i]
             if self._quieted_by(d, key, scope) {
                 if d != &null {
-                    @destroy unsafe (d as *Diagnostic)
+                    @destroy d
                 }
 
                 if self._warn_count > 0 {
@@ -167,7 +167,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
         }
     }
 
-    priv fn _quieted_by(self, diag: unsafe *Diagnostic, key: u32, scope: SourceRange) -> bool {
+    priv fn _quieted_by(self, diag: *Diagnostic, key: u32, scope: SourceRange) -> bool {
         if !diag->has_loc || diag->code.severity() != DiagSeverity::Warning {
             return false
         }
@@ -176,7 +176,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
             && scope.contains(diag->loc)
     }
 
-    priv fn _quieted(self, diag: unsafe *Diagnostic) -> bool {
+    priv fn _quieted(self, diag: *Diagnostic) -> bool {
         if self._quiet.size() == 0 || !diag->has_loc {
             return false
         }
@@ -197,10 +197,10 @@ pub class BufferedDiagSink derives DiagEngineVBase {
 
     /// # emit: called by DiagBuilder::emit()
 
-    fn emit(self, diag: unsafe *Diagnostic) {
+    fn emit(self, diag: *Diagnostic) {
         if self._suppress_depth > 0 {
             if diag != &null {
-                @destroy unsafe (diag as *Diagnostic)
+                @destroy diag
             }
 
             return
@@ -208,7 +208,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
 
         if self._quieted(diag) {
             if diag != &null {
-                @destroy unsafe (diag as *Diagnostic)
+                @destroy diag
             }
 
             return
@@ -246,7 +246,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
     pub fn discard(self) {
         for var i: usize = 0; i < self._diags.size(); ++i {
             if self._diags[i] != &null {
-                @destroy unsafe (self._diags[i] as *Diagnostic)
+                @destroy self._diags[i]
             }
         }
 
@@ -265,7 +265,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
 
         for var i: usize = n; i < self._diags.size(); ++i {
             if self._diags[i] != &null {
-                @destroy unsafe (self._diags[i] as *Diagnostic)
+                @destroy self._diags[i]
             }
         }
 
@@ -328,7 +328,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
         out->push_back(fid)
     }
 
-    priv static fn _named_in(d:   unsafe *Diagnostic,
+    priv static fn _named_in(d:   *Diagnostic,
                              sm:  *SourceManager,
                              out: unsafe *cxx::std::vector<u32>) {
         if d == &null {
@@ -348,7 +348,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
         }
     }
 
-    pub fn drain_into(self, engine: unsafe *DiagEngine, sm: *SourceManager) {
+    pub fn drain_into(self, engine: *DiagEngine, sm: *SourceManager) {
         self._sort_by_source_order(sm)
         for var i: usize = 0; i < self._diags.size(); ++i {
             engine->emit(self._diags[i]) // engine now owns + frees
@@ -378,7 +378,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
             fn (a: DiagSortKey, b: DiagSortKey) || -> bool = BufferedDiagSink::_key_less(a, b),
         )
 
-        var sorted: [unsafe *Diagnostic]
+        var sorted: [*Diagnostic]
         sorted.reserve(n)
         for var i: usize = 0; i < n; ++i {
             sorted.push(self._diags[keys[i].seq])

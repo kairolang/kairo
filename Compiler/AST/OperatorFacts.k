@@ -1173,7 +1173,7 @@ pub class OperatorFacts {
             return false
         }
 
-        var k = c->get_imm_table()->find_ident(LangAttrs::implicit_conversion())
+        var k = unwrap!(c->get_imm_table())->find_ident(LangAttrs::implicit_conversion())
         if k == u32::MAX {
             return false
         }

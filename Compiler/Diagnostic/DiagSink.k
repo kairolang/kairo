@@ -19,7 +19,7 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::Diagnostic::Diagnostic
 
 pub class DiagEngineVBase {
-    virtual fn emit(self, diag: unsafe *Diagnostic) { }
+    virtual fn emit(self, diag: *Diagnostic) { }
     fn DiagEngineVBase(self) = default
 
     // Polymorphic base whose destructor owns nothing; moving it is memberwise.

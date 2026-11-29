@@ -333,16 +333,16 @@ pub fn encode_tokens(all: *const [SemTok], f: *const FileText, w: *JsonWriter) {
 /// does not parse (the syntax-only worker): no identifier is classified,
 /// and an f-string is one string.
 pub fn lexical_tokens(sm: *SourceManager, fid: u32, f: *const FileText, w: *JsonWriter) {
-    var        all:  [SemTok]
-    var unsafe *diag          = unsafe (@create DiagEngine() as unsafe *DiagEngine)
-    var unsafe *imm           = unsafe (@create ImmediateTable() as unsafe *ImmediateTable)
+    var all:  [SemTok]
+    var *diag          = @create DiagEngine()
+    var *imm           = @create ImmediateTable()
     imm->initialize(sm)
-    var unsafe *lx = unsafe (@create Lexer(sm, &null, diag, imm) as unsafe *Lexer)
+    var *lx = @create Lexer(sm, &null, diag, imm)
     finally {
-        @destroy unsafe (lx as *Lexer)
-        @destroy unsafe (imm as *ImmediateTable)
+        @destroy lx
+        @destroy imm
         diag->clear_retained()
-        @destroy unsafe (diag as *DiagEngine)
+        @destroy diag
     }
 
     if lx->open(fid) {
@@ -469,15 +469,15 @@ extend IndexWalker {
 
         // A throwaway engine: this lex repeats the one the compiler already
         // ran, and its diagnostics were reported then.
-        var unsafe *diag = unsafe (@create DiagEngine() as unsafe *DiagEngine)
-        var unsafe *imm  = unsafe (@create ImmediateTable() as unsafe *ImmediateTable)
+        var *diag = @create DiagEngine()
+        var *imm  = @create ImmediateTable()
         imm->initialize(self.sm)
-        var unsafe *lx = unsafe (@create Lexer(self.sm, &null, diag, imm) as unsafe *Lexer)
+        var *lx = @create Lexer(self.sm, &null, diag, imm)
         finally {
-            @destroy unsafe (lx as *Lexer)
-            @destroy unsafe (imm as *ImmediateTable)
+            @destroy lx
+            @destroy imm
             diag->clear_retained()
-            @destroy unsafe (diag as *DiagEngine)
+            @destroy diag
         }
 
         if !lx->open(self.fid) {
@@ -705,7 +705,7 @@ extend IndexWalker {
     /// `from` is where the token ends; each segment starts at the first
     /// byte past the blanks after the one before it.
     fn chained_(self,
-                imm:    unsafe *ImmediateTable,
+                imm:    *ImmediateTable,
                 t:      Token,
                 from:   u32,
                 by_off: *{u32: u32},

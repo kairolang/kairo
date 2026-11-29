@@ -32,9 +32,9 @@ pub class StreamCursor
   derives ImportGrammar<StreamCursor>,
           MacroHeaderGrammar<StreamCursor> {
     priv var _src:  *TokenSource
-    priv var _diag: unsafe *DiagEngine ///< null = scan-only, silent
+    priv var _diag: *DiagEngine? ///< null = scan-only, silent
 
-    fn StreamCursor(self, src: *TokenSource, diag: unsafe *DiagEngine) {
+    fn StreamCursor(self, src: *TokenSource, diag: *DiagEngine?) {
         self._src  = src
         self._diag = diag
     }

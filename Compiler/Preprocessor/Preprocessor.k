@@ -115,21 +115,21 @@ priv fn _graph_reaches(graph: *DepGraph, from: u32, to: u32) -> bool {
 /// waves (PreProcessor::_prelex_cycles): the open stream and every token it
 /// produced, for _walk_one to replay.
 pub struct PrelexedFile {
-    var lexer:  unsafe *Lexer
+    var lexer:  *Lexer
     var tokens: unsafe *[Token]
 }
 
 pub class PreProcessor {
-    priv var _sym:      unsafe *PreprocessorSymbolTable
-    priv var _macros:   unsafe *MacroTable
+    priv var _sym:      *PreprocessorSymbolTable
+    priv var _macros:   *MacroTable
     priv var _sm:       *SourceManager
-    priv var _tcm:      unsafe *TokenCacheManager
+    priv var _tcm:      *TokenCacheManager
     priv var _diag:     *DiagEngine
     priv var _pool:     *ThreadPool
     priv var _resolver: *ImportResolver
     priv var _gscope:   *GlobalDisambigTable ///< owns per-fid ASTContext/TU
-    priv var _inv:      unsafe *CompilerInvocation
-    priv var _headers:  unsafe *HeaderSetCache          = &null ///< borrowed from CompilerInstance; handed to every walker.
+    priv var _inv:      *CompilerInvocation
+    priv var _headers:  unsafe *HeaderSetCache   = &null ///< borrowed from CompilerInstance; handed to every walker.
     priv var _opts:     PreprocessorOptions
     /// Fid sets/maps here are keyed `fid as u64`: a u32 key would reserve
     /// u32(-1)/(-2) as DenseMap's empty/tombstone keys. None is iterated
@@ -166,17 +166,17 @@ pub class PreProcessor {
 
     fn PreProcessor(self,
                     sm:         *SourceManager,
-                    tcm:        unsafe *TokenCacheManager,
+                    tcm:        *TokenCacheManager,
                     resolver:   *ImportResolver,
                     pool:       *ThreadPool,
                     diag:       *DiagEngine,
                     gscope:     *GlobalDisambigTable,
-                    inv:        unsafe *CompilerInvocation,
+                    inv:        *CompilerInvocation,
                     const opts: PreprocessorOptions = PreprocessorOptions(),
                     headers:    unsafe *HeaderSetCache = &null) {
-        self._headers = headers
-        self._sym = unsafe (@create PreprocessorSymbolTable() as unsafe *PreprocessorSymbolTable)
-        self._macros   = unsafe (@create MacroTable() as unsafe *MacroTable)
+        self._headers  = headers
+        self._sym      = @create PreprocessorSymbolTable()
+        self._macros   = @create MacroTable()
         self._sm       = sm
         self._tcm      = tcm
         self._resolver = resolver
@@ -267,16 +267,16 @@ pub class PreProcessor {
                 stored.size(),
             )
 
-            var unsafe *lexer = self._tcm->open_stream(fid)
+            var *lexer? = self._tcm->open_stream(fid)
             if lexer == &null {
                 return
             }
 
-            var unsafe *imm = lexer->get_imm_tbl()
+            var *imm = lexer->get_imm_tbl()
 
-            var unsafe *tcm_tokens = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-            var unsafe *macro_storage = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-            var src = TokenSource(lexer)
+            var *tcm_tokens    = @create TokenBuffer<512>()
+            var *macro_storage = @create TokenBuffer<512>()
+            var src            = TokenSource(lexer)
             while !src.at_eof() {
                 var t = src.next()
                 if t.kind == TokenKind::TkEof {
@@ -324,7 +324,7 @@ pub class PreProcessor {
 
             decl->accepts_params = false
 
-            var unsafe *entry = unsafe (@create MacroEntry() as unsafe *MacroEntry)
+            var *entry = @create MacroEntry()
             entry->decl       = decl
             entry->storage    = macro_storage
             entry->body_len   = (macro_storage->size() as u32)
@@ -339,20 +339,20 @@ pub class PreProcessor {
 
     fn op finally (self) {
         if self._macros != &null {
-            @destroy unsafe (self._macros as *MacroTable)
+            @destroy self._macros
         }
 
         if self._sym != &null {
-            @destroy unsafe (self._sym as *PreprocessorSymbolTable)
+            @destroy self._sym
         }
     }
 
-    pub fn get_macro_table(self) -> unsafe *MacroTable {
+    pub fn get_macro_table(self) -> *MacroTable {
         return self._macros
     }
 
     pub fn get_symbol_table(self) -> *PreprocessorSymbolTable {
-        return unsafe (self._sym as *PreprocessorSymbolTable)
+        return self._sym
     }
 
     /// drops `fid` from the walked set so a later preprocess() will
@@ -410,7 +410,7 @@ pub class PreProcessor {
             self._sm,
             self._tcm,
             self._resolver,
-            unsafe (self._sym as *PreprocessorSymbolTable),
+            self._sym,
             self._opts.max_import_depth,
         )
 
@@ -487,7 +487,7 @@ pub class PreProcessor {
         // every file in the wave serializes through. If this is anything but
         // noise, the wave is queueing on that one mutex and widening the pool
         // will not help. NOT lex time: see Lexer::next, which bills "Lex".
-        var lexer:  unsafe *Lexer   = &null
+        var lexer:  *Lexer?         = null
         var replay: unsafe *[Token] = &null
         var pit                     = self._prelexed.find(fid as u64)
         if pit != self._prelexed.end() {
@@ -528,7 +528,7 @@ pub class PreProcessor {
                 (*segs)[segs->size() - 1].name,
             )
 
-            var unsafe *imms = ctx->get_imm_table()
+            var *imms? = ctx->get_imm_table()
             if leaf != &null && imms != &null {
                 ctx->module_leaf_imm = imms->intern_ident_copy(*leaf)
             }
@@ -548,15 +548,15 @@ pub class PreProcessor {
 
         var unsafe *walker = unsafe (@create PPWalker(
             fid,
-            lexer,
+            unwrap!(lexer),
             ctx,
             tu,
             self._macros,
             unsafe (self._resolver as unsafe *ImportResolver),
-            unsafe (self._sym as *PreprocessorSymbolTable),
+            self._sym,
             self._sm,
             self._tcm,
-            unsafe &*self._diag,
+            &*self._diag,
             self._opts.copy(),
             mod_path,
             self._headers,
@@ -671,7 +671,7 @@ pub class PreProcessor {
                     continue
                 }
 
-                var unsafe *lexer = self._tcm->open_stream(fid)
+                var *lexer? = self._tcm->open_stream(fid)
                 if lexer == &null {
                     continue
                 }
@@ -708,15 +708,15 @@ pub class PreProcessor {
 
                 var unsafe *walker = unsafe (@create PPWalker(
                     fid,
-                    lexer,
+                    unwrap!(lexer),
                     ctx,
                     tu,
                     self._macros,
                     unsafe (self._resolver as unsafe *ImportResolver),
-                    unsafe (self._sym as *PreprocessorSymbolTable),
+                    self._sym,
                     self._sm,
                     self._tcm,
-                    unsafe &*self._diag,
+                    &*self._diag,
                     self._opts.copy(),
                     mp,
                     self._headers,
@@ -899,7 +899,7 @@ pub class PreProcessor {
             self._sm,
             self._tcm,
             self._resolver,
-            unsafe (self._sym as *PreprocessorSymbolTable),
+            self._sym,
             self._opts.max_import_depth,
         )
 
@@ -1110,7 +1110,7 @@ pub class PreProcessor {
                     _tw.units(self._sm->get_file_size(fid) as u64, "B".c_str())
                     self._walk_one(fid, mod_path)
                 },
-                unsafe (self._diag as unsafe *DiagEngine),
+                self._diag,
                 self._sm,
             )
         }

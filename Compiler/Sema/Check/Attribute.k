@@ -1345,8 +1345,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
     /// The imm table of the file `d` is written in, for a decl no scope
     /// reaches (a local: AttrFacts::find).
-    priv fn _local_table(self, d: unsafe *Decl) -> unsafe *ImmediateTable {
-        var unsafe *tcm = self.sc->ctx->tcm
+    priv fn _local_table(self, d: unsafe *Decl) -> *ImmediateTable? {
+        var *tcm = self.sc->ctx->tcm
         if tcm == &null {
             return self.sc->imm_table()
         }

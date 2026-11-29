@@ -16,8 +16,8 @@ import Token::Token::Token
 import Token::TokenBuffer::TokenBuffer
 
 pub class TokenSpan {
-    priv var _buffer: unsafe *TokenBuffer<512>
-    priv var _flat:   unsafe *Token            = &null // Supports flattened tokens for f-string exprs
+    priv var _buffer: *TokenBuffer<512>?
+    priv var _flat:   unsafe *Token      = &null // Supports flattened tokens for f-string exprs
     priv var _start:  usize
     priv var _length: usize
 
@@ -29,14 +29,14 @@ pub class TokenSpan {
     }
 
     /// Standard constructor for the main Lexer buffer
-    pub fn TokenSpan(self, buffer: unsafe *TokenBuffer<512>, start: usize, length: usize) {
+    pub fn TokenSpan(self, buffer: *TokenBuffer<512>?, start: usize, length: usize) {
         self._buffer = buffer
         self._flat   = &null
         self._start  = start
         self._length = length
     }
 
-    pub fn TokenSpan(self, buff: unsafe *TokenBuffer<512>) {
+    pub fn TokenSpan(self, buff: *TokenBuffer<512>) {
         self._buffer = buff
         self._flat   = &null
         self._start  = 0

@@ -42,7 +42,7 @@ pub class ScopeTracker {
     priv var _stack:       [Self::Frame] ///< scope stack
     priv var _sym_table:   *PreprocessorSymbolTable ///< for interning identifiers
     priv var _sm:          *SourceManager ///< source manager for error reporting
-    priv var _tcm:         unsafe *TokenCacheManager ///< token cache manager for token text
+    priv var _tcm:         *TokenCacheManager ///< token cache manager for token text
     priv var _imm_table:   *ImmediateTable ///< imm table of the file being scanned, for spelling
     priv var _brace_depth: i32 ///< current brace nesting level
 
@@ -55,7 +55,7 @@ pub class ScopeTracker {
                     sym_table:       *PreprocessorSymbolTable,
                     sm:              *SourceManager,
                     imm_table:       *ImmediateTable,
-                    tcm:             unsafe *TokenCacheManager,
+                    tcm:             *TokenCacheManager,
                     const file_base: ModulePath) {
         self._stack       = []
         self._sym_table   = sym_table

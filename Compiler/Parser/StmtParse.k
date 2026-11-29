@@ -64,7 +64,10 @@ import AST::Node::Statements
 import AST::Node::Types::NullableType
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
-import Lexer::Immediate::Immediate
+import Lexer::Immediate::{
+    Immediate,
+    ImmediateTable,
+}
 import Location::SourceRange::SourceRange
 import Parser::LexicalScope::ScopeKind
 import Parser::Shared::StringOperand::{
@@ -2717,8 +2720,9 @@ pub class <T: type> StmtParse {
             return Statements::FFILang::Cpp
         }
 
-        var tbl = self.dyn()->ctx->get_payload_table(raw)
-        var imm = tbl->get<Immediate::StringData>(tok.imm)
+        var ptbl: *ImmediateTable? = self.dyn()->ctx->get_payload_table(raw)
+        var tbl:  *ImmediateTable  = unwrap!(ptbl)
+        var imm                    = tbl->get<Immediate::StringData>(tok.imm)
 
         if imm != &null && imm->suffix.range.is_valid() {
             self.dyn()->diag->report(

@@ -868,16 +868,16 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         // The trial reports into a sink of its own, which is dropped.
-        var        approved = self._approved.size()
-        var unsafe *sink    = unsafe (@create BufferedDiagSink() as unsafe *BufferedDiagSink)
-        var unsafe *real    = self.sc->diag
+        var approved = self._approved.size()
+        var *sink    = @create BufferedDiagSink()
+        var *real    = self.sc->diag
         self.sc->diag = sink
         var split = self._split_ctor(owner, fields, f, index)
         self.sc->diag = real
 
         var clean = split && !self._failed && sink->size() == 0
         sink->discard()
-        @destroy unsafe (sink as *BufferedDiagSink)
+        @destroy sink
         self._dependent.clear()
         if !clean {
             self._approved.truncate(approved)

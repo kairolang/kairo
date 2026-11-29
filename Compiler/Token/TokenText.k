@@ -55,11 +55,11 @@ pub struct UnwrappedToken {
     pub var kind:        TokenKind ///< original token kind.
     pub var imm:         u32 ///< original imm index (ident/literal payload).
     pub var def_range:   SourceRange ///< innermost definition-body site.
-    pub var depth:       u32                    = 0 ///< chain hops walked (0 = not wrapped).
-    pub var hit_limit:   bool                   = false ///< chain exceeded max_depth; result truncated.
-    pub var tbl:         unsafe *ImmediateTable ///< table used to unwrap the chain (may be null).
+    pub var depth:       u32              = 0 ///< chain hops walked (0 = not wrapped).
+    pub var hit_limit:   bool             = false ///< chain exceeded max_depth; result truncated.
+    pub var tbl:         *ImmediateTable? ///< table used to unwrap the chain (may be null).
     var     sm:          *SourceManager ///< source manager used to unwrap the chain (may be null).
-    pub var is_sentinel: bool                   = false ///< compiler marker (todo!/include!/embed!...),
+    pub var is_sentinel: bool             = false ///< compiler marker (todo!/include!/embed!...),
     ///  kind stays TkMacroExpand, imm is the sentinel.
 }
 
@@ -71,7 +71,7 @@ pub struct UnwrappedToken {
 /// nothing, moves nothing. Callers decide what hit_limit and
 /// is_sentinel mean for them.
 pub fn unwrap_expansion(tok:       Token,
-                        tcm:       unsafe *TokenCacheManager,
+                        tcm:       *TokenCacheManager?,
                         max_depth: u32 = 32) -> UnwrappedToken {
     var r = UnwrappedToken{}
     r.kind      = tok.kind
@@ -90,9 +90,9 @@ pub fn unwrap_expansion(tok:       Token,
     // wrap_token stamps wrapped tokens with the invocation-site range,
     // so this resolves to the expanding file. pinned for the whole walk:
     // all records of a chain live in one table by construction.
-    var unsafe *rec_tbl = tcm->get_imm_table_for_token(tok)
+    var *rec_tbl? = unwrap!(tcm)->get_imm_table_for_token(tok)
     r.tbl = rec_tbl
-    r.sm  = tcm->get_source_manager()
+    r.sm  = unwrap!(tcm)->get_source_manager()
 
     while (r.kind as u32) == (TokenKind::TkMacroExpand as u32) {
         if r.imm >= (MacroSentinel::Threshold as u32) {
@@ -123,7 +123,7 @@ pub fn unwrap_expansion(tok:       Token,
     // original token's own range (unwrapped tokens have consistent
     // range/imm), so it resolves to the table that owns r.imm.
     if r.depth > 0 {
-        r.tbl = tcm->get_imm_table_for_token(Token(r.def_range, r.kind, r.imm))
+        r.tbl = unwrap!(tcm)->get_imm_table_for_token(Token(r.def_range, r.kind, r.imm))
     }
 
     return r
@@ -176,7 +176,7 @@ pub class TokenText {
     }
 
     /// resolves a token to its spelled text.
-    pub static fn resolve(tok: Token, tcm: unsafe *TokenCacheManager) -> TokenText {
+    pub static fn resolve(tok: Token, tcm: *TokenCacheManager) -> TokenText {
         eval if defined!(DEBUG) {
             if !(tcm != &null) {
                 kairo::std::ice_fail(
@@ -185,9 +185,9 @@ pub class TokenText {
             }
         }
 
-        var        u    = unwrap_expansion(tok, tcm)
-        var unsafe *tbl = u.tbl
-        var        *sm  = u.sm
+        var u     = unwrap_expansion(tok, tcm)
+        var *tbl? = u.tbl
+        var *sm   = u.sm
 
         eval if defined!(DEBUG) {
             if !(sm != &null) {
@@ -355,7 +355,7 @@ pub class TokenText {
     /// a token whose range doesn't map to a live fid). For raw lexed
     /// identifiers the two agree, so this is behavior-neutral today and
     /// becomes the correct path once expansion can synthesize tokens.
-    pub static fn spelling(tok: Token, tcm: unsafe *TokenCacheManager) -> string {
+    pub static fn spelling(tok: Token, tcm: *TokenCacheManager) -> string {
         eval if defined!(DEBUG) {
             if !(tcm != &null) {
                 kairo::std::ice_fail(
@@ -364,8 +364,8 @@ pub class TokenText {
             }
         }
 
-        var unsafe *tbl = tcm->get_imm_table_for_token(tok)
-        var        *sm  = tcm->get_source_manager()
+        var *tbl? = tcm->get_imm_table_for_token(tok)
+        var *sm   = tcm->get_source_manager()
 
         if tbl == &null {
             return sm->get_text(tok.range)

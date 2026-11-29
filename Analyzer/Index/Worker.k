@@ -460,7 +460,7 @@ pub class DiagCollector derives DiagConsumer {
 
     /// The span a diagnostic underlines: its primary label when it has one,
     /// else the point it was reported at.
-    priv fn span_(self, d: unsafe *Diagnostic) -> SourceRange {
+    priv fn span_(self, d: *Diagnostic) -> SourceRange {
         for var i: usize = 0; i < d->labels.size(); ++i {
             if (d->labels[i].style == DiagLabel::Style::Primary)
                 && d->labels[i].range.start.is_valid() {
@@ -474,7 +474,7 @@ pub class DiagCollector derives DiagConsumer {
         return r
     }
 
-    priv fn fixes_(self, w: *JsonWriter, d: unsafe *Diagnostic) {
+    priv fn fixes_(self, w: *JsonWriter, d: *Diagnostic) {
         for var i: usize = 0; i < d->fixits.size(); ++i {
             // A message-only fix-it is advice, not an edit: nothing to apply.
             if !d->fixits[i].range.start.is_valid() {
@@ -509,7 +509,7 @@ pub class DiagCollector derives DiagConsumer {
     }
 
     /* OVERRIDE */
-    pub fn handle(self, diag: unsafe *Diagnostic) {
+    pub fn handle(self, diag: *Diagnostic) {
         if diag == &null {
             return
         }
@@ -573,7 +573,7 @@ pub class DiagCollector derives DiagConsumer {
         related.begin_array()
         var nrel: usize = 0
         for var i: usize = 0; i < diag->children.size(); ++i {
-            var unsafe *c = diag->children[i]
+            var *c = diag->children[i]
             if c == &null {
                 continue
             }

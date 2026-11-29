@@ -25,13 +25,18 @@ import Token::TokenSpan::TokenSpan
 
 pub class MacroEntry {
     pub var decl:       unsafe *MacroDecl ///< TU-owned AST node
-    pub var storage:    unsafe *TokenBuffer<512> ///< body + default runs, OWNED
-    pub var body_len:   u32                      = 0
-    pub var name_sym:   SymbolID                 = 0
+    pub var storage:    *TokenBuffer<512>? ///< body + default runs, OWNED
+    pub var body_len:   u32                = 0
+    pub var name_sym:   SymbolID           = 0
     pub var scope:      ModulePath
-    pub var source_fid: u32                      = 0
-    pub var visibility: VisibilityKind           = VisibilityKind::Public ///< as written; `macro` alone is pub
-    pub var order_idx:  u32                      = 0
+    pub var source_fid: u32                = 0
+    pub var visibility: VisibilityKind     = VisibilityKind::Public ///< as written; `macro` alone is pub
+    pub var order_idx:  u32                = 0
+
+    /// The body and default-argument tokens; every registered entry owns them.
+    fn tokens(self) -> *TokenBuffer<512> {
+        return unwrap!(self.storage)
+    }
 
     fn body_span(self) -> TokenSpan {
         return TokenSpan(self.storage, 0, self.body_len as usize)
@@ -65,7 +70,7 @@ pub class MacroEntry {
 
     fn op finally (self) {
         if self.storage != &null {
-            @destroy unsafe (self.storage as *TokenBuffer<512>)
+            @destroy self.storage
             self.storage = &null
         }
     }
@@ -78,24 +83,24 @@ pub class MacroTable {
     /// specialization (C++). The inner tables and _by_fid are keyed
     /// `sym/fid as u64` (clear of DenseMap's two reserved keys) and are
     /// iterated only to count or free, where hash order cannot show.
-    priv var _global: cxx::std::map<ModulePath, llvm::DenseMap<u64, unsafe *MacroEntry>>
-    priv var _by_fid: llvm::DenseMap<u64, cxx::std::vector<unsafe *MacroEntry>> ///< owns; each vector in insertion order
+    priv var _global: cxx::std::map<ModulePath, llvm::DenseMap<u64, *MacroEntry>>
+    priv var _by_fid: llvm::DenseMap<u64, cxx::std::vector<*MacroEntry>> ///< owns; each vector in insertion order
 
     /// register at collection point. false = duplicate (scope, name).
-    fn register_macro(self, entry: unsafe *MacroEntry) -> bool {
+    fn register_macro(self, entry: *MacroEntry) -> bool {
         var wlock = kairo::std::UniqueLock(self._mu)
 
         var scope_it = self._global.find(entry->scope)
         if scope_it != self._global.end() {
             if !scope_it->second.try_emplace(entry->name_sym as u64, entry).second {
                 if entry != &null {
-                    @destroy unsafe (entry as *MacroEntry)
+                    @destroy entry
                 }
 
                 return false
             }
         } else {
-            var m = llvm::DenseMap<u64, unsafe *MacroEntry>()
+            var m = llvm::DenseMap<u64, *MacroEntry>()
             m[entry->name_sym as u64]  = entry
             self._global[entry->scope] = m
         }
@@ -109,10 +114,7 @@ pub class MacroTable {
     ///   prot -> treated as priv until a same-library query exists
     ///          (conservative: may loosen later, never tighten)
     ///   pub  -> always visible
-    fn find(self,
-            const scope:    ModulePath,
-            name:           SymbolID,
-            requesting_fid: u32) -> unsafe *MacroEntry {
+    fn find(self, const scope: ModulePath, name: SymbolID, requesting_fid: u32) -> *MacroEntry? {
         var rlock = kairo::std::SharedLock(self._mu)
 
         var scope_it = self._global.find(scope)
@@ -125,7 +127,7 @@ pub class MacroTable {
             return &null
         }
 
-        var unsafe *e = it->second
+        var *e = it->second
         var gated = e->visibility == VisibilityKind::Private
             || e->visibility == VisibilityKind::Protected
         if gated && e->source_fid != requesting_fid {
@@ -135,9 +137,7 @@ pub class MacroTable {
         return e
     }
 
-    fn find_ignoring_visibility(self,
-                                const scope: ModulePath,
-                                name:        SymbolID) -> unsafe *MacroEntry {
+    fn find_ignoring_visibility(self, const scope: ModulePath, name: SymbolID) -> *MacroEntry? {
         var rlock    = kairo::std::SharedLock(self._mu)
         var scope_it = self._global.find(scope)
         if scope_it == self._global.end() {
@@ -153,10 +153,7 @@ pub class MacroTable {
     }
 
     /// same-fid lookup with no visibility gate (a file always sees its own).
-    fn find_same_fid(self,
-                     const scope: ModulePath,
-                     name:        SymbolID,
-                     fid:         u32) -> unsafe *MacroEntry {
+    fn find_same_fid(self, const scope: ModulePath, name: SymbolID, fid: u32) -> *MacroEntry? {
         var rlock    = kairo::std::SharedLock(self._mu)
         var scope_it = self._global.find(scope)
         if scope_it == self._global.end() {
@@ -204,9 +201,9 @@ pub class MacroTable {
     /// A snapshot of borrowed pointers taken under the read lock, for
     /// --print-macros. The table keeps ownership, so the caller must
     /// not hold the result across forget_fid(`fid`).
-    pub fn entries_of_fid(self, fid: u32) -> cxx::std::vector<unsafe *MacroEntry> {
+    pub fn entries_of_fid(self, fid: u32) -> cxx::std::vector<*MacroEntry> {
         var rlock = kairo::std::SharedLock(self._mu)
-        var out   = cxx::std::vector<unsafe *MacroEntry>()
+        var out   = cxx::std::vector<*MacroEntry>()
         var it    = self._by_fid.find(fid as u64)
         if it == self._by_fid.end() {
             return out
@@ -259,7 +256,7 @@ pub class MacroTable {
             }
 
             if e != &null {
-                @destroy unsafe (e as *MacroEntry)
+                @destroy e
             }
 
             n += 1
@@ -274,7 +271,7 @@ pub class MacroTable {
         for *fid_entry in self._by_fid {
             for e in fid_entry->second {
                 if e != &null {
-                    @destroy unsafe (e as *MacroEntry)
+                    @destroy e
                 }
             }
         }

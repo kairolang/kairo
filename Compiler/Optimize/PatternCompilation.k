@@ -262,9 +262,9 @@ pub fn pattern_string_bytes(sc:  unsafe *SemaContext,
         return false
     }
 
-    var unsafe *tbl = sc->imm_table()
+    var *tbl = sc->imm_table()
     if lit->ctx != &null { // the writing file's (StringLowering::_collect).
-        tbl = lit->ctx->get_payload_table(lit->token)
+        tbl = unwrap!(lit->ctx->get_payload_table(lit->token))
     }
 
     if !string_chain_bytes(tbl, sc->ctx->sm, lit->imm, out) {

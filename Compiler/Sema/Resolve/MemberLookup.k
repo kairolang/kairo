@@ -579,7 +579,7 @@ pub class MemberLookup {
             return dc->lookup_symbol(name)
         }
 
-        var unsafe *imms = self.sc->ctx->tcm->get_imm_table_for_fid(tu->fid)
+        var *imms? = self.sc->ctx->tcm->get_imm_table_for_fid(tu->fid)
         if imms == &null {
             return &null
         }
@@ -595,7 +595,7 @@ pub class MemberLookup {
             return ""
         }
 
-        var unsafe *imms = self.sc->ctx->get_imm_table()
+        var *imms? = self.sc->ctx->get_imm_table()
         if imms == &null {
             return ""
         }
@@ -632,7 +632,7 @@ pub class MemberLookup {
             return &null
         }
 
-        var unsafe *imms = self.sc->ctx->tcm->get_imm_table_for_fid(tu->fid)
+        var *imms? = self.sc->ctx->tcm->get_imm_table_for_fid(tu->fid)
         if imms == &null {
             return &null
         }

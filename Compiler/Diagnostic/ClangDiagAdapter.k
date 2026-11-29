@@ -111,9 +111,9 @@ pub class ClangDiagGroup {
 /// Thread-confined: writes only to this TU's BufferedDiagSink, preserving
 /// the byte-identical serial/parallel guarantee.
 pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
-    pub var sink: unsafe *BufferedDiagSink
-    pub var ksm:  *SourceManager           ///< Kairo SM, for span construction
-    pub var kfid: FileID                   ///< Kairo fid of the TU being compiled
+    pub var sink: *BufferedDiagSink
+    pub var ksm:  *SourceManager    ///< Kairo SM, for span construction
+    pub var kfid: FileID            ///< Kairo fid of the TU being compiled
 
     /// The live fid map. Asked per diagnostic, never snapshotted.
     ///
@@ -802,7 +802,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// the `const` fix (_explain_copy).
     priv fn _replay(self) {
         var unsafe *b = unsafe (@create DiagBuilder(
-            unsafe (self.sink as *BufferedDiagSink),
+            self.sink,
             self._g.code.copy(),
             self._g.at.start,
             self._g.msg.copy(),
@@ -928,7 +928,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         var unsafe *b = unsafe (@create DiagBuilder(
-            unsafe (self.sink as *BufferedDiagSink),
+            self.sink,
             code,
             at.start,
             text,

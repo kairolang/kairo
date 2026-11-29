@@ -508,7 +508,7 @@ pub class PanicSets {
         }
 
         self.ids = PanicTypeIds(ps, sc->well_known, sc->opts.test_panic_id_bits)
-        var unsafe *ci = sc->ctx->ci
+        var *ci = sc->ctx->ci
         if ci != &null {
             self.ids.size_types(
                 ci->target.pointer_width,

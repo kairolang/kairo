@@ -74,7 +74,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         }
 
         // Requires a fully-populated imm table: see ForeignReservedWords.k.
-        self.kw.build(self.sc->imm_table())
+        self.kw.build(self.sc->ctx->get_imm_table())
 
         self.run(tu)
     }
