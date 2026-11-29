@@ -133,7 +133,7 @@ pub class ImportResolution {
     /// Entry point. Allocate the overlay, fold every import into it, freeze.
     fn run(self) -> bool {
         self.sc->require_phase(SemaPhase::Parsed)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return true
         }
@@ -196,7 +196,7 @@ pub class ImportResolution {
     /// ### Returns
     /// true when this TU's overlay grew.
     pub fn refold_reexports(self) -> bool {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->import_overlay == &null {
             return false
         }
@@ -244,7 +244,7 @@ pub class ImportResolution {
                 continue
             }
 
-            var unsafe *src_tu = self._source_tu(id->resolved_fid)
+            var *src_tu? = self._source_tu(id->resolved_fid)
             if src_tu == &null {
                 continue
             }
@@ -283,12 +283,12 @@ pub class ImportResolution {
             return
         }
 
-        var unsafe *src_tu = self._source_tu(fid)
+        var *src_tu? = self._source_tu(fid)
         if src_tu == &null {
             return
         }
 
-        var unsafe *src_syms = src_tu->symbols()
+        var *src_syms? = src_tu->symbols()
         if src_syms == &null {
             return
         }
@@ -347,7 +347,7 @@ pub class ImportResolution {
     priv fn _fold_reexports(self,
                             id:      unsafe *ImportDecl,
                             overlay: unsafe *ImportOverlay,
-                            src_tu:  unsafe *TranslationUnit,
+                            src_tu:  *TranslationUnit,
                             fid:     u32) {
         var unsafe *src_overlay = src_tu->import_overlay
         if src_overlay == &null {
@@ -407,7 +407,7 @@ pub class ImportResolution {
     priv fn _fold_plain(self,
                         id:      unsafe *ImportDecl,
                         overlay: unsafe *ImportOverlay,
-                        src_tu:  unsafe *TranslationUnit,
+                        src_tu:  *TranslationUnit,
                         fid:     u32) {
         // The bound name is the alias (`as m`) or the last path segment. It
         // references the source module handle; `m::foo` resolves later through
@@ -450,8 +450,8 @@ pub class ImportResolution {
     priv fn _fold_symbol_path(self,
                               id:       unsafe *ImportDecl,
                               overlay:  unsafe *ImportOverlay,
-                              src_tu:   unsafe *TranslationUnit,
-                              src_syms: unsafe *SymbolTable,
+                              src_tu:   *TranslationUnit,
+                              src_syms: *SymbolTable,
                               src_imms: *ImmediateTable,
                               fid:      u32) {
         var start = (id->file_seg_count as usize)
@@ -515,13 +515,13 @@ pub class ImportResolution {
                           prev:            unsafe *OverloadCell,
                           const prev_name: string,
                           prev_is_module:  bool,
-                          src_syms:        unsafe *SymbolTable,
+                          src_syms:        *SymbolTable,
                           src_imms:        *ImmediateTable,
                           const name:      string,
                           at:              SourceRange,
-                          src_tu:          unsafe *TranslationUnit) -> unsafe *OverloadCell {
-        var        disp  = if (prev_is_module) => (f"module '{prev_name}'") else => f"'{prev_name}'"
-        var unsafe *syms = src_syms
+                          src_tu:          *TranslationUnit) -> unsafe *OverloadCell {
+        var disp  = if (prev_is_module) => (f"module '{prev_name}'") else => f"'{prev_name}'"
+        var *syms = src_syms
 
         if prev != &null {
             var unsafe *d = prev->get(0)
@@ -539,9 +539,7 @@ pub class ImportResolution {
                 return &null
             }
 
-            var unsafe *dc = NameLookup::context_of(
-                NameLookup::representative(d),
-            )
+            var *dc? = NameLookup::context_of(NameLookup::representative(d))
 
             if dc == &null {
                 // FIXME(diag-table)
@@ -553,7 +551,7 @@ pub class ImportResolution {
                 return &null
             }
 
-            syms = dc->dc_symbols
+            syms = unwrap!(dc->dc_symbols)
         }
 
         var unsafe *cell = SymbolTable::lookup_foreign(syms, src_imms, name)
@@ -595,7 +593,7 @@ pub class ImportResolution {
     /// `src_tu` defines a macro spelled `name` (`macro name! ...`), at
     /// any visibility: the hint only names the spelling, and a private
     /// one is then the preprocessor's R011E.
-    priv fn _declares_macro(self, src_tu: unsafe *TranslationUnit, const name: string) -> bool {
+    priv fn _declares_macro(self, src_tu: *TranslationUnit?, const name: string) -> bool {
         if src_tu == &null || src_tu->ctx == &null {
             return false
         }
@@ -611,7 +609,7 @@ pub class ImportResolution {
     }
 
     priv fn _reexported_cell(self,
-                             src_tu:     unsafe *TranslationUnit,
+                             src_tu:     *TranslationUnit?,
                              src_imms:   *ImmediateTable,
                              const name: string) -> unsafe *OverloadCell {
         if src_tu == &null || src_tu->import_overlay == &null {
@@ -645,10 +643,10 @@ pub class ImportResolution {
     priv fn _fold_selective(self,
                             id:       unsafe *ImportDecl,
                             overlay:  unsafe *ImportOverlay,
-                            src_syms: unsafe *SymbolTable,
+                            src_syms: *SymbolTable,
                             src_imms: *ImmediateTable,
                             fid:      u32,
-                            src_tu:   unsafe *TranslationUnit) {
+                            src_tu:   *TranslationUnit) {
         for var j: usize = 0; j < id->items.size(); ++j {
             var it = id->items[j]
             if it.is_wildcard {
@@ -709,7 +707,7 @@ pub class ImportResolution {
     priv fn _fold_wildcard(self,
                            id:       unsafe *ImportDecl,
                            overlay:  unsafe *ImportOverlay,
-                           src_syms: unsafe *SymbolTable,
+                           src_syms: *SymbolTable,
                            fid:      u32) {
         self._fold_all_cells(id, overlay, src_syms, fid, false)
     }
@@ -724,7 +722,7 @@ pub class ImportResolution {
     priv fn _fold_all_cells(self,
                             id:       unsafe *ImportDecl,
                             overlay:  unsafe *ImportOverlay,
-                            src_syms: unsafe *SymbolTable,
+                            src_syms: *SymbolTable,
                             fid:      u32,
                             skip_std: bool) {
         var rows = cxx::std::vector<SymbolTable::Entry>()
@@ -890,8 +888,8 @@ pub class ImportResolution {
         }
 
         for var i: usize = 0; i < id->ffi_closure_fids.size(); ++i {
-            var        fid     = id->ffi_closure_fids[i]
-            var unsafe *src_tu = self._source_tu(fid)
+            var fid      = id->ffi_closure_fids[i]
+            var *src_tu? = self._source_tu(fid)
             if src_tu == &null {
                 continue
             }
@@ -917,7 +915,7 @@ pub class ImportResolution {
                 continue
             }
 
-            var unsafe *syms = src_tu->symbols()
+            var *syms? = src_tu->symbols()
             if syms == &null {
                 continue
             }
@@ -937,8 +935,8 @@ pub class ImportResolution {
     /// It is how source names a tag an ordinary name hides. No such tag in
     /// the closure leaves the declaration what it always was, a Kairo
     /// forward declaration.
-    priv fn _bind_ffi_forwards(self, tu: unsafe *TranslationUnit) {
-        var unsafe *syms = tu->symbols()
+    priv fn _bind_ffi_forwards(self, tu: *TranslationUnit) {
+        var *syms? = tu->symbols()
         if syms == &null {
             return
         }
@@ -1004,7 +1002,7 @@ pub class ImportResolution {
 
     /// The imported tag named `nm` in any closure header of `tu`'s ffi
     /// imports: a hidden one first (its internal key), then a visible one.
-    priv fn _find_header_tag(self, tu: unsafe *TranslationUnit, const nm: string) -> unsafe *Decl {
+    priv fn _find_header_tag(self, tu: *TranslationUnit, const nm: string) -> unsafe *Decl {
         var hidden_keys: [string]
         hidden_keys.push("struct " + nm)
         hidden_keys.push("class " + nm)
@@ -1022,14 +1020,14 @@ pub class ImportResolution {
                 }
 
                 for var f: usize = 0; f < id->ffi_closure_fids.size(); ++f {
-                    var        fid  = id->ffi_closure_fids[f]
-                    var unsafe *src = self._source_tu(fid)
+                    var fid   = id->ffi_closure_fids[f]
+                    var *src? = self._source_tu(fid)
                     if src == &null {
                         continue
                     }
 
-                    var unsafe *hsyms = src->symbols()
-                    var *imms? = self.sc->ctx->tcm->get_imm_table_for_fid(fid)
+                    var *hsyms? = src->symbols()
+                    var *imms?  = self.sc->ctx->tcm->get_imm_table_for_fid(fid)
 
                     if hsyms == &null || imms == &null {
                         continue
@@ -1072,15 +1070,12 @@ pub class ImportResolution {
     /// Append every top-level `std` ModuleDecl of one closure header. Probed
     /// by SPELLING through the header TU's own imm table, like every other
     /// cross-TU read (hard invariant #2).
-    priv fn _collect_cxx_std(self,
-                             src_tu:     unsafe *TranslationUnit,
-                             fid:        u32,
-                             @inout out: [unsafe *Decl]) {
+    priv fn _collect_cxx_std(self, src_tu: *TranslationUnit, fid: u32, @inout out: [unsafe *Decl]) {
         if !self._cxx_std_fids.insert(fid as u64).second {
             return
         }
 
-        var unsafe *syms = src_tu->symbols()
+        var *syms? = src_tu->symbols()
         if syms == &null {
             return
         }
@@ -1163,11 +1158,11 @@ pub class ImportResolution {
 
         tbl->freeze()
 
-        var unsafe *tu_dc = unsafe (self.sc->tu as unsafe *DeclContext)
+        var        *tu_dc = unwrap!(self.sc->tu)
         var unsafe *md    = ModuleDecl::create(self.sc->ctx, at, tok, tu_dc)
-        md->set_symbols(tbl)
+        md->set_symbols(unsafe (tbl as *SymbolTable?))
 
-        self.sc->tu->cxx_module = md
+        unwrap!(self.sc->tu)->cxx_module = md
 
         var t = OverlayTarget{}
         t.kind    = OverlayTargetKind::ModuleHandle
@@ -1635,7 +1630,7 @@ pub class ImportResolution {
         }
     }
 
-    priv fn _source_tu(self, fid: u32) -> unsafe *TranslationUnit {
+    priv fn _source_tu(self, fid: u32) -> *TranslationUnit? {
         var *ctx? = self.sc->g->get_context(fid)
         if ctx == &null {
             return &null

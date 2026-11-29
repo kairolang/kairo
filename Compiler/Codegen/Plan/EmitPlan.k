@@ -578,7 +578,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
     pub fn run(self) {
         self._ran = true
-        var unsafe *tu = self._cg->tu
+        var *tu? = self._cg->tu
         if tu == &null {
             return
         }
@@ -649,7 +649,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// TUs are emitted side by side (CodegenJob); run() then finds it done and
     /// writes nothing shared.
     pub fn prepare_shared(self) {
-        var unsafe *tu = self._cg->tu
+        var *tu? = self._cg->tu
         if tu == &null || tu->program == &null {
             return
         }
@@ -683,7 +683,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// The nested plan is a probe (_escaping_probe), so it does not recurse,
     /// and the TU is marked done once the set is whole; nothing in planning
     /// reads is_anon.
-    priv fn _find_escaping(self, tu: unsafe *TranslationUnit) {
+    priv fn _find_escaping(self, tu: *TranslationUnit) {
         var hcg = CodegenContext(
             self._cg->ctx,
             &null,
@@ -1184,12 +1184,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             return false
         }
 
-        var unsafe *dc = d->semantic_dc
-        if !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
+        var *dc? = d->semantic_dc
+        if !unwrap!(dc)->is_type_scope() || unwrap!(dc)->dc_kind == DeclContextKind::Extension {
             return false
         }
 
-        var unsafe *owner = dc->owner_decl()
+        var unsafe *owner = unwrap!(dc)->owner_decl()
         return owner != &null && DeclFacts::decl_generic_params(owner).size() > 0
     }
 
@@ -1199,7 +1199,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             return false
         }
 
-        var unsafe *home = (d->semantic_dc)->owner_decl()
+        var unsafe *home = (unwrap!(d->semantic_dc))->owner_decl()
         return home != &null && isa<Declarations::InterfaceDecl>(home)
     }
 
@@ -1216,7 +1216,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             return false
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc == &null {
             return false
         }
@@ -1235,7 +1235,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
     fn _outermost_type(self, d: unsafe *Decl) -> unsafe *Decl {
         var unsafe *cur = d
-        var unsafe *dc  = d->semantic_dc
+        var        *dc? = d->semantic_dc
         while dc != &null && dc->is_type_scope() && dc->dc_kind != DeclContextKind::Extension {
             cur = Speller::rep(dc->dc_owner)
             dc  = dc->dc_parent
@@ -1524,7 +1524,7 @@ pub fn plan_under_duck(d_in: unsafe *Decl) -> bool {
             }
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc == &null {
             return false
         }

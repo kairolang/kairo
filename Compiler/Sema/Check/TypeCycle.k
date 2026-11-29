@@ -107,7 +107,7 @@ pub class TypeCycleCheck {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -136,7 +136,7 @@ pub class TypeCycleCheck {
             self._visit(d, d->range)
         }
 
-        var unsafe *dc = dc_of(d)
+        var *dc? = dc_of(d)
         if dc == &null {
             return
         }

@@ -172,7 +172,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }
@@ -627,7 +627,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     priv fn _owner(self, f: unsafe *FunctionDecl) -> unsafe *Decl {
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() {
             return &null
         }

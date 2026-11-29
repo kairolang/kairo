@@ -1316,7 +1316,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// arguments typed).
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -2247,7 +2247,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if f->semantic_dc != &null {
-            var unsafe *owner = f->semantic_dc->owner_decl()
+            var unsafe *owner = unwrap!(f->semantic_dc)->owner_decl()
             if owner != &null && isa<InterfaceDecl>(owner) {
                 return
             }
@@ -8085,7 +8085,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         } else if v->is_static() || v->is_thread || v->is_eval() {
             not_here = "it has static storage, destroyed when the program ends"
         } else if !self._ends.has(d) {
-            var unsafe *dc = d->semantic_dc
+            var *dc? = d->semantic_dc
             var local = dc == &null
                 || dc->is_function()
                 || dc->dc_kind == DeclContextKind::Block

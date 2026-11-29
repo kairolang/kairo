@@ -748,7 +748,7 @@ pub class CompilerInstance {
             return false
         }
 
-        var unsafe *tu = ctx->tu
+        var *tu? = ctx->tu
         return tu != &null && tu->is_foreign
     }
 

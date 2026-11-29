@@ -95,7 +95,8 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
             return
         }
 
-        ASTWriter<ImplicitConvLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<ImplicitConvLowering>::run(self, run_tu)
     }
 
     /// `b.windows(2)`, its last step a member of what `b` converts to

@@ -25,7 +25,10 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
 
 import AST::ASTSupport::FrozenList // FrozenList in MatchCore
-import AST::Context::DeclContext::DeclContextKind
+import AST::Context::DeclContext::{
+    DeclContext,
+    DeclContextKind,
+}
 import AST::LangItems::{
     LangAttrs,
     LangIntrinsics,
@@ -434,10 +437,12 @@ pub class <T: type> StmtParse {
             return
         }
 
-        var dc = self.dyn()->scope.current_dc()
-        if dc == &null {
+        var cur_dc: *DeclContext? = self.dyn()->scope.current_dc()
+        if cur_dc == &null {
             return
         }
+
+        var dc: *DeclContext = cur_dc
 
         if dc->dc_kind == DeclContextKind::TranslationUnit {
             return

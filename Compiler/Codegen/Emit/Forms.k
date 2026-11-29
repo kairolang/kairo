@@ -472,7 +472,7 @@ extend EmitIR {
         // Only the user's own code: a library body emitted into this TU (a
         // builtin's inline or generic body), or Lib/builtin and Lib/std
         // compiled as TUs of their own, are not theirs to change.
-        if self._owning_fid() != self._cg->tu->fid {
+        if self._owning_fid() != unwrap!(self._cg->tu)->fid {
             return
         }
 

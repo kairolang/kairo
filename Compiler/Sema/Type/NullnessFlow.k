@@ -721,7 +721,7 @@ pub fn null_flow_is_global(d: unsafe *Decl) -> bool {
     // A local is never tabled, so it has no semantic context (ASTParse
     // indexes only scopes with symbol tables); a global sits in its file's
     // or module's.
-    var unsafe *dc = d->semantic_dc
+    var *dc? = d->semantic_dc
     if dc == &null {
         return false
     }

@@ -138,8 +138,8 @@ extend IndexWalker {
     /// Kairo class that derives its class.
     fn member_fits_(self, d: unsafe *Decl) -> bool {
         var owner: unsafe *Decl = &null
-        if (d->semantic_dc != &null) && d->semantic_dc->is_type_scope() {
-            owner = d->semantic_dc->dc_owner
+        if (d->semantic_dc != &null) && unwrap!(d->semantic_dc)->is_type_scope() {
+            owner = unwrap!(d->semantic_dc)->dc_owner
         }
 
         // A C++ member: one of an imported record (a field has no linkage
@@ -203,7 +203,7 @@ extend IndexWalker {
             return true
         }
 
-        var unsafe *dc = self.cur_dc_
+        var *dc? = self.cur_dc_
         while dc != &null {
             if dc->is_type_scope() && self.derives_decl_(dc->dc_owner, owner, 0) {
                 return true
@@ -316,7 +316,7 @@ extend IndexWalker {
     }
 
     /// Every name declared directly in `dc`.
-    fn items_of_context_(self, dc: unsafe *DeclContext, sort: u32) {
+    fn items_of_context_(self, dc: *DeclContext?, sort: u32) {
         if dc == &null {
             return
         }
@@ -331,8 +331,8 @@ extend IndexWalker {
     /// `const` / `var` is a statement of the program's item list (a
     /// DeclStmt), so both are read. One list for a completion's items and
     /// for the file's declaration table (Tables.k).
-    fn tu_decls_(self, tu: unsafe *TranslationUnit, out: *[unsafe *Decl]) {
-        var unsafe *dc = unsafe (tu as unsafe *DeclContext)
+    fn tu_decls_(self, tu: *TranslationUnit, out: *[unsafe *Decl]) {
+        var *dc = unsafe (tu as *DeclContext)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             out->push(*dc->dc_decls.get(i))
         }
@@ -356,7 +356,7 @@ extend IndexWalker {
     }
 
     /// Every name a file declares at its top level.
-    fn items_of_tu_(self, tu: unsafe *TranslationUnit, sort: u32) {
+    fn items_of_tu_(self, tu: *TranslationUnit?, sort: u32) {
         if tu == &null {
             return
         }
@@ -370,33 +370,33 @@ extend IndexWalker {
 
     /// The scope a declaration opens, or null: a type's members, a module's
     /// contents.
-    fn context_of_decl_(self, d: unsafe *Decl) -> unsafe *DeclContext {
+    fn context_of_decl_(self, d: unsafe *Decl) -> *DeclContext? {
         if d == &null {
             return &null
         }
 
         if isa<Declarations::ClassDecl>(d) {
-            return unsafe (cast<Declarations::ClassDecl>(d) as unsafe *DeclContext)
+            return unsafe (cast<Declarations::ClassDecl>(d) as *Declarations::ClassDecl)
         }
 
         if isa<Declarations::StructDecl>(d) {
-            return unsafe (cast<Declarations::StructDecl>(d) as unsafe *DeclContext)
+            return unsafe (cast<Declarations::StructDecl>(d) as *Declarations::StructDecl)
         }
 
         if isa<Declarations::EnumDecl>(d) {
-            return unsafe (cast<Declarations::EnumDecl>(d) as unsafe *DeclContext)
+            return unsafe (cast<Declarations::EnumDecl>(d) as *Declarations::EnumDecl)
         }
 
         if isa<Declarations::UnionDecl>(d) {
-            return unsafe (cast<Declarations::UnionDecl>(d) as unsafe *DeclContext)
+            return unsafe (cast<Declarations::UnionDecl>(d) as *Declarations::UnionDecl)
         }
 
         if isa<Declarations::InterfaceDecl>(d) {
-            return unsafe (cast<Declarations::InterfaceDecl>(d) as unsafe *DeclContext)
+            return unsafe (cast<Declarations::InterfaceDecl>(d) as *Declarations::InterfaceDecl)
         }
 
         if isa<Declarations::ModuleDecl>(d) {
-            return unsafe (cast<Declarations::ModuleDecl>(d) as unsafe *DeclContext)
+            return unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl)
         }
 
         return &null
@@ -598,7 +598,7 @@ extend IndexWalker {
             }
         }
 
-        var unsafe *dc = self.context_of_decl_(d)
+        var *dc? = self.context_of_decl_(d)
         if dc != &null {
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 out->push(*dc->dc_decls.get(i))
@@ -656,7 +656,7 @@ extend IndexWalker {
             var *mctx? = NameLookup::ctx_of(d)
             if (mctx != &null)
                 && (mctx->tu != &null)
-                && (unsafe (mctx->tu->module_self as unsafe *Decl) == d) {
+                && (unsafe (unwrap!(mctx->tu)->module_self as unsafe *Decl) == d) {
                 self.items_of_tu_(mctx->tu, depth)
             }
         }
@@ -734,7 +734,7 @@ extend IndexWalker {
             }
         }
 
-        var unsafe *dc = self.cur_dc_
+        var *dc? = self.cur_dc_
         while dc != &null {
             if dc->is_type_scope() && self.derives_decl_(dc->dc_owner, d, 0) {
                 return true
@@ -752,9 +752,9 @@ extend IndexWalker {
             var *ctx? = unwrap!(self.sc)->g->get_context(fids[i])
             if (ctx != &null)
                 && (ctx->tu != &null)
-                && (!ctx->tu->is_foreign)
+                && (!unwrap!(ctx->tu)->is_foreign)
                 && self.derived_in_(
-                    unsafe (ctx->tu as unsafe *DeclContext),
+                    unwrap!(ctx->tu),
                     d,
                     0,
                 ) {
@@ -767,7 +767,7 @@ extend IndexWalker {
 
     /// Whether a class declared in `dc` (in its modules and types too)
     /// derives record `base` directly.
-    fn derived_in_(self, dc: unsafe *DeclContext, base: unsafe *Decl, depth: u32) -> bool {
+    fn derived_in_(self, dc: *DeclContext?, base: unsafe *Decl, depth: u32) -> bool {
         if (dc == &null) || (depth > 6) {
             return false
         }
@@ -814,7 +814,7 @@ extend IndexWalker {
         var unsafe *cur  = head
         while cur != &null {
             self.items_of_record_(unsafe (cur as unsafe *Decl), &null, 0)
-            var unsafe *dc = unsafe (cur as unsafe *DeclContext)
+            var *dc = unsafe (cur as *Declarations::ModuleDecl)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 var unsafe *k = *dc->dc_decls.get(i)
                 if (k != &null)
@@ -836,8 +836,8 @@ extend IndexWalker {
 
     /// One item per name a scope's own table binds (`cxx`, whose names are
     /// in no declaration list).
-    fn items_of_table_(self, dc: unsafe *DeclContext) {
-        var unsafe *tbl = dc->symbols()
+    fn items_of_table_(self, dc: *DeclContext) {
+        var *tbl? = dc->symbols()
         if tbl == &null {
             return
         }
@@ -896,7 +896,7 @@ extend IndexWalker {
         // variant) offers what it declares, after `::` only: `.` cannot
         // follow a type or a module (R027E). A value offers its type's
         // members.
-        var unsafe *dc = self.context_of_decl_(recv_decl)
+        var *dc? = self.context_of_decl_(recv_decl)
         if dc != &null {
             if !colons {
                 return
@@ -909,7 +909,7 @@ extend IndexWalker {
                 self.named_poly_ = false
             }
 
-            if (unwrap!(self.sc)->tu != &null) && (recv_decl == unwrap!(self.sc)->tu->cxx_module) {
+            if (unwrap!(self.sc)->tu != &null) && (recv_decl == unwrap!(unwrap!(self.sc)->tu)->cxx_module) {
                 // `cxx::`: the module binds `std`, every reopening of it, in
                 // its own table (ImportResolution, _bind_cxx).
                 self.items_of_table_(dc)
@@ -998,7 +998,7 @@ extend IndexWalker {
             var ml = MemberLookup(unwrap!(self.sc))
             self.ac_ = &ac
             self.ml_ = &ml
-            var unsafe *dc = self.cur_dc_
+            var *dc? = self.cur_dc_
             while dc != &null {
                 if dc->is_type_scope() {
                     self.items_of_record_(dc->dc_owner, &null, 1)
@@ -1011,14 +1011,14 @@ extend IndexWalker {
             self.ml_ = null
         }
 
-        var unsafe *tu = unwrap!(self.sc)->tu
+        var *tu? = unwrap!(self.sc)->tu
         if tu == &null {
             return
         }
 
         for var i: usize = 0; i < self.globals_.size(); ++i {
             var unsafe *g = self.globals_[i]
-            if (g->semantic_dc == &null) || (!g->semantic_dc->is_type_scope()) {
+            if (g->semantic_dc == &null) || (!unwrap!(g->semantic_dc)->is_type_scope()) {
                 self.item_(g, 2)
             }
         }

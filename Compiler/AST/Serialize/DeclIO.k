@@ -184,32 +184,32 @@ fn decl_class(d: unsafe *Decl) -> DeclKind {
 }
 
 /// The DeclContext of a scope declaration; null for one that is not a scope.
-pub fn decl_dc(d: unsafe *Decl) -> unsafe *DeclContext {
+pub fn decl_dc(d: unsafe *Decl) -> *DeclContext? {
     if d == &null {
         return &null
     }
 
     match decl_class(d) {
         case DeclKind::FunctionDecl {
-            return unsafe ((d as unsafe *Declarations::FunctionDecl) as unsafe *DeclContext)
+            return unsafe ((d as unsafe *Declarations::FunctionDecl) as *Declarations::FunctionDecl)
         } case DeclKind::StructDecl {
-            return unsafe ((d as unsafe *Declarations::StructDecl) as unsafe *DeclContext)
+            return unsafe ((d as unsafe *Declarations::StructDecl) as *Declarations::StructDecl)
         } case DeclKind::ClassDecl {
-            return unsafe ((d as unsafe *Declarations::ClassDecl) as unsafe *DeclContext)
+            return unsafe ((d as unsafe *Declarations::ClassDecl) as *Declarations::ClassDecl)
         } case DeclKind::InterfaceDecl {
-            return unsafe ((d as unsafe *Declarations::InterfaceDecl) as unsafe *DeclContext)
+            return unsafe ((d as unsafe *Declarations::InterfaceDecl) as *Declarations::InterfaceDecl)
         } case DeclKind::ExtensionDecl {
-            return unsafe ((d as unsafe *Declarations::ExtensionDecl) as unsafe *DeclContext)
+            return unsafe ((d as unsafe *Declarations::ExtensionDecl) as *Declarations::ExtensionDecl)
         } case DeclKind::EnumDecl {
-            return unsafe ((d as unsafe *Declarations::EnumDecl) as unsafe *DeclContext)
+            return unsafe ((d as unsafe *Declarations::EnumDecl) as *Declarations::EnumDecl)
         } case DeclKind::UnionDecl {
-            return unsafe ((d as unsafe *Declarations::UnionDecl) as unsafe *DeclContext)
+            return unsafe ((d as unsafe *Declarations::UnionDecl) as *Declarations::UnionDecl)
         } case DeclKind::ModuleDecl {
-            return unsafe ((d as unsafe *Declarations::ModuleDecl) as unsafe *DeclContext)
+            return unsafe ((d as unsafe *Declarations::ModuleDecl) as *Declarations::ModuleDecl)
         } case DeclKind::TestDecl {
-            return unsafe ((d as unsafe *Declarations::TestDecl) as unsafe *DeclContext)
+            return unsafe ((d as unsafe *Declarations::TestDecl) as *Declarations::TestDecl)
         } case DeclKind::ProcedureMacroDecl {
-            return unsafe ((d as unsafe *Declarations::ProcedureMacroDecl) as unsafe *DeclContext)
+            return unsafe ((d as unsafe *Declarations::ProcedureMacroDecl) as *Declarations::ProcedureMacroDecl)
         } default {
             return &null
         }

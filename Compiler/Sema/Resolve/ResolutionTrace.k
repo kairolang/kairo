@@ -133,7 +133,7 @@ pub class TraceRow {
     /// The TABLE-owning scope this frame sits in (N's cur_dc). Frames nest
     /// inside DeclContexts without being ones, so a `fn` row needs this to
     /// say which class it belongs to.
-    pub var enclosing: unsafe *DeclContext = &null
+    pub var enclosing: *DeclContext? = null
 
     /// # Declare + Use
 
@@ -148,9 +148,9 @@ pub class TraceRow {
     /// was hidden. On a Declare this is the outer decl the new name shadows;
     /// on a Use it is the decl the NEXT source out would have answered with,
     /// which is what makes a surprising binding readable.
-    pub var shadowed:          unsafe *Decl        = &null
-    pub var shadowed_via:      TraceVia            = TraceVia::None
-    pub var shadowed_found_in: unsafe *DeclContext = &null          ///< scope it lived in.
+    pub var shadowed:          unsafe *Decl  = &null
+    pub var shadowed_via:      TraceVia      = TraceVia::None
+    pub var shadowed_found_in: *DeclContext? = null           ///< scope it lived in.
 
     /// # Member
     /// A step after the first `.`/`::`. N records it WITHOUT resolving it:
@@ -165,18 +165,18 @@ pub class TraceRow {
 
     /// # Use
 
-    pub var via:       TraceVia            = TraceVia::None
-    pub var found_in:  unsafe *DeclContext = &null          ///< the scope that answered (Scope).
-    pub var frame:     usize               = 0              ///< frame index that answered (Local).
-    pub var cell_size: usize               = 0              ///< >0: deferred overload set.
-    pub var poisoned:  bool                = false          ///< diagnosed at this use.
+    pub var via:       TraceVia      = TraceVia::None
+    pub var found_in:  *DeclContext? = null           ///< the scope that answered (Scope).
+    pub var frame:     usize         = 0              ///< frame index that answered (Local).
+    pub var cell_size: usize         = 0              ///< >0: deferred overload set.
+    pub var poisoned:  bool          = false          ///< diagnosed at this use.
 
     fn TraceRow(self) { }
 }
 
 /// The append-only row stream, plus the enable flag.
 pub class ResolutionTrace {
-    pub var enabled: bool                       = false
+    pub var enabled: bool       = false
     pub var rows:    [TraceRow]
     /// Frame depth as N sees it. Maintained here rather than passed in at
     /// every call so the pass cannot drift from the log.
@@ -194,7 +194,7 @@ pub class ResolutionTrace {
                   k:         TraceScopeKind,
                   owner:     unsafe *Decl,
                   at:        SourceRange,
-                  enclosing: unsafe *DeclContext) {
+                  enclosing: *DeclContext?) {
         if !self.enabled {
             return
         }
@@ -231,7 +231,7 @@ pub class ResolutionTrace {
                at:           SourceRange,
                shadowed:     unsafe *Decl,
                shadowed_via: TraceVia,
-               shadowed_in:  unsafe *DeclContext) {
+               shadowed_in:  *DeclContext?) {
         if !self.enabled {
             return
         }
@@ -253,13 +253,13 @@ pub class ResolutionTrace {
                 at:           SourceRange,
                 bound:        unsafe *Decl,
                 via:          TraceVia,
-                found_in:     unsafe *DeclContext,
+                found_in:     *DeclContext?,
                 frame:        usize,
                 cell_size:    usize,
                 poisoned:     bool,
                 shadowed:     unsafe *Decl,
                 shadowed_via: TraceVia,
-                shadowed_in:  unsafe *DeclContext) {
+                shadowed_in:  *DeclContext?) {
         if !self.enabled {
             return
         }

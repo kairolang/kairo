@@ -210,7 +210,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return
         }
 
-        ASTWriter<ListLiteralLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<ListLiteralLowering>::run(self, run_tu)
     }
 
     /// # the statements a backing array can precede
@@ -299,7 +300,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// `var` is a DeclStmt item, whose base rewrite fans the list out into
     /// one DeclStmt each; a module's is a decl in its decl list.
     fn transform_variable_decl(self, n: unsafe *VariableDecl) -> cxx::std::vector<unsafe *Decl> {
-        var unsafe *dc = n->semantic_dc
+        var *dc? = n->semantic_dc
         if dc == &null
             || (dc->dc_kind != DeclContextKind::TranslationUnit
                 && dc->dc_kind != DeclContextKind::Module) {

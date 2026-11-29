@@ -87,6 +87,7 @@ import AST::Context::DeclContext::{
 }
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
+import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_extension_of,
     decl_instantiated_from,
@@ -567,7 +568,7 @@ pub class <T: type> OperatorTyping {
 
     /// The scope an unqualified `op +` would be looked up from here: the
     /// enclosing function (an out-of-line body's is its owner's), else the TU.
-    priv fn _use_site_scope(self) -> unsafe *DeclContext {
+    priv fn _use_site_scope(self) -> *DeclContext {
         var n = self.dyn()->frames.size()
         for var i: usize = 0; i < n; ++i {
             var fr = &self.dyn()->frames[n - 1 - i]
@@ -576,11 +577,12 @@ pub class <T: type> OperatorTyping {
             // which misses DeclContext's offset in FunctionDecl (its second base).
             var fdecl: unsafe *FunctionDecl = fr->fn_decl
             if fdecl != &null {
-                return fdecl
+                return unsafe (fdecl as *FunctionDecl)
             }
         }
 
-        return self.dyn()->sc->tu
+        var file_tu: *TranslationUnit? = self.dyn()->sc->tu
+        return unwrap!(file_tu)
     }
 
     priv fn _has(self, const v: cxx::std::vector<unsafe *Decl>, d: unsafe *Decl) -> bool {
@@ -2217,11 +2219,11 @@ pub class <T: type> OperatorTyping {
     priv fn _of_nullable_extension(self, d: unsafe *Decl) -> bool {
         if d == &null
             || d->semantic_dc == &null
-            || d->semantic_dc->dc_kind != DeclContextKind::Extension {
+            || unwrap!(d->semantic_dc)->dc_kind != DeclContextKind::Extension {
             return false
         }
 
-        var unsafe *x = dyn_cast<ExtensionDecl>(d->semantic_dc->owner_decl())
+        var unsafe *x = dyn_cast<ExtensionDecl>(unwrap!(d->semantic_dc)->owner_decl())
         return x != &null
             && x->target != &null
             && x->target->canonical != &null
@@ -3709,7 +3711,7 @@ pub class <T: type> OperatorTyping {
             return false
         }
 
-        var dc = fd->semantic_dc
+        var dc: *DeclContext? = fd->semantic_dc
         if dc == &null || !dc->is_type_scope() || dc->dc_owner == &null {
             return false
         }

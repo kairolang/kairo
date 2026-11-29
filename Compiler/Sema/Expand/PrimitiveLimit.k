@@ -104,11 +104,12 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
     }
 
     fn run(self) {
-        if self.sc->tu == &null || !self.sc->tu->has_prim_member {
+        if self.sc->tu == &null || !unwrap!(self.sc->tu)->has_prim_member {
             return
         }
 
-        ASTWriter<PrimitiveLimitDesugar>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<PrimitiveLimitDesugar>::run(self, run_tu)
     }
 
     fn transform_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *Expr {

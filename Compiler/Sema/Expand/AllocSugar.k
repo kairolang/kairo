@@ -101,11 +101,12 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
     }
 
     fn run(self) {
-        if self.sc->tu == &null || !self.sc->tu->has_alloc_sugar {
+        if self.sc->tu == &null || !unwrap!(self.sc->tu)->has_alloc_sugar {
             return
         }
 
-        ASTWriter<AllocSugarDesugar>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<AllocSugarDesugar>::run(self, run_tu)
     }
 
     fn transform_attributed_expr(self, n: unsafe *AttributedExpr) -> unsafe *Expr {

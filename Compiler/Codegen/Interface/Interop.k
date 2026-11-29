@@ -460,7 +460,7 @@ extend InterfaceEmitter {
         // fields (EnumLayoutLowering's), the union members a variant's
         // payload lives in, the role functions, and the members the
         // emitter spells itself (the niche and Null surfaces).
-        var unsafe *dc = unsafe (lay as unsafe *DeclContext)
+        var *dc = unsafe (lay as *Declarations::StructDecl)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var unsafe *nd = *dc->dc_decls.get(i)
             if nd == &null {

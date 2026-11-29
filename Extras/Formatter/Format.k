@@ -1644,7 +1644,7 @@ pub class Formatter {
         els->push(Elem { start: a, end: s->range.end.raw(), stmt: s })
     }
 
-    priv fn _push_dc(self, dc: unsafe *DeclContext, els: *[Elem]) {
+    priv fn _push_dc(self, dc: *DeclContext, els: *[Elem]) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             self._push_decl(*dc->dc_decls.get(i), els)
         }
@@ -3281,7 +3281,7 @@ pub class Formatter {
                 self._push_decl(c->methods[i], &els)
             }
 
-            self._push_dc(unsafe (c as unsafe *DeclContext), &els)
+            self._push_dc(unsafe (c as *ClassDecl), &els)
             return self._aggregate(st, en, &els, true)
         }
 
@@ -3295,7 +3295,7 @@ pub class Formatter {
                 self._push_decl(s->methods[i], &els)
             }
 
-            self._push_dc(unsafe (s as unsafe *DeclContext), &els)
+            self._push_dc(unsafe (s as *StructDecl), &els)
             return self._aggregate(st, en, &els, true)
         }
 
@@ -3309,7 +3309,7 @@ pub class Formatter {
                 self._push_decl(u->methods[i], &els)
             }
 
-            self._push_dc(unsafe (u as unsafe *DeclContext), &els)
+            self._push_dc(unsafe (u as *UnionDecl), &els)
             return self._aggregate(st, en, &els, true)
         }
 
@@ -3319,7 +3319,7 @@ pub class Formatter {
                 self._push_decl(it->methods[i], &els)
             }
 
-            self._push_dc(unsafe (it as unsafe *DeclContext), &els)
+            self._push_dc(unsafe (it as *InterfaceDecl), &els)
             return self._aggregate(st, en, &els, false)
         }
 
@@ -3329,7 +3329,7 @@ pub class Formatter {
                 self._push_decl(x->methods[i], &els)
             }
 
-            self._push_dc(unsafe (x as unsafe *DeclContext), &els)
+            self._push_dc(unsafe (x as *ExtensionDecl), &els)
             return self._aggregate(st, en, &els, false)
         }
 
@@ -3346,15 +3346,12 @@ pub class Formatter {
                 )
             }
 
-            self._push_dc(unsafe (en_ as unsafe *DeclContext), &els)
+            self._push_dc(unsafe (en_ as *EnumDecl), &els)
             return self._aggregate(st, en, &els, true)
         }
 
         if isa<ModuleDecl>(d) {
-            self._push_dc(
-                unsafe (cast<ModuleDecl>(d) as unsafe *DeclContext),
-                &els,
-            )
+            self._push_dc(unsafe (cast<ModuleDecl>(d) as *ModuleDecl), &els)
 
             return self._aggregate(st, en, &els, false)
         }

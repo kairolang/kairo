@@ -350,7 +350,7 @@ pub class EmitIR {
     /// foreign template and `inline` body visible here.
     fn emit_tu(self, plan: unsafe *EmitPlan) {
         self._cg->require_phase(CodegenPhase::Planned)
-        var unsafe *tu = self._cg->tu
+        var *tu? = self._cg->tu
         if tu == &null {
             kairo::std::ice_fail("EmitIR: no TU")
         }
@@ -488,7 +488,7 @@ pub class EmitIR {
     /// objects in. Signatures are the ABI rt/global_alloc.h declares, which
     /// is in every TU through the builtin's alloc.h: they must agree to the
     /// noexcept. Global scope, after everything: A is complete here.
-    priv fn _global_allocator(self, tu: unsafe *TranslationUnit) {
+    priv fn _global_allocator(self, tu: *TranslationUnit) {
         if tu->global_alloc == &null {
             return
         }
@@ -601,7 +601,7 @@ pub class EmitIR {
     /// in one object or two: the first object's allocations would bypass
     /// the allocator the second installs. Every TU writes one, so an object
     /// that predates it is the only Kairo object without.
-    priv fn _abi_note(self, tu: unsafe *TranslationUnit) {
+    priv fn _abi_note(self, tu: *TranslationUnit) {
         var at  = self._cg->ctx->sm->get_range(tu->fid, 0, 1)
         var sec = LowerTargets::abi_note_section()
         var *ci = self._cg->ctx->ci
@@ -666,7 +666,7 @@ pub class EmitIR {
     /// written once per TU, as identical records. The lookup treats equal
     /// records as one site, and only differing records with one id as the
     /// ambiguity it prints in full.
-    priv fn _panic_sites(self, tu: unsafe *TranslationUnit) {
+    priv fn _panic_sites(self, tu: *TranslationUnit) {
         if tu->panic_sites.size() == 0 {
             return
         }
@@ -905,7 +905,7 @@ pub class EmitIR {
 
         var unsafe *v = dyn_cast<VariableDecl>(d)
         if v != &null {
-            var unsafe *dc = d->semantic_dc
+            var *dc? = d->semantic_dc
             if dc == &null {
                 return true
             }
@@ -992,7 +992,7 @@ pub class EmitIR {
             return Speller::fid_of(self._cur_global)
         }
 
-        return self._cg->tu->fid
+        return unwrap!(self._cg->tu)->fid
     }
 
     /// ## Base initializers
@@ -1002,7 +1002,7 @@ pub class EmitIR {
             return false
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() {
             return false
         }

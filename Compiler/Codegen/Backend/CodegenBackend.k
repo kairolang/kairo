@@ -244,7 +244,7 @@ pub class CodegenBackend derives TokenFiller {
         // under the driver's Clang region beside what clang itself spends.
         var _t = TimeRegion("IRGeneration")
 
-        var unsafe *tu = self._ctx->tu
+        var *tu? = self._ctx->tu
         if tu == &null {
             return false
         }

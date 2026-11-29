@@ -1327,7 +1327,7 @@ pub class <T: type> ControlTyping {
                 return false
             }
 
-            var unsafe *dc = v->semantic_dc
+            var *dc? = v->semantic_dc
             if dc == &null {
                 return false
             }

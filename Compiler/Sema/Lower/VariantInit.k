@@ -106,7 +106,8 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
             return
         }
 
-        ASTWriter<VariantInitLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<VariantInitLowering>::run(self, run_tu)
     }
 
     /// # entry points: the three nodes a construction is written as
@@ -264,8 +265,8 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
     /// The enum `v` belongs to. X records the pattern enum's own variant, so
     /// this is the pattern decl, whose list positions are the tags.
     priv fn _enum_of(self, v: unsafe *EnumVariantDecl) -> unsafe *EnumDecl {
-        var unsafe *dc                  = v->semantic_dc
-        var        en: unsafe *EnumDecl = &null
+        var *dc?                  = v->semantic_dc
+        var en:  unsafe *EnumDecl = &null
         if dc != &null {
             en = dyn_cast<EnumDecl>(dc->owner_decl())
         }

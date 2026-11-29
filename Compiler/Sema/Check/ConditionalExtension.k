@@ -72,7 +72,7 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
     }
 
     fn run(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null || self.sc->conditional_blocks == 0 {
             return
         }
@@ -167,7 +167,7 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
             return
         }
 
-        if NameLookup::tu_of(unsafe (x as unsafe *DeclContext)) != self.sc->tu {
+        if NameLookup::tu_of(unsafe (x as *Declarations::ExtensionDecl)) != self.sc->tu {
             return
         }
 

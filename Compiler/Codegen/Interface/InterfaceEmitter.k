@@ -808,7 +808,7 @@ pub class InterfaceEmitter {
         // The record type of the TU's panic site table (EmitIR::_panic_sites,
         // Compiler/Spec/Panic.md#site-ids), when it has sites. The C++ view reads the table too
         // (_panic_api writes it then).
-        if !self.written.has(HelperBlock::SiteType) && self._cg->tu->panic_sites.size() > 0 {
+        if !self.written.has(HelperBlock::SiteType) && unwrap!(self._cg->tu)->panic_sites.size() > 0 {
             self._cg->sink->unanchored(true)
             self._site_type(header)
             self._cg->sink->unanchored(false)
@@ -972,7 +972,7 @@ pub class InterfaceEmitter {
                 continue
             }
 
-            var unsafe *fdc = ef->semantic_dc
+            var *fdc? = ef->semantic_dc
             if fdc != &null && fdc->is_type_scope() {
                 continue
             }
@@ -1350,7 +1350,7 @@ pub class InterfaceEmitter {
             return true
         }
 
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc == &null {
             return false
         }
@@ -1530,7 +1530,7 @@ pub class InterfaceEmitter {
         // Unreachable for an empty TU (the driver skips it on EmitPlan::
         // is_empty), but a zero-byte file has no byte 0: anchor at the end
         // position instead, which a zero-length range may name.
-        var fid = self._cg->tu->fid
+        var fid = unwrap!(self._cg->tu)->fid
         if self._cg->ctx->sm->get_file_size(fid) == 0 {
             return self._cg->ctx->sm->get_range(fid, 0, 0)
         }

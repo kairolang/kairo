@@ -62,8 +62,8 @@ extend InterfaceEmitter {
     priv fn _payload_offset_init(self,
                                  en:  unsafe *Declarations::EnumDecl,
                                  lay: unsafe *Declarations::StructDecl) -> string {
-        var        ps  = ""
-        var unsafe *dc = unsafe (lay as unsafe *DeclContext)
+        var ps  = ""
+        var *dc = unsafe (lay as *Declarations::StructDecl)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var unsafe *sd = dyn_cast<Declarations::StructDecl>(
                 *dc->dc_decls.get(i),
@@ -240,8 +240,8 @@ extend InterfaceEmitter {
         // members call are private. The tag must stay public: `==` on an ADT
         // is a compare of two values' tags, written by OperatorLowering in
         // the user's code, outside the record.
-        var        cur_access = VIS_PUB()
-        var unsafe *dc        = unsafe (lay as unsafe *DeclContext)
+        var cur_access = VIS_PUB()
+        var *dc        = unsafe (lay as *Declarations::StructDecl)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var unsafe *nd = *dc->dc_decls.get(i)
             if nd == &null || !self._is_type(nd) {
@@ -465,7 +465,7 @@ extend InterfaceEmitter {
         var        tt   = LowerTargets::adt_tag_type()
         self._cg->sink->spell(at, head)
 
-        var unsafe *dc = unsafe (lay as unsafe *DeclContext)
+        var *dc = unsafe (lay as *Declarations::StructDecl)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var unsafe *nd = *dc->dc_decls.get(i)
             if nd == &null || !self._is_type(nd) {
@@ -737,8 +737,8 @@ extend InterfaceEmitter {
                       lay:      unsafe *Declarations::StructDecl,
                       f:        unsafe *Declarations::FieldDecl,
                       const nm: string) -> string {
-        var        s   = ""
-        var unsafe *dc = unsafe (lay as unsafe *DeclContext)
+        var s   = ""
+        var *dc = unsafe (lay as *Declarations::StructDecl)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var unsafe *ps = dyn_cast<Declarations::StructDecl>(
                 *dc->dc_decls.get(i),
@@ -844,7 +844,7 @@ extend InterfaceEmitter {
                       v:  unsafe *Declarations::EnumVariantDecl) -> string {
         var unsafe *lay = en->adt_layout
         if lay != &null && isa<Declarations::StructDecl>(lay) {
-            var unsafe *dc = unsafe (cast<Declarations::StructDecl>(lay) as unsafe *DeclContext)
+            var *dc = unsafe (cast<Declarations::StructDecl>(lay) as *Declarations::StructDecl)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 var unsafe *nd = *dc->dc_decls.get(i)
                 if nd == &null || !isa<Declarations::EnumDecl>(nd) {

@@ -196,8 +196,8 @@ pub class Decl derives VisibilityAnnotation<Decl>, Annotation<Decl> {
     /// "declared in an extend" == (lexical_dc != semantic_dc).
     /// Set by ASTParse::_build_symbols; rewritten by sema when it attaches
     /// out-of-line defs / folds extensions.
-    pub var lexical_dc:  unsafe *DeclContext = &null
-    pub var semantic_dc: unsafe *DeclContext = &null
+    pub var lexical_dc:  *DeclContext? = null
+    pub var semantic_dc: *DeclContext? = null
 
     pub fn poison(self) {
         self.poisoned = true

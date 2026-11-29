@@ -560,7 +560,7 @@ extend EmitIR {
         }
 
         var unsafe *want = Speller::rep(
-            decl_pattern(Speller::rep((f->semantic_dc)->dc_owner)),
+            decl_pattern(Speller::rep((unwrap!(f->semantic_dc))->dc_owner)),
         )
 
         var unsafe *r = dyn_cast<RecordType>(canon_unqual(obj->type_))
@@ -588,9 +588,9 @@ extend EmitIR {
                             owner: unsafe *Decl,
                             f:     unsafe *FunctionDecl,
                             at:    SourceRange) -> string {
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         var unsafe *want = Speller::rep(
-            decl_pattern(Speller::rep(dc->dc_owner)),
+            decl_pattern(Speller::rep(unwrap!(dc)->dc_owner)),
         )
 
         var seen = cxx::std::vector<unsafe *Decl>()

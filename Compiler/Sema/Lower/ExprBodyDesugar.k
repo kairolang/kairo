@@ -94,7 +94,8 @@ pub class ExprBodyDesugar derives ASTWriter<ExprBodyDesugar> {
             return
         }
 
-        ASTWriter<ExprBodyDesugar>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<ExprBodyDesugar>::run(self, run_tu)
     }
 
     fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {

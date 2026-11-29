@@ -407,12 +407,12 @@ pub fn decl_type_owner(d: unsafe *Decl) -> unsafe *Decl {
         return &null
     }
 
-    var unsafe *lex = d->lexical_dc
+    var *lex? = d->lexical_dc
     if lex != &null && lex->dc_kind == DeclContextKind::Extension {
         return &null
     }
 
-    var unsafe *dc = d->semantic_dc
+    var *dc? = d->semantic_dc
     if dc == &null || !dc->is_type_scope() {
         return &null
     }
@@ -612,8 +612,8 @@ pub fn decl_is_ffi(d: unsafe *Decl) -> bool {
             return false
         }
 
-        var unsafe *dc = d->semantic_dc
-        return decl_is_imported(dc->owner_decl())
+        var *dc? = d->semantic_dc
+        return decl_is_imported(unwrap!(dc)->owner_decl())
     }
 
     return decl_is_imported(d)
@@ -892,7 +892,7 @@ pub fn decl_ctx(d: unsafe *Decl) -> *ASTContext? {
         return &null
     }
 
-    var unsafe *dc = dc_of(d)
+    var *dc? = dc_of(d)
     if dc == &null {
         if d->semantic_dc != &null {
             dc = d->semantic_dc
@@ -901,7 +901,7 @@ pub fn decl_ctx(d: unsafe *Decl) -> *ASTContext? {
         }
     }
 
-    var unsafe *tu = tu_of(dc)
+    var *tu? = tu_of(dc)
     if tu == &null {
         return &null
     }
@@ -975,11 +975,11 @@ pub fn decl_name_imm(d: unsafe *Decl, ctx: *ASTContext? = null) -> u32 {
 /// # Scopes and entities
 
 /// The TranslationUnit scope `dc` is in, or null.
-pub fn tu_of(dc: unsafe *DeclContext) -> unsafe *TranslationUnit {
-    var unsafe *c = dc
+pub fn tu_of(dc: *DeclContext?) -> *TranslationUnit? {
+    var *c? = dc
     while c != &null {
         if c->dc_kind == DeclContextKind::TranslationUnit {
-            return unsafe (c as unsafe *TranslationUnit)
+            return unsafe (((c as unsafe *DeclContext) as unsafe *TranslationUnit) as *TranslationUnit)
         }
 
         c = c->dc_parent
@@ -992,37 +992,37 @@ pub fn tu_of(dc: unsafe *DeclContext) -> unsafe *TranslationUnit {
 /// struct, union, enum, interface, module or extension. Null for every
 /// other kind, a function included: its DeclContext holds parameters and
 /// locals, which no name lookup from outside reaches.
-pub fn dc_of(d: unsafe *Decl) -> unsafe *DeclContext {
+pub fn dc_of(d: unsafe *Decl) -> *DeclContext? {
     if d == &null {
         return &null
     }
 
     if isa<Declarations::ClassDecl>(d) {
-        return (cast<Declarations::ClassDecl>(d))
+        return (unsafe (cast<Declarations::ClassDecl>(d) as *Declarations::ClassDecl))
     }
 
     if isa<Declarations::StructDecl>(d) {
-        return (cast<Declarations::StructDecl>(d))
+        return (unsafe (cast<Declarations::StructDecl>(d) as *Declarations::StructDecl))
     }
 
     if isa<Declarations::EnumDecl>(d) {
-        return (cast<Declarations::EnumDecl>(d))
+        return (unsafe (cast<Declarations::EnumDecl>(d) as *Declarations::EnumDecl))
     }
 
     if isa<Declarations::UnionDecl>(d) {
-        return (cast<Declarations::UnionDecl>(d))
+        return (unsafe (cast<Declarations::UnionDecl>(d) as *Declarations::UnionDecl))
     }
 
     if isa<Declarations::InterfaceDecl>(d) {
-        return (cast<Declarations::InterfaceDecl>(d))
+        return (unsafe (cast<Declarations::InterfaceDecl>(d) as *Declarations::InterfaceDecl))
     }
 
     if isa<Declarations::ModuleDecl>(d) {
-        return (cast<Declarations::ModuleDecl>(d))
+        return (unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl))
     }
 
     if isa<Declarations::ExtensionDecl>(d) {
-        return (cast<Declarations::ExtensionDecl>(d))
+        return (unsafe (cast<Declarations::ExtensionDecl>(d) as *Declarations::ExtensionDecl))
     }
 
     return &null
@@ -1218,21 +1218,21 @@ pub fn decl_methods(d: unsafe *Decl) -> FrozenList<unsafe *Declarations::Functio
 
 /// The scope a class, struct or union opens; null for every other kind
 /// (dc_of answers for every scope-opening kind).
-pub fn decl_context(d: unsafe *Decl) -> unsafe *DeclContext {
+pub fn decl_context(d: unsafe *Decl) -> *DeclContext? {
     if d == &null {
         return &null
     }
 
     if isa<Declarations::ClassDecl>(d) {
-        return (cast<Declarations::ClassDecl>(d))
+        return (unsafe (cast<Declarations::ClassDecl>(d) as *Declarations::ClassDecl))
     }
 
     if isa<Declarations::StructDecl>(d) {
-        return (cast<Declarations::StructDecl>(d))
+        return (unsafe (cast<Declarations::StructDecl>(d) as *Declarations::StructDecl))
     }
 
     if isa<Declarations::UnionDecl>(d) {
-        return (cast<Declarations::UnionDecl>(d))
+        return (unsafe (cast<Declarations::UnionDecl>(d) as *Declarations::UnionDecl))
     }
 
     return &null
@@ -1250,7 +1250,7 @@ pub fn decl_is_ctor(f: unsafe *Declarations::FunctionDecl, fallback: *ASTContext
         return false
     }
 
-    var unsafe *dc = f->semantic_dc
+    var *dc? = f->semantic_dc
     if dc == &null || !dc->is_type_scope() || dc->dc_owner == &null {
         return false
     }
@@ -1318,7 +1318,7 @@ pub fn is_global_storage(v: unsafe *Declarations::VariableDecl) -> bool {
         return true
     }
 
-    var unsafe *dc = v->semantic_dc
+    var *dc? = v->semantic_dc
     if dc == &null {
         return false
     }
@@ -1623,7 +1623,7 @@ pub fn decl_extension_of(d: unsafe *Decl) -> unsafe *Declarations::ExtensionDecl
         return &null
     }
 
-    var unsafe *lex = d->lexical_dc
+    var *lex? = d->lexical_dc
     if lex == &null || lex->dc_kind != DeclContextKind::Extension {
         return &null
     }
@@ -1646,7 +1646,7 @@ pub fn decl_is_ctor_requirement(m: unsafe *Declarations::FunctionDecl) -> bool {
         return false
     }
 
-    var unsafe *owner = (m->semantic_dc)->owner_decl()
+    var unsafe *owner = (unwrap!(m->semantic_dc))->owner_decl()
     if owner == &null || !isa<Declarations::InterfaceDecl>(owner) {
         return false
     }
@@ -1670,7 +1670,7 @@ pub fn decl_is_requirement(d: unsafe *Decl) -> bool {
         return false
     }
 
-    var unsafe *owner = (d->semantic_dc)->owner_decl()
+    var unsafe *owner = (unwrap!(d->semantic_dc))->owner_decl()
     return owner != &null && isa<Declarations::InterfaceDecl>(owner)
 }
 
@@ -1911,8 +1911,8 @@ pub fn fn_keeps_value_params(f: unsafe *Declarations::FunctionDecl) -> bool {
 
     // The entry point's signature is the C runtime's.
     if !f->is_method() && decl_name(unsafe (f as unsafe *Decl)) == entry_point_name() {
-        var unsafe *dc = f->semantic_dc
-        var unsafe *o  = if (dc != &null) => (dc->owner_decl()) else => &null
+        var        *dc? = f->semantic_dc
+        var unsafe *o   = if (dc != &null) => (dc->owner_decl()) else => &null
         if o == &null || isa<Declarations::ModuleDecl>(o) {
             return true
         }
@@ -1935,8 +1935,8 @@ pub fn fn_keeps_dependent_value_params(f: unsafe *Declarations::FunctionDecl) ->
         return false
     }
 
-    var unsafe *dc        = f->semantic_dc
-    var        depth: u32 = 0
+    var *dc?       = f->semantic_dc
+    var depth: u32 = 0
     while dc != &null && depth < 64 && dc->is_type_scope() {
         var unsafe *o = dc->owner_decl()
         if o == &null {
@@ -2069,8 +2069,8 @@ pub fn fn_body_in_dependents(f: unsafe *Declarations::FunctionDecl) -> bool {
         return true
     }
 
-    var unsafe *dc        = f->semantic_dc
-    var        depth: u32 = 0
+    var *dc?       = f->semantic_dc
+    var depth: u32 = 0
     while dc != &null && depth < 64 {
         var unsafe *o = dc->owner_decl()
         if o == &null {

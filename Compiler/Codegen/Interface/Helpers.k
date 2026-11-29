@@ -795,8 +795,8 @@ extend InterfaceEmitter {
             var th  = LowerTargets::panic_api_throw()
             var nm = "::" + LowerTargets::type_id_trait() + "<E>::" + LowerTargets::type_id_name()
             var tw = self._cg->tu != &null
-                && self._cg->tu->global_scope != &null
-                && self._cg->tu->global_scope->well_known()->two_word()
+                && unwrap!(self._cg->tu)->global_scope != &null
+                && unwrap!(self._cg->tu)->global_scope->well_known()->two_word()
             // `m.data()`, `m.size()` on the message; on the two-word library
             // they are extension members, static members of string's scope
             // (`S::data(&m)`), named through a dependent alias so lookup waits
@@ -1138,7 +1138,7 @@ extend InterfaceEmitter {
     /// The qualified extension scope of the String lang record that
     /// declares member `name`, when this plan carries it, else "".
     priv fn _string_scope(self, const name: string) -> string {
-        var *gs = self._cg->tu->global_scope
+        var *gs = unwrap!(self._cg->tu)->global_scope
         if gs == &null {
             return ""
         }

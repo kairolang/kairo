@@ -90,7 +90,7 @@ pub class EmitOptions {
 
 pub class CodegenContext {
     pub var ctx:  *ASTContext
-    pub var tu:   unsafe *TranslationUnit
+    pub var tu:   *TranslationUnit?
     pub var sink: unsafe *EmitSink
     /// PP symbol table: `module_base` segments are PP SymbolIDs, and the C++
     /// namespace path is rendered from them (Compiler/Spec/Pipeline.md invariant 20).

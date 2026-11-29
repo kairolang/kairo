@@ -947,7 +947,7 @@ pub class FunctionDecl
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
-                         parent: unsafe *DeclContext) -> unsafe *FunctionDecl {
+                         parent: *DeclContext?) -> unsafe *FunctionDecl {
         var unsafe *node = ctx->alloc<FunctionDecl>()
         node->kind  = DeclKind::FunctionDecl
         node->range = range
@@ -988,7 +988,7 @@ pub class FunctionDecl
     pub static fn create_synth(ctx:    *ASTContext,
                                range:  SourceRange,
                                name:   Token,
-                               parent: unsafe *DeclContext) -> unsafe *FunctionDecl {
+                               parent: *DeclContext?) -> unsafe *FunctionDecl {
         var unsafe *node = FunctionDecl::create(ctx, range, name, parent)
         node->body_kind = FnBodyKind::Block
         return node
@@ -1483,7 +1483,7 @@ pub class StructDecl
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
-                         parent: unsafe *DeclContext) -> unsafe *StructDecl {
+                         parent: *DeclContext?) -> unsafe *StructDecl {
         var unsafe *node = ctx->alloc<StructDecl>()
         node->kind  = DeclKind::StructDecl
         node->range = range
@@ -1574,7 +1574,7 @@ pub class ClassDecl
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
-                         parent: unsafe *DeclContext) -> unsafe *ClassDecl {
+                         parent: *DeclContext?) -> unsafe *ClassDecl {
         var unsafe *node = ctx->alloc<ClassDecl>()
         node->kind  = DeclKind::ClassDecl
         node->range = range
@@ -1673,7 +1673,7 @@ pub class InterfaceDecl
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
-                         parent: unsafe *DeclContext) -> unsafe *InterfaceDecl {
+                         parent: *DeclContext?) -> unsafe *InterfaceDecl {
         var unsafe *node = ctx->alloc<InterfaceDecl>()
         node->kind             = DeclKind::InterfaceDecl
         node->range            = range
@@ -1761,7 +1761,7 @@ pub class ExtensionDecl
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          target: unsafe *Type,
-                         parent: unsafe *DeclContext) -> unsafe *ExtensionDecl {
+                         parent: *DeclContext?) -> unsafe *ExtensionDecl {
         var unsafe *node = ctx->alloc<ExtensionDecl>()
         node->kind   = DeclKind::ExtensionDecl
         node->range  = range
@@ -1957,7 +1957,7 @@ pub class EnumDecl
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
-                         parent: unsafe *DeclContext) -> unsafe *EnumDecl {
+                         parent: *DeclContext?) -> unsafe *EnumDecl {
         var unsafe *node = ctx->alloc<EnumDecl>()
         node->kind  = DeclKind::EnumDecl
         node->range = range
@@ -2051,7 +2051,7 @@ pub class UnionDecl
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
-                         parent: unsafe *DeclContext) -> unsafe *UnionDecl {
+                         parent: *DeclContext?) -> unsafe *UnionDecl {
         var unsafe *node = ctx->alloc<UnionDecl>()
         node->kind  = DeclKind::UnionDecl
         node->range = range
@@ -2213,7 +2213,7 @@ pub class ModuleDecl
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
-                         parent: unsafe *DeclContext) -> unsafe *ModuleDecl {
+                         parent: *DeclContext?) -> unsafe *ModuleDecl {
         var unsafe *node = ctx->alloc<ModuleDecl>()
         node->kind  = DeclKind::ModuleDecl
         node->range = range
@@ -2471,7 +2471,7 @@ pub class TestDecl derives Decl, DeclContext {
 
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
-                         parent: unsafe *DeclContext) -> unsafe *TestDecl {
+                         parent: *DeclContext?) -> unsafe *TestDecl {
         var unsafe *node = ctx->alloc<TestDecl>()
         node->kind  = DeclKind::TestDecl
         node->range = range
@@ -2571,7 +2571,7 @@ pub class ProcedureMacroDecl derives Decl, DeclContext {
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
-                         parent: unsafe *DeclContext) -> unsafe *ProcedureMacroDecl {
+                         parent: *DeclContext?) -> unsafe *ProcedureMacroDecl {
         var unsafe *node = ctx->alloc<ProcedureMacroDecl>()
         node->kind  = DeclKind::ProcedureMacroDecl
         node->range = range

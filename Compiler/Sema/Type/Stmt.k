@@ -1293,7 +1293,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return false
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc != &null && dc->is_type_scope() {
             return false
         }
@@ -1343,7 +1343,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
-        var unsafe *edc = n->semantic_dc
+        var *edc? = n->semantic_dc
         var unsafe *ed = if (edc != &null) => (dyn_cast<EnumDecl>(edc->owner_decl())) else => &null
         var under: unsafe *Type = self.dyn()->tu.builtin(BuiltinKind::U32)
         if ed != &null && ed->underlying != &null && ed->underlying->canonical != &null {
@@ -2610,7 +2610,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
             ef = self._cxx_member(at, obj, unsafe &me, ke, unsafe &et, &ei)
         } else {
-            var scopes = cxx::std::vector<unsafe *DeclContext>()
+            var scopes = cxx::std::vector<*DeclContext>()
             self.dyn()->ml.associated_scopes(obj, &scopes)
             var fb = hb
             var fe = he

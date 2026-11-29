@@ -259,7 +259,7 @@ pub class Sema {
         // From here on the tree is no longer the parser's (the serializer's
         // gate, TranslationUnit::stage).
         if ctx != &null && ctx->tu != &null {
-            ctx->tu->advance(TUStage::Sema)
+            unwrap!(ctx->tu)->advance(TUStage::Sema)
         }
 
         self.sc = SemaContext(unwrap!(ctx), g)
@@ -703,7 +703,7 @@ pub class Sema {
 
         self._advance_run(SemaRun::TypesPreDone)
         self.sc.require_phase(SemaPhase::NamesResolved)
-        var _deps = DepLogScope(self.sc.tu->dep_log)
+        var _deps = DepLogScope(unwrap!(self.sc.tu)->dep_log)
         self._pass<TypeResolution>("TypeResolve")
         self._pass<RedeclMerge>("RedeclMerge")
 

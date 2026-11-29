@@ -138,7 +138,7 @@ pub class ResolutionState {
             return false
         }
 
-        var unsafe *dc = d->lexical_dc
+        var *dc? = d->lexical_dc
         if dc == &null {
             dc = d->semantic_dc
         }

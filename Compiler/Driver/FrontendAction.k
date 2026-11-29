@@ -837,7 +837,7 @@ pub class FrontendAction {
                                     ASTParse::ParseMode::Full,
                                 )
 
-                                var unsafe *tu = parser.parse()
+                                var *tu = parser.parse()
                                 ctx->tu = tu
                                 if time_sm != &null {
                                     _kt.units(
@@ -902,7 +902,7 @@ pub class FrontendAction {
                     )
                 }
 
-                var unsafe *tu = ctx->tu
+                var *tu? = ctx->tu
                 if tu == &null {
                     return self._fatal(
                         DiagID::I006F,
@@ -935,7 +935,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                var unsafe *tu = ctx->tu
+                var *tu? = ctx->tu
                 if tu == &null {
                     continue
                 }
@@ -1093,7 +1093,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                var unsafe *htu = hctx->tu
+                var *htu? = hctx->tu
                 if htu == &null || htu->header_set == &null {
                     continue
                 }
@@ -1252,7 +1252,7 @@ pub class FrontendAction {
                         continue
                     }
 
-                    var unsafe *ptu = pctx->tu
+                    var *ptu? = pctx->tu
                     if ptu == &null {
                         continue
                     }
@@ -1309,7 +1309,7 @@ pub class FrontendAction {
 
             var *xctx? = self._global_scope->get_context(self._file_id)
             if xfids.size() > 0 && xctx != &null {
-                var unsafe *xtu = xctx->tu
+                var *xtu? = xctx->tu
                 if xtu != &null && !xtu->is_foreign {
                     var xrng = SourceRange::invalid()
                     if xctx->sm != &null {
@@ -1396,7 +1396,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                var unsafe *otu = octx->tu
+                var *otu? = octx->tu
                 if otu == &null || otu->header_set == &null {
                     continue
                 }
@@ -1504,7 +1504,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                var unsafe *tu = ctx->tu
+                var *tu? = ctx->tu
                 if tu == &null {
                     continue
                 }
@@ -1644,7 +1644,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                var unsafe *tu = ctx->tu
+                var *tu? = ctx->tu
                 if tu == &null {
                     continue
                 }
@@ -1753,7 +1753,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                var unsafe *htu = hctx->tu
+                var *htu? = hctx->tu
                 if htu == &null || htu->header_set == &null {
                     continue
                 }
@@ -2044,12 +2044,12 @@ pub class FrontendAction {
     /// dependency log (DepLog::bodies), into `out`.
     priv fn _bodies_of(self, fid: u32, out: unsafe *llvm::DenseSet<u64>) {
         var *c? = self._global_scope->get_context(fid)
-        if c == &null || c->tu == &null || c->tu->dep_log == &null {
+        if c == &null || c->tu == &null || unwrap!(c->tu)->dep_log == &null {
             return
         }
 
-        for var i: usize = 0; i < c->tu->dep_log->bodies.size(); ++i {
-            out->insert(c->tu->dep_log->bodies[i])
+        for var i: usize = 0; i < unwrap!(c->tu)->dep_log->bodies.size(); ++i {
+            out->insert(unwrap!(c->tu)->dep_log->bodies[i])
         }
     }
 
@@ -2253,11 +2253,11 @@ pub class FrontendAction {
                 return "a file of the refresh set was never checked"
             }
 
-            var unsafe *tu = ctx->tu
+            var *tu? = ctx->tu
             // The registry's specialization tables match every use in the
             // build, and hold the declaration.
             var exts = cxx::std::vector<unsafe *Decl>()
-            if _refresh_specs(unsafe (tu as unsafe *DeclContext), unsafe &exts) {
+            if _refresh_specs(unwrap!(tu), unsafe &exts) {
                 return "a file that declares a specialization: " + Path(
                     ctx->sm->get_filename(fid),
                 ).filename()
@@ -2265,14 +2265,14 @@ pub class FrontendAction {
 
             // An out-of-line definition is spliced into the redeclaration
             // ring of a class another file declares.
-            for var i: usize = 0; i < tu->out_of_line.size(); ++i {
-                var unsafe *d = *tu->out_of_line.get(i)
+            for var i: usize = 0; i < unwrap!(tu)->out_of_line.size(); ++i {
+                var unsafe *d = *unwrap!(tu)->out_of_line.get(i)
                 if d == &null || d->semantic_dc == &null {
                     continue
                 }
 
-                var unsafe *home  = tu_of(d->semantic_dc)
-                var        inside = false
+                var *home? = tu_of(d->semantic_dc)
+                var inside = false
                 for var f: u32 in set {
                     var *c? = self._global_scope->get_context(f)
                     if c != &null && c->tu == home {
@@ -2295,11 +2295,11 @@ pub class FrontendAction {
     /// build's shared one when its list was merged into it), or null.
     pub fn header_set_of(self, fid: u32) -> unsafe *void {
         var *ctx? = self._global_scope->get_context(fid)
-        if ctx == &null || ctx->tu == &null || ctx->tu->header_set == &null {
+        if ctx == &null || ctx->tu == &null || unwrap!(ctx->tu)->header_set == &null {
             return &null
         }
 
-        var unsafe *view = unsafe (ctx->tu->header_set as unsafe *HeaderSet)
+        var unsafe *view = unsafe (unwrap!(ctx->tu)->header_set as unsafe *HeaderSet)
         if view->shared != &null {
             return unsafe (view->shared as unsafe *void)
         }
@@ -2414,7 +2414,7 @@ pub class FrontendAction {
 
             var exts = cxx::std::vector<unsafe *Decl>()
             _refresh_specs(
-                unsafe (ctx->tu as unsafe *DeclContext),
+                unwrap!(ctx->tu),
                 unsafe &exts,
             )
 
@@ -2437,7 +2437,7 @@ pub class FrontendAction {
                 }
 
                 var *home? = NameLookup::ctx_of(cast<RecordType>(c)->decl)
-                if home == &null || home->tu == &null || home->tu->is_foreign {
+                if home == &null || home->tu == &null || unwrap!(home->tu)->is_foreign {
                     continue
                 }
 
@@ -2472,7 +2472,7 @@ pub class FrontendAction {
         }
 
         var *pctx? = self._global_scope->get_context(fid)
-        if pctx == &null || pctx->tu == &null || pctx->tu->is_foreign {
+        if pctx == &null || pctx->tu == &null || unwrap!(pctx->tu)->is_foreign {
             return
         }
 
@@ -2518,8 +2518,8 @@ pub class FrontendAction {
     /// no handle to bind, and a hand-written `create<T>()` with no import
     /// is still undeclared.
     priv fn _add_prelude_imports(self, pctx: *ASTContext, fid: u32, bfid: u32, afid: u32) {
-        var unsafe *ptu = pctx->tu
-        var        prng = SourceRange::invalid()
+        var *ptu? = pctx->tu
+        var prng  = SourceRange::invalid()
         if pctx->sm != &null {
             var ploc = pctx->sm->get_loc(fid, 0)
             prng = SourceRange(ploc, ploc)
@@ -2535,12 +2535,12 @@ pub class FrontendAction {
         pid->is_prelude     = true
         pid->resolved_fid   = bfid
         pid->file_seg_count = 1
-        ptu->imports.push(pid)
+        unwrap!(ptu)->imports.push(pid)
         var pedge = ImportEdge{}
         pedge.target_fid = bfid
         pedge.decl       = pid
-        ptu->import_edges.push(pedge)
-        if afid == u32::MAX || afid == fid || !ptu->has_alloc_sugar {
+        unwrap!(ptu)->import_edges.push(pedge)
+        if afid == u32::MAX || afid == fid || !unwrap!(ptu)->has_alloc_sugar {
             return
         }
 
@@ -2553,11 +2553,11 @@ pub class FrontendAction {
         aid->is_prelude     = true
         aid->resolved_fid   = afid
         aid->file_seg_count = 1
-        ptu->imports.push(aid)
+        unwrap!(ptu)->imports.push(aid)
         var aedge = ImportEdge{}
         aedge.target_fid = afid
         aedge.decl       = aid
-        ptu->import_edges.push(aedge)
+        unwrap!(ptu)->import_edges.push(aedge)
     }
 
     /// Stamp every ffi ImportDecl of `tu` with what its header resolved to in
@@ -2569,7 +2569,7 @@ pub class FrontendAction {
     /// list, which is `hs` unless the build parsed every list as one:
     /// then a spelling is first resolved as the view's own parse resolved it.
     priv fn _attach_ffi_edges(self,
-                              tu:   unsafe *TranslationUnit,
+                              tu:   *TranslationUnit,
                               ctx:  *ASTContext,
                               hs:   unsafe *HeaderSet,
                               view: unsafe *HeaderSet) {
@@ -2649,7 +2649,7 @@ pub class FrontendAction {
 
                 var ready = true
                 var *ctx? = self._global_scope->get_context(fid)
-                var tu: unsafe *TranslationUnit = &null
+                var tu: *TranslationUnit? = null
                 if ctx != &null {
                     tu = ctx->tu
                 }
@@ -2743,7 +2743,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var unsafe *tu = ctx->tu
+            var *tu? = ctx->tu
             if tu == &null {
                 continue
             }
@@ -2843,7 +2843,7 @@ pub class FrontendAction {
         var order: [usize]
         for var i: usize = 0; i < sems.size(); ++i {
             var unsafe *en = sems[i]->sc.nullable_enum()
-            var unsafe *home = if (en != &null) => (tu_of(en->semantic_dc)) else => &null
+            var *home? = if (en != &null) => (tu_of(en->semantic_dc)) else => &null
             if home != &null && home == sems[i]->sc.tu {
                 order.push(i)
                 break
@@ -3016,8 +3016,8 @@ pub class FrontendAction {
             // Likewise two global allocators. One action compiles every module
             // its input imports, so the second may be in this same loop: that
             // one is reported here, the batch compares actions.
-            if sem->sc.tu != &null && sem->sc.tu->global_alloc_at.is_valid() {
-                var here  = sem->sc.tu->global_alloc_at
+            if sem->sc.tu != &null && unwrap!(sem->sc.tu)->global_alloc_at.is_valid() {
+                var here  = unwrap!(sem->sc.tu)->global_alloc_at
                 var hfile = ctx->sm->get_filename(here.start)
                 // Its forwarders would be strong kairo_global_* definitions in an
                 // object that inlined System for its own allocations: refused
@@ -3161,14 +3161,14 @@ pub class FrontendAction {
                     continue
                 }
 
-                var unsafe *tu = ctx->tu
+                var *tu? = ctx->tu
                 if tu == &null || tu->is_foreign {
                     continue
                 }
 
                 kairo_tus += 1
                 if self._global_scope->is_builtin_fid(fid)
-                    || _declares_specs(unsafe (tu as unsafe *DeclContext)) {
+                    || _declares_specs(unsafe (tu as *DeclContext)) {
                     serial = true
                 } else {
                     tu->no_extensions = true
@@ -3369,7 +3369,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var unsafe *mtu = mctx->tu
+            var *mtu? = mctx->tu
             if mtu == &null || mtu->header_set == &null {
                 continue
             }
@@ -3430,7 +3430,7 @@ pub class FrontendAction {
                     return false
                 }
 
-                var unsafe *etu = ectx->tu
+                var *etu? = ectx->tu
                 if etu == &null {
                     continue
                 }
@@ -3737,8 +3737,8 @@ pub class FrontendAction {
             // Phase B loads phase A's PCHs instead of re-parsing the headers:
             // the merged one when it built, else one per set (CodegenBackend::
             // run), where only the first loads as a PCH and the rest are text.
-            var        sets    = cxx::std::vector<unsafe *HeaderSet>()
-            var unsafe *own_tu = ctx->tu
+            var sets     = cxx::std::vector<unsafe *HeaderSet>()
+            var *own_tu? = ctx->tu
             if own_tu != &null && own_tu->header_set != &null {
                 sets.push_back(unsafe (own_tu->header_set as unsafe *HeaderSet))
             }
@@ -3862,13 +3862,13 @@ pub class FrontendAction {
             // homes rule reads which user imports which.
             for var gf: u32 in self._graph {
                 var *gctx? = self._global_scope->get_context(gf)
-                if gctx == &null || gctx->tu == &null || gctx->tu->is_foreign {
+                if gctx == &null || gctx->tu == &null || unwrap!(gctx->tu)->is_foreign {
                     continue
                 }
 
                 var ts = cxx::std::vector<u32>()
-                for var k: usize = 0; k < gctx->tu->import_edges.size(); ++k {
-                    var unsafe *e = gctx->tu->import_edges.get(k)
+                for var k: usize = 0; k < unwrap!(gctx->tu)->import_edges.size(); ++k {
+                    var unsafe *e = unwrap!(gctx->tu)->import_edges.get(k)
                     if e != &null && e->target_fid != 0 {
                         ts.push_back(e->target_fid)
                     }
@@ -4618,7 +4618,7 @@ pub class FrontendAction {
     /// where the checkout is).
     priv fn _module_key(self,
                         sp:             *Speller,
-                        tu:             unsafe *TranslationUnit,
+                        tu:             *TranslationUnit?,
                         const fallback: string) -> string {
         var segs = sp->module_segments(tu)
         var out  = ""
@@ -4645,7 +4645,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var unsafe *stu = sctx->tu
+            var *stu? = sctx->tu
             if stu == &null || stu->header_set == &null {
                 continue
             }
@@ -4842,7 +4842,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var unsafe *tu = ctx->tu
+            var *tu? = ctx->tu
             if tu == &null {
                 continue
             }
@@ -4899,7 +4899,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var unsafe *tu = ctx->tu
+            var *tu? = ctx->tu
             if tu == &null {
                 continue
             }
@@ -4994,7 +4994,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var unsafe *tu = ctx->tu
+            var *tu? = ctx->tu
             if tu == &null || tu->is_foreign {
                 continue
             }
@@ -5220,11 +5220,11 @@ pub class FrontendAction {
             },
         )
 
-        var overlays = llvm::DenseMap<u64, unsafe *TranslationUnit>()
+        var overlays = llvm::DenseMap<u64, *TranslationUnit>()
         for var fid: u32 in self._fids {
             var *c? = self._global_scope->get_context(fid)
-            if c != &null && c->tu != &null && c->tu->import_overlay != &null {
-                overlays[c->tu->import_overlay as usize as u64] = c->tu
+            if c != &null && c->tu != &null && unwrap!(c->tu)->import_overlay != &null {
+                overlays[unwrap!(c->tu)->import_overlay as usize as u64] = unwrap!(c->tu)
             }
         }
 
@@ -5374,8 +5374,8 @@ pub class FrontendAction {
             if rec {
                 var imps = ""
                 if c != &null && c->tu != &null {
-                    for var k: usize = 0; k < c->tu->import_edges.size(); ++k {
-                        var unsafe *e = c->tu->import_edges.get(k)
+                    for var k: usize = 0; k < unwrap!(c->tu)->import_edges.size(); ++k {
+                        var unsafe *e = unwrap!(c->tu)->import_edges.get(k)
                         // Kairo modules only: a header's ffi closure is
                         // thousands of files per TU, and the manifest
                         // already hashes every header of the run.
@@ -5447,13 +5447,13 @@ pub class FrontendAction {
         }
     }
 
-    priv fn _dump_symbols(self, tu: unsafe *TranslationUnit, ctx: *ASTContext, opts: PrintOptions) {
-        var unsafe *tu_dc = unsafe (tu as unsafe *DeclContext)
+    priv fn _dump_symbols(self, tu: *TranslationUnit, ctx: *ASTContext, opts: PrintOptions) {
+        var *tu_dc = unsafe (tu as *DeclContext)
         self._dump_symbols_dc(tu_dc, ctx, opts, "<tu>")
     }
 
     priv fn _dump_symbols_dc(self,
-                             dc:         unsafe *DeclContext,
+                             dc:         *DeclContext?,
                              ctx:        *ASTContext,
                              opts:       PrintOptions,
                              const qual: string) {
@@ -5467,17 +5467,20 @@ pub class FrontendAction {
             p.paint(Color::Dim, "  (no table)")
             p.newline()
         } else {
-            var unsafe *tbl = dc->dc_symbols
-            if tbl->is_frozen() {
-                p.paint(Color::Dim, f"  ({tbl->size()} names, frozen)")
+            var *tbl? = dc->dc_symbols
+            if unwrap!(tbl)->is_frozen() {
+                p.paint(Color::Dim, f"  ({unwrap!(tbl)->size()} names, frozen)")
             } else {
-                p.paint(Color::Error, f"  ({tbl->size()} names, NOT FROZEN)")
+                p.paint(
+                    Color::Error,
+                    f"  ({unwrap!(tbl)->size()} names, NOT FROZEN)",
+                )
             }
 
             p.newline()
 
             var entries: cxx::std::vector<SymbolTable::Entry>
-            tbl->collect_entries(&entries)
+            unwrap!(tbl)->collect_entries(&entries)
             for var ei: usize = 0; ei < entries.size(); ++ei {
                 var unsafe *cell = entries[ei].cell
                 if cell == &null {
@@ -5530,12 +5533,12 @@ pub class FrontendAction {
                 continue
             }
 
-            var child: unsafe *DeclContext = &null
-            var name:  string              = ""
+            var child: *DeclContext? = null
+            var name:  string        = ""
 
             if isa<Declarations::ClassDecl>(d) {
                 var unsafe *n = cast<Declarations::ClassDecl>(d)
-                child = n
+                child = unsafe (n as *Declarations::ClassDecl?)
                 name = ctx->get_spelling(n->name) + _sym_spec_suffix(
                     ctx,
                     opts,
@@ -5545,7 +5548,7 @@ pub class FrontendAction {
                 )
             } else if isa<Declarations::StructDecl>(d) {
                 var unsafe *n = cast<Declarations::StructDecl>(d)
-                child = n
+                child = unsafe (n as *Declarations::StructDecl?)
                 name = ctx->get_spelling(n->name) + _sym_spec_suffix(
                     ctx,
                     opts,
@@ -5555,7 +5558,7 @@ pub class FrontendAction {
                 )
             } else if isa<Declarations::UnionDecl>(d) {
                 var unsafe *n = cast<Declarations::UnionDecl>(d)
-                child = n
+                child = unsafe (n as *Declarations::UnionDecl?)
                 name = ctx->get_spelling(n->name) + _sym_spec_suffix(
                     ctx,
                     opts,
@@ -5565,7 +5568,7 @@ pub class FrontendAction {
                 )
             } else if isa<Declarations::InterfaceDecl>(d) {
                 var unsafe *n = cast<Declarations::InterfaceDecl>(d)
-                child = n
+                child = unsafe (n as *Declarations::InterfaceDecl?)
                 name = ctx->get_spelling(n->name) + _sym_spec_suffix(
                     ctx,
                     opts,
@@ -5575,7 +5578,7 @@ pub class FrontendAction {
                 )
             } else if isa<Declarations::EnumDecl>(d) {
                 var unsafe *n = cast<Declarations::EnumDecl>(d)
-                child = n
+                child = unsafe (n as *Declarations::EnumDecl?)
                 name = ctx->get_spelling(n->name) + _sym_spec_suffix(
                     ctx,
                     opts,
@@ -5585,11 +5588,11 @@ pub class FrontendAction {
                 )
             } else if isa<Declarations::ModuleDecl>(d) {
                 var unsafe *n = cast<Declarations::ModuleDecl>(d)
-                child = n
+                child = unsafe (n as *Declarations::ModuleDecl?)
                 name  = ctx->get_spelling(n->name)
             } else if isa<Declarations::ExtensionDecl>(d) {
                 var unsafe *n = cast<Declarations::ExtensionDecl>(d)
-                child = n
+                child = unsafe (n as *Declarations::ExtensionDecl?)
                 name  = "<extension>"
             }
 
@@ -5927,7 +5930,7 @@ fn sema_lockstep(sems: unsafe *cxx::std::vector<unsafe *Sema>, front: bool) -> b
 
                     // The one stage the driver runs on a TU's behalf outside
                     // Sema::run_to, so the one place it names the reader.
-                    var _deps = DepLogScope((*sems)[i]->sc.tu->dep_log)
+                    var _deps = DepLogScope(unwrap!((*sems)[i]->sc.tu)->dep_log)
                     if ImportResolution(&(*sems)[i]->sc).refold_reexports() {
                         grew = true
                     }
@@ -6089,8 +6092,8 @@ pub class ImportGroups {
 
         for var i: usize = 0; i < n; ++i {
             self._adj_at.push(self._adj.size())
-            var *ctx?                         = gs->get_context((order)[i])
-            var tu:   unsafe *TranslationUnit = &null
+            var *ctx?                   = gs->get_context((order)[i])
+            var tu:   *TranslationUnit? = null
             if ctx != &null {
                 tu = ctx->tu
             }
@@ -6198,7 +6201,7 @@ pub class ImportGroups {
 
 /// `tu` defines, out of line, a member of a type declared in a file
 /// outside its import group (N attached it there: `semantic_dc`).
-priv fn _defines_foreign_members(tu:          unsafe *TranslationUnit,
+priv fn _defines_foreign_members(tu:          *TranslationUnit?,
                                  const group: cxx::std::vector<unsafe *Sema>) -> bool {
     if tu == &null {
         return false
@@ -6210,8 +6213,8 @@ priv fn _defines_foreign_members(tu:          unsafe *TranslationUnit,
             continue
         }
 
-        var unsafe *home  = tu_of(d->semantic_dc)
-        var        inside = false
+        var *home? = tu_of(d->semantic_dc)
+        var inside = false
         for var k: usize = 0; k < group.size(); ++k {
             if (group)[k]->sc.tu == home {
                 inside = true
@@ -6236,8 +6239,7 @@ priv fn _defines_foreign_members(tu:          unsafe *TranslationUnit,
 /// build and hold the declaration), while an extension is not a reason to
 /// refuse: it is collected into `exts`, and the file of the record it
 /// extends joins the set (FrontendAction::refresh_extends).
-priv fn _refresh_specs(dc:   unsafe *DeclContext,
-                       exts: unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
+priv fn _refresh_specs(dc: *DeclContext?, exts: unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
     if dc == &null {
         return false
     }
@@ -6292,7 +6294,7 @@ priv fn _decl_refresh_specs(d: unsafe *Decl, exts: unsafe *cxx::std::vector<unsa
         return true
     }
 
-    var unsafe *child = dc_of(d)
+    var *child? = dc_of(d)
     if child != &null && child->is_type_scope() {
         return _refresh_specs(child, exts)
     }
@@ -6358,7 +6360,7 @@ priv fn _facts_hashes(f:    unsafe *FileFacts,
     }
 }
 
-priv fn _declares_specs(dc: unsafe *DeclContext) -> bool {
+priv fn _declares_specs(dc: *DeclContext?) -> bool {
     if dc == &null {
         return false
     }
@@ -6421,7 +6423,7 @@ priv fn _decl_declares_specs(d: unsafe *Decl) -> bool {
         return true
     }
 
-    var unsafe *child = dc_of(d)
+    var *child? = dc_of(d)
     if child != &null && child->is_type_scope() {
         return _declares_specs(child)
     }

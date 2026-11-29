@@ -711,7 +711,7 @@ pub class Deduction derives Substitution {
             return t
         }
 
-        var unsafe *home = (f->semantic_dc)->owner_decl()
+        var unsafe *home = (unwrap!(f->semantic_dc))->owner_decl()
         if home == &null || !isa<InterfaceDecl>(home) {
             return t
         }
@@ -748,7 +748,7 @@ pub class Deduction derives Substitution {
         }
 
         var unsafe *home = NameLookup::representative(
-            (f->semantic_dc)->owner_decl(),
+            (unwrap!(f->semantic_dc))->owner_decl(),
         )
 
         if home == qi {

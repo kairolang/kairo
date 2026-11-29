@@ -299,7 +299,7 @@ pub fn panic_in_generic(d_in: unsafe *Decl) -> bool {
             return true
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc == &null {
             return false
         }
@@ -325,7 +325,7 @@ pub fn panic_in_duck(d_in: unsafe *Decl) -> bool {
             }
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc == &null {
             return false
         }
@@ -356,7 +356,7 @@ pub fn panic_lifecycle_fn(tu: unsafe *TypeUtil, f: unsafe *Declarations::Functio
         return false
     }
 
-    var unsafe *dc = f->semantic_dc
+    var *dc? = f->semantic_dc
     if dc == &null || !dc->is_type_scope() || dc->dc_owner == &null {
         return false
     }
@@ -712,7 +712,7 @@ pub fn panic_bind_call(tu:   unsafe *TypeUtil,
                        f:    unsafe *Declarations::FunctionDecl,
                        c:    unsafe *CallExpr,
                        recv: unsafe *Type) -> bool {
-    var unsafe *dc = f->semantic_dc
+    var *dc? = f->semantic_dc
     var unsafe *owner = if (dc != &null
                             && dc->owner_decl() != &null) => (NameLookup::representative(
                             dc->owner_decl(),
@@ -1848,7 +1848,7 @@ pub class EffectCollect derives RecursiveASTVisitor<EffectCollect> {
     }
 
     fn run(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }

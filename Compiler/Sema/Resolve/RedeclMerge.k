@@ -302,7 +302,7 @@ pub class RedeclMerge {
     /// definition where there is one.
     fn run(self) {
         self.sc->require_phase(SemaPhase::NamesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -327,7 +327,7 @@ pub class RedeclMerge {
     /// VisibilityGroupDecl's members were keyed into THIS table already, so
     /// descending through the wrapper would judge every cell twice and emit
     /// each diagnostic twice.
-    priv fn _merge_in(self, dc: unsafe *DeclContext) {
+    priv fn _merge_in(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }
@@ -336,7 +336,7 @@ pub class RedeclMerge {
 
         if dc->dc_symbols != &null {
             var rows = cxx::std::vector<SymbolTable::Entry>()
-            dc->dc_symbols->collect_entries(&rows)
+            unwrap!(dc->dc_symbols)->collect_entries(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
                 self._merge_cell(rows[i], type_body)
             }
@@ -488,7 +488,7 @@ pub class RedeclMerge {
     /// block, and gets the same error. Only this file's blocks are compared:
     /// a member an imported file's extension also declares is an ambiguity
     /// at the use (SC064E), not an error here.
-    priv fn _merge_extensions(self, tu: unsafe *TranslationUnit) {
+    priv fn _merge_extensions(self, tu: *TranslationUnit) {
         self._exts = []
         self._collect_extensions(tu)
         for var i: usize = 0; i < self._exts.size(); ++i {
@@ -501,7 +501,7 @@ pub class RedeclMerge {
     }
 
     /// The extension blocks of `dc` and of the modules nested in it.
-    priv fn _collect_extensions(self, dc: unsafe *DeclContext) {
+    priv fn _collect_extensions(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }
@@ -538,7 +538,7 @@ pub class RedeclMerge {
     /// module (one entity however often the file reopens it), or null for
     /// the file's top level.
     priv fn _ext_home(self, e: unsafe *Declarations::ExtensionDecl) -> unsafe *Decl {
-        var unsafe *p = e->dc_parent
+        var *p? = e->dc_parent
         if p == &null {
             return &null
         }
@@ -632,13 +632,13 @@ pub class RedeclMerge {
         }
 
         var rows = cxx::std::vector<SymbolTable::Entry>()
-        eb->dc_symbols->collect_entries(&rows)
+        unwrap!(eb->dc_symbols)->collect_entries(&rows)
         for var i: usize = 0; i < rows.size(); ++i {
             if rows[i].cell == &null {
                 continue
             }
 
-            var unsafe *cell_a = ea->dc_symbols->lookup(rows[i].name)
+            var unsafe *cell_a = unwrap!(ea->dc_symbols)->lookup(rows[i].name)
             if cell_a == &null {
                 continue
             }
@@ -892,7 +892,7 @@ pub class RedeclMerge {
 
     /// Every scope, as _merge_in walks them: each cell holding an explicit
     /// function specialization (`fn <> p<i32>()`) is paired with its primary.
-    priv fn _pair_specs_in(self, dc: unsafe *DeclContext) {
+    priv fn _pair_specs_in(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }
@@ -900,7 +900,7 @@ pub class RedeclMerge {
         var type_body = dc->is_type_scope()
         if dc->dc_symbols != &null {
             var rows = cxx::std::vector<SymbolTable::Entry>()
-            dc->dc_symbols->collect_entries(&rows)
+            unwrap!(dc->dc_symbols)->collect_entries(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
                 self._pair_specs(rows[i], type_body)
             }
@@ -1081,7 +1081,7 @@ pub class RedeclMerge {
         // explicit specialization only inside the class, and Kairo emits
         // member definitions out of line, where the enclosing parameters
         // would be left free ([temp.expl.spec]/17).
-        var unsafe *dc = sd->semantic_dc
+        var *dc? = sd->semantic_dc
         while dc != &null && dc->dc_owner != &null {
             if decl_generic_params(dc->dc_owner).size() > 0 {
                 self.sc->diag->report(
@@ -1177,9 +1177,10 @@ pub class RedeclMerge {
                             s:     unsafe *Declarations::FunctionDecl,
                             imm:   u32,
                             prims: *[unsafe *Declarations::FunctionDecl]) {
-        var unsafe *dc = (unsafe (s as unsafe *Decl))->semantic_dc
-        var unsafe *tu = self.sc->tu
-        if dc == &null || tu == &null || dc != unsafe (tu as unsafe *DeclContext) {
+        var *dc?                 = (unsafe (s as unsafe *Decl))->semantic_dc
+        var *tu?                 = self.sc->tu
+        var tu_dc: *DeclContext? = tu
+        if dc == &null || tu == &null || dc != tu_dc {
             return
         }
 
@@ -1413,7 +1414,7 @@ pub class RedeclMerge {
             }
         }
 
-        var unsafe *dc = cls->semantic_dc
+        var *dc? = cls->semantic_dc
         while dc != &null && dc->dc_owner != &null {
             if decl_generic_params(dc->dc_owner).size() > 0 {
                 return "of a member of a class nested in a generic one"
@@ -1804,7 +1805,7 @@ pub class RedeclMerge {
     /// check was weaker on purpose: it only asked whether the NAME exists
     /// in the type, which passes for `fn Foo::bump(x: i32)` against an
     /// in-class `fn bump()`.
-    priv fn _merge_out_of_line(self, tu: unsafe *TranslationUnit) {
+    priv fn _merge_out_of_line(self, tu: *TranslationUnit) {
         for var i: usize = 0; i < tu->out_of_line.size(); ++i {
             var unsafe *d = *tu->out_of_line.get(i)
             if d == &null {
@@ -1824,10 +1825,10 @@ pub class RedeclMerge {
                 continue
             }
 
-            var unsafe *home = f->semantic_dc
+            var *home? = f->semantic_dc
             // Same lazy-fill hazard as N(a): a partly filled imported table
             // hands back a cell missing the overload this def defines.
-            var unsafe *owner = home->owner_decl()
+            var unsafe *owner = unwrap!(home)->owner_decl()
             if owner != &null {
                 MemberLookup::ensure_filled(self.sc, owner)
             }
@@ -1842,7 +1843,7 @@ pub class RedeclMerge {
                      else => self.sc->ctx->get_spelling(f->name)
             var unsafe *cell = ml.in_scope(
                 home,
-                NameLookup::member_key(self.sc->ctx, f, home),
+                NameLookup::member_key(self.sc->ctx, f, unwrap!(home)),
                 if (f->is_operator) => ("") else => nm.copy(),
             )
 
@@ -1948,7 +1949,7 @@ pub class RedeclMerge {
             // too: a keyword here would be a second answer, and every reader
             // takes the declaration's (DeclFacts::visibility_decl). Cleared
             // once diagnosed, so the declaration's is the only one left.
-            if f->visibility != VisibilityKind::None && home->is_type_scope() {
+            if f->visibility != VisibilityKind::None && unwrap!(home)->is_type_scope() {
                 var vr = f->visibility_range()
                 var b = self.sc->diag->report(
                     DiagID::R071E,
@@ -3160,7 +3161,7 @@ pub class RedeclMerge {
     ///
     /// `= default` / `= delete` / `= virtual` are definitions as far as C++
     /// is concerned (or need none), so only a missing body is reported.
-    priv fn _check_inline_defined_in(self, dc: unsafe *DeclContext) {
+    priv fn _check_inline_defined_in(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }
@@ -3186,7 +3187,7 @@ pub class RedeclMerge {
 
         if isa<Declarations::ModuleDecl>(d) {
             self._check_inline_defined_in(
-                unsafe (cast<Declarations::ModuleDecl>(d) as unsafe *DeclContext),
+                unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl),
             )
 
             return
@@ -3210,7 +3211,7 @@ pub class RedeclMerge {
             }
 
             // Nested records only: the methods were just checked off the list.
-            var unsafe *inner = NameLookup::context_of(d)
+            var *inner? = NameLookup::context_of(d)
             if inner == &null {
                 return
             }
@@ -3267,7 +3268,7 @@ pub class RedeclMerge {
 
     /// # helpers
 
-    priv fn _dc_name(self, dc: unsafe *DeclContext) -> string {
+    priv fn _dc_name(self, dc: *DeclContext?) -> string {
         if dc == &null {
             return "<null scope>"
         }

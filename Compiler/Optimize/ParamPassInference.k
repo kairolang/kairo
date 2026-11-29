@@ -309,7 +309,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     fn run(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -656,7 +656,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return ext->implements.size() == 0
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null {
             return false
         }
@@ -767,8 +767,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return true
         }
 
-        var unsafe *dc        = d->semantic_dc
-        var        depth: u32 = 0
+        var *dc?       = d->semantic_dc
+        var depth: u32 = 0
         while dc != &null && depth < 64 {
             var unsafe *o = dc->owner_decl()
             if o == &null {
@@ -799,7 +799,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc != &null && dc->owner_decl() != &null && !isa<ModuleDecl>(dc->owner_decl()) {
             return false
         }
@@ -816,7 +816,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null {
             return false
         }

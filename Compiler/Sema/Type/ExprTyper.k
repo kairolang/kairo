@@ -274,7 +274,7 @@ pub class ExprBodyVerifier derives RecursiveASTVisitor<ExprBodyVerifier> {
     }
 
     fn run(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -478,7 +478,7 @@ pub class ExprTyper
     /// or unknown; inferred decl slots filled; callee cells promoted.
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -1084,7 +1084,7 @@ pub class ExprTyper
 
                 return f->type_->canonical
             } case DeclKind::EnumVariantDecl {
-                var unsafe *edc = d->semantic_dc
+                var *edc? = d->semantic_dc
                 var unsafe *ed = if (edc != &null) => (edc->owner_decl()) else => &null
                 if ed == &null {
                     self.mark_unknown(n)
@@ -1164,7 +1164,7 @@ pub class ExprTyper
                 // question and stays silent here. `cxx` is not: it is the C++
                 // std overlay, its one member is `std`, and naming it alone
                 // denotes nothing: that is answerable now, so answer it.
-                if self.sc->tu != &null && d == self.sc->tu->cxx_module {
+                if self.sc->tu != &null && d == unwrap!(self.sc->tu)->cxx_module {
                     self.sc->diag->report(
                         DiagID::R053E,
                         n->range.start,

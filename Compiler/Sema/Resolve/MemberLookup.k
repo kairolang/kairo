@@ -250,7 +250,7 @@ pub class MemberLookup {
                 continue
             }
 
-            var unsafe *tu = ctx->tu
+            var *tu? = ctx->tu
             if tu == &null {
                 continue
             }
@@ -278,7 +278,7 @@ pub class MemberLookup {
     // after every front in flight, and finished ones; a front's TU is
     // skipped above. This is the extension index only: a header TU's
     // tables can still grow under a fill on another thread (`_mu` only).
-    priv fn _index_dc(self, dc: unsafe *DeclContext, fid: u32) {
+    priv fn _index_dc(self, dc: *DeclContext?, fid: u32) {
         if dc == &null {
             return
         }
@@ -341,7 +341,7 @@ pub class MemberLookup {
         // groups and `eval` blocks.
         if isa<Declarations::ModuleDecl>(d) {
             self._index_dc(
-                unsafe (cast<Declarations::ModuleDecl>(d) as unsafe *DeclContext),
+                unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl),
                 fid,
             )
 
@@ -429,7 +429,7 @@ pub class MemberLookup {
             for var i: usize = 0; i < hit->second.size(); ++i {
                 var unsafe *e = hit->second[i]
                 if self.in_scope(
-                    unsafe (e as unsafe *DeclContext),
+                    unsafe (e as *Declarations::ExtensionDecl),
                     name,
                     spelled,
                 ) != &null {
@@ -455,7 +455,11 @@ pub class MemberLookup {
                 continue
             }
 
-            if self.in_scope(unsafe (e as unsafe *DeclContext), name, spelled) != &null {
+            if self.in_scope(
+                unsafe (e as *Declarations::ExtensionDecl),
+                name,
+                spelled,
+            ) != &null {
                 return e
             }
         }
@@ -477,7 +481,7 @@ pub class MemberLookup {
         }
 
         var unsafe *cell = self.in_scope(
-            unsafe (e as unsafe *DeclContext),
+            unsafe (e as *Declarations::ExtensionDecl),
             name,
             self._spell(name),
         )
@@ -554,7 +558,7 @@ pub class MemberLookup {
     /// agree on an index. `spelling` is the escape hatch: for a foreign scope
     /// the name is re-interned into that TU's imm space and probed there.
     fn in_scope(self,
-                dc:             unsafe *DeclContext,
+                dc:             *DeclContext?,
                 name:           DeclName,
                 const spelling: string) -> unsafe *OverloadCell {
         if dc == &null {
@@ -571,7 +575,7 @@ pub class MemberLookup {
             return dc->lookup_symbol(name)
         }
 
-        var unsafe *tu = NameLookup::tu_of(dc)
+        var *tu? = NameLookup::tu_of(dc)
         if tu == &null || tu == self.sc->tu {
             return dc->lookup_symbol(name)
         }
@@ -613,14 +617,12 @@ pub class MemberLookup {
     /// import that re-exports to this TU (VisibilityFacts::reexports_to): a
     /// PRIVATE import edge in the source is never surface (wall 1), and a
     /// `prot` one only for files of the source's module.
-    fn reexport_lookup(self,
-                       scope:          unsafe *DeclContext,
-                       const spelling: string) -> unsafe *OverloadCell {
+    fn reexport_lookup(self, scope: *DeclContext?, const spelling: string) -> unsafe *OverloadCell {
         if scope == &null {
             return &null
         }
 
-        var unsafe *tu = NameLookup::tu_of(scope)
+        var *tu? = NameLookup::tu_of(scope)
         if tu == &null {
             return &null
         }
@@ -732,9 +734,9 @@ pub class MemberLookup {
         //    not injected here and never found by name: only compiler-minted
         //    field_of chains reach them, carrying the member FieldDecl
         //    itself (see FieldDecl::is_anonymous_union).
-        var unsafe *dc        = NameLookup::context_of(d)
-        var        own_hit    = false
-        var        before_own = out->size()
+        var *dc?       = NameLookup::context_of(d)
+        var own_hit    = false
+        var before_own = out->size()
         if dc != &null {
             var unsafe *cell = self.in_scope(dc, name, spelling)
             if cell != &null {
@@ -908,8 +910,8 @@ pub class MemberLookup {
         // The demanding TU's own set: the fill's fallback when the primary
         // is another set's that cannot see every argument's header.
         var alt: unsafe *HeaderSet = &null
-        if sc->tu != &null && sc->tu->header_set != &null {
-            alt = unsafe (sc->tu->header_set as unsafe *HeaderSet)
+        if sc->tu != &null && unwrap!(sc->tu)->header_set != &null {
+            alt = unsafe (unwrap!(sc->tu)->header_set as unsafe *HeaderSet)
         }
 
         return sc->foreign->fill(d, sc->diag, fid, alt)
@@ -921,11 +923,11 @@ pub class MemberLookup {
     /// define one `struct Base` left only "unknown type name 'Base'" under
     /// clang's redefinition error. The unresolved-name errors say why.
     static fn headers_failed(sc: *SemaContext) -> bool {
-        if sc == &null || sc->tu == &null || sc->tu->header_set == &null {
+        if sc == &null || sc->tu == &null || unwrap!(sc->tu)->header_set == &null {
             return false
         }
 
-        var unsafe *hs = unsafe (sc->tu->header_set as unsafe *HeaderSet)
+        var unsafe *hs = unsafe (unwrap!(sc->tu)->header_set as unsafe *HeaderSet)
         return hs->is_built() && !hs->ok
     }
 
@@ -966,9 +968,7 @@ pub class MemberLookup {
     ///
     /// Appends only scopes not already in `out`, so callers accumulate over
     /// every operand / argument into one list.
-    fn associated_scopes(self,
-                         t:   unsafe *Type,
-                         out: unsafe *cxx::std::vector<unsafe *DeclContext>) {
+    fn associated_scopes(self, t: unsafe *Type, out: unsafe *cxx::std::vector<*DeclContext>) {
         // Deduped through a set seeded with what `out` already holds: a
         // type in `std` brings every reopening of the namespace (hundreds,
         // one ModuleDecl per header), and the linear _has_dc made each call
@@ -983,7 +983,7 @@ pub class MemberLookup {
 
     priv fn _associated_scopes(self,
                                t:    unsafe *Type,
-                               out:  unsafe *cxx::std::vector<unsafe *DeclContext>,
+                               out:  unsafe *cxx::std::vector<*DeclContext>,
                                seen: unsafe *llvm::DenseSet<u64>) {
         var unsafe *c = self._peel(t)
         if c == &null || !isa<RecordType>(c) {
@@ -1003,7 +1003,7 @@ pub class MemberLookup {
     /// wherever the type is used. An operator is the one thing a file declares
     /// FOR its types, and without this a free `op *` beside a file-scope type
     /// is unreachable from every file, its own included.
-    fn declaring_scope(self, t: unsafe *Type, out: unsafe *cxx::std::vector<unsafe *DeclContext>) {
+    fn declaring_scope(self, t: unsafe *Type, out: unsafe *cxx::std::vector<*DeclContext>) {
         var unsafe *c = self._peel(t)
         if c == &null || !isa<RecordType>(c) {
             return
@@ -1021,12 +1021,12 @@ pub class MemberLookup {
             }
         }
 
-        var unsafe *tu = NameLookup::tu_of(d->semantic_dc)
+        var *tu? = NameLookup::tu_of(d->semantic_dc)
         if tu == &null {
             return
         }
 
-        var unsafe *dc = unsafe (tu as unsafe *DeclContext)
+        var *dc = unsafe (tu as *DeclContext)
         if !self._has_dc(*out, dc) {
             out->push_back(dc)
         }
@@ -1037,7 +1037,7 @@ pub class MemberLookup {
     /// or unqualified-call candidate set. A decl reached two ways is one
     /// candidate, the same identity rule as _append_cell.
     fn adl_candidates(self,
-                      scopes:         unsafe *cxx::std::vector<unsafe *DeclContext>,
+                      scopes:         unsafe *cxx::std::vector<*DeclContext>,
                       name:           DeclName,
                       const spelling: string,
                       skip:           unsafe *cxx::std::vector<unsafe *Decl>,
@@ -1145,7 +1145,7 @@ pub class MemberLookup {
     /// it is not found this way.
     priv fn _enclosing_modules(self,
                                d:          unsafe *Decl,
-                               @inout out: cxx::std::vector<unsafe *DeclContext>,
+                               @inout out: cxx::std::vector<*DeclContext>,
                                seen:       unsafe *llvm::DenseSet<u64>) {
         if d == &null {
             return
@@ -1161,7 +1161,7 @@ pub class MemberLookup {
             }
         }
 
-        var unsafe *dc = src->semantic_dc
+        var *dc? = src->semantic_dc
         while dc != &null {
             if dc->dc_kind == DeclContextKind::TranslationUnit {
                 return
@@ -1178,7 +1178,7 @@ pub class MemberLookup {
                 // forward-declares __wrap_iter in <__iterator/iterator_traits.h>
                 // but declares its operators in <__iterator/wrap_iter.h>, so
                 // the record's own block never held a `==` to find.
-                var scopes = cxx::std::vector<unsafe *DeclContext>()
+                var scopes = cxx::std::vector<*DeclContext>()
                 NameLookup::module_scopes(dc->owner_decl(), &scopes)
                 for var i: usize = 0; i < scopes.size(); ++i {
                     if seen->insert(scopes[i] as usize as u64).second {
@@ -1205,9 +1205,7 @@ pub class MemberLookup {
         return false
     }
 
-    priv fn _has_dc(self,
-                    const v: cxx::std::vector<unsafe *DeclContext>,
-                    dc:      unsafe *DeclContext) -> bool {
+    priv fn _has_dc(self, const v: cxx::std::vector<*DeclContext>, dc: *DeclContext) -> bool {
         for var i: usize = 0; i < v.size(); ++i {
             if (v)[i] == dc {
                 return true
@@ -1300,7 +1298,7 @@ pub class MemberLookup {
     ) {
         for var i: usize = 0; i < exts.size(); ++i {
             var unsafe *e    = (exts)[i]
-            var unsafe *dc   = unsafe (e as unsafe *DeclContext)
+            var        *dc   = unsafe (e as *Declarations::ExtensionDecl)
             var unsafe *cell = self.in_scope(dc, name, spelling)
             if cell != &null {
                 self._append_cell(cell, &*out)
@@ -1396,7 +1394,7 @@ pub class MemberLookup {
             return false
         }
 
-        var unsafe *home = (d->semantic_dc)->owner_decl()
+        var unsafe *home = (unwrap!(d->semantic_dc))->owner_decl()
         if home == &null {
             return false
         }
@@ -1471,11 +1469,11 @@ pub class MemberLookup {
     /// caller poisons the use); false, silently, for every other entry. N
     /// calls it for expression heads, T for type names.
     static fn report_lazy_ambiguity(sc:       *SemaContext,
-                                    found_in: unsafe *DeclContext,
+                                    found_in: *DeclContext?,
                                     imm:      u32,
                                     const nm: string,
                                     at:       SourceRange) -> bool {
-        var unsafe *tu = NameLookup::tu_of(found_in)
+        var *tu? = NameLookup::tu_of(found_in)
         if tu == &null || tu->import_overlay == &null {
             return false
         }

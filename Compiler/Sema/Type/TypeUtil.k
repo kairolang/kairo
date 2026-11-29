@@ -473,7 +473,7 @@ pub class TypeUtil {
             return &null
         }
 
-        var unsafe *dc = NameLookup::context_of(
+        var *dc? = NameLookup::context_of(
             self.pattern_of(NameLookup::representative(rd)),
         )
 
@@ -628,7 +628,7 @@ pub class TypeUtil {
             return &null
         }
 
-        var unsafe *home = (f->semantic_dc)->owner_decl()
+        var unsafe *home = (unwrap!(f->semantic_dc))->owner_decl()
         if home == &null
             || !isa<Declarations::InterfaceDecl>(home)
             || self.sc->well_known == &null {
@@ -802,7 +802,7 @@ pub class TypeUtil {
                 break
             }
 
-            d = d->lexical_dc->owner_decl()
+            d = unwrap!(d->lexical_dc)->owner_decl()
         }
 
         return out
@@ -1238,7 +1238,7 @@ pub class TypeUtil {
             return &null
         }
 
-        var unsafe *home = (td->semantic_dc)->owner_decl()
+        var unsafe *home = (unwrap!(td->semantic_dc))->owner_decl()
         if home == &null || !isa<Declarations::InterfaceDecl>(home) {
             return &null
         }
@@ -2132,7 +2132,7 @@ pub class TypeUtil {
         }
 
         var unsafe *body = self.pattern_of(NameLookup::representative(d))
-        var unsafe *dc   = NameLookup::context_of(body)
+        var        *dc?  = NameLookup::context_of(body)
         if dc == &null {
             return &null
         }
@@ -2272,7 +2272,7 @@ pub class TypeUtil {
             return false
         }
 
-        var unsafe *dc = vd->semantic_dc
+        var *dc? = vd->semantic_dc
         if dc != &null
             && (dc->dc_kind == DeclContextKind::TranslationUnit
                 || dc->dc_kind == DeclContextKind::Module) {
@@ -2309,7 +2309,7 @@ pub class TypeUtil {
             return own
         }
 
-        var unsafe *home = body->semantic_dc
+        var *home? = body->semantic_dc
         if home == &null {
             return &null
         }
@@ -2392,10 +2392,7 @@ pub class TypeUtil {
         self._ext_hit = self._member_in(NameLookup::context_of(x), name, method)
     }
 
-    priv fn _member_in(self,
-                       dc:         unsafe *DeclContext,
-                       const name: string,
-                       method:     bool) -> unsafe *Decl {
+    priv fn _member_in(self, dc: *DeclContext?, const name: string, method: bool) -> unsafe *Decl {
         if dc == &null {
             return &null
         }

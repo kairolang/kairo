@@ -94,7 +94,8 @@ pub class StringLowering derives ASTWriter<StringLowering> {
             return
         }
 
-        ASTWriter<StringLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<StringLowering>::run(self, run_tu)
     }
 
     fn transform_string_literal_expr(self, n: unsafe *StringLiteralExpr) -> unsafe *Expr {
@@ -181,7 +182,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
             // literal constructor is constexpr. No cast, which a constant
             // expression could not contain.
             cast<StringLiteralExpr>(lit)->const_eval = true
-            self.sc->tu->has_eval_string             = true
+            unwrap!(self.sc->tu)->has_eval_string             = true
         } else {
             data = self.synth.cast_to(n->range, lit, pu8, CastMode::Unsafe) // `"..."` is const char*; the parameter is const unsigned char*.
         }

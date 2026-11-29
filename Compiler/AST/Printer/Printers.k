@@ -123,18 +123,18 @@ pub class PatternPrinter {
 /// routes each through the RAV-overridden dump_* facades, under one shared
 /// AstDumper so the tree spine is continuous across items.
 pub class ASTPrinter {
-    static fn print(tu: unsafe *TranslationUnit) {
+    static fn print(tu: *TranslationUnit) {
         ASTPrinter::print(tu, PrintOptions::dump())
     }
 
-    pub static fn print(tu: unsafe *TranslationUnit, opts: PrintOptions) {
+    pub static fn print(tu: *TranslationUnit, opts: PrintOptions) {
         io::println(f"{ASTPrinter::render(tu, opts)}")
         fflush(kairo::std_out())
     }
 
     /// What print() writes, as a string: the form a comparison of two trees
     /// reads (--verify-ast-roundtrip).
-    pub static fn render(tu: unsafe *TranslationUnit, opts: PrintOptions) -> string {
+    pub static fn render(tu: *TranslationUnit?, opts: PrintOptions) -> string {
         if tu == &null {
             return "<null TranslationUnit>"
         }

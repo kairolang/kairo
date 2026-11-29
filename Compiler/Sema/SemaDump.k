@@ -524,7 +524,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     pub fn run(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -631,7 +631,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// in a shadowing note on some unrelated row, and whether member
     /// injection put the right things in the right scope is not checkable at
     /// all. This is the section you read to answer "what does Foo contain".
-    priv fn _dump_symbol_tables(self, tu: unsafe *TranslationUnit) {
+    priv fn _dump_symbol_tables(self, tu: *TranslationUnit) {
         self._p.paint(
             Color::NodeKind,
             "-- scope symbol tables (what each scope declares) --",
@@ -656,7 +656,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// This TU's own decls only, and no rows in a library TU: the builtin and
     /// std roots are dumped as well, and their rows would bury the ones a
     /// test is about. Nothing before T: the facts read canonical types.
-    priv fn _dump_lifecycle(self, tu: unsafe *TranslationUnit) {
+    priv fn _dump_lifecycle(self, tu: *TranslationUnit) {
         if (self.sc->phase as u8) < (SemaPhase::TypesResolved as u8) {
             return
         }
@@ -668,7 +668,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         self._lifecycle_in(tu)
     }
 
-    priv fn _lifecycle_in(self, dc: unsafe *DeclContext) {
+    priv fn _lifecycle_in(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }
@@ -716,7 +716,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// ### Returns
     /// how many scopes actually printed, so the caller can say
     /// "nothing" rather than printing a bare header.
-    priv fn _tables_in(self, dc: unsafe *DeclContext, const qual: string) -> usize {
+    priv fn _tables_in(self, dc: *DeclContext?, const qual: string) -> usize {
         if dc == &null {
             return 0
         }
@@ -725,7 +725,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
         if dc->dc_symbols != &null {
             var rows = cxx::std::vector<SymbolTable::Entry>()
-            dc->dc_symbols->collect_entries(&rows)
+            unwrap!(dc->dc_symbols)->collect_entries(&rows)
             var order: [usize]
             self._source_order(rows, &order)
 
@@ -774,7 +774,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
                 continue
             }
 
-            var unsafe *child = NameLookup::context_of(d)
+            var *child? = NameLookup::context_of(d)
             if child == &null {
                 continue
             }
@@ -834,7 +834,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
     /// # section 2: redecl chains / overload sets
 
-    priv fn _dump_chains(self, tu: unsafe *TranslationUnit) {
+    priv fn _dump_chains(self, tu: *TranslationUnit) {
         self._p.paint(
             Color::NodeKind,
             "-- multi-decl names (overload sets / redecl chains) --",
@@ -887,14 +887,14 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         return links.size()
     }
 
-    priv fn _chains_in(self, dc: unsafe *DeclContext, const qual: string) {
+    priv fn _chains_in(self, dc: *DeclContext?, const qual: string) {
         if dc == &null {
             return
         }
 
         if dc->dc_symbols != &null {
             var rows = cxx::std::vector<SymbolTable::Entry>()
-            dc->dc_symbols->collect_entries(&rows)
+            unwrap!(dc->dc_symbols)->collect_entries(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
                 var unsafe *cell = rows[i].cell
                 if cell == &null {
@@ -976,7 +976,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
                 continue
             }
 
-            var unsafe *child = NameLookup::context_of(d)
+            var *child? = NameLookup::context_of(d)
             if child == &null {
                 continue
             }
@@ -1028,7 +1028,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
     /// # section 3: out-of-line attachment
 
-    priv fn _dump_out_of_line(self, tu: unsafe *TranslationUnit) {
+    priv fn _dump_out_of_line(self, tu: *TranslationUnit) {
         self._p.paint(Color::NodeKind, "-- out-of-line definitions --")
         self._p.newline()
         if tu->out_of_line.size() == 0 {
@@ -1056,7 +1056,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
                 // resolve against a type scope.
                 self._p.paint(Color::Error, "<UNATTACHED>")
             } else {
-                var unsafe *home = d->semantic_dc
+                var *home? = d->semantic_dc
                 self._p.paint(Color::Operator, "-> ")
                 self._p.put(f"attached to {self._dc_label(home)}")
             }
@@ -1065,7 +1065,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
     }
 
-    priv fn _dc_label(self, dc: unsafe *DeclContext) -> string {
+    priv fn _dc_label(self, dc: *DeclContext?) -> string {
         if dc == &null {
             return "<null scope>"
         }
@@ -1481,7 +1481,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
     /// # section 5 + 6: bindings and types (one walk)
 
-    priv fn _dump_bindings(self, tu: unsafe *TranslationUnit) {
+    priv fn _dump_bindings(self, tu: *TranslationUnit) {
         self._p.paint(Color::NodeKind, "-- name bindings --")
         self._p.newline()
 
@@ -1849,7 +1849,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// printed apart: `<ERROR>` was diagnosed, `<unknown>` is waiting for an
     /// instantiation, and `<no type: ...>` is an expression that denotes a
     /// callable, a type or a module and never had one to give.
-    priv fn _dump_expr_types(self, tu: unsafe *TranslationUnit) {
+    priv fn _dump_expr_types(self, tu: *TranslationUnit) {
         self._p.paint(Color::NodeKind, "-- expression types --")
         self._p.newline()
 
@@ -2090,8 +2090,8 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
     /// `Enum::Variant` for `v`.
     priv fn _variant_name(self, v: unsafe *Decl) -> string {
-        var unsafe *dc = v->semantic_dc
-        var unsafe *en = if (dc != &null) => (dc->owner_decl()) else => &null
+        var        *dc? = v->semantic_dc
+        var unsafe *en  = if (dc != &null) => (dc->owner_decl()) else => &null
         if en == &null {
             return self._tu.decl_name(v)
         }
@@ -2253,7 +2253,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// Every interface with a derives clause: its requirement count and the
     /// derived body as InterfaceComposition::derived_text spells it: the
     /// text an LSP inlay hint shows after the clause (D10), pinned here.
-    priv fn _dump_compositions(self, dc: unsafe *DeclContext, top: bool) {
+    priv fn _dump_compositions(self, dc: *DeclContext, top: bool) {
         if top {
             self._p.paint(Color::NodeKind, "-- interface composition --")
             self._p.newline()
@@ -2268,7 +2268,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
             if isa<Declarations::ModuleDecl>(d) {
                 self._dump_compositions(
-                    (cast<Declarations::ModuleDecl>(d)),
+                    unsafe ((cast<Declarations::ModuleDecl>(d)) as *Declarations::ModuleDecl),
                     false,
                 )
 

@@ -106,12 +106,12 @@ extend IndexWalker {
 
         var unsafe *f = cast<Declarations::FunctionDecl>(d)
         if f->is_operator
-            || (!d->semantic_dc->is_type_scope())
+            || (!unwrap!(d->semantic_dc)->is_type_scope())
             || (!f->name.range.start.is_valid()) {
             return &null
         }
 
-        var unsafe *owner = d->semantic_dc->dc_owner
+        var unsafe *owner = unwrap!(d->semantic_dc)->dc_owner
         if owner == &null {
             return &null
         }
@@ -328,10 +328,10 @@ extend IndexWalker {
         // local: a function body, a closure, a block.
         var local = true
         if d->semantic_dc != &null {
-            var k = d->semantic_dc->dc_kind
+            var k = unwrap!(d->semantic_dc)->dc_kind
             local = !((k == DeclContextKind::TranslationUnit)
                 || (k == DeclContextKind::Module)
-                || d->semantic_dc->is_type_scope())
+                || unwrap!(d->semantic_dc)->is_type_scope())
         }
 
         if local {
@@ -374,11 +374,11 @@ extend IndexWalker {
     /// `shown` (and at the alias, when the two differ). False when the
     /// overlay binds nothing there, or a module.
     fn import_name_(self, bound: Token, shown: Token) -> bool {
-        if (self.sc == &null) || (self.sc->tu == &null) || (self.sc->tu->import_overlay == &null) {
+        if (self.sc == &null) || (self.sc->tu == &null) || (unwrap!(self.sc->tu)->import_overlay == &null) {
             return false
         }
 
-        var unsafe *cell = self.sc->tu->import_overlay->lookup_ident(
+        var unsafe *cell = unwrap!(self.sc->tu)->import_overlay->lookup_ident(
             self.ast_()->get_ident_imm(bound),
         )
 
@@ -538,7 +538,7 @@ extend IndexWalker {
     /// True when `f` shares its name with another declaration in its scope.
     fn is_overloaded_(self, f: unsafe *Declarations::FunctionDecl) -> bool {
         var unsafe *d = unsafe (f as unsafe *Decl)
-        if (d->semantic_dc == &null) || (d->semantic_dc->dc_symbols == &null) {
+        if (d->semantic_dc == &null) || (unwrap!(d->semantic_dc)->dc_symbols == &null) {
             return false
         }
 
@@ -551,7 +551,7 @@ extend IndexWalker {
             return false
         }
 
-        var unsafe *cell = d->semantic_dc->dc_symbols->lookup(
+        var unsafe *cell = unwrap!(unwrap!(d->semantic_dc)->dc_symbols)->lookup(
             DeclName::ident(ctx->get_ident_imm(f->name)),
         )
 
@@ -899,7 +899,7 @@ extend IndexWalker {
     /// `as_items`: each is a completion item (the marker's list); else a
     /// scope row of the file's block (Tables.k), the same names in the same
     /// order.
-    fn overlay_rows_(self, tu: unsafe *TranslationUnit, as_items: bool) {
+    fn overlay_rows_(self, tu: *TranslationUnit, as_items: bool) {
         // A std::vector because ImportOverlay::collect_rows fills one: the
         // compiler's signature, not a choice made here.
         var all: cxx::std::vector<ImportOverlay::Row>

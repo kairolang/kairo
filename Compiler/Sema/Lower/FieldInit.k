@@ -189,7 +189,8 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
             return
         }
 
-        ASTWriter<FieldInitLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<FieldInitLowering>::run(self, run_tu)
     }
 
     /// # the records that carry defaults
@@ -407,7 +408,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// The record `f` belongs to has an eval constructor (an eval class,
     /// Compiler/Spec/Eval.md#eval-classes).
     priv fn _eval_class(self, f: unsafe *FieldDecl) -> bool {
-        var unsafe *dc    = f->semantic_dc
+        var        *dc?   = f->semantic_dc
         var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
         if owner == &null {
             return false

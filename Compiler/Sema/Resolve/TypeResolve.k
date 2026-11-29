@@ -224,7 +224,7 @@ pub class GenericFrame {
 /// The resolver's lexical state as it was before _enter_decl_scope; handed
 /// back to _leave_decl_scope unchanged.
 pub class SavedDeclScope {
-    pub var cur_dc: unsafe *DeclContext            = &null
+    pub var cur_dc: *DeclContext?                  = null
     pub var frames: cxx::std::vector<GenericFrame>
     pub var selfs:  cxx::std::vector<unsafe *Type>
     pub var ltypes: cxx::std::vector<LocalScope>
@@ -271,11 +271,11 @@ pub class PatternPackFinder derives RecursiveASTVisitor<PatternPackFinder> {
 pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     pub var sc: *SemaContext
 
-    var cur_dc: unsafe *DeclContext = &null
+    var cur_dc: *DeclContext? = null
     /// Where the out-of-line definition being resolved was WRITTEN, while its
     /// owning scope (cur_dc) lives in another TU; null otherwise. Mirrors
     /// NameResolution::_ool_lexical; handed to NameLookup::unqualified_in_body.
-    priv var _ool_lexical: unsafe *DeclContext            = &null
+    priv var _ool_lexical: *DeclContext?                  = null
     var      frames:       cxx::std::vector<GenericFrame>
     priv var _selfs:       cxx::std::vector<unsafe *Type>
     /// The local-type stack: one frame per brace scope, holding the type
@@ -345,7 +345,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// (advanced by the driver): every non-dependent Type node canonical.
     fn run(self) {
         self.sc->require_phase(SemaPhase::NamesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -732,7 +732,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // FFI-imported header it is C's incomplete array and must stay
             // structural: rewriting it would stop the imported signature
             // matching the header it came from.
-            if self.sc->tu != &null && self.sc->tu->is_foreign {
+            if self.sc->tu != &null && unwrap!(self.sc->tu)->is_foreign {
                 n->canonical = self.sc->types->incomplete_array(elem)
                 return
             }
@@ -758,7 +758,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
         }
 
-        if !known && n->size_expr != &null && self.sc->tu != &null && !self.sc->tu->is_foreign {
+        if !known && n->size_expr != &null && self.sc->tu != &null && !unwrap!(self.sc->tu)->is_foreign {
             var ce = ConstEval(self.sc)
             var c  = ce.eval_int(n->size_expr)
             if c.ok && !c.overflow && !c.neg && ce.const_decl == &null {
@@ -849,7 +849,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return false
         }
 
-        var unsafe *dc    = k->semantic_dc
+        var        *dc?   = k->semantic_dc
         var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
         var        kn     = self.sc->ctx->get_spelling(k->name)
         var on = if (owner == &null) => ("its class") else => f"'{ce->tu.decl_name(owner)}'"
@@ -909,7 +909,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        if n->expr == &null || self.sc->tu == &null || self.sc->tu->is_foreign {
+        if n->expr == &null || self.sc->tu == &null || unwrap!(self.sc->tu)->is_foreign {
             self._mark_inst_dependent(n)
             return
         }
@@ -1327,7 +1327,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // one instance. An ADT variant is no constant.
         var unsafe *ev0 = dyn_cast<Declarations::EnumVariantDecl>(d)
         if ev0 != &null {
-            var unsafe *vdc = ev0->semantic_dc
+            var *vdc? = ev0->semantic_dc
             var unsafe *en = if (vdc != &null) => (dyn_cast<Declarations::EnumDecl>(
                                  vdc->owner_decl(),
                              ))
@@ -1484,7 +1484,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() || dc->owner_decl() != sd {
             return &null
         }
@@ -1527,7 +1527,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() {
             return &null
         }
@@ -2452,7 +2452,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // namespace over N tables, and the `::` walk has to search all of
         // them: ChainBinding's Anchor.scopes rule, in type position
         // (Compiler/Spec/Imports.md#overlays-and-visibility). Empty whenever the segment is anything else.
-        var mods = cxx::std::vector<unsafe *DeclContext>()
+        var mods = cxx::std::vector<*DeclContext>()
 
         var utk = self.sc->ctx->unwrap_token(tok).kind // `Self` from a macro argument is wrapped
         if utk == TokenKind::KwSelf || utk == TokenKind::BiSelf {
@@ -2546,7 +2546,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     // The spelled head, for --dump-import-uses (NameLookup::use_at).
                     var saved_at = self.sc->lookup.use_at
                     self.sc->lookup.use_at = seg0->name->range.start.id
-                    var unsafe *from = if rooted => (unsafe (self.sc->tu as unsafe *DeclContext))
+                    var *from? = if rooted => (unwrap!(self.sc->tu))
                                        else => self.cur_dc
                     var r = self.sc->lookup.unqualified_in_body(
                         from,
@@ -2839,7 +2839,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                             cur = body0
                         }
 
-                        var unsafe *scope0 = self._scope_of(cur, seg->range)
+                        var *scope0? = self._scope_of(cur, seg->range)
                         if scope0 == &null {
                             ct->poison()
                             return
@@ -2958,7 +2958,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
             }
 
-            var unsafe *scope = self._scope_of(cur, seg->range)
+            var *scope? = self._scope_of(cur, seg->range)
             if scope == &null {
                 if !cur->is_poisoned() {
                     var pnm = self.sc->ctx->get_spelling(prev->name->name)
@@ -3034,7 +3034,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
             }
 
-            var next_mods = cxx::std::vector<unsafe *DeclContext>()
+            var next_mods = cxx::std::vector<*DeclContext>()
             if mods.size() > 1 {
                 // Every reopening. The first that has the name answers: a
                 // type found in two is ONE entity, bound into each table by
@@ -3270,7 +3270,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         if sdp == &null || !isa<Declarations::InterfaceDecl>(sdp) {
             var home: unsafe *Decl = &null
             if td->semantic_dc != &null {
-                home = (td->semantic_dc)->owner_decl()
+                home = (unwrap!(td->semantic_dc))->owner_decl()
             }
 
             var hn = "its interface"
@@ -3358,7 +3358,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var unsafe *home = NameLookup::representative(
-            (req->semantic_dc)->owner_decl(),
+            (unwrap!(req->semantic_dc))->owner_decl(),
         )
 
         var unsafe *qr = canon_unqual(q)
@@ -3443,7 +3443,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var unsafe *id = dyn_cast<Declarations::InterfaceDecl>(
-            (td->semantic_dc)->owner_decl(),
+            (unwrap!(td->semantic_dc))->owner_decl(),
         )
 
         if id == &null {
@@ -3555,7 +3555,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return false
         }
 
-        var unsafe *dc = b->semantic_dc
+        var *dc? = b->semantic_dc
         if dc == &null {
             return false
         }
@@ -3974,7 +3974,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var r = self.sc->lookup.in_context(
-            unsafe (id as unsafe *DeclContext),
+            unsafe (id as *Declarations::InterfaceDecl),
             DeclName::ident(imm),
             spelling,
         )
@@ -4188,7 +4188,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// modules (`mods` in the qualified walk); append nothing otherwise.
     priv fn _append_module_scopes(self,
                                   r:          SemaLookupResult,
-                                  @inout out: cxx::std::vector<unsafe *DeclContext>) {
+                                  @inout out: cxx::std::vector<*DeclContext>) {
         if !r.found() {
             return
         }
@@ -4319,9 +4319,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
             }
 
-            var        hit                  = none
-            var        path: [unsafe *Type]
-            var unsafe *bdc                 = NameLookup::context_of(body)
+            var hit                  = none
+            var path: [unsafe *Type]
+            var *bdc?                = NameLookup::context_of(body)
             if bdc != &null {
                 hit = self.sc->lookup.in_context(
                     bdc,
@@ -4476,7 +4476,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return true
     }
 
-    priv fn _scope_of(self, d: unsafe *Decl, at: SourceRange) -> unsafe *DeclContext {
+    priv fn _scope_of(self, d: unsafe *Decl, at: SourceRange) -> *DeclContext? {
         if d == &null {
             return &null
         }
@@ -4569,7 +4569,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // (Compiler/Spec/Interop.md#ffi-imports). Naming it alone denotes nothing, and the
             // generic "is a module, not a type" leaves the reader guessing
             // which module and what to write instead.
-            if self.sc->tu != &null && d == self.sc->tu->cxx_module {
+            if self.sc->tu != &null && d == unwrap!(self.sc->tu)->cxx_module {
                 self.sc->diag->report(
                     DiagID::R053E,
                     seg->range.start,
@@ -5390,26 +5390,26 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return n
         }
 
-        var unsafe *saved_dc  = self.cur_dc
-        var unsafe *saved_ool = self._ool_lexical
+        var *saved_dc?  = self.cur_dc
+        var *saved_ool? = self._ool_lexical
         if n->semantic_dc != &null && n->semantic_dc != n->lexical_dc {
             self.cur_dc = n->semantic_dc
             // Owning scope in another TU: see NameLookup::unqualified_out_of_line.
-            var unsafe *lex = n->lexical_dc
+            var *lex? = n->lexical_dc
             if lex != &null && NameLookup::tu_of(self.cur_dc) != NameLookup::tu_of(lex) {
                 self._ool_lexical = lex
             }
         } else {
-            self.cur_dc = unsafe (n as unsafe *DeclContext)
+            self.cur_dc = unsafe (n as *Declarations::FunctionDecl)
         }
 
         // An out-of-line method's Self is the class it was written FOR.
         var pushed_self = false
         if n->semantic_dc != &null && n->semantic_dc != n->lexical_dc {
-            var unsafe *home = n->semantic_dc
-            if home->is_type_scope() && home->owner_decl() != &null {
+            var *home? = n->semantic_dc
+            if unwrap!(home)->is_type_scope() && unwrap!(home)->owner_decl() != &null {
                 var unsafe *hs = self._self_of_scope(
-                    NameLookup::representative(home->owner_decl()),
+                    NameLookup::representative(unwrap!(home)->owner_decl()),
                 )
 
                 if hs != &null {
@@ -5486,11 +5486,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// the scope to hand _leave_record.
     priv fn _enter_record(self,
                           n:    unsafe *Decl,
-                          dc:   unsafe *DeclContext,
+                          dc:   *DeclContext,
                           kind: Declarations::SpecKind,
                           gps:  FrozenList<unsafe *Declarations::GenericParamDecl>,
-                          args: FrozenList<unsafe *Type>) -> unsafe *DeclContext {
-        var unsafe *saved = self.cur_dc
+                          args: FrozenList<unsafe *Type>) -> *DeclContext? {
+        var *saved? = self.cur_dc
         self.cur_dc = dc
         self._selfs.push_back(self._self_record(NameLookup::representative(n)))
         self._push_frame(NameLookup::representative(n), gps)
@@ -5504,7 +5504,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                           n:     unsafe *Decl,
                           gps:   FrozenList<unsafe *Declarations::GenericParamDecl>,
                           args:  FrozenList<unsafe *Type>,
-                          saved: unsafe *DeclContext) {
+                          saved: *DeclContext?) {
         self._refine_spec_kind(n, gps, args)
         // A primary the parser could not tell from a specialization is only
         // classified here. Registered this late, a use that already minted
@@ -5527,9 +5527,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return n
         }
 
-        var unsafe *saved = self._enter_record(
+        var *saved? = self._enter_record(
             n,
-            unsafe (n as unsafe *DeclContext),
+            unsafe (n as *Declarations::ClassDecl),
             n->spec_kind,
             n->generic_params,
             n->spec_args,
@@ -5550,9 +5550,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return n
         }
 
-        var unsafe *saved = self._enter_record(
+        var *saved? = self._enter_record(
             n,
-            unsafe (n as unsafe *DeclContext),
+            unsafe (n as *Declarations::StructDecl),
             n->spec_kind,
             n->generic_params,
             n->spec_args,
@@ -5573,9 +5573,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return n
         }
 
-        var unsafe *saved = self._enter_record(
+        var *saved? = self._enter_record(
             n,
-            unsafe (n as unsafe *DeclContext),
+            unsafe (n as *Declarations::UnionDecl),
             n->spec_kind,
             n->generic_params,
             n->spec_args,
@@ -5596,8 +5596,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return n
         }
 
-        var unsafe *saved = self.cur_dc
-        self.cur_dc = unsafe (n as unsafe *DeclContext)
+        var *saved? = self.cur_dc
+        self.cur_dc = unsafe (n as *Declarations::InterfaceDecl)
         self._selfs.push_back(self._self_record(NameLookup::representative(n)))
         self._push_frame(NameLookup::representative(n), n->generic_params)
         var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_interface_decl(
@@ -5617,8 +5617,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return n
         }
 
-        var unsafe *saved = self.cur_dc
-        self.cur_dc = unsafe (n as unsafe *DeclContext)
+        var *saved? = self.cur_dc
+        self.cur_dc = unsafe (n as *Declarations::EnumDecl)
         self._selfs.push_back(self._self_record(NameLookup::representative(n)))
         self._push_frame(NameLookup::representative(n), n->generic_params)
         var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_enum_decl(
@@ -5642,7 +5642,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return n
         }
 
-        var unsafe *saved = self.cur_dc
+        var *saved? = self.cur_dc
 
         self._push_frame(NameLookup::representative(n), n->generic_params)
         if n->target != &null {
@@ -5663,7 +5663,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             pushed = true
         }
 
-        self.cur_dc = n
+        self.cur_dc = unsafe (n as *Declarations::ExtensionDecl?)
         var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_extension_decl(
             self,
             n,
@@ -5892,9 +5892,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return n
         }
 
-        var unsafe *saved = self.cur_dc
+        var *saved? = self.cur_dc
         if !n->is_anonymous {
-            self.cur_dc = n
+            self.cur_dc = unsafe (n as *Declarations::ModuleDecl?)
         }
 
         var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_module_decl(
@@ -6009,7 +6009,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         saved.selfs  = self._selfs
         saved.ltypes = self.ltypes
 
-        var unsafe *home = d->semantic_dc
+        var *home? = d->semantic_dc
         if home == &null {
             // No scope home: a statement-scope ALIAS (the parser tables and
             // links local classes, not local aliases). Its name enters
@@ -6030,9 +6030,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         self._selfs.clear()
 
         // Innermost first; pushed reversed below.
-        var        owners: [unsafe *Decl]
-        var        local                  = false
-        var unsafe *c                     = home
+        var owners: [unsafe *Decl]
+        var local                  = false
+        var *c?                    = home
         while c != &null {
             if c->is_translation_unit() || c->dc_kind == DeclContextKind::Module {
                 break
@@ -6362,7 +6362,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 d = b
             }
 
-            var unsafe *dc = NameLookup::context_of(d)
+            var *dc? = NameLookup::context_of(d)
             if dc == &null {
                 continue
             }
@@ -6461,7 +6461,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// # specialization registration
 
-    priv fn _register_specs_in(self, dc: unsafe *DeclContext) {
+    priv fn _register_specs_in(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }
@@ -6502,7 +6502,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             self._register_type_spec(d) // function specs: OverloadResolution's.
         }
 
-        var unsafe *child = NameLookup::context_of(d)
+        var *child? = NameLookup::context_of(d)
         if child != &null && child->is_type_scope() {
             self._register_specs_in(child)
         }
@@ -6696,7 +6696,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// traverse_struct_decl and traverse_union_decl; one call site here
     /// covers all three.
     priv fn _warn_if_local_spec(self, d: unsafe *Decl) {
-        var unsafe *dc = d->lexical_dc
+        var *dc? = d->lexical_dc
         if dc == &null {
             return
         }
@@ -6866,8 +6866,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// The primary this spec specializes: same name, same kind, not itself a
     /// spec, visible from the spec's scope. Sole home of "no primary".
     priv fn _primary_of_spec(self, d: unsafe *Decl) -> unsafe *Decl {
-        var unsafe *scope = d->semantic_dc
-        var        imm    = self._decl_name_imm(d)
+        var *scope? = d->semantic_dc
+        var imm     = self._decl_name_imm(d)
         if scope == &null || imm == u32::MAX {
             return &null
         }
@@ -6876,8 +6876,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // header's TU, keyed by that TU's imms: probe it by spelling, then
         // fall back to where the spec was written (unqualified_out_of_line).
         // A spec whose scope is this TU's walks exactly as before.
-        var        r    = SemaLookupResult::not_found()
-        var unsafe *lex = d->lexical_dc
+        var r     = SemaLookupResult::not_found()
+        var *lex? = d->lexical_dc
         if lex != &null && NameLookup::tu_of(scope) != NameLookup::tu_of(lex) {
             var *imms? = self.sc->ctx->get_imm_table()
             var sp     = if (imms != &null) => (imms->get_ident(imm)) else => ""

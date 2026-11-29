@@ -154,7 +154,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }
@@ -242,7 +242,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         if n->is_out_of_line() {
             var unsafe *first = n->first_decl()
             if first != &null && first != n && decl_is_imported(unsafe (first as unsafe *Decl)) {
-                var unsafe *owner = first->semantic_dc
+                var *owner? = first->semantic_dc
                 if owner != &null
                     && owner->dc_owner != &null
                     && decl_generic_params(owner->dc_owner).size() > 0 {
@@ -255,8 +255,8 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return "it defines a function Kairo declares, not one C++ declares"
         }
 
-        var unsafe *dc                   = n->semantic_dc
-        var        cd: unsafe *ClassDecl = &null
+        var *dc?                   = n->semantic_dc
+        var cd:  unsafe *ClassDecl = &null
         if dc != &null && dc->dc_owner != &null {
             cd = dyn_cast<ClassDecl>(dc->dc_owner)
         }

@@ -302,7 +302,7 @@ extend EmitIR {
             return true
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc != &null && dc->is_type_scope() && dc->dc_owner != &null {
             return self._spell.owner_template_head(Speller::rep(dc->dc_owner)).size() > 0
         }
@@ -320,7 +320,7 @@ extend EmitIR {
             return true
         }
 
-        var fid = self._cg->tu->fid
+        var fid = unwrap!(self._cg->tu)->fid
         return Speller::fid_of(unsafe (def as unsafe *Decl)) == fid
             && Speller::fid_of(unsafe (self._cur_fn as unsafe *Decl)) == fid
             && !self._push_shared(self._cur_fn)

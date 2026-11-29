@@ -71,7 +71,7 @@ extend EmitPlan {
     /// demands: a type is defined here (Complete), a function is declared.
     /// Header mode takes only `pub` ones. Modules and visibility groups are
     /// walked through; an extension block puts its scope in the plan.
-    priv fn _collect_own(self, dc: unsafe *DeclContext) {
+    priv fn _collect_own(self, dc: *DeclContext) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var unsafe *d = *dc->dc_decls.get(i)
             if d == &null {
@@ -88,7 +88,10 @@ extend EmitPlan {
         }
 
         if isa<Declarations::ModuleDecl>(d) {
-            self._collect_own((cast<Declarations::ModuleDecl>(d)))
+            self._collect_own(
+                unsafe ((cast<Declarations::ModuleDecl>(d)) as *Declarations::ModuleDecl),
+            )
+
             return
         }
 
@@ -217,7 +220,7 @@ extend EmitPlan {
     }
 
     priv fn _collect_own_globals(self) {
-        var unsafe *prog = self._cg->tu->program
+        var unsafe *prog = unwrap!(self._cg->tu)->program
         for var i: usize = 0; i < prog->items.size(); ++i {
             var item = *prog->items.get(i)
             if item.kind != TopLevelKind::Stmt {
@@ -289,12 +292,12 @@ extend EmitPlan {
 
         // Every block of this (N, X) lives in x's file: N is that file's
         // module path plus its module blocks.
-        var unsafe *tu = Speller::tu_of(x)
+        var *tu? = Speller::tu_of(x)
         if tu == &null || tu->program == &null {
             self._ice(x->range, "EmitPlan: extension with no owning TU")
         }
 
-        var *items = &tu->program->items
+        var *items = &unwrap!(tu)->program->items
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
             if item.kind != TopLevelKind::Decl {
@@ -390,7 +393,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::ModuleDecl>(cand) {
-            var unsafe *dc = unsafe (cast<Declarations::ModuleDecl>(cand) as unsafe *DeclContext)
+            var *dc = unsafe (cast<Declarations::ModuleDecl>(cand) as *Declarations::ModuleDecl)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 self._fill_scope(k, *dc->dc_decls.get(i))
             }

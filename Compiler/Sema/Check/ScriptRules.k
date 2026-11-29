@@ -268,7 +268,7 @@ pub class ScriptRules {
             return &null
         }
 
-        var unsafe *t = self.sc->tu
+        var *t? = self.sc->tu
         if t == &null || t->program == &null {
             return &null
         }

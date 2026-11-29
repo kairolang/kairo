@@ -99,7 +99,7 @@ pub fn base_init_is_ctor(f: unsafe *FunctionDecl) -> bool {
         return false
     }
 
-    var unsafe *dc = f->semantic_dc
+    var *dc? = f->semantic_dc
     if dc == &null
         || !dc->is_type_scope()
         || dc->dc_owner == &null
@@ -161,8 +161,8 @@ pub fn base_init_stmt(s: *Stmt) -> unsafe *CallExpr {
 
 /// The record a constructor builds, as its pattern's representative.
 pub fn base_init_owner(f: unsafe *FunctionDecl) -> unsafe *Decl {
-    var unsafe *dc = f->semantic_dc
-    return NameLookup::representative(decl_pattern(dc->dc_owner))
+    var *dc? = f->semantic_dc
+    return NameLookup::representative(decl_pattern(unwrap!(dc)->dc_owner))
 }
 
 /// Any `self` under an expression.
@@ -196,7 +196,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }

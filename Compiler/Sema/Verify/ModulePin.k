@@ -55,7 +55,7 @@ pub class ModulePinCheck {
     /// Keyed on the file NAME, as read_module_pin is (module.k
     /// exactly), so the two can never disagree about which file a
     /// pin counts in.
-    static fn pin_allowed(tu: unsafe *TranslationUnit) -> bool {
+    static fn pin_allowed(tu: *TranslationUnit) -> bool {
         if tu->pin_segments.size() == 0 {
             return true
         }
@@ -78,7 +78,7 @@ pub class ModulePinCheck {
     /// "what counts as first" is how the two came to disagree. A pin
     /// after `import y` or a `fn` was accepted here and ignored there:
     /// the directory kept its folder name with nothing said.
-    static fn pin_counts(tu: unsafe *TranslationUnit) -> bool {
+    static fn pin_counts(tu: *TranslationUnit) -> bool {
         if tu->pin_segments.size() == 0 {
             return true
         }
@@ -109,7 +109,7 @@ pub class ModulePinCheck {
     }
 
     fn run(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }

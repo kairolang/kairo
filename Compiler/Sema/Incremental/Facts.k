@@ -384,13 +384,13 @@ pub fn incr_decl_id(d_in: unsafe *Decl, psym: *PreprocessorSymbolTable?) -> stri
         return "?"
     }
 
-    if ctx->tu->is_foreign {
+    if unwrap!(ctx->tu)->is_foreign {
         return "c++:" + sema_dump_decl_name(ctx, d)
     }
 
-    var        chain                         = _incr_seg(ctx, d)
-    var unsafe *self_mod                     = unsafe (ctx->tu->module_self as unsafe *Decl)
-    var        dc:       unsafe *DeclContext = d->semantic_dc
+    var        chain                   = _incr_seg(ctx, d)
+    var unsafe *self_mod               = unsafe (unwrap!(ctx->tu)->module_self as unsafe *Decl)
+    var        dc:       *DeclContext? = d->semantic_dc
     if dc == &null {
         dc = d->lexical_dc
     }
@@ -412,7 +412,7 @@ pub fn incr_decl_id(d_in: unsafe *Decl, psym: *PreprocessorSymbolTable?) -> stri
 
 /// The scope id of `dc` as rows and name sets spell it: "" for a file
 /// scope, else its owner's DeclId.
-pub fn incr_scope_id(dc: unsafe *DeclContext, psym: *PreprocessorSymbolTable?) -> string {
+pub fn incr_scope_id(dc: *DeclContext?, psym: *PreprocessorSymbolTable?) -> string {
     if dc == &null || dc->dc_kind == DeclContextKind::TranslationUnit {
         return ""
     }
@@ -422,7 +422,7 @@ pub fn incr_scope_id(dc: unsafe *DeclContext, psym: *PreprocessorSymbolTable?) -
         return ""
     }
 
-    var unsafe *tu = NameLookup::tu_of(dc)
+    var *tu? = NameLookup::tu_of(dc)
     if tu != &null && o == unsafe (tu->module_self as unsafe *Decl) {
         return ""
     }
@@ -603,7 +603,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     }
 
     pub fn run(self, out: unsafe *FileFacts) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || out == &null {
             return
         }
@@ -616,7 +616,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             out->path = self.ctx->sm->get_filename(self.ctx->fid)
         }
 
-        var unsafe *root = unsafe (tu as unsafe *DeclContext)
+        var *root = unsafe (tu as *DeclContext)
         self._scope(root, "", "")
         self._extensions(root)
         for var i: usize = 0; i < tu->out_of_line.size(); ++i {
@@ -761,13 +761,13 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 
     /// Every name `dc` declares, each declaration under it, and the scopes
     /// those own. `ext` is the extended type when `dc` is an extension's.
-    priv fn _scope(self, dc: unsafe *DeclContext, const scope: string, const ext: string) {
+    priv fn _scope(self, dc: *DeclContext?, const scope: string, const ext: string) {
         if dc == &null || dc->dc_symbols == &null {
             return
         }
 
         var entries = cxx::std::vector<SymbolTable::Entry>()
-        dc->dc_symbols->collect_entries(&entries)
+        unwrap!(dc->dc_symbols)->collect_entries(&entries)
         var names: [string]
         for var i: usize = 0; i < entries.size(); ++i {
             var nm = incr_key_name(self.ctx, entries[i].name)
@@ -786,7 +786,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
                 }
 
                 self._entry(d, scope, nm, ext)
-                var unsafe *sub = NameLookup::context_of(d)
+                var *sub? = NameLookup::context_of(d)
                 // The implicit module shares the file's table: same scope.
                 if sub != &null
                     && sub != dc
@@ -826,7 +826,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     /// Extensions are in no table (an `extend` has no name), so they are
     /// found the way MemberLookup indexes them: in declaration order, through
     /// modules, visibility groups and eval blocks.
-    priv fn _extensions(self, dc: unsafe *DeclContext) {
+    priv fn _extensions(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }
@@ -858,13 +858,18 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
                 }
             }
 
-            self._scope(unsafe (e as unsafe *DeclContext), self._id(d), ext)
+            self._scope(
+                unsafe (e as *Declarations::ExtensionDecl),
+                self._id(d),
+                ext,
+            )
+
             return
         }
 
         if isa<Declarations::ModuleDecl>(d) {
             self._extensions(
-                unsafe (cast<Declarations::ModuleDecl>(d) as unsafe *DeclContext),
+                unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl),
             )
 
             return
@@ -1157,7 +1162,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         var *dctx? = NameLookup::ctx_of(d)
-        if dctx == &null || dctx == self.ctx || dctx->tu == &null || dctx->tu->is_foreign {
+        if dctx == &null || dctx == self.ctx || dctx->tu == &null || unwrap!(dctx->tu)->is_foreign {
             return
         }
 
@@ -1309,18 +1314,18 @@ priv fn _incr_name_row(const mod_name: string, const scope: string, const name: 
 
 /// The files whose file scope `tu`'s overlay can hold names of: everything
 /// it imports, and from there on only what is re-exported.
-priv fn _incr_surface(tu:   unsafe *TranslationUnit,
+priv fn _incr_surface(tu:   *TranslationUnit?,
                       g:    *GlobalDisambigTable,
                       psym: *PreprocessorSymbolTable?,
                       out:  unsafe *cxx::std::vector<string>) {
-    var seen                            = llvm::DenseSet<u64>()
-    var work: [unsafe *TranslationUnit]
-    var first                           = true
-    work.push(tu)
+    var seen                     = llvm::DenseSet<u64>()
+    var work: [*TranslationUnit]
+    var first                    = true
+    work.push(unwrap!(tu))
     seen.insert(tu as usize as u64)
     while work.size() > 0 {
-        var unsafe *cur        = work.remove(work.size() - 1)
-        var        fids: [u32]
+        var *cur        = work.remove(work.size() - 1)
+        var fids: [u32]
         for var i: usize = 0; i < cur->import_edges.size(); ++i {
             var unsafe *e = cur->import_edges.get(i)
             if first || e->decl == &null || e->decl->is_public() || e->decl->is_protected() {
@@ -1345,16 +1350,16 @@ priv fn _incr_surface(tu:   unsafe *TranslationUnit,
         first = false
         for var i: usize = 0; i < fids.size(); ++i {
             var *c? = g->get_context(fids[i])
-            if c == &null || c->tu == &null || c->tu->is_foreign {
+            if c == &null || c->tu == &null || unwrap!(c->tu)->is_foreign {
                 continue
             }
 
-            if seen.contains(c->tu as usize as u64) {
+            if seen.contains(unwrap!(c->tu) as usize as u64) {
                 continue
             }
 
-            seen.insert(c->tu as usize as u64)
-            work.push(c->tu)
+            seen.insert(unwrap!(c->tu) as usize as u64)
+            work.push(unwrap!(c->tu))
             out->push_back(incr_module(c, psym))
         }
     }
@@ -1364,10 +1369,10 @@ priv fn _incr_surface(tu:   unsafe *TranslationUnit,
 
 /// Turns `tu`'s raw DepLog into rows. `overlays` maps an overlay's address
 /// to the TU it belongs to (the log holds the address only).
-pub fn incr_resolve_deps(tu:       unsafe *TranslationUnit,
+pub fn incr_resolve_deps(tu:       *TranslationUnit?,
                          g:        *GlobalDisambigTable,
                          psym:     *PreprocessorSymbolTable?,
-                         overlays: unsafe *llvm::DenseMap<u64, unsafe *TranslationUnit>,
+                         overlays: unsafe *llvm::DenseMap<u64, *TranslationUnit>,
                          out:      unsafe *FileDeps) {
     if tu == &null || out == &null {
         return
@@ -1380,9 +1385,9 @@ pub fn incr_resolve_deps(tu:       unsafe *TranslationUnit,
     }
 
     for var i: usize = 0; i < log->tables.size(); ++i {
-        var unsafe *tbl = unsafe (log->tables[i] as usize as unsafe *SymbolTable)
-        var unsafe *dc  = unsafe (tbl->dep_scope as unsafe *DeclContext)
-        var unsafe *src = NameLookup::tu_of(dc)
+        var *tbl  = unsafe ((log->tables[i] as usize as unsafe *SymbolTable) as *SymbolTable)
+        var *dc   = unsafe ((tbl->dep_scope as unsafe *DeclContext) as *DeclContext)
+        var *src? = NameLookup::tu_of(dc)
         // A C++ header's scope: a header is keyed by its own hash, whole.
         if src == &null || src == tu || src->is_foreign {
             continue
@@ -1409,9 +1414,9 @@ pub fn incr_resolve_deps(tu:       unsafe *TranslationUnit,
     }
 
     for var i: usize = 0; i < log->spelled_tables.size(); ++i {
-        var unsafe *tbl = unsafe (log->spelled_tables[i] as usize as unsafe *SymbolTable)
-        var unsafe *dc  = unsafe (tbl->dep_scope as unsafe *DeclContext)
-        var unsafe *src = NameLookup::tu_of(dc)
+        var *tbl = unsafe ((log->spelled_tables[i] as usize as unsafe *SymbolTable) as *SymbolTable)
+        var *dc   = unsafe ((tbl->dep_scope as unsafe *DeclContext) as *DeclContext)
+        var *src? = NameLookup::tu_of(dc)
         if src == &null || src == tu || src->is_foreign {
             continue
         }
@@ -1438,7 +1443,7 @@ pub fn incr_resolve_deps(tu:       unsafe *TranslationUnit,
             continue
         }
 
-        var unsafe *home = it->second
+        var *home = it->second
         if home == &null || home->ctx == &null || home->import_overlay == &null {
             continue
         }
@@ -1467,11 +1472,11 @@ pub fn incr_resolve_deps(tu:       unsafe *TranslationUnit,
                 || dctx == &null
                 || dctx->tu == &null
                 || dctx->tu == tu
-                || dctx->tu->is_foreign {
+                || unwrap!(dctx->tu)->is_foreign {
                 continue
             }
 
-            var unsafe *sdc = d->semantic_dc
+            var *sdc? = d->semantic_dc
             if sdc == &null {
                 sdc = d->lexical_dc
             }
@@ -1496,7 +1501,7 @@ pub fn incr_resolve_deps(tu:       unsafe *TranslationUnit,
     for var i: usize = 0; i < log->bodies.size(); ++i {
         var unsafe *d     = unsafe (log->bodies[i] as usize as unsafe *Decl)
         var        *dctx? = NameLookup::ctx_of(d)
-        if dctx == &null || dctx->tu == &null || dctx->tu == tu || dctx->tu->is_foreign {
+        if dctx == &null || dctx->tu == &null || dctx->tu == tu || unwrap!(dctx->tu)->is_foreign {
             continue
         }
 

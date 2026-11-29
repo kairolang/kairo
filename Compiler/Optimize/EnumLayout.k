@@ -1382,13 +1382,13 @@ pub class EnumLayoutQuery {
     /// no `ffi` import still has a clang AST in reach (the builtins' sets),
     /// and a twin of Kairo-only parts needs nothing more than the target.
     priv fn _twin_sets(self, d: unsafe *Decl) -> [unsafe *HeaderSet] {
-        var        out:  [unsafe *HeaderSet]
-        var unsafe *mine                     = self.sc->tu
+        var out:   [unsafe *HeaderSet]
+        var *mine?                     = self.sc->tu
         if mine != &null && mine->header_set != &null {
             out.push(unsafe (mine->header_set as unsafe *HeaderSet))
         }
 
-        var unsafe *dtu = Speller::tu_of(d)
+        var *dtu? = Speller::tu_of(d)
         if dtu != &null && dtu->header_set != &null {
             var unsafe *hs = unsafe (dtu->header_set as unsafe *HeaderSet)
             if out.size() == 0 || out[0] != hs {
@@ -1401,13 +1401,13 @@ pub class EnumLayoutQuery {
         }
 
         // Breadth first over the import edges, nearest TU first; bounded.
-        var queue: [unsafe *TranslationUnit]
+        var queue: [*TranslationUnit]
         var seen:  [u32]
         queue.push(mine)
         seen.push(mine->fid)
         var at: usize = 0
         while at < queue.size() && at < 512 {
-            var unsafe *tu = queue[at]
+            var *tu = queue[at]
             at += 1
             if tu->header_set != &null {
                 out.push(unsafe (tu->header_set as unsafe *HeaderSet))
@@ -1431,7 +1431,7 @@ pub class EnumLayoutQuery {
                 seen.push(fid)
                 var *ctx? = self.sc->g->get_context(fid)
                 if ctx != &null && ctx->tu != &null {
-                    queue.push(ctx->tu)
+                    queue.push(unwrap!(ctx->tu))
                 }
             }
         }
@@ -2871,7 +2871,8 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             return
         }
 
-        ASTWriter<EnumLayoutLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<EnumLayoutLowering>::run(self, run_tu)
     }
 
     /// # entry point
@@ -3298,9 +3299,9 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// # the record
 
     priv fn _build(self, en: unsafe *Declarations::EnumDecl) {
-        var        at      = en->name.range
-        var unsafe *edc    = unsafe (en as unsafe *DeclContext)
-        var        generic = en->generic_params.size() > 0
+        var at      = en->name.range
+        var *edc    = unsafe (en as *Declarations::EnumDecl)
+        var generic = en->generic_params.size() > 0
 
         // The enum's own name and generic parameters: to C++ this record IS
         // the enum, so anything that asks it for either gets the enum's.
@@ -3318,7 +3319,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         self._no_members(lay)
         lay->generic_params = en->generic_params
         lay->adt_of         = en
-        var unsafe *ldc = unsafe (lay as unsafe *DeclContext)
+        var *ldc = unsafe (lay as *Declarations::StructDecl)
 
         var        knobs = self._knobs(en)
         var unsafe *tag  = self._tag_enum(en, at, edc, &knobs)
@@ -3498,7 +3499,13 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                 0,
             )
 
-            self._place(pt, ts, VisibilityKind::Public, at)
+            self._place(
+                pt,
+                unsafe (ts as *Declarations::StructDecl),
+                VisibilityKind::Public,
+                at,
+            )
+
             tsl.push(pt)
             tsl.freeze_into(&ts->fields)
             ldc->add_decl(ts)
@@ -3645,7 +3652,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     priv fn _tag_enum(self,
                       en:    unsafe *Declarations::EnumDecl,
                       at:    SourceRange,
-                      edc:   unsafe *DeclContext,
+                      edc:   *DeclContext,
                       knobs: *AdtLayoutKnobs) -> unsafe *Declarations::EnumDecl {
         var unsafe *tag = Declarations::EnumDecl::create(
             self.ctx,
@@ -3661,8 +3668,8 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
 
         tag->generic_params = create_empty_frozen_list<unsafe *Declarations::GenericParamDecl>()
         tag->spec_args = create_empty_frozen_list<unsafe *Type>()
-        var unsafe *tdc = unsafe (tag as unsafe *DeclContext)
-        var vs = self.list_builder<unsafe *Declarations::EnumVariantDecl>()
+        var *tdc = unsafe (tag as *Declarations::EnumDecl)
+        var vs   = self.list_builder<unsafe *Declarations::EnumVariantDecl>()
         // The tag enum is nested in the record, which C++ writes inside
         // `template <class T>`: an enumerator named like a type parameter
         // shadows it, which is ill-formed. Such a one gets `_`
@@ -3971,7 +3978,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     priv fn _payload_struct(self,
                             v:          unsafe *Declarations::EnumVariantDecl,
                             const vn:   string,
-                            edc:        unsafe *DeclContext,
+                            edc:        *DeclContext,
                             prefix_tag: unsafe *Type) -> unsafe *Declarations::StructDecl {
         var unsafe *ps = Declarations::StructDecl::create(
             self.ctx,
@@ -3984,8 +3991,8 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         self._place(ps, edc, VisibilityKind::Public, v->name.range)
         self._no_members(ps)
         ps->is_adt_payload = true
-        var unsafe *pdc = unsafe (ps as unsafe *DeclContext)
-        var        fs   = self.list_builder<unsafe *Declarations::FieldDecl>()
+        var *pdc = unsafe (ps as *Declarations::StructDecl)
+        var fs   = self.list_builder<unsafe *Declarations::FieldDecl>()
         if prefix_tag != &null {
             var unsafe *pt = Declarations::FieldDecl::create(
                 self.ctx,
@@ -3996,7 +4003,13 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                 0,
             )
 
-            self._place(pt, ps, VisibilityKind::Public, v->name.range)
+            self._place(
+                pt,
+                unsafe (ps as *Declarations::StructDecl),
+                VisibilityKind::Public,
+                v->name.range,
+            )
+
             fs.push(pt)
         }
 
@@ -4030,8 +4043,8 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     priv fn _flag(self,
                   const name: string,
                   at:         SourceRange,
-                  edc:        unsafe *DeclContext,
-                  ldc:        unsafe *DeclContext,
+                  edc:        *DeclContext,
+                  ldc:        *DeclContext,
                   fields:     *ListBuilder<unsafe *Declarations::FieldDecl>) {
         var unsafe *f = Declarations::FieldDecl::create(
             self.ctx,
@@ -4063,7 +4076,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// The null constructor's parameter is a real ParamDecl so its null_t is
     /// spelled like any type; the rest are rendered from the payload.
     priv fn _nullable_surface(self,
-                              ldc:     unsafe *DeclContext,
+                              ldc:     *DeclContext,
                               methods: *ListBuilder<unsafe *Declarations::FunctionDecl>,
                               en:      unsafe *Declarations::EnumDecl) {
         var at = en->name.range
@@ -4195,7 +4208,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// The one form of each special member a non-generic ADT's facts select
     /// (file header). Each assignment takes its constructor's form.
     priv fn _chosen(self,
-                    ldc:     unsafe *DeclContext,
+                    ldc:     *DeclContext,
                     methods: *ListBuilder<unsafe *Declarations::FunctionDecl>,
                     en:      unsafe *Declarations::EnumDecl) {
         var unsafe *f = lifecycle_of(self.sc)->facts_of(en)
@@ -4295,7 +4308,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// A generic ADT's three forms of `role`, in the order InterfaceEmitter
     /// writes them.
     priv fn _three(self,
-                   ldc:     unsafe *DeclContext,
+                   ldc:     *DeclContext,
                    methods: *ListBuilder<unsafe *Declarations::FunctionDecl>,
                    en:      unsafe *Declarations::EnumDecl,
                    role:    Declarations::AdtRole) {
@@ -4350,7 +4363,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                   form:    Declarations::AdtForm,
                   variant: u32,
                   vis:     VisibilityKind) -> unsafe *Declarations::FunctionDecl {
-        var unsafe *edc = unsafe (en as unsafe *DeclContext)
+        var *edc = unsafe (en as *Declarations::EnumDecl)
         var unsafe *f = Declarations::FunctionDecl::create(
             self.ctx,
             name.range,
@@ -4381,7 +4394,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     }
 
     priv fn _member(self,
-                    ldc:     unsafe *DeclContext,
+                    ldc:     *DeclContext,
                     methods: *ListBuilder<unsafe *Declarations::FunctionDecl>,
                     f:       unsafe *Declarations::FunctionDecl) {
         ldc->add_decl(unsafe (f as unsafe *Decl))
@@ -4393,11 +4406,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// Every minted decl belongs to the enum, so it is spelled and planned as
     /// a member of it (a tag enum's variants belong to the tag enum). None
     /// joins a symbol table: nothing finds them by name.
-    priv fn _place(self,
-                   d:   unsafe *Decl,
-                   dc:  unsafe *DeclContext,
-                   vis: VisibilityKind,
-                   at:  SourceRange) {
+    priv fn _place(self, d: unsafe *Decl, dc: *DeclContext, vis: VisibilityKind, at: SourceRange) {
         d->semantic_dc = dc
         d->lexical_dc  = dc
         d->set_visibility(vis, at)

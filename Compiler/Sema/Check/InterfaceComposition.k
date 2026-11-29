@@ -141,7 +141,7 @@ pub class InterfaceComposition {
     }
 
     fn run(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }
@@ -149,7 +149,7 @@ pub class InterfaceComposition {
         self._walk(tu)
     }
 
-    priv fn _walk(self, dc: unsafe *DeclContext) {
+    priv fn _walk(self, dc: *DeclContext) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var unsafe *d = *dc->dc_decls.get(i)
             if d == &null || d->is_poisoned() {
@@ -162,7 +162,7 @@ pub class InterfaceComposition {
             }
 
             if isa<ModuleDecl>(d) {
-                self._walk((cast<ModuleDecl>(d)))
+                self._walk(unsafe ((cast<ModuleDecl>(d)) as *ModuleDecl))
             }
         }
     }
@@ -504,7 +504,7 @@ pub class InterfaceComposition {
     /// the body: what it would have required is unknown, so the interface
     /// is not known to require nothing.
     priv fn _has_undecided_eval_if(self, id: unsafe *InterfaceDecl) -> bool {
-        var unsafe *dc = unsafe (id as unsafe *DeclContext)
+        var *dc = unsafe (id as *InterfaceDecl)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             if isa<EvalBlockDecl>(*dc->dc_decls.get(i)) {
                 return true
@@ -526,7 +526,7 @@ pub class InterfaceComposition {
             out->push(self._req(unsafe (m as unsafe *Decl), me, &null, &null))
         }
 
-        var unsafe *dc = unsafe (id as unsafe *DeclContext)
+        var *dc = unsafe (id as *InterfaceDecl)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var unsafe *ta = dyn_cast<TypeAliasDecl>(*dc->dc_decls.get(i))
             if ta == &null || !ta->is_associated || ta->is_poisoned() {

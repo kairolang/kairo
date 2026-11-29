@@ -56,7 +56,7 @@ import Lexer::Immediate::ImmediateTable
 /// Ephemeral by law (see file header).
 pub class SemaLookupResult {
     pub var cell:        unsafe *OverloadCell = &null ///< null = not found.
-    pub var found_in:    unsafe *DeclContext  = &null ///< scope that answered.
+    pub var found_in:    *DeclContext?        = null  ///< scope that answered.
     pub var via_overlay: bool                 = false ///< true if the TU import overlay answered.
 
     static fn not_found() -> SemaLookupResult {
@@ -105,7 +105,7 @@ pub class SemaLookupResult {
 ///        builds it on qualified_step later), and ADL (own algorithm,
 ///        arrives with operator resolution).
 pub class NameLookup {
-    pub var tu: unsafe *TranslationUnit
+    pub var tu: *TranslationUnit?
     /// The raw SourceLocation of the spelled name a caller is resolving, or
     /// 0. Read only to log an overlay hit for --dump-import-uses: callers
     /// holding a token set it around their lookup, and a hit with 0 is a use
@@ -115,13 +115,13 @@ pub class NameLookup {
     fn NameLookup(self) { }
 
     /// Wire to the TU under resolution. SemaContext calls this once.
-    fn init(self, tu: unsafe *TranslationUnit) {
+    fn init(self, tu: *TranslationUnit?) {
         self.tu = tu
     }
 
     /// # Primitive 1: single scope
 
-    fn in_context(self, dc: unsafe *DeclContext, name: DeclName) -> SemaLookupResult {
+    fn in_context(self, dc: *DeclContext, name: DeclName) -> SemaLookupResult {
         return self.in_context(dc, name, "")
     }
 
@@ -139,7 +139,7 @@ pub class NameLookup {
     /// that can reach a foreign scope (anything walking `::`) must pass
     /// the spelling.
     fn in_context(self,
-                  dc:             unsafe *DeclContext,
+                  dc:             *DeclContext?,
                   name:           DeclName,
                   const spelling: string) -> SemaLookupResult {
         if dc == &null {
@@ -161,7 +161,7 @@ pub class NameLookup {
     /// per-TU: operator and ctor keys are built from TokenKinds, which are
     /// stable across the build.
     priv fn _probe(self,
-                   dc:             unsafe *DeclContext,
+                   dc:             *DeclContext,
                    name:           DeclName,
                    const spelling: string) -> unsafe *OverloadCell {
         if name.kind != DeclNameKind::Identifier {
@@ -172,7 +172,7 @@ pub class NameLookup {
             return dc->lookup_symbol(name)
         }
 
-        var unsafe *other = NameLookup::tu_of(dc)
+        var *other? = NameLookup::tu_of(dc)
         if other == &null {
             return dc->lookup_symbol(name)
         }
@@ -209,8 +209,8 @@ pub class NameLookup {
     /// no tables (dc_symbols null), so the walk skips them for free
     /// body locals are the caller's lexical stack, checked BEFORE calling
     /// this.
-    fn unqualified(self, from: unsafe *DeclContext, name: DeclName) -> SemaLookupResult {
-        var unsafe *dc = from
+    fn unqualified(self, from: *DeclContext?, name: DeclName) -> SemaLookupResult {
+        var dc: *DeclContext? = from
         while dc != &null {
             var r = self.in_context(dc, name)
             if r.found() {
@@ -224,7 +224,7 @@ pub class NameLookup {
             // (single-block) case costs one extra isa.
             var unsafe *owner = dc->owner_decl()
             if owner != &null && isa<ModuleDecl>(owner) {
-                var scopes = cxx::std::vector<unsafe *DeclContext>()
+                var scopes = cxx::std::vector<*DeclContext>()
                 NameLookup::module_scopes(owner, &scopes)
                 for var i: usize = 0; i < scopes.size(); ++i {
                     if scopes[i] == dc {
@@ -246,7 +246,7 @@ pub class NameLookup {
         // default on a primary): `name` is keyed by THAT file's imms and only
         // that file's overlay shares the key space. Probing self.tu's overlay
         // with a foreign imm is a silent wrong answer or a false miss (#2).
-        var unsafe *home = NameLookup::tu_of(from)
+        var *home? = NameLookup::tu_of(from)
         if home == &null {
             home = self.tu
         }
@@ -263,7 +263,7 @@ pub class NameLookup {
 
                 var r = SemaLookupResult{}
                 r.cell        = cell
-                r.found_in    = unsafe (home as unsafe *DeclContext)
+                r.found_in    = home
                 r.via_overlay = true
                 return r
             }
@@ -280,9 +280,9 @@ pub class NameLookup {
     /// unqualified_out_of_line; one that starts in a scope of `ool`'s own
     /// TU keys correctly as it is.
     fn unqualified_in_body(self,
-                           from: unsafe *DeclContext,
+                           from: *DeclContext?,
                            imm:  u32,
-                           ool:  unsafe *DeclContext,
+                           ool:  *DeclContext?,
                            imms: *ImmediateTable?) -> SemaLookupResult {
         var name = DeclName::ident(imm)
         if ool == &null || from == &null {
@@ -311,11 +311,11 @@ pub class NameLookup {
     ///      and overlay. Without it a free function beside the definition was
     ///      invisible from inside it.
     fn unqualified_out_of_line(self,
-                               from:           unsafe *DeclContext,
+                               from:           *DeclContext,
                                name:           DeclName,
                                const spelling: string,
-                               lexical:        unsafe *DeclContext) -> SemaLookupResult {
-        var unsafe *dc = from
+                               lexical:        *DeclContext) -> SemaLookupResult {
+        var dc: *DeclContext? = from
         while dc != &null {
             if dc->dc_kind == DeclContextKind::TranslationUnit {
                 break
@@ -335,7 +335,7 @@ pub class NameLookup {
     /// # Primitive 3: decl -> owned scope
 
     /// The TranslationUnit a scope ultimately lives in, or null.
-    pub static fn tu_of(dc: unsafe *DeclContext) -> unsafe *TranslationUnit {
+    pub static fn tu_of(dc: *DeclContext?) -> *TranslationUnit? {
         return DeclFacts::tu_of(dc)
     }
 
@@ -352,7 +352,7 @@ pub class NameLookup {
             return &null
         }
 
-        var unsafe *dc = NameLookup::context_of(d)
+        var *dc? = NameLookup::context_of(d)
         if dc == &null {
             if d->semantic_dc != &null {
                 dc = d->semantic_dc
@@ -361,7 +361,7 @@ pub class NameLookup {
             }
         }
 
-        var unsafe *tu = NameLookup::tu_of(dc)
+        var *tu? = NameLookup::tu_of(dc)
         if tu == &null {
             return &null
         }
@@ -373,7 +373,7 @@ pub class NameLookup {
     /// decls. Type aliases return null on purpose: alias expansion is
     /// TypeResolution's job; qualified lookup through an alias must go
     /// through T's expansion, not silently through here.
-    pub static fn context_of(d: unsafe *Decl) -> unsafe *DeclContext {
+    pub static fn context_of(d: unsafe *Decl) -> *DeclContext? {
         return DeclFacts::dc_of(d)
     }
 
@@ -402,7 +402,7 @@ pub class NameLookup {
     /// unconditionally on any scope's owner. A scope already in `out` is
     /// not appended again: two candidates of one ring (a cell holding both
     /// reopenings) would otherwise push the ring twice.
-    static fn module_scopes(d: unsafe *Decl, @inout out: cxx::std::vector<unsafe *DeclContext>) {
+    static fn module_scopes(d: unsafe *Decl, @inout out: cxx::std::vector<*DeclContext>) {
         if d == &null {
             return
         }
@@ -419,7 +419,7 @@ pub class NameLookup {
             var head = cast<ModuleDecl>(d)->first_decl()
             var cur  = head
             while true {
-                var dc: unsafe *DeclContext = cur
+                var dc: *DeclContext = unsafe (cur as *ModuleDecl)
                 out.push_back(dc)
                 cur = cur->next_in_chain()
                 if cur == head {
@@ -443,7 +443,7 @@ pub class NameLookup {
             }
 
             for var i: usize = 0; i < links.size(); ++i {
-                var unsafe *dc = NameLookup::context_of(links[i])
+                var *dc? = NameLookup::context_of(links[i])
                 if dc == &null {
                     continue
                 }
@@ -461,7 +461,7 @@ pub class NameLookup {
         }
 
         for var i: usize = 0; i < links.size(); ++i {
-            var unsafe *dc = NameLookup::context_of(links[i])
+            var *dc? = NameLookup::context_of(links[i])
             if dc == &null {
                 continue
             }
@@ -493,7 +493,7 @@ pub class NameLookup {
     /// one probe per candidate and one per scope. Same scopes, same order.
     static fn module_scopes_once(d:           unsafe *Decl,
                                  @inout have: llvm::DenseSet<u64>,
-                                 @inout out:  cxx::std::vector<unsafe *DeclContext>) {
+                                 @inout out:  cxx::std::vector<*DeclContext>) {
         if d == &null {
             return
         }
@@ -502,15 +502,15 @@ pub class NameLookup {
             return
         }
 
-        var head                     = cast<ModuleDecl>(d)->first_decl()
-        var hdc: unsafe *DeclContext = head
+        var head              = cast<ModuleDecl>(d)->first_decl()
+        var hdc: *DeclContext = unsafe (head as *ModuleDecl)
         if have.contains(hdc as usize as u64) {
             return
         }
 
         var cur = head
         while true {
-            var dc: unsafe *DeclContext = cur
+            var dc: *DeclContext = unsafe (cur as *ModuleDecl)
             if have.insert(dc as usize as u64).second {
                 out.push_back(dc)
             }
@@ -628,7 +628,7 @@ pub class NameLookup {
     /// the header's TU, so the two imms are not comparable.
     static fn member_key(ctx:  *ASTContext,
                          f:    unsafe *FunctionDecl,
-                         home: unsafe *DeclContext) -> DeclName {
+                         home: *DeclContext) -> DeclName {
         if f->is_operator {
             return op_decl_name(f)
         }
@@ -661,7 +661,7 @@ pub class NameLookup {
     /// links chains before N(b) binds, so canonical/most-recent choice is
     /// the caller's policy, not this primitive's.
     fn qualified_step(self, prev: unsafe *Decl, name: DeclName) -> SemaLookupResult {
-        var unsafe *dc = NameLookup::context_of(prev)
+        var *dc? = NameLookup::context_of(prev)
         if dc == &null {
             return SemaLookupResult::not_found()
         }

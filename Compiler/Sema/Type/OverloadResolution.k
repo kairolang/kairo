@@ -2333,12 +2333,12 @@ pub class OverloadResolution {
             return &null
         }
 
-        var unsafe *dc = f->semantic_dc
-        if !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
+        var *dc? = f->semantic_dc
+        if !unwrap!(dc)->is_type_scope() || unwrap!(dc)->dc_kind == DeclContextKind::Extension {
             return &null
         }
 
-        var unsafe *owner = dc->owner_decl()
+        var unsafe *owner = unwrap!(dc)->owner_decl()
         if owner == &null || !isa<ClassDecl>(owner) {
             return &null
         }
@@ -2740,7 +2740,7 @@ pub class OverloadResolution {
         // function's set cannot spell an argument.
         var alt: unsafe *void = &null
         if self.sc->tu != &null {
-            alt = self.sc->tu->header_set
+            alt = unwrap!(self.sc->tu)->header_set
         }
 
         var keep = self.sc->foreign->deduce_call(
@@ -2905,12 +2905,12 @@ pub class OverloadResolution {
             return false
         }
 
-        var unsafe *dc = f->semantic_dc
-        if !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
+        var *dc? = f->semantic_dc
+        if !unwrap!(dc)->is_type_scope() || unwrap!(dc)->dc_kind == DeclContextKind::Extension {
             return false
         }
 
-        var unsafe *owner = dc->owner_decl()
+        var unsafe *owner = unwrap!(dc)->owner_decl()
         return owner != &null && decl_spec_kind(owner) == SpecKind::Partial
     }
 
@@ -2922,12 +2922,12 @@ pub class OverloadResolution {
             return false
         }
 
-        var unsafe *dc = f->semantic_dc
-        if !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
+        var *dc? = f->semantic_dc
+        if !unwrap!(dc)->is_type_scope() || unwrap!(dc)->dc_kind == DeclContextKind::Extension {
             return false
         }
 
-        var unsafe *owner = dc->owner_decl()
+        var unsafe *owner = unwrap!(dc)->owner_decl()
         if owner == &null {
             return false
         }
@@ -4806,7 +4806,7 @@ pub class OverloadResolution {
                               lit:  bool,
                               to:   unsafe *Type) -> string {
         var unsafe *body = self.sc->body_of(self.tu.record_decl(to))
-        var unsafe *dc   = NameLookup::context_of(body)
+        var        *dc?  = NameLookup::context_of(body)
         if dc == &null {
             return ""
         }

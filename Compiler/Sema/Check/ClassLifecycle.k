@@ -533,7 +533,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// PRE: TypesResolved (canonicals exist; base types resolved).
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -807,7 +807,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// Why imported instance `d` holds a value it cannot copy (see
     /// _imported_elements), or "" when it declares none.
     priv fn _held_uncopyable(self, d: unsafe *Decl) -> string {
-        var unsafe *dc = NameLookup::context_of(d)
+        var *dc? = NameLookup::context_of(d)
         if dc != &null {
             var vt = "value_type"
             var im = self.sc->imm_table()->find_ident(vt)

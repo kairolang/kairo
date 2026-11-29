@@ -123,7 +123,7 @@ pub fn enum_has_niche_trait(en: unsafe *EnumDecl) -> bool {
         return false
     }
 
-    var unsafe *dc = d->semantic_dc
+    var *dc? = d->semantic_dc
     if dc == &null
         || dc->dc_kind != DeclContextKind::TranslationUnit
             && dc->dc_kind != DeclContextKind::Module {

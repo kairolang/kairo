@@ -233,7 +233,7 @@ extend EmitPlan {
         // `template <> int p<int>()` instantiates the primary's body. A
         // member's are declared by its owner's definition.
         if isa<Declarations::FunctionDecl>(c) {
-            if c->semantic_dc == &null || c->semantic_dc->is_type_scope() {
+            if c->semantic_dc == &null || unwrap!(c->semantic_dc)->is_type_scope() {
                 return
             }
 
@@ -535,8 +535,8 @@ extend EmitPlan {
                     self.needs_eval_str = true
                     self._admit_type(v->vty, PlanNeed::Complete)
                     if self._cg->tu != &null
-                        && self._cg->tu->global_scope != &null
-                        && self._cg->tu->global_scope->well_known()->two_word() {
+                        && unwrap!(self._cg->tu)->global_scope != &null
+                        && unwrap!(self._cg->tu)->global_scope->well_known()->two_word() {
                         self.note_lit_str(v->vbytes, v->vmag as usize)
                     } else {
                         self.note_eval_str(v->vbytes, v->vmag as usize)
@@ -760,7 +760,7 @@ extend EmitPlan {
         // at Complete for the reason _expand_member_sig gives: whoever reads
         // `R::promise_type` (<coroutine>'s traits, any C++ user) gets the
         // type itself, not a declaration of it.
-        var unsafe *dc = Speller::dc_of(rec)
+        var *dc? = Speller::dc_of(rec)
         if dc != &null {
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 var unsafe *nd = *dc->dc_decls.get(i)
@@ -878,7 +878,7 @@ extend EmitPlan {
     /// before it. Touched, not reached. Found by walking that file's program;
     /// an extension index lives in sema and codegen keeps no second one.
     priv fn _collect_same_file_extensions(self, d: unsafe *Decl) {
-        var unsafe *tu = Speller::tu_of(d)
+        var *tu? = Speller::tu_of(d)
         if tu == &null || tu->program == &null {
             return
         }
@@ -918,7 +918,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::ModuleDecl>(cand) {
-            var unsafe *dc = unsafe (cast<Declarations::ModuleDecl>(cand) as unsafe *DeclContext)
+            var *dc = unsafe (cast<Declarations::ModuleDecl>(cand) as *Declarations::ModuleDecl)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 self._collect_ext_in(*dc->dc_decls.get(i), target)
             }

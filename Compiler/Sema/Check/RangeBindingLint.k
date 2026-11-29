@@ -100,7 +100,7 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }

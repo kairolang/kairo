@@ -102,7 +102,8 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
         }
 
         self._lower_types()
-        ASTWriter<NullableTypeLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<NullableTypeLowering>::run(self, run_tu)
     }
 
     /// For a tool that reads layouts (kals' hover) of a TU whose errors kept

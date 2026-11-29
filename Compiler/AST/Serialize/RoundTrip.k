@@ -110,8 +110,8 @@ fn node_index(ar: *ASTArchive, const ids: {u64: u32}, p: unsafe *Decl) -> u32 {
 /// Two symbol tables hold the same names, in the same order, each naming
 /// the same declarations (by node id). The empty string when they do, else
 /// what differs.
-fn symbols_differ(a:        unsafe *SymbolTable,
-                  b:        unsafe *SymbolTable,
+fn symbols_differ(a:        *SymbolTable?,
+                  b:        *SymbolTable?,
                   wa:       *ASTArchive,
                   const ia: {u64: u32},
                   wb:       *ASTArchive,
@@ -168,7 +168,7 @@ pub class ASTRoundTrip {
                           gs:           *GlobalDisambigTable,
                           @inout stats: RoundTripStats,
                           @inout err:   string) -> bool {
-        var unsafe *old = ctx->tu
+        var *old? = ctx->tu
         if old == &null {
             return true
         }
@@ -187,8 +187,8 @@ pub class ASTRoundTrip {
         // there. Nothing the pipeline reaches through ctx->tu points at it.
         ctx->tu = &null
 
-        var r                           = ASTBinReader()
-        var tu: unsafe *TranslationUnit = &null
+        var r                     = ASTBinReader()
+        var tu: *TranslationUnit? = null
         {
             var _tr = TimeRegion("Read")
             tu = r.read(w.out.bytes(), w.out.size(), ctx, psym, gs)
@@ -211,7 +211,7 @@ pub class ASTRoundTrip {
     /// Serializes `tu`, reads it into a context of its own and compares.
     /// The parsed tree is untouched. False with `err` naming the first
     /// difference.
-    pub static fn verify(tu:           unsafe *TranslationUnit,
+    pub static fn verify(tu:           *TranslationUnit?,
                          psym:         *PreprocessorSymbolTable?,
                          gs:           *GlobalDisambigTable,
                          @inout stats: RoundTripStats,
@@ -286,10 +286,10 @@ pub class ASTRoundTrip {
                             len:         usize,
                             psym:        *PreprocessorSymbolTable?,
                             gs:          *GlobalDisambigTable) -> bool {
-        var        *c      = ASTRoundTrip::_fresh_context(octx)
-        var        r       = ASTBinReader()
-        var unsafe *t      = r.read(bytes.bytes(), len, c, psym, gs)
-        var        refused = t == &null && c->tu == &null
+        var *c      = ASTRoundTrip::_fresh_context(octx)
+        var r       = ASTBinReader()
+        var *t?     = r.read(bytes.bytes(), len, c, psym, gs)
+        var refused = t == &null && c->tu == &null
         ASTRoundTrip::_drop_context(c)
         return refused
     }
@@ -341,14 +341,14 @@ pub class ASTRoundTrip {
         stats.strings += w->ar.strings.size() as u64
     }
 
-    priv static fn _verify_in(tu:         unsafe *TranslationUnit,
+    priv static fn _verify_in(tu:         *TranslationUnit,
                               c2:         *ASTContext,
                               w:          unsafe *ASTBinWriter,
                               psym:       *PreprocessorSymbolTable?,
                               gs:         *GlobalDisambigTable,
                               @inout err: string) -> bool {
-        var r                            = ASTBinReader()
-        var tu2: unsafe *TranslationUnit = &null
+        var r                      = ASTBinReader()
+        var tu2: *TranslationUnit? = null
         {
             var _tr = TimeRegion("Read")
             tu2 = r.read(w->out.bytes(), w->out.size(), c2, psym, gs)
@@ -465,10 +465,10 @@ pub class ASTRoundTrip {
                 continue
             }
 
-            var unsafe *d1 = unsafe (w->ar.nodes[i].ptr as unsafe *Decl)
-            var unsafe *d2 = unsafe (r.ar.nodes[i].ptr as unsafe *Decl)
-            var unsafe *s1 = decl_dc(d1)
-            var unsafe *s2 = decl_dc(d2)
+            var unsafe *d1  = unsafe (w->ar.nodes[i].ptr as unsafe *Decl)
+            var unsafe *d2  = unsafe (r.ar.nodes[i].ptr as unsafe *Decl)
+            var        *s1? = decl_dc(d1)
+            var        *s2? = decl_dc(d2)
             if (s1 == &null) != (s2 == &null) {
                 err = f"node {i} is a scope in one tree only"
                 return false
@@ -478,14 +478,14 @@ pub class ASTRoundTrip {
                 continue
             }
 
-            if s1->dc_scope != s2->dc_scope {
+            if s1->dc_scope != unwrap!(s2)->dc_scope {
                 err = f"node {i}: the reloaded scope is wired to a different hoisted scope"
                 return false
             }
 
             var diff = symbols_differ(
                 s1->dc_symbols,
-                s2->dc_symbols,
+                unwrap!(s2)->dc_symbols,
                 wa,
                 ia,
                 wb,

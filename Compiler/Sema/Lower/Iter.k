@@ -312,7 +312,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             return
         }
 
-        ASTWriter<IterLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<IterLowering>::run(self, run_tu)
     }
 
     /// # entry points

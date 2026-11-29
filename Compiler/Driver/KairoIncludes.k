@@ -119,7 +119,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
             return false
         }
 
-        var unsafe *tu = ctx->tu
+        var *tu? = ctx->tu
         if tu == &null || tu->is_foreign {
             self.error = "it is not a Kairo module of this build"
             return false

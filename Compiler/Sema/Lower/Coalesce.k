@@ -146,7 +146,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return
         }
 
-        ASTWriter<CoalesceLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<CoalesceLowering>::run(self, run_tu)
     }
 
     /// # `??`

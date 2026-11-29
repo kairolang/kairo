@@ -239,7 +239,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::Typed)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }
@@ -1313,7 +1313,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     priv fn _in_interface(self, f: unsafe *Declarations::FunctionDecl) -> bool {
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null {
             return false
         }
@@ -1668,8 +1668,8 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     /// `Base::m` / `I::m`: a method as a message names it.
     priv fn _qual_name(self, f: unsafe *Declarations::FunctionDecl) -> string {
-        var unsafe *dc = f->semantic_dc
-        var unsafe *o  = if (dc != &null) => (dc->owner_decl()) else => &null
+        var        *dc? = f->semantic_dc
+        var unsafe *o   = if (dc != &null) => (dc->owner_decl()) else => &null
         if o != &null
             && (isa<Declarations::ClassDecl>(o)
                 || isa<Declarations::StructDecl>(o)
@@ -2595,7 +2595,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// At file or module scope. A local `static` is not one: C++ runs its
     /// initializer inside the function, which handles or propagates it.
     priv fn _at_file_scope(self, vd: unsafe *Declarations::VariableDecl) -> bool {
-        var unsafe *dc = vd->semantic_dc
+        var *dc? = vd->semantic_dc
         if dc == &null {
             return false
         }

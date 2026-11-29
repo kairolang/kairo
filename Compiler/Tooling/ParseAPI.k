@@ -136,9 +136,9 @@ pub struct ParseOptions {
 ///       called on this fid   whichever comes first. After release() every
 ///       pointer here dangles, including anything reached through ctx or tu.
 pub class ParsedUnit {
-    pub var fid: u32                     = u32::MAX
-    pub var ctx: *ASTContext?            = null
-    pub var tu:  unsafe *TranslationUnit = &null
+    pub var fid: u32               = u32::MAX
+    pub var ctx: *ASTContext?      = null
+    pub var tu:  *TranslationUnit? = null
 
     /// Transitive fid set the parse touched. In Semantic mode this is the
     /// entry's whole import graph; the entry is fids[0].

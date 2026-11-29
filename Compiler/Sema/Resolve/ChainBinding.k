@@ -169,9 +169,9 @@ pub class Anchor {
     /// Module: every scope the base denotes. More than one when a name is
     /// bound to a module reopened across files: they are ONE namespace,
     /// so a `::` step searches all of them (Compiler/Spec/Imports.md#overlays-and-visibility).
-    pub var scopes: cxx::std::vector<unsafe *DeclContext>
-    pub var decl:   unsafe *Decl                          = &null ///< Type: the record decl. Value: the decl (for notes).
-    pub var ty:     unsafe *Type                          = &null ///< Type: its record. Value: the canonical.
+    pub var scopes: cxx::std::vector<*DeclContext>
+    pub var decl:   unsafe *Decl                   = &null ///< Type: the record decl. Value: the decl (for notes).
+    pub var ty:     unsafe *Type                   = &null ///< Type: its record. Value: the canonical.
     fn Anchor(self) { }
 }
 
@@ -216,7 +216,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::NamesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -277,7 +277,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         if n->base == &null {
             // `::std::x`: global root.
             a.kind = AnchorKind::Module
-            a.scopes.push_back(unsafe (self.sc->tu as unsafe *DeclContext))
+            a.scopes.push_back(unwrap!(self.sc->tu))
             return a
         }
 
@@ -620,8 +620,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     return a
                 }
 
-                var unsafe *edc = d->semantic_dc
-                var unsafe *ed  = edc->owner_decl()
+                var        *edc? = d->semantic_dc
+                var unsafe *ed   = unwrap!(edc)->owner_decl()
                 if ed == &null {
                     a.kind = AnchorKind::Errored
                     return a
@@ -1677,7 +1677,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return false
         }
 
-        var unsafe *owner = (st->resolved_decl->semantic_dc)->owner_decl()
+        var unsafe *owner = (unwrap!(st->resolved_decl->semantic_dc))->owner_decl()
         return owner != &null && NameLookup::representative(owner) == NameLookup::representative(cd)
     }
 
@@ -1696,12 +1696,12 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         if d == &null
             || d->semantic_dc == &null
-            || d->semantic_dc->dc_kind != DeclContextKind::Extension {
+            || unwrap!(d->semantic_dc)->dc_kind != DeclContextKind::Extension {
             return false
         }
 
         var unsafe *x = dyn_cast<Declarations::ExtensionDecl>(
-            d->semantic_dc->owner_decl(),
+            unwrap!(d->semantic_dc)->owner_decl(),
         )
 
         return x != &null
@@ -1909,9 +1909,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             b.first(st->name->range)
             var tu = TypeUtil(self.sc)
             for var i: usize = 0; i < n; ++i {
-                var unsafe *d  = (*cands)[i]
-                var        msg = "candidate declared here"
-                var unsafe *dc = d->semantic_dc
+                var unsafe *d   = (*cands)[i]
+                var        msg  = "candidate declared here"
+                var        *dc? = d->semantic_dc
                 if dc != &null && dc->is_type_scope() && dc->dc_owner != &null {
                     msg = f"candidate declared here, in '{tu.decl_name(dc->dc_owner)}'"
                 }
@@ -2702,7 +2702,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return &null
         }
 
-        var unsafe *owner = (d->semantic_dc)->owner_decl()
+        var unsafe *owner = (unwrap!(d->semantic_dc))->owner_decl()
         if isa<Declarations::ExtensionDecl>(owner) {
             // An ExtensionDecl has no name of its own, so reporting it says
             // "[member of ]". The home a reader means is the type extended.
@@ -2820,10 +2820,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             // `pub import`s): the module itself when they reach the file,
             // nothing when they do not, since the file is then an
             // implementation detail of the module.
-            var        efid = sm->get_fid(e->range.start) as u32
-            var unsafe *etu = self._tu_of_fid(efid)
-            var unsafe *tu  = self.sc->tu
-            var        emod = tu_module_dir(etu)
+            var efid  = sm->get_fid(e->range.start) as u32
+            var *etu? = self._tu_of_fid(efid)
+            var *tu?  = self.sc->tu
+            var emod  = tu_module_dir(etu)
             if emod.size() > 0 && tu != &null && !same_module(etu, tu) {
                 var mname = Path(emod).filename()
                 var mfile = emod.copy() + "/module.k"
@@ -2908,7 +2908,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         )
     }
 
-    priv fn _tu_of_fid(self, fid: u32) -> unsafe *TranslationUnit {
+    priv fn _tu_of_fid(self, fid: u32) -> *TranslationUnit? {
         if self.sc->g == &null {
             return &null
         }
@@ -2929,17 +2929,17 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return false
         }
 
-        var unsafe *start = self._tu_of_fid(from_fid)
+        var *start? = self._tu_of_fid(from_fid)
         if start == &null {
             return false
         }
 
-        var seen                            = llvm::DenseSet<u64>()
-        var work: [unsafe *TranslationUnit]
+        var seen                     = llvm::DenseSet<u64>()
+        var work: [*TranslationUnit]
         work.push(start)
         seen.insert(from_fid as u64)
         while !work.is_empty() {
-            var unsafe *t = work[work.size() - 1]
+            var *t = work[work.size() - 1]
             work.pop()
             for var i: usize = 0; i < t->import_edges.size(); ++i {
                 var unsafe *ed  = t->import_edges.get(i)
@@ -2956,7 +2956,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     continue
                 }
 
-                var unsafe *nt = self._tu_of_fid(ed->target_fid)
+                var *nt? = self._tu_of_fid(ed->target_fid)
                 if nt != &null {
                     work.push(nt)
                 }
@@ -2973,7 +2973,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// the imports the file did not write (the prelude's, PPWalker::
     /// add_implicit_import), whose range is the file's first byte, so the
     /// insertion landed at the end of line 1, inside a header comment.
-    priv fn _insert_import(self, b: *DiagBuilder, tu: unsafe *TranslationUnit, const line: string) {
+    priv fn _insert_import(self, b: *DiagBuilder, tu: *TranslationUnit, const line: string) {
         var *sm         = self.sc->ctx->sm
         var fid         = tu->fid
         var best: usize = 0
@@ -3148,7 +3148,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             body = decl_pattern(a.decl)
         }
 
-        var unsafe *dc = NameLookup::context_of(body)
+        var *dc? = NameLookup::context_of(body)
         if dc == &null {
             return
         }

@@ -214,7 +214,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return
         }
 
-        ASTWriter<CallLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<CallLowering>::run(self, run_tu)
         for var i: usize = 0; i < self._slots.size(); ++i {
             var *s = &self._slots[i]
             if s->spliced {
@@ -408,8 +409,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         )
 
         // Where it lives. Out of line: the owner type, never the file.
-        var sem: unsafe *DeclContext = carrier->semantic_dc
-        var lex: unsafe *DeclContext = carrier->lexical_dc
+        var sem: *DeclContext? = carrier->semantic_dc
+        var lex: *DeclContext? = carrier->lexical_dc
         if carrier->is_out_of_line() {
             lex = sem
         }
@@ -469,8 +470,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// `_<k>` when `f`'s name cell holds more than one entity; "" otherwise.
     priv fn _ordinal(self, f: unsafe *FunctionDecl) -> string {
-        var unsafe *dc  = f->semantic_dc
-        var unsafe *lex = f->lexical_dc
+        var *dc?  = f->semantic_dc
+        var *lex? = f->lexical_dc
         if lex != &null && lex->dc_kind == DeclContextKind::Extension {
             dc = lex
         }
@@ -625,7 +626,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return false
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() || dc->dc_owner == &null {
             return false
         }
@@ -950,7 +951,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     /// The receiver's record when the thunk's owner is generic: the thunk is a
     /// static member of a class template and needs `Box<i32>::` to be named.
     priv fn _qualifier(self, n: unsafe *CallExpr, f: unsafe *FunctionDecl) -> unsafe *Type {
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
             return &null
         }

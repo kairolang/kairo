@@ -249,7 +249,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return
         }
 
-        ASTWriter<SequenceLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<SequenceLowering>::run(self, run_tu)
     }
 
     /// # the rewrite
@@ -1454,7 +1455,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         // As EmitIR::_is_local: no semantic scope is a body's own local.
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc != &null
             && !isa<ParamDecl>(d)
             && !dc->is_function()

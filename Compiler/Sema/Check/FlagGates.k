@@ -82,7 +82,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
     }
 
     fn run(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }

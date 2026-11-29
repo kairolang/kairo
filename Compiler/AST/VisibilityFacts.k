@@ -78,7 +78,7 @@ pub fn module_dir_of_path(const file: string) -> string {
 
 /// `tu` is builtin or std: the library roots the compiler registers, whose
 /// unmarked declarations keep the old rule until they are marked.
-priv fn _is_lib_tu(tu: unsafe *TranslationUnit) -> bool {
+priv fn _is_lib_tu(tu: *TranslationUnit?) -> bool {
     if tu == &null || tu->ctx == &null {
         return false
     }
@@ -102,7 +102,7 @@ priv fn _is_lib_tu(tu: unsafe *TranslationUnit) -> bool {
 /// whatever the user passes). The stamp when the driver wrote it
 /// (FrontendAction::_sema, before any Sema pass); recomputed, never
 /// written, for a TU nothing stamped (tooling that drives Sema itself).
-pub fn is_library_tu(tu: unsafe *TranslationUnit) -> bool {
+pub fn is_library_tu(tu: *TranslationUnit?) -> bool {
     if tu == &null {
         return false
     }
@@ -116,7 +116,7 @@ pub fn is_library_tu(tu: unsafe *TranslationUnit) -> bool {
 
 /// Records `tu`'s facts. The driver calls it for every TU of a build
 /// before Sema runs; nothing else writes them.
-pub fn stamp_tu_visibility(tu: unsafe *TranslationUnit) {
+pub fn stamp_tu_visibility(tu: *TranslationUnit?) {
     if tu == &null || tu->ctx == &null {
         return
     }
@@ -135,7 +135,7 @@ pub fn stamp_tu_visibility(tu: unsafe *TranslationUnit) {
 }
 
 /// `tu`'s module directory, or "" when it is in no module.
-pub fn tu_module_dir(tu: unsafe *TranslationUnit) -> string {
+pub fn tu_module_dir(tu: *TranslationUnit?) -> string {
     if tu == &null || tu->is_foreign || tu->ctx == &null {
         return ""
     }
@@ -153,7 +153,7 @@ pub fn tu_module_dir(tu: unsafe *TranslationUnit) -> string {
 
 /// `a` and `b` are files of one module. Never true for files in no
 /// module, even the same one: the caller asks only across files.
-pub fn same_module(a: unsafe *TranslationUnit, b: unsafe *TranslationUnit) -> bool {
+pub fn same_module(a: *TranslationUnit?, b: *TranslationUnit?) -> bool {
     if a == &null || b == &null {
         return false
     }
@@ -174,8 +174,8 @@ pub fn same_module(a: unsafe *TranslationUnit, b: unsafe *TranslationUnit) -> bo
 /// without the module test let every importer of a module.k call what it
 /// imported only for its own files.
 pub fn reexports_to(edge:     unsafe *Decl,
-                    src:      unsafe *TranslationUnit,
-                    importer: unsafe *TranslationUnit) -> bool {
+                    src:      *TranslationUnit,
+                    importer: *TranslationUnit?) -> bool {
     if edge == &null {
         return false
     }
@@ -190,7 +190,7 @@ pub fn reexports_to(edge:     unsafe *Decl,
 /// The visibility an unmarked top-level declaration of `tu` has: Public
 /// under the old rule (-fdefault-visibility=pub, builtin, std, a C/C++
 /// header), else Protected in a module and Private outside one.
-pub fn tu_default_vis(tu: unsafe *TranslationUnit) -> VisibilityKind {
+pub fn tu_default_vis(tu: *TranslationUnit?) -> VisibilityKind {
     if tu == &null || tu->is_foreign || tu->ctx == &null {
         return VisibilityKind::Public
     }
@@ -214,20 +214,19 @@ pub fn tu_default_vis(tu: unsafe *TranslationUnit) -> VisibilityKind {
 }
 
 /// The TranslationUnit scope `dc` is in, or null (DeclFacts::tu_of).
-pub fn tu_of_scope(dc: unsafe *DeclContext) -> unsafe *TranslationUnit {
+pub fn tu_of_scope(dc: *DeclContext) -> *TranslationUnit? {
     return tu_of(dc)
 }
 
 /// What `d` is when it writes no visibility keyword, `home` being the
 /// file it is relative to (a member's class's file: a generic instance's
 /// members are minted wherever it is used; null for `d`'s own).
-pub fn default_visibility_of(d:    unsafe *Decl,
-                             home: unsafe *TranslationUnit = &null) -> VisibilityKind {
+pub fn default_visibility_of(d: unsafe *Decl, home: *TranslationUnit? = null) -> VisibilityKind {
     if d == &null {
         return VisibilityKind::Public
     }
 
-    var unsafe *dc = d->semantic_dc
+    var *dc? = d->semantic_dc
     if dc == &null {
         return VisibilityKind::Public
     }
@@ -245,7 +244,7 @@ pub fn default_visibility_of(d:    unsafe *Decl,
         return VisibilityKind::Public
     }
 
-    var unsafe *tu    = if (home != &null) => (home) else => tu_of_scope(dc)
+    var        *tu?   = if (home != &null) => (home) else => tu_of_scope(dc)
     var        td     = tu_default_vis(tu)
     var unsafe *owner = dc->owner_decl()
     if dc->dc_kind == DeclContextKind::Extension {
@@ -296,7 +295,7 @@ pub fn fn_crosses_tu(f: unsafe *Declarations::FunctionDecl) -> bool {
 
     // A requirement is no C++ function: its witness thunk is, inside the
     // witness the conformance emits, and the conformer answers for itself.
-    var unsafe *fdc = f->semantic_dc
+    var *fdc? = f->semantic_dc
     if fdc != &null && fdc->dc_kind == DeclContextKind::Interface {
         return false
     }
@@ -326,7 +325,7 @@ pub fn fn_crosses_tu(f: unsafe *Declarations::FunctionDecl) -> bool {
             return false
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc == &null {
             return true
         }

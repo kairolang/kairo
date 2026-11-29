@@ -112,7 +112,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }
@@ -162,9 +162,9 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         var sym = OperatorFacts::symbol(f)      // for the messages; identity is by kind.
         var k   = OperatorFacts::single_kind(f)
         var subs = OperatorFacts::is_subscript(f) || OperatorFacts::is_subscript_set(f)
-        var unsafe *lex   = f->lexical_dc
-        var        in_ext = lex != &null && lex->dc_kind == DeclContextKind::Extension
-        var        member = f->is_method() || in_ext
+        var *lex?  = f->lexical_dc
+        var in_ext = lex != &null && lex->dc_kind == DeclContextKind::Extension
+        var member = f->is_method() || in_ext
 
         if k == TokenKind::OpEqual {
             self._err(
@@ -459,7 +459,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
     /// The first `op []=` of `f`'s own type, or null.
     priv fn _first_set_of(self, f: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() {
             dc = f->lexical_dc
         }
@@ -551,7 +551,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// form once its consumer is known, which must change nothing but
     /// const), and a split type inherits no place-returning `op []`, which
     /// would be a place form beside its own.
-    priv fn _split_pairs(self, dc: unsafe *DeclContext, at: *Decl) {
+    priv fn _split_pairs(self, dc: *DeclContext, at: *Decl) {
         if !OperatorFacts::declares_subscript_set(dc) {
             return
         }
@@ -617,7 +617,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
                 continue
             }
 
-            var unsafe *bdc = NameLookup::context_of(decl_pattern(rec->decl))
+            var *bdc? = NameLookup::context_of(decl_pattern(rec->decl))
             if bdc == &null || OperatorFacts::declares_subscript_set(bdc) {
                 continue
             }
@@ -709,7 +709,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// The form decides which binders a loop may write (StmtTyping::
     /// _iter_yield_rule), so a pair that differed would change what
     /// `for *x in s` means with the constness of `s`.
-    priv fn _iteration_forms(self, dc: unsafe *DeclContext) {
+    priv fn _iteration_forms(self, dc: *DeclContext) {
         var unsafe *cell = dc->lookup_symbol(
             DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
         )
@@ -1009,21 +1009,21 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// # one definition per pair
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
-        self._table(unsafe (n as unsafe *DeclContext), n)
+        self._table(unsafe (n as *DeclContext), n)
         return true
     }
 
     fn visit_struct_decl(self, n: *StructDecl) -> bool {
-        self._table(unsafe (n as unsafe *DeclContext), n)
+        self._table(unsafe (n as *DeclContext), n)
         return true
     }
 
     fn visit_union_decl(self, n: *UnionDecl) -> bool {
-        self._table(unsafe (n as unsafe *DeclContext), n)
+        self._table(unsafe (n as *DeclContext), n)
         return true
     }
 
-    priv fn _table(self, dc: unsafe *DeclContext, at: *Decl) {
+    priv fn _table(self, dc: *DeclContext, at: *Decl) {
         self._pairs(dc, at)
         self._cmp_shadows(dc, dc)
         self._iteration_forms(dc)
@@ -1034,7 +1034,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
     /// An extension's table against itself and against the target's own body.
     fn visit_extension_decl(self, n: *ExtensionDecl) -> bool {
-        var unsafe *dc = unsafe (n as unsafe *DeclContext)
+        var *dc = unsafe (n as *DeclContext)
         self._table(dc, n)
         if n->target != &null
             && n->target->canonical != &null
@@ -1042,7 +1042,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             var unsafe *td = cast<RecordType>(
                 canon_unqual(n->target->canonical),
             )->decl
-            var unsafe *tdc = NameLookup::context_of(decl_pattern(td))
+            var *tdc? = NameLookup::context_of(decl_pattern(td))
             if tdc != &null {
                 self._pairs_across(dc, tdc, n)
                 // Either side may hold the `<=>`; each warning lands on the
@@ -1055,19 +1055,19 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         return true
     }
 
-    priv fn _pairs(self, dc: unsafe *DeclContext, at: *Decl) {
+    priv fn _pairs(self, dc: *DeclContext, at: *Decl) {
         self._pairs_across(dc, dc, at)
     }
 
     /// For every compound operator declared in `a`, its base operator must
     /// not be declared in `b`.
-    priv fn _pairs_across(self, a: unsafe *DeclContext, b: unsafe *DeclContext, at: *Decl) {
+    priv fn _pairs_across(self, a: *DeclContext?, b: *DeclContext?, at: *Decl) {
         if a == &null || b == &null || a->dc_symbols == &null || b->dc_symbols == &null {
             return
         }
 
         var rows = cxx::std::vector<SymbolTable::Entry>()
-        a->dc_symbols->collect_entries(&rows)
+        unwrap!(a->dc_symbols)->collect_entries(&rows)
         for var i: usize = 0; i < rows.size(); ++i {
             var unsafe *cell = rows[i].cell
             if cell == &null || cell->size() == 0 {
@@ -1130,7 +1130,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// host gets the declared one too (InterfaceEmitter skips it). If the two
     /// disagree, `a < b` and `a <=> b` silently answer differently: warn, do
     /// not poison.
-    priv fn _cmp_shadows(self, a: unsafe *DeclContext, b: unsafe *DeclContext) {
+    priv fn _cmp_shadows(self, a: *DeclContext?, b: *DeclContext?) {
         if a == &null || b == &null || a->dc_symbols == &null {
             return
         }
@@ -1152,7 +1152,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         }
 
         var rows = cxx::std::vector<SymbolTable::Entry>()
-        a->dc_symbols->collect_entries(&rows)
+        unwrap!(a->dc_symbols)->collect_entries(&rows)
         for var i: usize = 0; i < rows.size(); ++i {
             var unsafe *cell = rows[i].cell
             if cell == &null || cell->size() == 0 {

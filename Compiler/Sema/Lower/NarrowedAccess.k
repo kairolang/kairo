@@ -124,7 +124,8 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
             )
         }
 
-        ASTWriter<NarrowedAccessLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<NarrowedAccessLowering>::run(self, run_tu)
     }
 
     /// # the rewrites

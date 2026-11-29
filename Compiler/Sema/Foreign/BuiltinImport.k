@@ -117,7 +117,7 @@ pub class BuiltinImport {
     priv var _instances: unsafe *InstantiationRegistry
     priv var _reg:       unsafe *ForeignRegistry
     priv var _ctx:       *ASTContext
-    priv var _tu:        unsafe *TranslationUnit
+    priv var _tu:        *TranslationUnit
     priv var _fid:       u32                           = 0
     /// The pseudo-header's bytes. load_virtual BORROWS them for the fid's
     /// lifetime, so they live here, set once, never reassigned.
@@ -149,7 +149,7 @@ pub class BuiltinImport {
     }
 
     /// The scope a builtin decl answers from, for the resolution trace.
-    fn scope(self) -> unsafe *DeclContext {
+    fn scope(self) -> *DeclContext {
         return self._tu
     }
 
@@ -219,7 +219,7 @@ pub class BuiltinImport {
         if t->tu->dc_symbols == &null {
             var unsafe *tbl = t->ctx->alloc_init_cleanup<SymbolTable>(t->ctx)
             tbl->freeze()
-            t->tu->set_symbols(tbl)
+            t->tu->set_symbols(unsafe (tbl as *SymbolTable?))
         }
 
         t->frozen = true
@@ -436,10 +436,10 @@ pub class BuiltinImport {
             return &null
         }
 
-        var        tok  = it->second
-        var        at   = tok.range
-        var unsafe *dc  = unsafe (self._tu as unsafe *DeclContext)
-        var        *ctx = self._ctx
+        var tok  = it->second
+        var at   = tok.range
+        var *dc  = unsafe (self._tu as *DeclContext)
+        var *ctx = self._ctx
 
         // Parented, never added: no table binds a builtin, and nothing walks
         // this TU's decls.

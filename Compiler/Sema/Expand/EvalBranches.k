@@ -50,9 +50,9 @@ import AST::Node::Base::{
 /// declare into, and whether it is decided (or discarded with a branch of
 /// another one).
 struct EvalIfRow {
-    var head:  *Stmt?              = null
-    var owner: unsafe *DeclContext = &null
-    var done:  bool                = false
+    var head:  *Stmt?        = null
+    var owner: *DeclContext? = null
+    var done:  bool          = false
 }
 
 /// A declaration, the index of its `eval if` in EvalBranchTable's `_ifs`,
@@ -70,7 +70,7 @@ pub class EvalBranchTable {
     fn EvalBranchTable(self) { }
 
     /// File `head`, whose branches declare into `owner`; its index.
-    fn add_if(self, head: *Stmt, owner: unsafe *DeclContext) -> usize {
+    fn add_if(self, head: *Stmt, owner: *DeclContext) -> usize {
         var r = EvalIfRow{}
         r.head  = head
         r.owner = owner
@@ -115,7 +115,7 @@ pub class EvalBranchTable {
     }
 
     /// An undecided `eval if` declares into `dc`: its member set is open.
-    fn pending_in(self, dc: unsafe *DeclContext) -> bool {
+    fn pending_in(self, dc: *DeclContext?) -> bool {
         if dc == &null {
             return false
         }

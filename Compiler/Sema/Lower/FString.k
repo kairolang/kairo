@@ -127,7 +127,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             return
         }
 
-        ASTWriter<FStringLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<FStringLowering>::run(self, run_tu)
     }
 
     /// # the rewrite

@@ -352,7 +352,7 @@ extend EmitPlan {
             }
         }
 
-        var unsafe *dc = Speller::dc_of(rec)
+        var *dc? = Speller::dc_of(rec)
         if dc == &null {
             return
         }
@@ -594,7 +594,7 @@ extend EmitPlan {
             }
         }
 
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc == &null {
             return false
         }
@@ -719,7 +719,7 @@ extend EmitPlan {
             self._push_body(m, &*out)
         }
 
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc == &null {
             return
         }
@@ -1014,7 +1014,7 @@ extend EmitPlan {
 
     /// The type whose scope holds `d`, or null for a namespace-scope decl.
     priv fn _member_owner(self, d: unsafe *Decl) -> unsafe *Decl {
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc == &null {
             return &null
         }

@@ -208,7 +208,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     }
 
     priv fn _walk(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }
@@ -326,7 +326,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             }
         }
 
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return false
         }
@@ -599,7 +599,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return false
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         return dc != &null && dc->is_translation_unit()
     }
 

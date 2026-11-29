@@ -135,7 +135,7 @@ pub class FieldReadScan derives RecursiveASTVisitor<FieldReadScan> {
         }
 
         if read->index < self._field->index {
-            var unsafe *odc = self._field->semantic_dc
+            var *odc? = self._field->semantic_dc
             var unsafe *owner = if (odc != &null) => (odc->owner_decl()) else => &null
             if owner == &null || decl_generic_params(owner).size() == 0 {
                 return true
@@ -194,7 +194,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     }
 
     fn run(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -234,7 +234,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             return true
         }
 
-        var unsafe *odc = n->semantic_dc
+        var *odc? = n->semantic_dc
         var unsafe *owner = if (odc != &null) => (odc->owner_decl()) else => &null
         if owner != &null && decl_is_instance(owner) {
             return true
@@ -365,7 +365,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             return
         }
 
-        var unsafe *odc = f->semantic_dc
+        var *odc? = f->semantic_dc
         var unsafe *owner = if (odc != &null) => (odc->owner_decl()) else => &null
         if owner != &null && decl_is_instance(owner) {
             return

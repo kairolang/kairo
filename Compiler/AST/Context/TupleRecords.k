@@ -113,7 +113,7 @@ pub class TupleRecords {
     fn pattern(self,
                arity:   usize,
                ctx:     *ASTContext?,
-               root_dc: unsafe *DeclContext,
+               root_dc: *DeclContext?,
                types:   unsafe *CanonicalTypeStore) -> unsafe *Decl {
         if arity < 2 || arity > TUPLE_MAX_ARITY {
             return &null
@@ -165,7 +165,7 @@ pub class TupleRecords {
     priv fn _mint(self,
                   arity:   usize,
                   ctx:     *ASTContext,
-                  root_dc: unsafe *DeclContext,
+                  root_dc: *DeclContext,
                   types:   unsafe *CanonicalTypeStore) -> unsafe *Decl {
         // A VALID range in the root file: a decl whose range is invalid
         // reaches the token sink and ICEs there. Byte 0 of the root, the
@@ -202,7 +202,7 @@ pub class TupleRecords {
         sd->semantic_dc = root_dc
         sd->lexical_dc  = root_dc
         sd->set_visibility(VisibilityKind::Public, at)
-        var unsafe *sdc = unsafe (s as unsafe *DeclContext)
+        var *sdc = unsafe (s as *StructDecl)
 
         // The parameters first: a field's type is one of them, and the
         // canonical GenericParamType is uniqued on (owner, index), so the

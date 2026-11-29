@@ -96,7 +96,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }

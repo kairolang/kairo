@@ -315,7 +315,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
                     break
                 }
 
-                var unsafe *up = cur->semantic_dc
+                var *up? = cur->semantic_dc
                 if up == &null {
                     up = cur->lexical_dc
                 }
@@ -491,7 +491,7 @@ pub fn verify_retired(gs:            *GlobalDisambigTable,
                     break
                 }
 
-                var unsafe *up = cur->semantic_dc
+                var *up? = cur->semantic_dc
                 if up == &null {
                     up = cur->lexical_dc
                 }

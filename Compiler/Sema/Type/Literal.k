@@ -34,6 +34,7 @@ ffi "c++" import "vector"
 import AST::Context::DeclContext::DeclContext
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
+import AST::Context::TranslationUnit::TranslationUnit
 import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
     FMT_ALT,
@@ -1133,8 +1134,9 @@ pub class <T: type> LiteralTyping {
             "operator\"\"" + sfx,
         )
 
+        var file_tu: *TranslationUnit? = self.dyn()->sc->tu
         var r = self.dyn()->sc->lookup.unqualified(
-            unsafe (self.dyn()->sc->tu as unsafe *DeclContext),
+            unwrap!(file_tu),
             DeclName::ident(imm),
         )
 

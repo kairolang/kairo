@@ -273,7 +273,7 @@ pub class HeaderIndex {
             var unsafe *t = fresh[i]
             for var s: usize = 0; s < t->scopes.size(); ++s {
                 if t->scopes[s]->dc_symbols != &null {
-                    t->scopes[s]->dc_symbols->freeze()
+                    unwrap!(t->scopes[s]->dc_symbols)->freeze()
                 }
             }
 
@@ -283,7 +283,7 @@ pub class HeaderIndex {
                 )
 
                 tbl->freeze()
-                t->tu->set_symbols(tbl)
+                t->tu->set_symbols(unsafe (tbl as *SymbolTable?))
             }
 
             self._module_self(t)
@@ -325,24 +325,24 @@ pub class HeaderIndex {
             mp,
         )
 
-        var unsafe *tu = ctx->tu
+        var *tu? = ctx->tu
         if tu == &null {
-            tu = ctx->alloc_init_pp_cleanup<TranslationUnit>(
+            tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
                 ctx,
                 fid,
                 ctx->hoisted,
                 self._g,
-            )
+            ) as *TranslationUnit)
 
             tu->is_foreign = true // spec: new flag; _sema and _parse skip it.
             ctx->tu        = tu
         }
 
         var unsafe *t = unsafe (@create HeaderTarget() as unsafe *HeaderTarget)
-        t->fid    = fid
-        t->ctx    = ctx
-        t->tu     = tu
-        t->frozen = tu->dc_symbols != &null && tu->dc_symbols->is_frozen()
+        t->fid = fid
+        t->ctx = ctx
+        t->tu  = tu
+        t->frozen = tu->dc_symbols != &null && unwrap!(tu->dc_symbols)->is_frozen()
         self._targets.try_emplace(fid, t)
         return t
     }
@@ -377,7 +377,7 @@ pub class HeaderIndex {
             t->ctx,
             at,
             tok,
-            unsafe (t->tu as unsafe *DeclContext),
+            unsafe (t->tu as *DeclContext),
         )
 
         m->set_symbols(t->tu->dc_symbols)

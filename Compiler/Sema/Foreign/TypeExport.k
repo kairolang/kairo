@@ -1344,7 +1344,7 @@ pub class TypeExport {
                        @inout segs: cxx::std::vector<string>,
                        @inout leaf: string,
                        fid:         unsafe *u32) -> bool {
-        var unsafe *tu = Speller::tu_of(d)
+        var *tu? = Speller::tu_of(d)
         if tu == &null || tu->ctx == &null {
             return false
         }
@@ -1928,7 +1928,7 @@ pub class TypeExport {
                 return &null
             }
 
-            var unsafe *tu = Speller::tu_of(d)
+            var *tu? = Speller::tu_of(d)
             if tu == &null || tu->ctx == &null {
                 return &null
             }
@@ -2295,7 +2295,7 @@ pub class TypeExport {
         var loc = clang::SourceLocation()
         var unsafe *tu = self.cctx->getTranslationUnitDecl()
         var params: llvm::SmallVector<unsafe *clang::NamedDecl, 8>
-        var *tu_ctx = Speller::tu_of(prim)->ctx
+        var *tu_ctx = unwrap!(Speller::tu_of(prim))->ctx
         var cg      = CodegenContext(tu_ctx, &null, self.psym, self.instances)
         var sp      = Speller(unsafe &cg)
         for var i: usize = 0; i < gps.size(); ++i {

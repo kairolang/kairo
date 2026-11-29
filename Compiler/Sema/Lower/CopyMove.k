@@ -86,7 +86,8 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
             return
         }
 
-        ASTWriter<CopyMoveLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<CopyMoveLowering>::run(self, run_tu)
     }
 
     /// Membership is read off the node as it arrives: the children's own

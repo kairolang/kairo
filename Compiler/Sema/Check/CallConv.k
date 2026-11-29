@@ -107,7 +107,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -278,7 +278,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
                 return true
             }
 
-            var unsafe *o = if (x->semantic_dc != &null) => (x->semantic_dc->owner_decl())
+            var unsafe *o = if (x->semantic_dc != &null) => (unwrap!(x->semantic_dc)->owner_decl())
                             else => &null
             var unsafe *oc = dyn_cast<ClassDecl>(o)
             if oc == &null {
@@ -383,7 +383,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// What `f` is, when it is a kind no convention may be set on; "" when
     /// it may carry one.
     priv fn _forbidden_kind(self, f: unsafe *FunctionDecl) -> string {
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         // An operator's name is its token, which has no spelling to ask
         // for; `op delete` is the destructor.
         if f->is_operator {
