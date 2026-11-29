@@ -1,8 +1,8 @@
 KEEP main.k:11:9 c0000 local 'squares': (inferred)
 KEEP main.k:12:18 c0000 because passed to C++ 'fill_squares'
 KEEP main.k:14:9 c0001 local 'sorted': (inferred)
-KEEP main.k:17:20 c0001 because its iterators or storage are handed to C++ 'sort'
-KEEP main.k:17:36 c0001 because its iterators or storage are handed to C++ 'sort'
+KEEP main.k:17:23 c0001 because its iterators or storage are handed to C++ 'reverse'
+KEEP main.k:17:39 c0001 because its iterators or storage are handed to C++ 'reverse'
 MANUAL main.k:19:9 c0002 local 'walked': (inferred)
 MANUAL main.k:21:21 c0002 because std::vector::begin has no certain Kairo spelling
 KEEP main.k:23:9 c0003 local 'counters': (inferred)

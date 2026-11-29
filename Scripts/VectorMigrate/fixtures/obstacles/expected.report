@@ -7,14 +7,12 @@ MANUAL main.k:47:13 c0002 field 'left': cxx::std::vector<u32>
 MANUAL main.k:53:16 c0002 because a use the walk does not model
 MANUAL main.k:48:13 c0003 field 'right': cxx::std::vector<u32>
 MANUAL main.k:53:29 c0003 because a use the walk does not model
-KEEP main.k:69:9 c0004 local 'ranks': (inferred)
-KEEP main.k:72:20 c0004 because its iterators or storage are handed to C++ 'sort'
-KEEP main.k:72:35 c0004 because its iterators or storage are handed to C++ 'sort'
+CONVERT main.k:69:9 c0004 local 'ranks': (inferred)
 MANUAL main.k:22:13 c0005 field 'events': cxx::std::vector<Trace::Event>
 MANUAL main.k:22:13 c0005 because its element is a type nested in a class that also holds the field: a Kairo vector there needs that class complete where the field is declared
 
 TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
 directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
-main.k                                     5         0         1         3         0         0        10
-TOTAL                                      5         0         1         3         0         0        10
-classes: 2 CONVERT, 0 LLVM, 1 KEEP, 3 MANUAL
+main.k                                     6         0         0         3         0         0        15
+TOTAL                                      6         0         0         3         0         0        15
+classes: 3 CONVERT, 0 LLVM, 0 KEEP, 3 MANUAL

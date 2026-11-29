@@ -58,6 +58,7 @@ pub fn main() -> i32 {
         && b.cells.size() == 2
         && s.widths.size() == 1
         && m.tags.size() == 1
+        && n.tags.size() == 1
         && by_id[1].size() == 1
         && lists[0].size() == 1
     if ok {

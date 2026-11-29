@@ -54,7 +54,9 @@
 ///     T  the byte range of a node's written type;
 ///     R  a node that names another's vector: a local bound by `var *v`,
 ///        a `*x` loop binder;
-///     C  a place of a copyable Kairo record read by value; O, H  which
+///     C  a place of a copyable Kairo record read by value (its last
+///        column is 1 when that is the last read of a plain local, where a
+///        move does what the copy did); O, H  which
 ///        record owns a node and which holds another by value or derives
 ///        it (`element`: as the element of a vector field, on the heap):
 ///        a record that gains a `[T]` field stops being copyable;
@@ -2278,7 +2280,21 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         if r != &null && r->decl != &null && !decl_is_imported(r->decl) {
             var rk = key_of(self.wctx, r->decl)
             if rk.size() > 0 {
-                self.rows.push(f"C\t{rk}\t{loc_row(self.wctx, x->range.start)}")
+                var        crow = f"C\t{rk}\t{loc_row(self.wctx, x->range.start)}"
+                var unsafe *ri  = dyn_cast<NamedIdentExpr>(x)
+                if ri != &null && self.is_local(x) && ri->resolved_decl->range.is_valid() {
+                    // A plain local: finish() says whether this is its
+                    // last read, where a record that cannot be copied is
+                    // moved.
+                    var c = CopySite()
+                    c.row      = crow.copy()
+                    c.end      = off(self.wctx, x->range.end)
+                    c.root     = ri->resolved_decl as usize as u64
+                    c.root_off = off(self.wctx, ri->resolved_decl->range.start)
+                    self.copies.push(c)
+                } else {
+                    self.rows.push(crow + "\t0")
+                }
             }
         }
     }

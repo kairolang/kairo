@@ -1,0 +1,22 @@
+# The asks a person has read for the toolchain's own tree (build.py --released).
+#
+# A use through a receiver the front end resolves per instance ('self.dyn()->x' in a generic base) holds every
+# vector declaration of that name, since the walk cannot say which it reaches. Each line names a declaration that
+# every such use of its name was read against, and what those uses are instead. Record::name<TAB>why.
+# Read at a9bcddf8f; a new use of one of these names through such a receiver needs the line read again.
+IncludeEmitter::emit	every per-instance 'emit' ends a diagnostic: 'emit()' with no argument, or a 'diag->report(...)' chain
+Substitution::bound_ifaces	every per-instance call is 'self.dyn()->tu.bound_ifaces', and 'tu' is a TypeUtil
+OperatorTyping::bound_ifaces	every per-instance call is 'self.dyn()->tu.bound_ifaces', and 'tu' is a TypeUtil
+CanonicalTypeStore::assoc	the one use is 'cast<AssocType>(at)->assoc', a field of a type node
+CanonicalTypeStore::init	every use is the 'init' expression of a declaration node ('vd->init', 'fd->init')
+GenericArgs::instance	every use is 'r.instance', the instance of an overload result
+ModuleResolution::canonical	every use is the canonical type of a type node ('t->canonical')
+ImportPlace::canonical	every use is the canonical type of a type node ('t->canonical')
+CtorFlow::fields	every use is the field list of a declaration or expression node
+EarlyNeeds::items	every use is the item list of an import declaration node
+SearchRoot::name	every use is the name token of a node ('id->name', 'n->name')
+IncludeDir::name	every use is the name token of a node ('id->name', 'n->name')
+LibraryHit::name	every use is the name token of a node ('id->name', 'n->name')
+SearchRoot::spelling	both uses are 'builtin_info(tk)->spelling'
+IncludeDir::spelling	both uses are 'builtin_info(tk)->spelling'
+EmitKinds::unknown	every use is the 'unknown' flag of a member chain ('info->unknown')

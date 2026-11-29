@@ -1,11 +1,11 @@
 MANUAL main.k:49:9 c0000 local 'by_id': cxx::std::map<u32, cxx::std::vector<u32>>
 MANUAL main.k:49:35 c0000 because the vector is an argument of map
 MANUAL main.k:50:5 c0000 because a use the walk does not model
-MANUAL main.k:61:12 c0000 because a use the walk does not model
+MANUAL main.k:62:12 c0000 because a use the walk does not model
 MANUAL main.k:52:9 c0001 local 'lists': [cxx::std::vector<u32>]
 MANUAL main.k:55:5 c0001 because a member of a container that holds the vector is called
 MANUAL main.k:55:5 c0001 because a use the walk does not model
-MANUAL main.k:62:12 c0001 because a use the walk does not model
+MANUAL main.k:63:12 c0001 because a use the walk does not model
 MANUAL main.k:53:9 c0002 local 'one': (inferred)
 MANUAL main.k:55:16 c0002 because passed to 'push' through a parameter that does not name the vector
 MANUAL main.k:13:13 c0003 field 'cells': cxx::std::vector<u32>
