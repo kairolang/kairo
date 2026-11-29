@@ -482,7 +482,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var t = self.dyn()->type_of(v->init, &null)
         self.dyn()->flow.leave()
         if t == &null {
-            self._reject_type_value(v)
+            self._reject_non_value(v)
         }
 
         self.dyn()->mark_list_storage(v->init)
@@ -588,19 +588,20 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return c
     }
 
-    /// `var i = P` / `var info = typeof x`: an initializer that names a
-    /// type (typeof as a value is a TypeInfo) types to nothing
+    /// `var i = P` / `var info = typeof x` / `var g = f` (f generic, short
+    /// of its arguments, or an overload set): an initializer that names a
+    /// type (typeof as a value is a TypeInfo) or a callable types to nothing
     /// by design, so the variable would reach codegen with no type.
-    /// ExprTyper::reject_type_value reports it.
+    /// ExprTyper::reject_non_value reports it.
     ///
     /// ### Returns
     /// reported.
-    priv fn _reject_type_value(self, v: unsafe *VariableDecl) -> bool {
+    priv fn _reject_non_value(self, v: unsafe *VariableDecl) -> bool {
         if v == &null || v->init == &null || v->init->is_poisoned() {
             return false
         }
 
-        if !self.dyn()->reject_type_value(v->init) {
+        if !self.dyn()->reject_non_value(v->init) {
             return false
         }
 
@@ -1669,7 +1670,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                     self._fn_value_decay(n->init, t),
                 )
             }
-        } else if self._reject_type_value(n) {
+        } else if self._reject_non_value(n) {
             ok = false
         } else if n->init->is_poisoned() {
             ok = false
