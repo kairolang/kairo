@@ -52,6 +52,7 @@ import Interop::Clang::ClangInstance::{
     setup_diagnostics,
     setup_target,
 }
+import std
 
 pub class BuiltinsSet {
     priv var _ci: unsafe *clang::CompilerInstance = &null
@@ -74,9 +75,9 @@ pub class BuiltinsSet {
     // The source is left holding no instance.
     @move fn BuiltinsSet(self, other: Self) {
         self._ci     = other._ci
-        self._ids    = cxx::std::move(other._ids)
-        self._predef = cxx::std::move(other._predef)
-        self._sorted = cxx::std::move(other._sorted)
+        self._ids    = std::move(other._ids)
+        self._predef = std::move(other._predef)
+        self._sorted = std::move(other._sorted)
         self._ready  = other._ready
         other._ci    = &null
         other._ready = false

@@ -64,6 +64,7 @@ import Support::FileIO::Path::Path
 import Support::TimeReport::TimeRegion
 import Token::TokenCacheManager::TokenCacheManager
 import Token::TokenKind::TokenKind
+import std
 
 pub class HeaderIndex {
     priv var _sm:   *SourceManager
@@ -97,15 +98,15 @@ pub class HeaderIndex {
     // Move-only: the destructor destroys every target, so a copy would destroy
     // them twice. The source is left with none.
     @move fn HeaderIndex(self, other: Self) {
-        self._sm      = other._sm
-        self._tcm     = other._tcm
-        self._diag    = other._diag
-        self._res     = other._res
-        self._inv     = other._inv
-        self._g       = other._g
-        self._reg     = other._reg
-        self._targets = cxx::std::move(other._targets)
-        other._targets.clear()
+        self._sm       = other._sm
+        self._tcm      = other._tcm
+        self._diag     = other._diag
+        self._res      = other._res
+        self._inv      = other._inv
+        self._g        = other._g
+        self._reg      = other._reg
+        self._targets  = std::move(other._targets)
+        other._targets = llvm::DenseMap<u32, unsafe *HeaderTarget>()
     }
 
     fn op finally (self) {

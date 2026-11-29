@@ -52,6 +52,7 @@
 ///   thread-safe, its reads are, and each TU reaches it through a proxy that
 ///   drops the working-directory write), and the real file system.
 
+ffi "c" import "string.h"
 ffi "c++" import "llvm/Support/Allocator.h"
 ffi "c++" import "llvm/Support/StringSaver.h"
 ffi "c++" import "Native/Types.hh"
@@ -80,7 +81,6 @@ ffi "c++" import "Native/UnmappedFS.hh" // unmapped_real_fs
 ffi "c++" import "vector"
 ffi "c++" import "memory"
 ffi "c++" import "string"
-ffi "c++" import "utility"
 
 import Command::FlagTranslator::{
     ClangSpelling,
@@ -99,6 +99,7 @@ import Native::SharedVFS::{
     shared_layer_view,
 }
 import Support::Ascii::copy_strings
+import std
 import std::c_char
 
 /// ThreadPool group ids used by the driver for backend tasks.
@@ -341,7 +342,7 @@ pub class CodegenMounts {
             mem->addFile(
                 llvm::Twine(kairo::sref(self.pch_paths[i])),
                 0,
-                cxx::std::move(buf),
+                std::move(buf),
             )
         }
 
@@ -354,7 +355,7 @@ pub class CodegenMounts {
             mem->addFile(
                 llvm::Twine(kairo::sref(self.text_paths[i])),
                 0,
-                cxx::std::move(buf),
+                std::move(buf),
             )
         }
 
@@ -796,7 +797,7 @@ pub class ClangBackend {
             out.push_back(
                 string::from_bytes_unchecked(
                     unsafe ((argv[i] as unsafe *const u8) as *const u8),
-                    cxx::std::strlen(argv[i]),
+                    strlen(argv[i]),
                 ),
             )
         }

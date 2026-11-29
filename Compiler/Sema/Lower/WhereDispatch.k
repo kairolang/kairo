@@ -83,7 +83,6 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
-ffi "c++" import "cstring"
 ffi "c++" import "llvm/ADT/DenseMap.h"
 
 import AST::ASTSupport::FrozenList
@@ -431,9 +430,9 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     /// gates them).
     priv fn _clone_param(self, p: unsafe *ParamDecl) -> unsafe *ParamDecl {
         var unsafe *q = self.ctx->alloc<ParamDecl>()
-        cxx::std::memcpy(
-            unsafe (q as unsafe *void),
-            unsafe (p as unsafe *void),
+        __builtin_copy(
+            unsafe (q as unsafe *u8),
+            unsafe (p as unsafe *const u8),
             sizeof(ParamDecl),
         )
 

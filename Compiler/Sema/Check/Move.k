@@ -2982,12 +2982,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// _leave_body, and a fresh one in its place.
     priv fn _enter_body(self) -> BodyFlow {
         var saved = BodyFlow{}
-        saved.st           = cxx::std::move(self._st)
+        saved.st           = move(self._st)
         saved.loops        = move(self._loops)
         saved.blocks       = move(self._blocks)
         saved.tries        = move(self._tries)
         saved.locals       = move(self._block_locals)
-        saved.ends         = cxx::std::move(self._ends)
+        saved.ends         = move(self._ends)
         saved.leaves       = self._leaves
         self._block_locals = []
         self._ends         = LocalEnds()
@@ -3004,12 +3004,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             kairo::std::ice_fail("MoveCheck: a block frame outlived its body")
         }
 
-        self._st           = cxx::std::move(saved.st)
+        self._st           = move(saved.st)
         self._loops        = move(saved.loops)
         self._blocks       = move(saved.blocks)
         self._tries        = move(saved.tries)
         self._block_locals = move(saved.locals)
-        self._ends         = cxx::std::move(saved.ends)
+        self._ends         = move(saved.ends)
         self._leaves       = saved.leaves
     }
 

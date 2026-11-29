@@ -212,7 +212,6 @@ ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/Support/Allocator.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
-ffi "c++" import "memory"
 
 import AST::ASTSupport::FrozenList
 import AST::AttrFacts::AttrFacts
@@ -659,7 +658,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         }
 
         var unsafe *f = self._facts_arena.Allocate(1)
-        cxx::std::construct_at(f)
+        __builtin_construct_at<LifecycleFacts>(unsafe (f as unsafe *u8))
         // Published BEFORE _compute: its in_progress mark is how a cyclic
         // recursion back to `d` is caught.
         self._facts[key] = f

@@ -27,7 +27,6 @@ ffi "c++" import "llvm/Support/VirtualFileSystem.h"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "memory"
 ffi "c++" import "vector"
-ffi "c++" import "string"
 
 import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::ClangInstance::{
@@ -66,8 +65,8 @@ pub class CodegenPCH {
     pub var ok:   bool                                   = false
     pub var path: string
     /// The backend's VFS holds the bytes at `path`. Driver thread only.
-    pub var  mounted: bool             = false
-    priv var _text:   cxx::std::string         ///< the injected buffer; must outlive the parse.
+    pub var  mounted: bool   = false
+    priv var _text:   string         ///< the injected buffer; must outlive the parse.
 
     fn CodegenPCH(self) {
         self.pch = cxx::std::make_shared<clang::PCHBuffer>()
@@ -106,7 +105,7 @@ pub class CodegenPCH {
             text += "\n"
         }
 
-        self._text = kairo::std::to_std_string(text)
+        self._text = text
 
         // A COPY of the backend's invocation, as for every phase-A set: the
         // PCH reader rejects one whose options differ from the TU's.
@@ -115,7 +114,7 @@ pub class CodegenPCH {
         )
 
         var buf = llvm::MemoryBuffer::getMemBuffer(
-            llvm::StringRef(self._text.data(), self._text.size()),
+            kairo::sref(self._text),
             kairo::sref(r"<kairo-codegen-hdrs>"),
             false,
         )

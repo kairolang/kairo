@@ -81,7 +81,6 @@ ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/Support/Allocator.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
-ffi "c++" import "memory"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::InstantiationRegistry::InstanceEntry
@@ -1715,7 +1714,7 @@ pub class ExprTyper
         }
 
         var unsafe *p = self._chain_arena.Allocate(1)
-        cxx::std::construct_at(p)
+        __builtin_construct_at<ChainInfo>(unsafe (p as unsafe *u8))
         *slot = p
         return p
     }

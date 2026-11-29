@@ -74,7 +74,6 @@ ffi "c++" import "Native/Log.hh"
 ffi "c++" import "clang/Lex/Lexer.h"
 ffi "c++" import "atomic"
 ffi "c++" import "vector"
-ffi "c++" import "memory"
 
 import AST::Context::InstantiationRegistry::{
     InstanceEntry,
@@ -1016,8 +1015,8 @@ pub class ForeignInstantiate {
                 alignof(clang::OpaqueValueExpr) as u32,
             )
 
-            var unsafe *e = cxx::std::construct_at(
-                unsafe (mem as unsafe *clang::OpaqueValueExpr),
+            var *e = __builtin_construct_at<clang::OpaqueValueExpr>(
+                unsafe (mem as unsafe *u8),
                 loc,
                 q,
                 vk,
@@ -1542,8 +1541,8 @@ pub class ForeignInstantiate {
             alignof(clang::OpaqueValueExpr) as u32,
         )
 
-        var unsafe *e = cxx::std::construct_at(
-            unsafe (mem as unsafe *clang::OpaqueValueExpr),
+        var *e = __builtin_construct_at<clang::OpaqueValueExpr>(
+            unsafe (mem as unsafe *u8),
             loc,
             fq.getNonReferenceType(),
             vk,
