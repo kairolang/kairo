@@ -35,8 +35,8 @@ ffi "c++" import "llvm/Support/VirtualFileSystem.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "vector"
 ffi "c++" import "string"
-ffi "c++" import "utility"
 
+import std
 import std::c_char
 
 /// Gives `ci` the file system `vfs`, then a diagnostics engine reporting to
@@ -90,7 +90,7 @@ pub fn begin_and_execute(@inout act:   clang::FrontendAction,
     var err    = act.Execute()
     var failed = err as bool
     if failed {
-        llvm::consumeError(cxx::std::move(err))
+        llvm::consumeError(std::move(err))
     }
 
     return !failed

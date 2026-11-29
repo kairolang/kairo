@@ -53,7 +53,6 @@
 
 ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "utility"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
@@ -190,6 +189,7 @@ import Token::TokenKind::{
     TokenKind,
     is_annotation,
 }
+import std
 
 /// The operand of a `&e` written as a call argument, or null when `e` is
 /// not that shape. Bare `&e` only: `(&e)` is address-of, as in C++. One
@@ -2645,27 +2645,27 @@ pub class <T: type> CallTyping {
         var out: unsafe *Expr = &null
         if isa<IntegerLiteralExpr>(e) {
             var x = ctx->alloc<IntegerLiteralExpr>()
-            *x  = cxx::std::move(*cast<IntegerLiteralExpr>(e))
+            *x  = std::move(*cast<IntegerLiteralExpr>(e))
             out = x
         } else if isa<FloatingLiteralExpr>(e) {
             var x = ctx->alloc<FloatingLiteralExpr>()
-            *x  = cxx::std::move(*cast<FloatingLiteralExpr>(e))
+            *x  = std::move(*cast<FloatingLiteralExpr>(e))
             out = x
         } else if isa<BooleanLiteralExpr>(e) {
             var x = ctx->alloc<BooleanLiteralExpr>()
-            *x  = cxx::std::move(*cast<BooleanLiteralExpr>(e))
+            *x  = std::move(*cast<BooleanLiteralExpr>(e))
             out = x
         } else if isa<CharacterLiteralExpr>(e) {
             var x = ctx->alloc<CharacterLiteralExpr>()
-            *x  = cxx::std::move(*cast<CharacterLiteralExpr>(e))
+            *x  = std::move(*cast<CharacterLiteralExpr>(e))
             out = x
         } else if isa<NullLiteralExpr>(e) {
             var x = ctx->alloc<NullLiteralExpr>()
-            *x  = cxx::std::move(*cast<NullLiteralExpr>(e))
+            *x  = std::move(*cast<NullLiteralExpr>(e))
             out = x
         } else if isa<StringLiteralExpr>(e) && !cast<StringLiteralExpr>(e)->is_format() {
             var x = ctx->alloc<StringLiteralExpr>()
-            *x  = cxx::std::move(*cast<StringLiteralExpr>(e))
+            *x  = std::move(*cast<StringLiteralExpr>(e))
             out = x
         }
 

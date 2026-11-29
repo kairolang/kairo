@@ -55,7 +55,6 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "clang/AST/ASTContext.h"
 ffi "c++" import "clang/AST/Type.h"
 ffi "c++" import "clang/Basic/Builtins.h"
-ffi "c++" import "string"
 ffi "c++" import "vector"
 ffi "c++" import "utility"
 
@@ -122,7 +121,7 @@ pub class BuiltinImport {
     priv var _fid:       u32                           = 0
     /// The pseudo-header's bytes. load_virtual BORROWS them for the fid's
     /// lifetime, so they live here, set once, never reassigned.
-    priv var _text: cxx::std::string
+    priv var _text: string
 
     priv var _name_tok: llvm::DenseMap<u32, Token> ///< builtin ID -> its line's token.
     priv var _arg_tok:  [Token] ///< `__arg0` .. `__arg{MAX-1}`.
@@ -193,7 +192,7 @@ pub class BuiltinImport {
         // Loaded at most once: a retry after a later failure must not
         // reassign _text under a fid that still points into it.
         if self._fid == 0 {
-            self._text = kairo::std::to_std_string(text)
+            self._text = text
             self._fid = ksm->load_virtual(
                 Path(BuiltinImport::path()),
                 unsafe (self._text.data() as kairo::std::ConstPtr<u8>),

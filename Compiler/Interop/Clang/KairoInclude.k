@@ -65,13 +65,13 @@ ffi "c++" import "memory"
 ffi "c++" import "llvm/ADT/ArrayRef.h"
 ffi "c++" import "vector"
 ffi "c++" import "optional"
-ffi "c++" import "utility"
 
 import Interop::Clang::ClangInstance::parse_llvm_args
 import Interop::Clang::HostInclude::{
     HostIncludeCallbacks,
     HostIncludeCheck,
 }
+import std
 
 /// Where a hook gets a .k file's tokens: the driver, which owns the
 /// Kairo build the file is part of (Driver/KairoIncludes.k). Here so
@@ -315,7 +315,7 @@ pub class KairoIncludeHook {
 
         var at = csm->getIncludeLoc(fid)
         var bfid = csm->createFileID(
-            cxx::std::move(buf),
+            std::move(buf),
             clang::SrcMgr::C_User,
             0,
             0,
@@ -347,7 +347,7 @@ pub class KairoIncludeHook {
         )
 
         var sfid = csm->createFileID(
-            cxx::std::move(buf),
+            std::move(buf),
             clang::SrcMgr::C_User,
             0,
             0,

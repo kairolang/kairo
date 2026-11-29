@@ -30,12 +30,12 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "stdlib.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
-ffi "c++" import "cstdlib"
 ffi "c++" import "chrono"
 
 import AST::Context::ASTContext::ASTContext
@@ -97,7 +97,7 @@ pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
         }
     }
 
-    var        tdbg = cxx::std::getenv(r"KAIRO_LIVE_DEBUG") != &null
+    var        tdbg = getenv(r"KAIRO_LIVE_DEBUG") != &null
     var        tm0  = cxx::std::chrono::steady_clock::now()
     var unsafe *reg = gs->instances()
     var        all  = cxx::std::vector<unsafe *InstanceEntry>()
@@ -281,7 +281,7 @@ pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
         var usrs:  [llvm::StringRef]
         var decls: [unsafe *Decl]
         freg->entries(unsafe &usrs, unsafe &decls)
-        var dbg = cxx::std::getenv(r"KAIRO_LIVE_DEBUG") != &null
+        var dbg                        = getenv(r"KAIRO_LIVE_DEBUG") != &null
         var gone:    [llvm::StringRef]
         var orphans: [llvm::StringRef]
         // The verdict of every declaration a walk passed: the registry

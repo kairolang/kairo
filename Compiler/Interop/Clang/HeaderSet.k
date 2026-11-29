@@ -86,8 +86,6 @@ ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "memory"
 ffi "c++" import "vector"
-ffi "c++" import "string"
-ffi "c++" import "utility"
 ffi "c++" import "cstdlib"
 
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
@@ -115,6 +113,7 @@ import Native::Shims::{
 }
 import Support::FileIO::Path::Path
 import Support::TimeReport::TimeRegion
+import std
 
 /// ThreadPool group for phase-A builds. 9 is CLANG_STARTUP_GROUP.
 pub
@@ -306,7 +305,7 @@ pub class HeaderSet {
     pub var  diag_buf:   BufferedDiagSink
     priv var _clients:   cxx::std::vector<unsafe *clang::DiagnosticConsumer> ///< begin_diag's saved clients, innermost last.
     priv var _diag_opts: clang::DiagnosticOptions
-    priv var _main:      cxx::std::string ///< the injected buffer; must outlive the parse.
+    priv var _main:      string ///< the injected buffer; must outlive the parse.
     /// <injected> line - 1 -> the .k import that line includes; invalid for
     /// the extern "C" brace lines. The adapter's only way back from the
     /// buffer to Kairo source: without it every bad include is <injected>:1:10.
@@ -616,15 +615,15 @@ pub class HeaderSet {
         }
 
         self._transition(HeaderSetState::Unused, HeaderSetState::Reviving)
-        var keep_files = cxx::std::move(self.files)
-        var keep_inc   = cxx::std::move(self.includes)
+        var keep_files = std::move(self.files)
+        var keep_inc   = std::move(self.includes)
         self.files    = cxx::std::vector<HeaderFile>()
         self.includes = cxx::std::vector<IncludeEdge>()
         self.diag_buf.push_suppress()
         self._parse(self._be_saved) // its verdict is the first build's (`ok`), not this one's.
         self.diag_buf.pop_suppress()
-        self.files    = cxx::std::move(keep_files)
-        self.includes = cxx::std::move(keep_inc)
+        self.files    = std::move(keep_files)
+        self.includes = std::move(keep_inc)
         // Published only now, with the instance whole (see _ready).
         self._transition(
             HeaderSetState::Reviving,
@@ -1006,7 +1005,7 @@ pub class HeaderSet {
             *be->invocation(),
         )
 
-        self._main = cxx::std::string()
+        self._main = string()
         self._main_locs.clear()
         // The headers keep C++'s FP semantics, not Kairo's (ClangBackend::
         // header_fp_pragmas). One _main_locs entry per line, as for every
@@ -1015,13 +1014,12 @@ pub class HeaderSet {
         var fp_close = cxx::std::vector<string>()
         be->header_fp_pragmas(unsafe &fp_open, unsafe &fp_close)
         for *l in fp_open {
-            self._main.append(kairo::std::to_std_string(*l))
-            self._main.append("\n")
+            self._main.push_str(*l)
+            self._main.push_str("\n")
             self._main_locs.push_back(SourceRange::invalid())
         }
 
         for var i: usize = 0; i < self.headers.size(); ++i {
-            var h  = kairo::std::to_std_string(self.headers[i])
             var c  = i < self.c_linkage.size() && self.c_linkage[i] != 0
             var at = SourceRange::invalid()
             if i < self.header_locs.size() {
@@ -1029,16 +1027,16 @@ pub class HeaderSet {
             }
 
             if c {
-                self._main.append("extern \"C\" {\n")
+                self._main.push_str("extern \"C\" {\n")
                 self._main_locs.push_back(SourceRange::invalid())
             }
 
-            self._main.append("#include \"")
-            self._main.append(h)
-            self._main.append("\"\n")
+            self._main.push_str("#include \"")
+            self._main.push_str(self.headers[i])
+            self._main.push_str("\"\n")
             self._main_locs.push_back(at)
             if c {
-                self._main.append("}\n")
+                self._main.push_str("}\n")
                 self._main_locs.push_back(SourceRange::invalid())
             }
         }
@@ -1051,13 +1049,13 @@ pub class HeaderSet {
         }
 
         for *l in fp_close {
-            self._main.append(kairo::std::to_std_string(*l))
-            self._main.append("\n")
+            self._main.push_str(*l)
+            self._main.push_str("\n")
             self._main_locs.push_back(last_at)
         }
 
         var buf = llvm::MemoryBuffer::getMemBuffer(
-            llvm::StringRef(self._main.data(), self._main.size()),
+            kairo::sref(self._main),
             kairo::sref(r"<injected>"),
             false,
         )
