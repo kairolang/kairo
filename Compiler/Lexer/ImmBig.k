@@ -13,7 +13,6 @@
 
 ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Int128.hh" // kairo::wide: the _MSC_VER multiply-add
-ffi "c++" import "bit"
 
 import Native::Int128::wide
 
@@ -272,7 +271,7 @@ pub class ImmBigInt {
             return 0
         }
 
-        var top_bits: usize = 64 - (cxx::std::countl_zero(self.limbs[top_idx]) as usize)
+        var top_bits: usize = 64 - (__builtin_clz(self.limbs[top_idx]) as usize)
         return top_idx * 64 + top_bits
     }
 
@@ -280,7 +279,7 @@ pub class ImmBigInt {
     pub fn is_pow2(self) -> bool {
         var ones: usize = 0
         for var i: usize = 0; i < self.limbs.size(); ++i {
-            ones += (cxx::std::popcount(self.limbs[i]) as usize)
+            ones += (__builtin_popcount(self.limbs[i]) as usize)
         }
 
         return ones == 1

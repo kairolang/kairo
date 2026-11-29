@@ -15,7 +15,6 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Int128.hh" // kairo::wide: 64x64 -> 128 multiply-add
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
-ffi "c++" import "bit"
 ffi "c++" import "vector"
 
 import Lexer::ImmBig::{
@@ -38,6 +37,7 @@ import Support::Limits::U32_MAX
 import Token::Token::Token
 import Token::TokenBuffer::TokenBuffer
 import Token::TokenKind::TokenKind
+import std
 import std::c_char
 
 /// A float literal's value while it is lexed: f128 on every host (software,
@@ -445,7 +445,7 @@ pub module Immediate {
                     if self.value_lo == 0 {
                         self.bits = 8
                     } else {
-                        var bit_width: usize = 64 - (cxx::std::countl_zero(
+                        var bit_width: usize = 64 - (__builtin_clz(
                             self.value_lo,
                         ) as usize)
 
@@ -1017,14 +1017,13 @@ pub module Immediate {
         // cleared so its destructor frees nothing.
         @move fn TextData(self, other: Self) {
             self.exprs.swap(&other.exprs)
-            self.holes       = cxx::std::move(other.holes)
+            self.holes       = std::move(other.holes)
             self.body        = other.body
             self.prefix      = other.prefix
             self.suffix      = other.suffix
             self.next        = other.next
             self.prefix_kind = other.prefix_kind
             other.exprs.clear()
-            other.holes.clear()
         }
 
         fn op finally (self) {

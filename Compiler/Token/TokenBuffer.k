@@ -12,8 +12,6 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "utility"
-ffi "c++" import "cstring"
 
 import Memory::ArenaAllocator::ArenaAllocator
 import Token::Token::Token
@@ -21,6 +19,7 @@ import Token::TokenKind::{
     TokenKind,
     token_kind_to_readable_string,
 }
+import std
 import std::io
 
 pub class <eval CHUNK_SIZE: usize> TokenBuffer {
@@ -76,7 +75,7 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
     // longer owns.
 
     @move fn TokenBuffer(self, other: Self) {
-        self._allocator      = cxx::std::move(other._allocator)
+        self._allocator      = std::move(other._allocator)
         self._chunks         = other._chunks
         self._chunk_count    = other._chunk_count
         self._chunk_alloced  = other._chunk_alloced
@@ -139,9 +138,9 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
             ) as Self::ChunkBuff))
 
             if self._chunks != &null {
-                cxx::std::memcpy(
-                    new_table,
-                    self._chunks,
+                __builtin_copy(
+                    unsafe (new_table as unsafe *u8),
+                    unsafe (self._chunks as unsafe *const u8),
                     sizeof (Self::Chunk) * self._chunk_alloced,
                 )
             }
@@ -268,21 +267,21 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
     }
 
     fn swap(self, other: *TokenBuffer<CHUNK_SIZE>) {
-        var        tmp_alloc   = cxx::std::move(self._allocator)
+        var        tmp_alloc   = std::move(self._allocator)
         var unsafe *tmp_chunks = self._chunks
         var        tmp_cc      = self._chunk_count
         var        tmp_ca      = self._chunk_alloced
         var        tmp_cap     = self._chunk_capacity
         var        tmp_len     = self._total_length
 
-        self._allocator      = cxx::std::move(other->_allocator)
+        self._allocator      = std::move(other->_allocator)
         self._chunks         = other->_chunks
         self._chunk_count    = other->_chunk_count
         self._chunk_alloced  = other->_chunk_alloced
         self._chunk_capacity = other->_chunk_capacity
         self._total_length   = other->_total_length
 
-        other->_allocator      = cxx::std::move(tmp_alloc)
+        other->_allocator      = std::move(tmp_alloc)
         other->_chunks         = tmp_chunks
         other->_chunk_count    = tmp_cc
         other->_chunk_alloced  = tmp_ca

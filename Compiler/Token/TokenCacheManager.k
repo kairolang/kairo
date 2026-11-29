@@ -29,7 +29,7 @@ import Token::TokenBuffer::TokenBuffer
 
 /// One page of the fid -> ImmediateTable mirror (TokenCacheManager::_imm_dir).
 pub class ImmPage {
-    pub var e: cxx::std::array<kairo::std::Atomic<unsafe *ImmediateTable>, 4096> = cxx::std::array<kairo::std::Atomic<unsafe *ImmediateTable>, 4096>()
+    pub var e: [kairo::std::Atomic<unsafe *ImmediateTable>; 4096]
 }
 
 /// per-fid cache of lexers and their token buffers.
@@ -70,11 +70,11 @@ pub class TokenCacheManager {
     /// unlocking), so a mirror whose pages never move reads the same pointer.
     /// Written under _lex_mu wherever a slot's imm changes (_publish_imm);
     /// 1024 pages x 4096 fids, a page allocated on first use and freed with the TCM.
-    priv var _imm_dir: cxx::std::array<kairo::std::Atomic<unsafe *ImmPage>, 1024> = cxx::std::array<kairo::std::Atomic<unsafe *ImmPage>, 1024>()
-    priv var _slots: [Self::Slot]
-    priv var _pool:  *ThreadPool
-    priv var _sm:    *SourceManager
-    priv var _diag:  *DiagEngine
+    priv var _imm_dir: [kairo::std::Atomic<unsafe *ImmPage>; 1024]
+    priv var _slots:   [Self::Slot]
+    priv var _pool:    *ThreadPool
+    priv var _sm:      *SourceManager
+    priv var _diag:    *DiagEngine
 
     fn op finally (self) {
         for var i: usize = 0; i < 1024; ++i {
