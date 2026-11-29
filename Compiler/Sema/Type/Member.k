@@ -1332,6 +1332,7 @@ pub class <T: type> MemberTyping {
                     &null,
                     false,
                 )
+
                 if places.size() == 0
                     || self.dyn()->ovl.any_viable(
                         unsafe &setters,
@@ -1373,6 +1374,7 @@ pub class <T: type> MemberTyping {
                 &null,
                 false,
             )
+
             if !self.dyn()->ovl.any_viable(
                 unsafe &places,
                 &probe,
@@ -1856,6 +1858,13 @@ pub class <T: type> MemberTyping {
             self.dyn()->store_value = &null
         }
 
+        // Marked before the base is typed: an unknown base returns early, and
+        // its open range index (`self.dyn()->xs()[1..]`) is still an index.
+        var ri = dyn_cast<RangeExpr>(self.dyn()->tu.strip_parens(n->index))
+        if ri != &null {
+            ri->as_index = true
+        }
+
         var bt = self.dyn()->type_of(n->base, &null)
         // An unknown base (`self.dyn()->xs[i]`, a field of a duck parameter)
         // still has an index to type: left alone, a call inside it
@@ -1904,11 +1913,6 @@ pub class <T: type> MemberTyping {
         // is const, and a const container's `op []` is its `const self` one.
         var obj_q = canon_quals(bt)
         bt = canon_unqual(bt)
-
-        var ri = dyn_cast<RangeExpr>(self.dyn()->tu.strip_parens(n->index))
-        if ri != &null {
-            ri->as_index = true
-        }
 
         var is_range = n->index != &null && isa<RangeExpr>(self.dyn()->tu.strip_parens(n->index))
         var usize_t = self.dyn()->tu.builtin(BuiltinKind::USize)

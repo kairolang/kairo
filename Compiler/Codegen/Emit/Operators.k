@@ -155,7 +155,7 @@ extend EmitIR {
     /// it is depends on T, so clang picks it in each instantiation, as it
     /// does for a duck operand; the record's operators are emitted as C++
     /// operator members, so the plain spelling finds them.
-    priv fn _deferred_record_op(self, rop: unsafe *Decl, a: unsafe *Expr, b: unsafe *Expr) -> bool {
+    prot fn _deferred_record_op(self, rop: unsafe *Decl, a: unsafe *Expr, b: unsafe *Expr) -> bool {
         if rop != &null {
             return false
         }

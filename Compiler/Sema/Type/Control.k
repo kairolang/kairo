@@ -927,8 +927,31 @@ pub class <T: type> ControlTyping {
             }
         }
 
-        if n->begin != &null && self.dyn()->propagate(n, n->begin)
-            || n->end != &null && self.dyn()->propagate(n, n->end) {
+        // An index bound only the instance can type (`s[1..self.dyn()->n()]`
+        // in a duck body) takes the other bound's type, or usize: every range
+        // `op []` takes usize bounds, so the range is a record here and the
+        // subscript resolves its operator; the instance converts the bound,
+        // and clang rejects one of another type there. An unknown range has
+        // no record to be built as, and its subscript no operator to call.
+        var b_inst = n->as_index && bt == &null && self._instance_typed(n->begin)
+        var e_inst = n->as_index && et == &null && self._instance_typed(n->end)
+        if b_inst || e_inst {
+            var unsafe *fill = if (bt != &null) => (bt) else => et
+            if fill == &null {
+                fill = self.dyn()->tu.builtin(BuiltinKind::USize)
+            }
+
+            if b_inst {
+                bt = fill
+            }
+
+            if e_inst {
+                et = fill
+            }
+        }
+
+        if n->begin != &null && !b_inst && self.dyn()->propagate(n, n->begin)
+            || n->end != &null && !e_inst && self.dyn()->propagate(n, n->end) {
             return &null
         }
 
@@ -987,6 +1010,15 @@ pub class <T: type> ControlTyping {
     /// not proven stays the nullable, which the integer check rejects.
     priv fn _bound_type(self, e: unsafe *Expr, hint: unsafe *Type) -> unsafe *Type {
         return self.dyn()->value_if_proven(e, self.dyn()->type_of(e, hint))
+    }
+
+    /// `e` is a range bound left untyped for the instance to decide, not
+    /// one that failed.
+    priv fn _instance_typed(self, e: unsafe *Expr) -> bool {
+        return e != &null
+            && e->type_ == &null
+            && !e->is_poisoned()
+            && e->is_instantiation_dependent()
     }
 
     /// The integer `X` when `expected` is the range record `n`'s form
