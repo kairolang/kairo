@@ -49,7 +49,7 @@
 ///        block it lives in ends, and the local's own node when the
 ///        element is a vector: a growth of the vector before that end
 ///        leaves the local dangling;
-///     V  a `cxx::std::move` of a node's value, as byte offsets, and why
+///     V  a `cxx::std::move` or `std::move` of a node's value, as byte offsets, and why
 ///        the source is not known to be dead after it ("" when it is);
 ///     T  the byte range of a node's written type;
 ///     R  a node that names another's vector: a local bound by `var *v`,
@@ -477,6 +477,19 @@ fn is_foreign(ctx: *ASTContext, d: unsafe *Decl) -> bool {
     }
 
     return d->range.is_valid() && !ctx->sm->get_filename(d->range.start).ends_with(".k")
+}
+
+/// True when `d` is the library's `move` (`std::move(v)`: `v` itself,
+/// handed on), told from a function of that name in the walked tree by
+/// the file that declares it.
+fn is_builtin_move(ctx: *ASTContext, d: unsafe *Decl) -> bool {
+    if d == &null || !d->range.is_valid() || decl_name(d) != "move" {
+        return false
+    }
+
+    return ctx->sm->get_filename(d->range.start).ends_with(
+        "/builtin/base/copy.k",
+    )
 }
 
 /// The key a declaration is known by in every run: its file and the byte
@@ -1547,6 +1560,11 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
 
             return origin(O_CXX, decl_name(d))
+        }
+
+        // So is Kairo's own `std::move(v)`.
+        if is_builtin_move(self.wctx, d) && c->args.size() == 1 {
+            return self.origin_of(*c->args.get(0))
         }
 
         if fd->return_type != &null && mentions(fd->return_type, 0) {
@@ -3575,7 +3593,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         var foreign = is_foreign(self.wctx, d)
-        var is_move = foreign && cname == "move" && c->args.size() == 1
+        var is_move = c->args.size() == 1
+            && ((foreign && cname == "move") || is_builtin_move(self.wctx, d))
 
         // What a C++ record construction gives: `llvm::ArrayRef<T>(v)`
         // views `v`.

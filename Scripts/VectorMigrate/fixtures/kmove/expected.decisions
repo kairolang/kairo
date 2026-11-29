@@ -1,0 +1,4 @@
+node	file:line	flow class	target	reason	confidence	action	role	kind	name	type as written	N	spellings	tool verdict	report class	report verdict	stack_candidate	N from
+main.k:427	main.k:14	c0000	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	store	field	name	cxx::std::vector<u32>		1	CONVERT	c0000	CONVERT	no: a field holds its vector for as long as its owner lives	
+main.k:748	main.k:30	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	v	(inferred)		1	CONVERT	c0001	CONVERT	no: it is moved out	
+main.k:803	main.k:32	c0001	[T]	it owns a vector that grows without a proven bound and no arena owns it	high	auto	temp	local	w	(inferred)		0	CONVERT	c0001	CONVERT	no: its vector comes from elsewhere (initialised, main.k:32)	
