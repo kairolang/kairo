@@ -708,6 +708,7 @@ fn io_range_expr(ar: unsafe *ASTArchive, n: unsafe *Expressions::RangeExpr) {
     ar->flag(&n->is_inclusive)
     eval if defined!(DEBUG) {
         ar->sema_false(n->as_index, "RangeExpr::as_index")
+        ar->sema_false(n->as_iterable, "RangeExpr::as_iterable")
     }
 }
 

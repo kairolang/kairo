@@ -3037,6 +3037,17 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             if (by_ptr) => (SUB_SOFT) else => SUB_RECV,
         )
 
+        // Marked before it is typed: a range bound only the instance can type
+        // leaves the iterable untyped for `_instance_range` (or EvalUsage) to
+        // judge, where a range value would need a type of its own.
+        var unsafe *ri = dyn_cast<RangeExpr>(
+            self.dyn()->tu.strip_parens(n->iterable),
+        )
+
+        if ri != &null {
+            ri->as_iterable = true
+        }
+
         var it = self.dyn()->type_of(n->iterable, &null)
         var elem = if (it != &null) => (self.iter_elem_type(n->iterable, it, n)) else => &null
         if it == &null {

@@ -927,26 +927,56 @@ pub class <T: type> ControlTyping {
             }
         }
 
-        // An index bound only the instance can type (`s[1..self.dyn()->n()]`
-        // in a duck body) takes the other bound's type, or usize: every range
-        // `op []` takes usize bounds, so the range is a record here and the
-        // subscript resolves its operator; the instance converts the bound,
-        // and clang rejects one of another type there. An unknown range has
-        // no record to be built as, and its subscript no operator to call.
-        var b_inst = n->as_index && bt == &null && self.dyn()->instance_typed(n->begin)
-        var e_inst = n->as_index && et == &null && self.dyn()->instance_typed(n->end)
+        // A bound only the instance can type (`self.dyn()->n()` in a duck
+        // body) takes the type the range has without it (operators.mdx,
+        // Ranges): the other bound's own type, else the element type of the
+        // range the context expects, else, for an index, usize, the bound
+        // type of every range `op []`. The instance converts the bound, and
+        // clang rejects one the type cannot hold. An unknown range has no
+        // record to be built as. A loop's iterable stays untyped:
+        // StmtTyping::_instance_range counts it over the instance's type.
+        var b_inst = !n->as_iterable && bt == &null && self.dyn()->instance_typed(n->begin)
+        var e_inst = !n->as_iterable && et == &null && self.dyn()->instance_typed(n->end)
         if b_inst || e_inst {
-            var unsafe *fill = if (bt != &null) => (bt) else => et
-            if fill == &null {
-                fill = self.dyn()->tu.builtin(BuiltinKind::USize)
+            // The other bound's type as `_bound_type` read it: a narrowed
+            // nullable bound is its value.
+            var other:   unsafe *Expr = &null
+            var other_t: unsafe *Type = &null
+            if b_inst && !e_inst {
+                other   = n->end
+                other_t = et
+            } else if e_inst && !b_inst {
+                other   = n->begin
+                other_t = bt
             }
 
-            if b_inst {
-                bt = fill
-            }
+            if other != &null && other_t == &null {
+                // The other bound failed on its own: propagate poisons the
+                // range below, and its diagnostic is the one that stands.
+                b_inst = false
+                e_inst = false
+            } else {
+                var unsafe *fill = lit_t
+                if other != &null && !self._untyped_bound(other) {
+                    fill = other_t
+                }
 
-            if e_inst {
-                et = fill
+                if fill == &null {
+                    self._range_needs_type(
+                        n,
+                        if (b_inst) => (n->begin) else => n->end,
+                    )
+
+                    return &null
+                }
+
+                if b_inst {
+                    bt = fill
+                }
+
+                if e_inst {
+                    et = fill
+                }
             }
         }
 
@@ -1010,6 +1040,41 @@ pub class <T: type> ControlTyping {
     /// not proven stays the nullable, which the integer check rejects.
     priv fn _bound_type(self, e: unsafe *Expr, hint: unsafe *Type) -> unsafe *Type {
         return self.dyn()->value_if_proven(e, self.dyn()->type_of(e, hint))
+    }
+
+    /// `e` is a range bound with no type of its own: an untyped literal, or
+    /// arithmetic over literals only (`1 + 1`).
+    priv fn _untyped_bound(self, e: unsafe *Expr) -> bool {
+        var shape = ArgInfo()
+        return self.dyn()->is_untyped_literal(e) || self.dyn()->literal_expr_shape(e, &shape)
+    }
+
+    /// A range value whose bound `inst` only the instance can type, and
+    /// whose other bound and context give it no element type, has no record
+    /// to be built as: per instance it would be the instance bound's type,
+    /// which this body cannot spell.
+    priv fn _range_needs_type(self, n: unsafe *Expressions::RangeExpr, inst: unsafe *Expr) {
+        if !n->is_poisoned() {
+            var b = self.dyn()->sc->diag->report(
+                DiagID::SC001E,
+                n->range.start,
+                "this range has no element type: a bound is typed only per instance and the other bound has no type of its own",
+            )
+
+            b.first(n->range)
+            b.note(inst->range.start, "the instance types this bound")->child_first(
+                inst->range,
+            )
+
+            b.note(
+                n->range.start,
+                "give a bound a type of its own ('0 as usize..') or declare the range's type ('var r: Range<usize> = ...')",
+            )
+
+            b.emit()
+        }
+
+        n->poison()
     }
 
     /// `e` is a range bound left untyped for the instance to decide, not

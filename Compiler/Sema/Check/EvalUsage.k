@@ -1544,11 +1544,17 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         self._check_return_slot(n)
         var unsafe *it = n->iterable
-        if it == &null || it->is_poisoned() || it->type_ == &null {
+        if it == &null || it->is_poisoned() {
             return
         }
 
+        // A range left untyped has a bound only the instance can type (a duck
+        // call in a mixin body): its bounds are still checked, and such a
+        // bound is no compile-time value.
         var unsafe *e = self.tu.strip_parens(it)
+        if it->type_ == &null && !isa<Expressions::RangeExpr>(e) {
+            return
+        }
 
         if isa<Expressions::RangeExpr>(e) {
             var unsafe *r = cast<Expressions::RangeExpr>(e)
