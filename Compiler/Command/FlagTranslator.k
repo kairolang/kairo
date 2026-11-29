@@ -566,11 +566,7 @@ pub class FlagTranslator {
         // into thumb* itself, but the -cc1 -triple here is ours: armv7-windows-gnu
         // would reach codegen as ARM, and debug info fails with "target architecture
         // doesn't map to a CodeView CPUType". The sysroot keeps its armv7 name.
-        if triple.starts_with("arm")
-            && !triple.starts_with("arm64")
-            && !(cxx::std::string::npos == kairo::std::to_std_string(triple).find(
-                r"-windows",
-            )) {
+        if triple.starts_with("arm") && !triple.starts_with("arm64") && "-windows" in triple {
             return "thumb" + string(
                 unsafe (((triple.data() as unsafe *const u8) + 3) as *const u8),
                 triple.size() - 3,
@@ -1845,9 +1841,7 @@ pub class FlagTranslator {
                     unsafe ((a->getValue(0) as unsafe *const u8) as *const u8),
                 )
 
-                var is_cxx = !(cxx::std::string::npos == kairo::std::to_std_string(
-                    v,
-                ).find(r"++"))
+                var is_cxx = "++" in v
                 if is_cxx && _fx_known_cxx_std(v) {
                     kairo_out.push_back(f"--cxx-std={v}")
                 } else if !is_cxx && _fx_known_c_std(v) {

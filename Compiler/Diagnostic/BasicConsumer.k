@@ -25,11 +25,11 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "stdio.h"
 ffi "c++" import "Native/Shims.hh" // std_out / std_err
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
-ffi "c++" import "cstdio"
 ffi "c++" import "system_error"
 
 import Diagnostic::Consumer::DiagConsumer
@@ -138,7 +138,7 @@ pub class BasicDiagConsumer derives DiagConsumer {
     pub fn finalize_to_stderr(self) {
         // stdout is block-buffered when piped and stderr is not: without
         // this a diagnostic lands in the middle of a dump line under 2>&1.
-        cxx::std::fflush(kairo::std_out())
+        fflush(kairo::std_out())
         // The pinned progress line goes first and stays off until the last
         // diagnostic is out: diagnostic text never shares its row.
         ProgressMeter::hold()

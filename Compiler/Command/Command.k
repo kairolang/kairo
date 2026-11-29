@@ -51,12 +51,11 @@
 ///   Takes vec::<string> (libcxx::vector<string>): the shell already
 ///   split the command line; the driver builds this from argc/argv once.
 
+ffi "c" import "stdlib.h"
+ffi "c" import "string.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "array"
 ffi "c++" import "vector"
-ffi "c++" import "cstring"
-ffi "c++" import "cstdlib"
-ffi "c++" import "limits"
 
 import Command::FlagUtils::{
     FlagDef,
@@ -141,7 +140,7 @@ pub class Command {
             self._args.push(
                 string::from_bytes_unchecked(
                     unsafe ((argv[i] as unsafe *const u8) as *const u8),
-                    cxx::std::strlen(argv[i]),
+                    strlen(argv[i]),
                 ),
             )
         }
@@ -690,7 +689,7 @@ pub class Command {
         var ptr: unsafe *c_char = raw.data()
 
         var end: unsafe *c_char = &null
-        var v:   i64            = cxx::std::strtoll(ptr, unsafe &end, 10)
+        var v:   i64            = strtoll(ptr, unsafe &end, 10)
 
         if end == ptr { // nothing parsed
             return 1
@@ -700,7 +699,7 @@ pub class Command {
             return 1
         }
 
-        if v < cxx::std::numeric_limits<i32>::min() || v > cxx::std::numeric_limits<i32>::max() {
+        if v < (i32::MIN as i64) || v > (i32::MAX as i64) {
             return 2
         }
 
@@ -714,7 +713,7 @@ pub class Command {
 
         try {
             var end: unsafe *c_char = &null
-            var v:   f64            = cxx::std::strtod(ptr, unsafe &end)
+            var v:   f64            = strtod(ptr, unsafe &end)
 
             if end == ptr { // nothing parsed
                 return false
@@ -724,8 +723,7 @@ pub class Command {
                 return false
             }
 
-            if v < cxx::std::numeric_limits<f64>::lowest()
-                || v > cxx::std::numeric_limits<f64>::max() {
+            if v < -f64::MAX || v > f64::MAX {
                 return false
             }
 

@@ -28,6 +28,7 @@ import Config::Diagnostic::{
 import Diagnostic::Engine::DiagEngine
 import Support::Ascii::copy_strings
 import Support::Assert::Assert
+import std
 import std::io
 
 /// Defaults of the --c* limit flags (and the few other numeric ones a
@@ -4149,7 +4150,7 @@ pub fn Test() -> i32 {
         var unsafe *d = unsafe (@create DiagEngine() as unsafe *DiagEngine)
         var        c  = Command(d)
         register_test_flags(&c)
-        return (d, cxx::std::move(c))
+        return (d, std::move(c))
     }
 
     //  BOOL FLAGS
