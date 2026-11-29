@@ -159,7 +159,7 @@ fn incr_is_space(c: u8) -> bool {
 /// xxh3-128 as 32 hex digits: the hash the object cache and the AST
 /// serializer use.
 pub fn incr_hash(const s: string) -> string {
-    return kairo::std::from_std_string<string>(objcache_hash128(kairo::sref(s)))
+    return objcache_hash128(kairo::sref(s))
 }
 
 /// The text of [a, b) in `ctx`'s sources, or "" when the bounds are not an

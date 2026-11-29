@@ -154,9 +154,7 @@ priv fn _file_hash(sm: *SourceManager, fid: FileID) -> string {
         return ""
     }
 
-    return kairo::std::from_std_string<string>(
-        objcache_hash128_bytes(buf.data(), buf.size()),
-    )
+    return objcache_hash128_bytes(buf.data(), buf.size())
 }
 
 /// The files a TU's findings point into, each once, in the order

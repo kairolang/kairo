@@ -14,8 +14,8 @@
 
 ffi "c++" import "Native/Types.hh" // Atomic, Byte, Mutex, LockGuard
 ffi "c++" import "atomic"
-ffi "c++" import "cstdlib"
-ffi "c++" import "cstring"
+ffi "c" import "stdlib.h"
+ffi "c" import "string.h"
 
 pub eval PRE_TOUCH: bool = false
 
@@ -151,7 +151,7 @@ pub class GlobalRecycler {
         eval if defined!(_WIN32) {
             return unsafe (_aligned_malloc(size, BLOCK_ALIGN) as unsafe *kairo::std::Byte)
         } else {
-            return unsafe (cxx::std::aligned_alloc(BLOCK_ALIGN, size) as unsafe *kairo::std::Byte)
+            return unsafe (aligned_alloc(BLOCK_ALIGN, size) as unsafe *kairo::std::Byte)
         }
     }
 
@@ -159,7 +159,7 @@ pub class GlobalRecycler {
         eval if defined!(_WIN32) {
             _aligned_free(block)
         } else {
-            cxx::std::free(block)
+            free(block)
         }
     }
 
@@ -184,7 +184,7 @@ pub class GlobalRecycler {
         }
 
         if GlobalRecycler::scrub.load(cxx::std::memory_order_relaxed) {
-            cxx::std::memset(block, 0, capacity)
+            memset(block, 0, capacity)
         }
 
         if capacity >= MIN_RECYCLABLE {

@@ -22,26 +22,23 @@ ffi "c++" import "llvm/Object/ObjectFile.h"
 ffi "c++" import "llvm/Support/Error.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "llvm/Support/xxhash.h"
-ffi "c++" import "string"
-
-import std::c_char
 
 eval HEX_DIGITS: [u8; 16] = [
     '0' as u8, '1' as u8, '2' as u8, '3' as u8, '4' as u8, '5' as u8, '6' as u8, '7' as u8,
     '8' as u8, '9' as u8, 'a' as u8, 'b' as u8, 'c' as u8, 'd' as u8, 'e' as u8, 'f' as u8,
 ]
 
-pub fn objcache_hex128(const h: llvm::XXH128_hash_t) -> cxx::std::string {
-    var out = cxx::std::string(32 as usize, ('0' as u8) as c_char)
+pub fn objcache_hex128(const h: llvm::XXH128_hash_t) -> string {
+    var out: [u8; 32]
     for var i: u32 = 0; i < 16; ++i {
-        out[15 - i] = HEX_DIGITS[(h.high64 >> (4 * i)) & 0xf] as c_char
-        out[31 - i] = HEX_DIGITS[(h.low64 >> (4 * i)) & 0xf] as c_char
+        out[15 - i] = HEX_DIGITS[(h.high64 >> (4 * i)) & 0xf]
+        out[31 - i] = HEX_DIGITS[(h.low64 >> (4 * i)) & 0xf]
     }
 
-    return out
+    return string(const &out[0], 32)
 }
 
-pub fn objcache_hash128_bytes(p: unsafe *const void, n: usize) -> cxx::std::string {
+pub fn objcache_hash128_bytes(p: unsafe *const void, n: usize) -> string {
     return objcache_hex128(
         llvm::xxh3_128bits(
             llvm::ArrayRef<u8>(unsafe (p as unsafe *const u8), n),
@@ -49,14 +46,14 @@ pub fn objcache_hash128_bytes(p: unsafe *const void, n: usize) -> cxx::std::stri
     )
 }
 
-pub fn objcache_hash128(s: llvm::StringRef) -> cxx::std::string {
+pub fn objcache_hash128(s: llvm::StringRef) -> string {
     return objcache_hash128_bytes(s.data(), s.size())
 }
 
-pub fn objcache_file_hash(path: llvm::StringRef) -> cxx::std::string {
+pub fn objcache_file_hash(path: llvm::StringRef) -> string {
     var buf = llvm::MemoryBuffer::getFile(llvm::Twine(path), false, false) // IsText, RequiresNullTerminator
     if buf.getError().value() != 0 {
-        return cxx::std::string()
+        return ""
     }
 
     return objcache_hash128_bytes(
@@ -65,10 +62,10 @@ pub fn objcache_file_hash(path: llvm::StringRef) -> cxx::std::string {
     )
 }
 
-pub fn objcache_record(path: llvm::StringRef) -> cxx::std::string {
+pub fn objcache_record(path: llvm::StringRef) -> string {
     var buf = llvm::MemoryBuffer::getFile(llvm::Twine(path), false, false) // IsText, RequiresNullTerminator
     if buf.getError().value() != 0 {
-        return cxx::std::string()
+        return ""
     }
 
     var obj = llvm::object::ObjectFile::createObjectFile(
@@ -77,7 +74,7 @@ pub fn objcache_record(path: llvm::StringRef) -> cxx::std::string {
 
     if !(obj as bool) {
         llvm::consumeError(obj.takeError())
-        return cxx::std::string()
+        return ""
     }
 
     for s in obj.get()->sections() {
@@ -96,15 +93,15 @@ pub fn objcache_record(path: llvm::StringRef) -> cxx::std::string {
         var data = s.getContents()
         if !(data as bool) {
             llvm::consumeError(data.takeError())
-            return cxx::std::string()
+            return ""
         }
 
-        return data.get().str()
+        return string(data.get())
     }
 
-    return cxx::std::string()
+    return ""
 }
 
-pub fn objcache_clang_version() -> cxx::std::string {
-    return clang::getClangFullVersion()
+pub fn objcache_clang_version() -> string {
+    return string(clang::getClangFullVersion())
 }

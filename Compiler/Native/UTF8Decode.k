@@ -31,7 +31,7 @@
 
 ffi "c++" import "Native/Types.hh" // _x86_64_simd / _aarch64_simd, the intrinsic headers
 ffi "c++" import "Native/Shims.hh" // neon_ld_u8: vld1q_u8 is a macro
-ffi "c++" import "cstring"
+ffi "c" import "string.h"
 
 /// The result of decoding a single UTF-8 sequence: the decoded code point
 /// (`chr`) and the number of bytes consumed (`len`). If the input sequence
@@ -121,7 +121,7 @@ pub inline fn find_nul(p: unsafe *const u8, end: unsafe *const u8) -> unsafe *co
         return end
     }
 
-    const hit = cxx::std::memchr(p, 0, (end - p) as usize)
+    const unsafe *hit = memchr(p, 0, (end - p) as usize)
     return if hit != &null => unsafe (hit as unsafe *const u8) else => end
 }
 

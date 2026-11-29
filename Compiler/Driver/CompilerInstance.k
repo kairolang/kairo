@@ -1608,9 +1608,7 @@ pub class CompilerInstance {
             var h    = ""
             var buf? = self._sm->get_buffer(fid as u32)
             if buf != null && buf.is_valid() {
-                h = kairo::std::from_std_string<string>(
-                    objcache_hash128_bytes(buf.data(), buf.size()),
-                )
+                h = objcache_hash128_bytes(buf.data(), buf.size())
             }
 
             self.incr.sources.push(

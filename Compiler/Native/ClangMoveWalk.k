@@ -67,6 +67,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "Native/Types.hh" // sref
 ffi "c++" import "clang/AST/Attr.h"
 ffi "c++" import "clang/AST/Decl.h"
 ffi "c++" import "clang/AST/DeclCXX.h"
@@ -88,9 +89,8 @@ ffi "c++" import "llvm/Support/Path.h"
 ffi "c++" import "string"
 ffi "c++" import "utility"
 
-/// The root list's element. CxxLibRoots names it through this alias: its
-/// field `cxx` hides the `cxx` namespace inside the class.
-type RootPath = cxx::std::string
+/// The root list's element.
+type RootPath = string
 
 /// One answer. `kind`: 0 the body does not move it, 1 it moves it, 2 not
 /// known (a body or a call that cannot be inspected; `why` says which), 3
@@ -122,20 +122,20 @@ pub class CxxMoveAnswer {
             && self.blocker->getCanonicalDecl() == f->getCanonicalDecl()
     }
 
-    pub fn in_name(const self) -> cxx::std::string {
+    pub fn in_name(const self) -> string {
         if self.inside != &null {
-            return self.inside->getQualifiedNameAsString()
+            return string(self.inside->getQualifiedNameAsString())
         }
 
-        return cxx::std::string()
+        return ""
     }
 
-    pub fn blocker_name(const self) -> cxx::std::string {
+    pub fn blocker_name(const self) -> string {
         if self.blocker != &null {
-            return self.blocker->getQualifiedNameAsString()
+            return string(self.blocker->getQualifiedNameAsString())
         }
 
-        return cxx::std::string()
+        return ""
     }
 }
 
@@ -163,9 +163,9 @@ pub class CxxLibRoots {
         }
 
         if is_cxx {
-            self.cxx.push_back(r.str().str())
+            self.cxx.push_back(string(r.str()))
         } else {
-            self.c.push_back(r.str().str())
+            self.c.push_back(string(r.str()))
         }
     }
 
@@ -215,7 +215,7 @@ pub class CxxLibRoots {
         for r in roots {
             // A real path uses the host's separator: `\` on Windows.
             if path.size() > r.size()
-                && path.starts_with(llvm::StringRef(r))
+                && path.starts_with(kairo::sref(r))
                 && llvm::sys::path::is_separator(path[r.size()]) {
                 return true
             }

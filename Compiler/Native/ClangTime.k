@@ -75,10 +75,9 @@ ffi "c++" import "llvm/Support/TimeProfiler.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "algorithm"
 ffi "c++" import "atomic"
-ffi "c++" import "cstdio"
-ffi "c++" import "cstdlib"
-ffi "c++" import "string"
 ffi "c++" import "vector"
+ffi "c" import "stdio.h"
+ffi "c" import "stdlib.h"
 
 import Native::Progress::ProgressMeter
 import Native::TimeReport::TimeReport
@@ -401,10 +400,7 @@ fn bill_irgen(const c:   KClangTimeCapture,
         }
 
         if r == &null {
-            r = TimeReport::region_under(
-                parent,
-                cxx::std::string("SSALowering"),
-            )
+            r = TimeReport::region_under(parent, "SSALowering")
         }
 
         bill(c, r, f)
@@ -425,7 +421,7 @@ fn bill_all(const c:  KClangTimeCapture,
     var r:    unsafe *TimeReport::Record = &null
     for s in v {
         if r == &null {
-            r = TimeReport::region_under(at, row.str())
+            r = TimeReport::region_under(at, string(row))
         }
 
         bill(c, r, s)
@@ -435,7 +431,7 @@ fn bill_all(const c:  KClangTimeCapture,
 
     if total > kept {
         if r == &null {
-            r = TimeReport::region_under(at, row.str())
+            r = TimeReport::region_under(at, string(row))
         }
 
         bill(c, r, Span { ts: end, dur: total - kept })
@@ -464,17 +460,17 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
 
     // KAIRO_CLANG_TRACE_DIR: keep each TU's raw clang trace (chrome JSON) as
     // <dir>/<n>.json, for finding what clang spends a TU's frontend on.
-    const dir = cxx::std::getenv("KAIRO_CLANG_TRACE_DIR")
+    const unsafe *dir = getenv("KAIRO_CLANG_TRACE_DIR")
     if dir != &null {
         static n:   kairo::std::Atomic<u32> = kairo::std::Atomic<u32>(0)
-        var    path                         = cxx::std::string(dir)
+        var    path                         = string(dir)
         path += "/"
-        path += cxx::std::to_string(n.fetch_add(1))
+        path.append(n.fetch_add(1))
         path += ".json"
-        var unsafe *f = cxx::std::fopen(path.c_str(), "wb")
+        var unsafe *f = fopen(path.c_str(), "wb")
         if f != &null {
-            cxx::std::fwrite(buf.data(), 1, buf.size(), f)
-            cxx::std::fclose(f)
+            fwrite(buf.data(), 1, buf.size(), f)
+            fclose(f)
         }
     }
 
@@ -561,7 +557,7 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
     // start) to BeginSourceFileAction.
     if marks.begin_ns > c.anchor_ns {
         TimeReport::record_span(
-            TimeReport::region_under(at, cxx::std::string("TUSetup")),
+            TimeReport::region_under(at, "TUSetup"),
             c.anchor_ns,
             marks.begin_ns - c.anchor_ns,
         )
@@ -569,12 +565,9 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
 
     // From the fill's end to ParseAST: the PCH and everything built on it.
     if marks.end_ns != 0 && !fe.empty() && at_ns(c, fe.front().ts) > marks.end_ns {
-        const lo_ns: u64 = marks.end_ns
-        const hi_ns: u64 = at_ns(c, fe.front().ts)
-        var unsafe *r_pch = TimeReport::region_under(
-            at,
-            cxx::std::string("PCHLoad"),
-        )
+        const      lo_ns: u64 = marks.end_ns
+        const      hi_ns: u64 = at_ns(c, fe.front().ts)
+        var unsafe *r_pch     = TimeReport::region_under(at, "PCHLoad")
 
         TimeReport::record_span(r_pch, lo_ns, hi_ns - lo_ns)
         const lo_us: u64                        = (lo_ns - c.anchor_ns) / 1000
@@ -586,10 +579,7 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
             }
 
             if r_rd == &null {
-                r_rd = TimeReport::region_under(
-                    r_pch,
-                    cxx::std::string("ReadAST"),
-                )
+                r_rd = TimeReport::region_under(r_pch, "ReadAST")
             }
 
             bill(c, r_rd, s)
@@ -603,10 +593,7 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
     // inside one of them is billed as its child, so the parse row's self time
     // is parse + sema alone.
     if fe.size() > 1 {
-        var unsafe *r_fe = TimeReport::region_under(
-            at,
-            cxx::std::string("Emission"),
-        )
+        var unsafe *r_fe = TimeReport::region_under(at, "Emission")
 
         var r_fir: unsafe *TimeReport::Record = &null
         for var i: usize = 0; i + 1 < fe.size(); ++i {
@@ -617,11 +604,7 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
     }
 
     if !fe.empty() {
-        bill(
-            c,
-            TimeReport::region_under(at, cxx::std::string("SSALowering")),
-            fe.back(),
-        )
+        bill(c, TimeReport::region_under(at, "SSALowering"), fe.back())
     }
 
     bill_all(c, at, kairo::sref("Optimize"), opt, tot_opt, last_end)
@@ -630,17 +613,14 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
     // After clang's last span: EndSourceFile freeing Sema and the AST.
     if harvest_ns > at_ns(c, last_end) {
         TimeReport::record_span(
-            TimeReport::region_under(at, cxx::std::string("TUTeardown")),
+            TimeReport::region_under(at, "TUTeardown"),
             at_ns(c, last_end),
             harvest_ns - at_ns(c, last_end),
         )
     }
 
     // This harvest: write, cleanup, scan. Measurement, not compilation.
-    var unsafe *r_h = TimeReport::region_under(
-        at,
-        cxx::std::string("ClangTrace"),
-    )
+    var unsafe *r_h = TimeReport::region_under(at, "ClangTrace")
 
     TimeReport::mark_idle(r_h)
     const done_ns: u64 = TimeReport::clock_ns()
