@@ -24,14 +24,13 @@
 ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "llvm/ADT/Twine.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
-ffi "c++" import "llvm/Support/Program.h"
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "optional"
-ffi "c++" import "string"
 ffi "c++" import "llvm/Support/Threading.h"
-ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
+ffi "c++" import "llvm/Support/Program.h"
 
 import API::FS::LinkFS
+import API::RunProgram::RunProgram
 import API::Text::LinkText
 import Sysroot::SysUtil::SysUtil
 
@@ -44,50 +43,13 @@ pub class SysRun {
             return -1
         }
 
-        // Views of argv's own bytes; argv is not touched while refs lives.
-        var refs: cxx::std::vector<llvm::StringRef>
-        refs.reserve(argv.size())
-        for var i: usize = 0; i < argv.size(); ++i {
-            refs.push_back(kairo::sref(argv[i]))
-        }
-
-        var nlog = kairo::std::to_std_string(log)
-        var redir: cxx::std::vector<cxx::std::optional<llvm::StringRef>>
-        redir.push_back(cxx::std::optional<llvm::StringRef>(cxx::std::nullopt))
-        redir.push_back(
-            cxx::std::optional<llvm::StringRef>(llvm::StringRef(nlog)),
-        )
-
-        redir.push_back(
-            cxx::std::optional<llvm::StringRef>(llvm::StringRef(nlog)),
-        )
-
-        var emsg:  cxx::std::string
-        var failed                  = false
-        var rc = llvm::sys::ExecuteAndWait(
-            refs[0],
-            llvm::ArrayRef<llvm::StringRef>(refs),
-            cxx::std::optional<llvm::ArrayRef<llvm::StringRef>>(
-                cxx::std::nullopt,
-            ),
-            llvm::ArrayRef<cxx::std::optional<llvm::StringRef>>(redir),
-            0,
-            0,
-            unsafe &emsg,
-            unsafe &failed,
-        )
-
-        if failed {
-            var why = string(
-                unsafe ((emsg.data() as unsafe *const u8) as *const u8),
-                emsg.size(),
-            )
-
-            LinkFS::write(log, f"cannot run {argv[0]}: {why}\n")
+        var res = RunProgram::run(argv, log, log, 0)
+        if res.failed {
+            LinkFS::write(log, f"cannot run {argv[0]}: {res.error}\n")
             return -1
         }
 
-        return rc
+        return res.rc
     }
 
     /// How many compiles a stage keeps in flight: KSYS_JOBS, else the
@@ -437,11 +399,11 @@ pub class SysRun {
 /// broken compile ends the stage instead of a thousand more.
 pub class SysJobs {
     pub var  failed_log: string ///< log of the first job that failed, "" none
-    pub var  failed_rc:  i32                                      = 0
-    priv var _max:       usize                                    = 1
-    priv var _pis:       cxx::std::vector<llvm::sys::ProcessInfo>
+    pub var  failed_rc:  i32                                           = 0
+    priv var _max:       usize                                         = 1
+    priv var _pis:       llvm::SmallVector<llvm::sys::ProcessInfo, 16>
     priv var _logs:      [string]
-    priv var _head:      usize                                    = 0
+    priv var _head:      usize                                         = 0
 
     pub fn SysJobs(self) {
         self._max = SysRun::jobs()
@@ -472,43 +434,9 @@ pub class SysJobs {
             return false
         }
 
-        var refs: cxx::std::vector<llvm::StringRef>
-        refs.reserve(argv.size())
-        for var i: usize = 0; i < argv.size(); ++i {
-            refs.push_back(kairo::sref(argv[i]))
-        }
-
-        var nlog = kairo::std::to_std_string(log)
-        var redir: cxx::std::vector<cxx::std::optional<llvm::StringRef>>
-        redir.push_back(cxx::std::optional<llvm::StringRef>(cxx::std::nullopt))
-        redir.push_back(
-            cxx::std::optional<llvm::StringRef>(llvm::StringRef(nlog)),
-        )
-
-        redir.push_back(
-            cxx::std::optional<llvm::StringRef>(llvm::StringRef(nlog)),
-        )
-
-        var emsg:  cxx::std::string
-        var failed                  = false
-        var pi = llvm::sys::ExecuteNoWait(
-            refs[0],
-            llvm::ArrayRef<llvm::StringRef>(refs),
-            cxx::std::optional<llvm::ArrayRef<llvm::StringRef>>(
-                cxx::std::nullopt,
-            ),
-            llvm::ArrayRef<cxx::std::optional<llvm::StringRef>>(redir),
-            0,
-            unsafe &emsg,
-            unsafe &failed,
-        )
-
-        if failed {
-            var why = string(
-                unsafe ((emsg.data() as unsafe *const u8) as *const u8),
-                emsg.size(),
-            )
-
+        var pi: llvm::sys::ProcessInfo
+        var why                        = RunProgram::start(argv, log, log, &pi)
+        if !why.is_empty() {
             LinkFS::write(log, f"cannot run {argv[0]}: {why}\n")
             self.failed_log = log.copy()
             self.failed_rc  = -1
@@ -530,12 +458,7 @@ pub class SysJobs {
     }
 
     priv fn _reap_one(self) {
-        var emsg: cxx::std::string
-        var done = llvm::sys::Wait(
-            self._pis[self._head],
-            cxx::std::optional<u32>(cxx::std::nullopt),
-            unsafe &emsg,
-        )
+        var done = RunProgram::wait(&self._pis[self._head], -1)
 
         var log = self._logs[self._head].copy()
         self._head += 1

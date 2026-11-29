@@ -33,13 +33,13 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "llvm/Support/Program.h"
-ffi "c++" import "optional"
 ffi "c++" import "string"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "chrono"
 ffi "c" import "kals_io.h"
 
 import API::FS::LinkFS
+import API::RunProgram::RunProgram
 import DocumentStore::{
     DocumentStore,
     fnv1a,
@@ -312,12 +312,7 @@ pub class Server {
         self.comp_wait_id = ""
         for var q: usize = 0; q < self.jobs.size(); ++q {
             unsafe kals_kill(self.jobs[q].pi.Pid as i64)
-            var emsg: cxx::std::string
-            llvm::sys::Wait(
-                self.jobs[q].pi,
-                cxx::std::optional<u32>(cxx::std::nullopt),
-                unsafe &emsg,
-            )
+            RunProgram::wait(&self.jobs[q].pi, -1)
 
             if (self.jobs[q].kind == JobKind::Complete) && (!self.jobs[q].cancelled) {
                 self.respond_error(
