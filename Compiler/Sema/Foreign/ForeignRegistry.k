@@ -55,7 +55,7 @@ pub class ForeignRegistry {
     /// has no phase-A spelling while it is null.
     pub var  well_known: unsafe *WellKnownDecls                 = &null
     priv var _orphans:   llvm::StringSet<llvm::MallocAllocator> ///< see forget() and adopt().
-    pub var  adopted:    cxx::std::vector<unsafe *Decl>
+    pub var  adopted:    [unsafe *Decl]
 
     fn ForeignRegistry(self) {
         self._by_usr = llvm::StringMap<unsafe *Decl>(4096)
@@ -110,9 +110,7 @@ pub class ForeignRegistry {
     /// containers has hundreds of thousands, and copying them was
     /// most of a retraction): valid until the table changes, which
     /// forget() does.
-    pub fn entries(self,
-                   usrs:  unsafe *[llvm::StringRef],
-                   decls: unsafe *[unsafe *Decl]) {
+    pub fn entries(self, usrs: unsafe *[llvm::StringRef], decls: unsafe *[unsafe *Decl]) {
         var rlock = kairo::std::SharedLock(self._mu)
         usrs->reserve(self._by_usr.size() as usize)
         decls->reserve(self._by_usr.size() as usize)
@@ -166,7 +164,7 @@ pub class ForeignRegistry {
 
         self._orphans.erase(usr)
         self._by_usr.try_emplace(usr, d)
-        self.adopted.push_back(d)
+        self.adopted.push(d)
         return true
     }
 

@@ -344,7 +344,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         var scan = BinderWriteScan()
-        scan.binders.push_back(unsafe (vd as unsafe *Decl))
+        scan.binders.push(unsafe (vd as unsafe *Decl))
         scan.dyn()->dispatch_stmt(n->body)
         if scan.sites.size() > 0 {
             return true

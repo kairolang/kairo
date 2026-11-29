@@ -140,11 +140,11 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
     /// Bindings used in the walked tree and declared outside it, first use
     /// first. Statics and globals included: the caller decides what a free
     /// binding means.
-    pub var free: cxx::std::vector<unsafe *Decl>
+    pub var free: [unsafe *Decl]
     /// The first use of each `free[i]`, parallel: where a diagnostic about
     /// the capture points.
-    pub var  free_at:   cxx::std::vector<unsafe *NamedIdentExpr>
-    priv var _declared: cxx::std::vector<unsafe *Decl>
+    pub var  free_at:   [unsafe *NamedIdentExpr]
+    priv var _declared: [unsafe *Decl]
 
     fn FreeVarScan(self) { }
 
@@ -172,7 +172,7 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
         return self._has(self._declared, d)
     }
 
-    priv fn _has(self, const v: cxx::std::vector<unsafe *Decl>, d: unsafe *Decl) -> bool {
+    priv fn _has(self, const v: [unsafe *Decl], d: unsafe *Decl) -> bool {
         for var i: usize = 0; i < v.size(); ++i {
             if (v)[i] == d {
                 return true
@@ -184,7 +184,7 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
 
     priv fn _declare(self, d: unsafe *Decl) {
         if d != &null && !self._has(self._declared, d) {
-            self._declared.push_back(d)
+            self._declared.push(d)
         }
     }
 
@@ -264,8 +264,8 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
         }
 
         if !self._has(self.free, d) {
-            self.free.push_back(d)
-            self.free_at.push_back(n)
+            self.free.push(d)
+            self.free_at.push(n)
         }
 
         return true
