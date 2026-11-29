@@ -155,9 +155,9 @@
 ///   window/logMessage
 ///     out: { type, message }
 
+ffi "c" import "string.h"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "cstring"
 ffi "c++" import "llvm/Support/InitLLVM.h"
 ffi "c++" import "llvm/Support/TargetSelect.h"
 ffi "c++" import "locale"
@@ -216,7 +216,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         args.push(
             string::from_bytes_unchecked(
                 unsafe ((argv[i] as unsafe *const u8) as *const u8),
-                cxx::std::strlen(argv[i]),
+                strlen(argv[i]),
             ),
         )
     }
@@ -237,7 +237,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     if self_path.is_empty() {
         self_path = string::from_bytes_unchecked(
             unsafe ((argv[0] as unsafe *const u8) as *const u8),
-            cxx::std::strlen(argv[0]),
+            strlen(argv[0]),
         )
     }
 
