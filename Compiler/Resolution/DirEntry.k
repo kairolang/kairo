@@ -19,6 +19,7 @@ ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "system_error"
 ffi "c++" import "vector"
 ffi "c++" import "utility"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import Resolution::FileExtensions::{
     FileCategory,
@@ -280,7 +281,7 @@ pub class DirEntry {
     fn sorted_children(self) -> [unsafe *DirEntry] {
         // Views of the map's own key bytes: stable while the map is not
         // written, which nothing here does.
-        var keyed: cxx::std::vector<cxx::std::pair<llvm::StringRef, unsafe *DirEntry>>
+        var keyed: llvm::SmallVector<cxx::std::pair<llvm::StringRef, unsafe *DirEntry>, 16>
         keyed.reserve(self.children.size())
         for var it = self.children.begin(); it != self.children.end(); ++it {
             keyed.push_back(
