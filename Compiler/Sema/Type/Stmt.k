@@ -3039,6 +3039,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var it = self.dyn()->type_of(n->iterable, &null)
         var elem = if (it != &null) => (self.iter_elem_type(n->iterable, it, n)) else => &null
+        if it == &null {
+            self._instance_range(n)
+        }
+
         if !by_ptr {
             self.dyn()->settle_iterable_subscript(n->iterable, n->iter_op)
         }
@@ -3102,6 +3106,82 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var brk = self.dyn()->flow.loop_leave()
         self.dyn()->flow.env = self.dyn()->flow.join(&head, &brk)
         return n
+    }
+
+    /// `for i in a..b` where a bound only the instance can type (a duck call
+    /// in a mixin body): the range has no type here, so the loop variable
+    /// takes the type of the bound that has one of its own (operators.mdx,
+    /// Ranges), the other bound's or else, per instance, the instance
+    /// bound's. EmitIR spells that loop (`_inst_range_for`), and each
+    /// instance checks that the type is an integer and converts the other
+    /// bound without narrowing. Left unmarked, the loop reaches EmitIR with
+    /// no lowering. The binder is untyped, as every value the instance types
+    /// is, so it takes no written type and no shorthand.
+    priv fn _instance_range(self, n: unsafe *Statements::RangedForStmt) {
+        var unsafe *r = dyn_cast<RangeExpr>(
+            self.dyn()->tu.strip_parens(n->iterable),
+        )
+
+        if r == &null || n->is_eval || n->iterable->is_poisoned() || r->is_poisoned() {
+            return
+        }
+
+        if r->begin == &null || r->end == &null {
+            return
+        }
+
+        var b_inst = self.dyn()->instance_typed(r->begin)
+        var e_inst = self.dyn()->instance_typed(r->end)
+        if (!b_inst) && (!e_inst) {
+            return
+        }
+
+        var own: unsafe *Expr = &null
+        if !b_inst {
+            own = r->begin
+        } else if !e_inst {
+            own = r->end
+        }
+
+        var elem: unsafe *Type = &null
+        if own != &null {
+            var unsafe *ot = self.dyn()->value_if_proven(own, own->type_)
+            if ot == &null || !self.dyn()->tu.is_integer(canon_unqual(ot)) {
+                if ot != &null {
+                    self.dyn()->fail(
+                        own,
+                        DiagID::SC085E,
+                        f"range bounds must be integers, not '{self.dyn()->tu.str(ot)}'",
+                    )
+                }
+
+                self.dyn()->poison_only(n->iterable)
+                return
+            }
+
+            var shape = ArgInfo()
+            if !self.dyn()->is_untyped_literal(own)
+                && !self.dyn()->literal_expr_shape(own, &shape) {
+                elem = canon_unqual(ot)
+            }
+        }
+
+        for var i: usize = 0; i < n->bindings.size(); ++i {
+            var unsafe *b = n->bindings.get(i)
+            if n->bindings.size() != 1
+                || (!b->is_discard) && (b->type_ != &null || !b->shorthand.empty()) {
+                self.dyn()->sc->diag->report(
+                    DiagID::SC001E,
+                    b->range.start,
+                    "a loop over a range whose bound only the instance can type binds one name or '_' (no type, no '*' or '?')",
+                ).first(b->range)->emit()
+                self.dyn()->poison_only(n->iterable)
+                return
+            }
+        }
+
+        n->inst_range = true
+        n->inst_elem  = elem
     }
 
     /// Whether each binder of `n` copies its element or borrows it

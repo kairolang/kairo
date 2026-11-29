@@ -211,6 +211,8 @@ extend EmitIR {
                     self._pack_for(rf)
                 } else if rf->cxx_dependent {
                     self._cxx_dependent_for(rf)
+                } else if rf->inst_range {
+                    self._inst_range_for(rf)
                 } else {
                     if !rf->is_eval {
                         self._ice(

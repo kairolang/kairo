@@ -1070,6 +1070,14 @@ pub class RangedForStmt derives Stmt {
     /// pick per instance, as any member call on it is, so EmitIR spells a C++
     /// range-for and the binder stays untyped. No other Cxx piece is set.
     pub var cxx_dependent: bool = false
+    /// The iterable is a range literal with a bound only the instance can
+    /// type (`0..self.dyn()->n()` in a duck body): EmitIR spells the counted
+    /// loop as C++ over the bound's per-instance type, and the binder stays
+    /// untyped. `inst_elem` is the other bound's own type when it has one
+    /// (not an untyped literal), which the instance bound converts to; null
+    /// when the instance bound's type is the loop variable's.
+    pub var inst_range: bool         = false
+    pub var inst_elem:  unsafe *Type = &null
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
@@ -1092,6 +1100,8 @@ pub class RangedForStmt derives Stmt {
         node->binds_yielded_ptr = false
         node->iter_inst         = &null
         node->iter_yield        = IterYield::Free
+        node->inst_range        = false
+        node->inst_elem         = &null
         return node
     }
 
