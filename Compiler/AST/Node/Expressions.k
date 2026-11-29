@@ -1451,6 +1451,7 @@ pub class RangeExpr derives Expr {
     pub var end:          unsafe *Expr ///< null for `x..` or `..`
     pub var is_inclusive: bool ///< true for `..=`
     pub var as_index:     bool         = false ///< the index of a subscript (`a[i..j]`); written by X (MemberTyping).
+    pub var as_iterable:  bool         = false ///< the iterable of a ranged for (`for i in a..b`); written by X (StmtTyping).
 
     pub static fn create(ctx:          *ASTContext,
                          range:        SourceRange,
@@ -1464,6 +1465,7 @@ pub class RangeExpr derives Expr {
         node->end          = end
         node->is_inclusive = is_inclusive
         node->as_index     = false
+        node->as_iterable  = false
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
@@ -1474,6 +1476,7 @@ pub class RangeExpr derives Expr {
         node->recovery_kind = ExprKind::RangeExpr
         node->range         = range
         node->as_index      = false
+        node->as_iterable   = false
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
