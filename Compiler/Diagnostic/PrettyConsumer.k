@@ -11,13 +11,13 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "stdio.h"
+ffi "c" import "stdlib.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "Native/Shims.hh"
-ffi "c++" import "cstdio"
 ffi "c++" import "system_error"
-ffi "c++" import "cstdlib"
 
 import Diagnostic::Code::DiagCode
 import Diagnostic::Consumer::DiagConsumer
@@ -203,7 +203,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         var color = self.detect_color_stderr()
         // stdout is block-buffered when piped and stderr is not: without
         // this a diagnostic lands in the middle of a dump line under 2>&1.
-        cxx::std::fflush(kairo::std_out())
+        fflush(kairo::std_out())
         var out = self.replay.copy() + self.render_all(color)
         // See BasicConsumer::finalize_to_stderr: clear the pinned line first.
         ProgressMeter::hold()
@@ -1414,7 +1414,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     }
 
     priv fn detect_color_stdout(self) -> bool {
-        if cxx::std::getenv(r"NO_COLOR") != &null {
+        if getenv(r"NO_COLOR") != &null {
             return false
         }
 
@@ -1426,7 +1426,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     }
 
     priv fn detect_color_stderr(self) -> bool {
-        if cxx::std::getenv(r"NO_COLOR") != &null {
+        if getenv(r"NO_COLOR") != &null {
             return false
         }
 
