@@ -23,13 +23,13 @@ ffi "c++" import "llvm/Support/Process.h"
 ffi "c++" import "llvm/Support/Program.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Win32.hh" // move_path (Windows directory renames)
-ffi "c++" import "cstdlib"
 ffi "c++" import "filesystem" // read_link
 ffi "c++" import "vector"
 ffi "c++" import "system_error"
 ffi "c++" import "utility"
 
 import Native::Shims::write_file_exact
+import std
 import std::c_char
 import std::env
 
@@ -304,9 +304,9 @@ pub class LinkFS {
             // getFile names the member after the whole path it was read
             // from; llvm-ar (and `ar`) keep the basename. A path would put
             // the build dir into every archive and change it per build.
-            var nm = cxx::std::move(*m)
+            var nm = std::move(*m)
             nm.MemberName = llvm::sys::path::filename(nm.MemberName)
-            members.push_back(cxx::std::move(nm))
+            members.push_back(std::move(nm))
         }
 
         var kind = llvm::object::Archive::K_GNU
@@ -324,7 +324,7 @@ pub class LinkFS {
         )
 
         if (err as bool) {
-            llvm::consumeError(cxx::std::move(err))
+            llvm::consumeError(std::move(err))
             return false
         }
 
