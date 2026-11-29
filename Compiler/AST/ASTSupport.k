@@ -22,7 +22,6 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "limits"
 ffi "c++" import "vector"
-ffi "c++" import "cstring"
 
 import AST::Context::ASTContext::ASTContext
 import Memory::ArenaAllocator::ArenaAllocator
@@ -95,7 +94,11 @@ pub class <T: type> FrozenList {
 
         self.count = count
         self.items = ctx->alloc_array<T>(count)
-        cxx::std::memcpy(self.items, data, sizeof(T) * count)
+        __builtin_copy(
+            unsafe (self.items as unsafe *u8),
+            unsafe (data as unsafe *const u8),
+            sizeof(T) * count,
+        )
     }
 
     /// from_buf into pp_alloc, for the lists of a PP-stage node.
@@ -108,7 +111,11 @@ pub class <T: type> FrozenList {
 
         self.count = count
         self.items = ctx->alloc_pp_array<T>(count)
-        cxx::std::memcpy(self.items, data, sizeof(T) * count)
+        __builtin_copy(
+            unsafe (self.items as unsafe *u8),
+            unsafe (data as unsafe *const u8),
+            sizeof(T) * count,
+        )
     }
 
     fn begin(const self) -> unsafe *T {

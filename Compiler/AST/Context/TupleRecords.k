@@ -55,7 +55,6 @@
 ffi "c++" import "Native/Placement.hh" // construct_at
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
-ffi "c++" import "cstring"
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::CanonicalTypes::CanonicalTypeStore
@@ -139,7 +138,7 @@ pub class TupleRecords {
 
     priv fn <T> _alloc(self) -> unsafe *T {
         var mem: unsafe *void = self._arena.alloc(sizeof(T), alignof(T))
-        cxx::std::memset(mem, 0, sizeof(T))
+        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T))
         return kairo::construct_at<T>(mem)
     }
 

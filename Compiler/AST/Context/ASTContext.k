@@ -18,8 +18,6 @@ ffi "c++" import "llvm/ADT/MapVector.h"
 ffi "c++" import "Native/Placement.hh" // construct_at, destroy_in_place
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
-ffi "c++" import "cstring"
-ffi "c++" import "utility"
 
 import AST::Context::DisambigTable::DisambigTable
 import AST::Context::TranslationUnit::TranslationUnit
@@ -47,6 +45,7 @@ import Token::TokenText::{
     TokenText,
     unwrap_expansion,
 }
+import std
 
 pub class ASTContext {
     pub var source_path: Path
@@ -154,8 +153,8 @@ pub class ASTContext {
     /// untouched. Every OTHER stage names its arena explicitly below.
     pub fn <T> alloc(self) -> unsafe *T {
         var mem: unsafe *void = self.ast_alloc.alloc(sizeof(T), alignof(T))
-        cxx::std::memset(mem, 0, sizeof(T))
-        assert static cxx::std::is_default_constructible<T>::value,
+        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T))
+        assert static __builtin_is_default_constructible<T>(),
             r"ASTContext::alloc<T>: T must be default-constructible"
         return kairo::construct_at<T>(mem)
 
@@ -189,11 +188,7 @@ pub class ASTContext {
 
     pub fn <T, A0, A1> alloc_init(self, a0: A0, a1: A1) -> unsafe *T {
         var mem: unsafe *void = self.ast_alloc.alloc(sizeof(T), alignof(T))
-        return kairo::construct_at<T>(
-            mem,
-            cxx::std::move(a0),
-            cxx::std::move(a1),
-        )
+        return kairo::construct_at<T>(mem, std::move(a0), std::move(a1))
     }
 
     pub fn <T> alloc_array(self, n: usize) -> unsafe *T {
@@ -242,7 +237,7 @@ pub class ASTContext {
         var mem: unsafe *void = self.ast_alloc.alloc(sizeof(T), alignof(T))
         return self._with_cleanup<T>(
             &self._cleanup_ast,
-            kairo::construct_at<T>(mem, cxx::std::move(a0)),
+            kairo::construct_at<T>(mem, std::move(a0)),
         )
     }
 
@@ -252,9 +247,9 @@ pub class ASTContext {
             &self._cleanup_ast,
             kairo::construct_at<T>(
                 mem,
-                cxx::std::move(a0),
-                cxx::std::move(a1),
-                cxx::std::move(a2),
+                std::move(a0),
+                std::move(a1),
+                std::move(a2),
             ),
         )
     }
@@ -285,10 +280,10 @@ pub class ASTContext {
             &self._cleanup_pp,
             kairo::construct_at<T>(
                 mem,
-                cxx::std::move(a0),
-                cxx::std::move(a1),
-                cxx::std::move(a2),
-                cxx::std::move(a3),
+                std::move(a0),
+                std::move(a1),
+                std::move(a2),
+                std::move(a3),
             ),
         )
     }
@@ -305,7 +300,7 @@ pub class ASTContext {
         var mem: unsafe *void = self.index_alloc.alloc(sizeof(T), alignof(T))
         return self._with_cleanup<T>(
             &self._cleanup_index,
-            kairo::construct_at<T>(mem, cxx::std::move(a0)),
+            kairo::construct_at<T>(mem, std::move(a0)),
         )
     }
 
@@ -316,7 +311,7 @@ pub class ASTContext {
 
     fn <T> alloc_pp(self) -> unsafe *T {
         var mem: unsafe *void = self.pp_alloc.alloc(sizeof(T), alignof(T))
-        cxx::std::memset(mem, 0, sizeof(T))
+        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T))
         // Constructed after the zeroing: an all-zero string is not a valid
         // string on every builtin library.
         return kairo::construct_at<T>(mem)
@@ -326,10 +321,10 @@ pub class ASTContext {
         var mem: unsafe *void = self.pp_alloc.alloc(sizeof(T), alignof(T))
         return kairo::construct_at<T>(
             mem,
-            cxx::std::move(a0),
-            cxx::std::move(a1),
-            cxx::std::move(a2),
-            cxx::std::move(a3),
+            std::move(a0),
+            std::move(a1),
+            std::move(a2),
+            std::move(a3),
         )
     }
 

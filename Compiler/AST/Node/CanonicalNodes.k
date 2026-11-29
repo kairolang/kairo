@@ -53,7 +53,6 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "vector"
-ffi "c++" import "array"
 ffi "c++" import "Native/Types.hh" // kairo::std::ice_fail
 
 import AST::ASTSupport::FrozenList
@@ -1280,10 +1279,10 @@ pub fn verify_builtin_table(const rows: [BuiltinInfo]) -> bool {
         return false
     }
 
-    var seen_sem: cxx::std::array<bool, 16>
-    for var s = 0; s < 16; ++s {
-        seen_sem[(s as usize)] = false
-    }
+    var seen_sem: [bool; 16] = [
+        false, false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false,
+    ]
 
     for var i = 0; i < (BuiltinKind::COUNT as u8); ++i {
         var *row = &(rows)[(i as usize)]

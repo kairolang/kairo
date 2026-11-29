@@ -19,7 +19,6 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "cstring"
 ffi "c++" import "Native/Types.hh"
 
 import AST::ASTSupport::FrozenList
@@ -318,9 +317,9 @@ fn io_opaque_ffi_type(ar: unsafe *ASTArchive, n: unsafe *Types::OpaqueFFIType) {
         ar->str(&sp)
         if ar->reading() {
             var unsafe *mem = ar->ctx->alloc_array<u8>(sp.size() + 1)
-            cxx::std::memcpy(
-                unsafe (mem as unsafe *void),
-                unsafe (sp.data() as unsafe *const void),
+            __builtin_copy(
+                unsafe (mem as unsafe *u8),
+                unsafe (sp.data() as unsafe *const u8),
                 sp.size(),
             )
 
