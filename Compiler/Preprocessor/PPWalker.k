@@ -1433,6 +1433,7 @@ pub class PPWalker {
             var has_alias  = false
             var last       = lang_tok
             var saw_header = false
+            var is_angled  = false
             // One header per line, then an optional `as name` (imports.mdx,
             // c-cpp-calling.mdx). Anything else is reported, not skipped:
             // otherwise `import {"a.h", "nope.h"}` would import only "a.h" and
@@ -1454,6 +1455,25 @@ pub class PPWalker {
                 if !saw_header && t.kind == TokenKind::LitString {
                     header_tok = t
                     saw_header = true
+                    continue
+                }
+
+                // `import <sys/time.h>`: the C include spelling, which the
+                // import form does not have (the header is a string). It is
+                // reported with a fix-it that quotes it and then imported as
+                // the quoted form, so the names the header declares do not
+                // cascade into R020E.
+                if !saw_header && !bad && t.kind == TokenKind::OpLess {
+                    var angled = self._angled_header(t)
+                    if angled.kind == TokenKind::LitString {
+                        header_tok = angled
+                        saw_header = true
+                        is_angled  = true
+                        last       = angled
+                        continue
+                    }
+
+                    bad = true
                     continue
                 }
 
@@ -1505,7 +1525,7 @@ pub class PPWalker {
             // `import "a.h" "b.h"`: adjacent literals are ONE token (the
             // lexer chains them), whose spelling is the first segment's, so
             // "b.h" would never be looked for.
-            if saw_header && !bad && self._chained_string(header_tok) {
+            if saw_header && !bad && !is_angled && self._chained_string(header_tok) {
                 self._err(
                     header_tok.range,
                     "an ffi import takes one header, not a list; write one 'ffi \"c++\" import \"header\"' line per header",
@@ -1532,7 +1552,9 @@ pub class PPWalker {
             // Reported, then imported as written: the header still resolves,
             // so the names it declares do not cascade.
             self._check_ffi_prefix(lang_tok, StringOperand::Tag)
-            self._check_ffi_prefix(header_tok, StringOperand::Path)
+            if !is_angled {
+                self._check_ffi_prefix(header_tok, StringOperand::Path)
+            }
 
             var fr = ffi_kw.range | last.range
             var unsafe *fid_node = ImportDecl::create(
@@ -1594,6 +1616,81 @@ pub class PPWalker {
     /// Reports `tok`, the language or the header of an `ffi ... import`
     /// line, when it carries a prefix a `what` operand does not take or a
     /// literal suffix.
+    /// Reads `<path>` after `ffi "lang" import`, `open` being its `<` (already
+    /// consumed), up to the `>` on the same line, and reports it. Returns a
+    /// string token spelling `path` over the whole `<path>`, which the import
+    /// is built from as if it were quoted; or a non-string token when there
+    /// is no `>` on the line or no path, and then the line imports nothing.
+    priv fn _angled_header(self, open: Token) -> Token {
+        var close  = Token()
+        var closed = false
+        while !self._src->at_eof() {
+            var k = self._src->peek(0).kind
+            if k == TokenKind::TkNewLine || k == TokenKind::OpSemicolon {
+                break
+            }
+
+            var u = self._src->next()
+            if u.kind == TokenKind::OpGreater {
+                close  = u
+                closed = true
+                break
+            }
+        }
+
+        var path = string()
+        if closed {
+            path = self._sm->get_text(
+                SourceRange::from_bounds(open.range.end, close.range.start),
+            )
+        }
+
+        if !closed {
+            self._err(
+                open.range,
+                "expected '>' to close the header name; an ffi import names its header as a string",
+                DiagID::S064E,
+            )
+
+            return Token()
+        }
+
+        if path.is_empty() {
+            self._err(
+                open.range | close.range,
+                "expected a header path string after 'ffi \"...\" import'",
+                DiagID::S064E,
+            )
+
+            return Token()
+        }
+
+        var whole = open.range | close.range
+        if !self._quiet {
+            var quoted = "\"" + path + "\""
+            var msg    = "an ffi import names its header as a string; write '" + quoted + "'"
+            var b = self._diag->report(
+                DiagCode(DiagID::S064E),
+                whole.start,
+                msg,
+            )
+
+            b.first(whole)
+            b.fix(whole, quoted, "quote the header")
+            b.emit()
+        }
+
+        if self._imm == &null {
+            return Token()
+        }
+
+        var tok = Token()
+        tok.kind  = TokenKind::LitString
+        tok.range = whole
+        tok.imm   = self._imm->intern_string_copy(path)
+        return tok
+    }
+
     priv fn _check_ffi_prefix(self, tok: Token, what: StringOperand) {
         if self._quiet || tok.kind != TokenKind::LitString {
             return
