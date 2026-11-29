@@ -92,10 +92,10 @@ import Sema::Type::TypeUtil::TypeUtil
 /// The sibling fields one default reads, each refused if it is not built
 /// yet (InitCheck's header).
 pub class FieldReadScan derives RecursiveASTVisitor<FieldReadScan> {
-    pub var  sc:     unsafe *SemaContext
+    pub var  sc:     *SemaContext
     priv var _field: unsafe *FieldDecl
 
-    fn FieldReadScan(self, sc: unsafe *SemaContext, field: unsafe *FieldDecl) {
+    fn FieldReadScan(self, sc: *SemaContext, field: unsafe *FieldDecl) {
         self.sc     = sc
         self._field = field
     }
@@ -184,11 +184,11 @@ pub class FieldReadScan derives RecursiveASTVisitor<FieldReadScan> {
 }
 
 pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
 
     priv var _tu: TypeUtil
 
-    fn InitCheck(self, sc: unsafe *SemaContext) {
+    fn InitCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }

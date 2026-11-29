@@ -174,8 +174,7 @@ pub class <T: type> StmtParse {
     /// missing close brace, emits a diagnostic and returns what was
     /// parsed so far. The body FrozenList is always populated (even
     /// when empty) via from_buf.
-    fn parse_compound(self,
-                      scope_kind: ScopeKind = ScopeKind::Block) -> unsafe *Statements::CompoundStmt {
+    fn parse_compound(self, scope_kind: ScopeKind = ScopeKind::Block) -> *Statements::CompoundStmt {
         if !self.dyn()->check(TokenKind::OpLBrace) {
             var r = self.dyn()->current_ptr()->range
             self.dyn()->diag->report(
@@ -203,7 +202,7 @@ pub class <T: type> StmtParse {
 
         self.dyn()->enter_scope(scope_kind, self.dyn()->scope.current_dc())
 
-        var stmts: llvm::SmallVector<unsafe *Stmt, 16>
+        var stmts: llvm::SmallVector<*Stmt, 16>
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             // collapse blank lines / stray semicolons between statements
@@ -219,8 +218,8 @@ pub class <T: type> StmtParse {
                 continue
             }
 
-            var        before = self.dyn()->c_idx
-            var unsafe *s     = self.parse_stmt()
+            var before = self.dyn()->c_idx
+            var *s?    = self.parse_stmt()
             if s == &null {
                 break // EOF mid-statement
             }
@@ -283,7 +282,7 @@ pub class <T: type> StmtParse {
     /// on its line is an error (an attribute reading as if it
     /// applied to `foo()` would hide that it does not), and the rest
     /// of the line is skipped so it cannot cascade.
-    priv fn _parse_assume(self) -> unsafe *Stmt {
+    priv fn _parse_assume(self) -> *Stmt {
         var at_r = self.dyn()->current_ptr()->range
         self.dyn()->advance() // `@`
         var name_r = self.dyn()->current_ptr()->range
@@ -349,7 +348,11 @@ pub class <T: type> StmtParse {
         var callee = NamedIdentExpr::create(self.dyn()->ctx, name_r, nt)
         var ce     = CallExpr::create(self.dyn()->ctx, full, callee)
         ce->args.from_buf(args.data(), args.size(), self.dyn()->ctx)
-        return unsafe (Statements::ExpressionStmt::create(self.dyn()->ctx, full, unsafe (ce as unsafe *Expr)) as unsafe *Stmt)
+        return Statements::ExpressionStmt::create(
+            self.dyn()->ctx,
+            full,
+            unsafe (ce as unsafe *Expr),
+        )
     }
 
     /// parses a single statement.
@@ -362,7 +365,7 @@ pub class <T: type> StmtParse {
     /// consumes leading annotations (e.g. @likely, doc comments) and
     /// stamps them onto the produced node. Dispatch is on the resolved
     /// current token. Returns null only at EOF.
-    fn parse_stmt(self) -> unsafe *Stmt {
+    fn parse_stmt(self) -> *Stmt? {
         if self.dyn()->is_eof() {
             return &null
         }
@@ -380,12 +383,12 @@ pub class <T: type> StmtParse {
             return &null
         }
 
-        var unsafe *s = self._dispatch_stmt()
+        var *s? = self._dispatch_stmt()
         if s != &null {
             // DeclStmt annotations (incl. visibility) belong to the decl;
             // the Stmt overload would drop visibility (with a diagnostic).
             if isa<Statements::DeclStmt>(s) {
-                var unsafe *ds = cast<Statements::DeclStmt>(s)
+                var *ds = cast<Statements::DeclStmt>(s)
 
                 if ds->decl != &null {
                     self.dyn()->apply_annotations_to_decl(ds->decl, &annot)
@@ -403,7 +406,7 @@ pub class <T: type> StmtParse {
     ///
     /// A local `fn` belongs to the function it is written in, as a
     /// local type does (_parse_decl_stmt): codegen hoists both.
-    priv fn _parse_local_fn(self) -> unsafe *Stmt {
+    priv fn _parse_local_fn(self) -> *Stmt? {
         var unsafe *d = self.dyn()->parse_decl(true)
         if d == &null {
             return &null
@@ -473,7 +476,7 @@ pub class <T: type> StmtParse {
     }
 
     /// routes the current token to its statement production.
-    priv fn _dispatch_stmt(self) -> unsafe *Stmt {
+    priv fn _dispatch_stmt(self) -> *Stmt? {
         var cur_ptr = self.dyn()->current_ptr()
         if cur_ptr == &null {
             return &null
@@ -569,7 +572,7 @@ pub class <T: type> StmtParse {
                 // module. Left to the expression path, `eval` took the
                 // `fn` as a closure and its parameters were undeclared.
                 if self.dyn()->_mods_lead_to_fn() {
-                    var unsafe *s = self._parse_local_fn()
+                    var *s? = self._parse_local_fn()
                     if s != &null {
                         return s
                     }
@@ -596,7 +599,7 @@ pub class <T: type> StmtParse {
             /// them, and the ffi block is the fallback.
             case TokenKind::KwInline {
                 if self.dyn()->_mods_lead_to_fn() {
-                    var unsafe *s = self._parse_local_fn()
+                    var *s? = self._parse_local_fn()
                     if s != &null {
                         return s
                     }
@@ -628,7 +631,7 @@ pub class <T: type> StmtParse {
         /// # var / const: plain decl, destructuring decl
         /// `const fn f()`: a (local) function declaration, not a binding.
         if k == TokenKind::KwConst && self.dyn()->_mods_lead_to_fn() {
-            var unsafe *s = self._parse_local_fn()
+            var *s? = self._parse_local_fn()
             if s != &null {
                 return s
             }
@@ -639,7 +642,7 @@ pub class <T: type> StmtParse {
         }
 
         if k == TokenKind::KwFn {
-            var unsafe *s = self._parse_local_fn()
+            var *s? = self._parse_local_fn()
             if s == &null {
                 return self._parse_expr_or_context() // cursor on `fn`
             }
@@ -673,7 +676,7 @@ pub class <T: type> StmtParse {
     /// rolls back its tentative cast and returns the LHS with the cursor
     /// sitting on `as`. We observe that dangling `as` here no shared
     /// flag is needed and route to context-binding parsing.
-    priv fn _parse_expr_or_context(self) -> unsafe *Stmt {
+    priv fn _parse_expr_or_context(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
 
         var lhs = self.dyn()->parse_expr()
@@ -742,8 +745,8 @@ pub class <T: type> StmtParse {
             return err
         }
 
-        var unsafe *body = self.parse_compound()
-        var        full  = start_range | body->range
+        var *body = self.parse_compound()
+        var full  = start_range | body->range
 
         var node = Statements::ContextBindingStmt::create(
             self.dyn()->ctx,
@@ -1064,7 +1067,7 @@ pub class <T: type> StmtParse {
     ///
     /// peeks one token past the keyword. `(` or `{` => destructuring;
     /// anything else => plain decl handled by the decl parser.
-    priv fn _parse_var_or_destructure(self) -> unsafe *Stmt {
+    priv fn _parse_var_or_destructure(self) -> *Stmt {
         var is_const = self.dyn()->check(TokenKind::KwConst)
 
         // peek past the keyword
@@ -1235,7 +1238,7 @@ pub class <T: type> StmtParse {
     /// annotations, so any consumed here are decl-specific (e.g. `pub`
     /// on a local). A null from parse_decl
     /// produces a recovery DeclStmt.
-    priv fn _parse_decl_stmt(self) -> unsafe *Stmt {
+    priv fn _parse_decl_stmt(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
 
         var decl = self.dyn()->parse_decl()
@@ -1281,9 +1284,7 @@ pub class <T: type> StmtParse {
     ///          re-lexed or backtracked. `in_chain` is set for the `else if`
     ///          of a statement chain, where a `=>` cannot start a value form:
     ///          the chain is already a statement (S056E).
-    priv fn _parse_conditional(self,
-                               in_chain: bool = false,
-                               is_eval:  bool = false) -> unsafe *Stmt {
+    priv fn _parse_conditional(self, in_chain: bool = false, is_eval: bool = false) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
 
         if !self.dyn()->enter_depth() {
@@ -1361,9 +1362,9 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        var unsafe *then_ = self.parse_compound()
+        var *then_ = self.parse_compound()
 
-        var else_: unsafe *Stmt = &null
+        var else_: *Stmt? = null
 
         // `} @unlikely else`: a branch hint for the else branch. It is only
         // taken when `else` follows it (_else_attr_kind looks ahead), so an
@@ -1461,7 +1462,7 @@ pub class <T: type> StmtParse {
 
     /// parses a while loop.
     /// Grammar:  'while' expr block
-    priv fn _parse_while(self) -> unsafe *Stmt {
+    priv fn _parse_while(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `while`
 
@@ -1492,7 +1493,7 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        var unsafe *body = self.parse_compound()
+        var *body = self.parse_compound()
 
         var node = Statements::WhileLoopStmt::create(
             self.dyn()->ctx,
@@ -1506,7 +1507,7 @@ pub class <T: type> StmtParse {
 
     /// parses an unconditional loop.
     /// Grammar:  'loop' block
-    priv fn _parse_loop(self) -> unsafe *Stmt {
+    priv fn _parse_loop(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `loop`
 
@@ -1522,7 +1523,7 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        var unsafe *body = self.parse_compound()
+        var *body = self.parse_compound()
 
         var node = Statements::LoopStmt::create(
             self.dyn()->ctx,
@@ -1546,7 +1547,7 @@ pub class <T: type> StmtParse {
     /// `;` is C-style. The header is parsed as a binding spec first; when
     /// no `in` follows, that parse is rolled back and the C-style form runs.
     /// A `;` straight after `for` is C-style too (an empty initializer).
-    priv fn _parse_for(self, is_eval: bool) -> unsafe *Stmt {
+    priv fn _parse_for(self, is_eval: bool) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
 
         if !self.dyn()->enter_depth() {
@@ -1608,7 +1609,7 @@ pub class <T: type> StmtParse {
                 ))
             }
 
-            var unsafe *body = self.parse_compound()
+            var *body = self.parse_compound()
 
             var node = Statements::RangedForStmt::create(
                 self.dyn()->ctx,
@@ -1648,8 +1649,8 @@ pub class <T: type> StmtParse {
     /// is popped here.
     priv fn _parse_indexed_for(self, start_range: SourceRange, is_eval: bool) -> *Stmt {
         // init clause: a var/const decl (DeclParse owns it), or nothing.
-        var empty_init              = self.dyn()->check(TokenKind::OpSemicolon)
-        var init:      unsafe *Stmt = &null
+        var empty_init        = self.dyn()->check(TokenKind::OpSemicolon)
+        var init:      *Stmt? = null
         if !empty_init {
             init = self._parse_decl_stmt()
         }
@@ -1736,7 +1737,7 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        var unsafe *body = self.parse_compound()
+        var *body = self.parse_compound()
 
         var node = Statements::IndexedForStmt::create(
             self.dyn()->ctx,
@@ -1763,7 +1764,7 @@ pub class <T: type> StmtParse {
     /// becomes ExpressionStmt(MatchExpr) and the expression-form rules
     /// (mandatory exhaustiveness included) apply to it in sema. Both:
     /// S075E, with a note at the first arm of the other form.
-    priv fn _parse_match(self) -> unsafe *Stmt {
+    priv fn _parse_match(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
 
         var core = self._parse_match_core(start_range)
@@ -1782,7 +1783,11 @@ pub class <T: type> StmtParse {
             )
 
             me->cases = core.cases
-            return unsafe (Statements::ExpressionStmt::create(self.dyn()->ctx, core.range, unsafe (me as unsafe *Expr)) as unsafe *Stmt)
+            return Statements::ExpressionStmt::create(
+                self.dyn()->ctx,
+                core.range,
+                unsafe (me as unsafe *Expr),
+            )
         }
 
         if core.form == MatchForm::Mixed {
@@ -2089,7 +2094,7 @@ pub class <T: type> StmtParse {
     ///
     /// a value is present unless the next token ends the statement
     /// (newline, `;`, `}`, EOF).
-    priv fn _parse_return(self) -> unsafe *Stmt {
+    priv fn _parse_return(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `return` (do NOT skip newlines: bare return)
 
@@ -2127,7 +2132,7 @@ pub class <T: type> StmtParse {
     /// parses a break statement, or a continue statement when
     /// `is_continue`.
     /// Grammar:  ('break' | 'continue') identifier?
-    priv fn _parse_break_continue(self, is_continue: bool) -> unsafe *Stmt {
+    priv fn _parse_break_continue(self, is_continue: bool) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `break` / `continue` (no NL skip: optional label is same-line)
 
@@ -2160,7 +2165,7 @@ pub class <T: type> StmtParse {
 
     /// parses a panic statement, or a yield statement when `is_yield`.
     /// Grammar:  ('panic' | 'yield') expr
-    priv fn _parse_panic_yield(self, is_yield: bool) -> unsafe *Stmt {
+    priv fn _parse_panic_yield(self, is_yield: bool) -> *Stmt {
         var word:       string = if (is_yield) => ("yield") else => "panic"
         var start_range        = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `panic` / `yield`
@@ -2194,7 +2199,7 @@ pub class <T: type> StmtParse {
     /// `assert static` produces a StaticAssertStmt; plain `assert`
     /// produces a RuntimeAssertStmt. The optional second operand is a
     /// diagnostic message expression.
-    priv fn _parse_assert(self) -> unsafe *Stmt {
+    priv fn _parse_assert(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `assert`
 
@@ -2267,7 +2272,7 @@ pub class <T: type> StmtParse {
     /// `finally` is NOT consumed here; `try {} finally {}` is a
     /// TryCatchStmt followed by a separate FinallyStmt. At least one
     /// catch arm is expected; absence is reported but recovered.
-    priv fn _parse_try_catch(self) -> unsafe *Stmt {
+    priv fn _parse_try_catch(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `try`
 
@@ -2283,7 +2288,7 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        var unsafe *try_body = self.parse_compound()
+        var *try_body = self.parse_compound()
 
         var arms: llvm::SmallVector<Statements::CatchArm, 4>
 
@@ -2384,7 +2389,7 @@ pub class <T: type> StmtParse {
 
     /// parses a standalone finally statement.
     /// Grammar:  'finally' block
-    priv fn _parse_finally(self) -> unsafe *Stmt {
+    priv fn _parse_finally(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `finally`
 
@@ -2400,7 +2405,7 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        var unsafe *body = self.parse_compound()
+        var *body = self.parse_compound()
 
         var node = Statements::FinallyStmt::create(
             self.dyn()->ctx,
@@ -2420,11 +2425,11 @@ pub class <T: type> StmtParse {
     /// checked). Pushes a Block scope via parse_compound; the unsafe
     /// context itself (AMT suspension) is a sema concern keyed on the
     /// node kind.
-    priv fn _parse_unsafe_block(self) -> unsafe *Stmt {
+    priv fn _parse_unsafe_block(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `unsafe`
 
-        var unsafe *body = self.parse_compound()
+        var *body = self.parse_compound()
         var node = Statements::UnsafeBlockStmt::create(
             self.dyn()->ctx,
             start_range | body->range,
@@ -2441,7 +2446,7 @@ pub class <T: type> StmtParse {
     /// are legal inside; a non-decl statement is a sema error (the
     /// parser still consumes it for recovery, but only decls are
     /// retained in the body list).
-    priv fn _parse_eval_block(self) -> unsafe *Stmt {
+    priv fn _parse_eval_block(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `eval`
 
@@ -2513,7 +2518,7 @@ pub class <T: type> StmtParse {
 
     /// parses a label intrinsic, or a jump intrinsic when `is_jump`.
     /// Grammar:  ('label' | 'jump') '!' '(' identifier ')'
-    priv fn _parse_label_jump(self, is_jump: bool) -> unsafe *Stmt {
+    priv fn _parse_label_jump(self, is_jump: bool) -> *Stmt {
         var word:       string = if (is_jump) => ("jump") else => "label"
         var noun:       string = if (is_jump) => ("target") else => "label"
         var start_range        = self.dyn()->current_ptr()->range
@@ -2595,7 +2600,7 @@ pub class <T: type> StmtParse {
     ///          wherever the block stands (a function body, the file's top
     ///          level, a type or module body: DeclParse calls this too), and
     ///          the result is a recovery node, so nothing downstream sees it.
-    fn _parse_inline_block(self) -> unsafe *Stmt {
+    fn _parse_inline_block(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `inline`
 
@@ -2791,7 +2796,7 @@ pub class <T: type> StmtParse {
     ///
     /// precondition: current is an identifier, peek is `:`. Only loops
     /// may be labeled; labeling any other statement is reported.
-    priv fn _parse_labeled_stmt(self) -> unsafe *Stmt {
+    priv fn _parse_labeled_stmt(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         var label       = self.dyn()->current()
         self.dyn()->advance()                 // consume identifier
@@ -2815,7 +2820,7 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        var unsafe *inner = self._dispatch_stmt()
+        var *inner? = self._dispatch_stmt()
         if inner == &null {
             return (Statements::LabeledStmt::create_error(
                 self.dyn()->ctx,
@@ -2823,11 +2828,13 @@ pub class <T: type> StmtParse {
             ))
         }
 
+        var present: *Stmt = unwrap!(inner)
+
         var node = Statements::LabeledStmt::create(
             self.dyn()->ctx,
-            start_range | inner->range,
+            start_range | present->range,
             label,
-            inner,
+            present,
         )
 
         return node

@@ -114,7 +114,13 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
-    ClassDecl, FieldDecl, FnBodyKind, FunctionDecl, StorageClass, StructDecl, VariableDecl,
+    ClassDecl,
+    FieldDecl,
+    FnBodyKind,
+    FunctionDecl,
+    StorageClass,
+    StructDecl,
+    VariableDecl,
 }
 import AST::Node::Expressions::{
     CallExpr,
@@ -146,8 +152,8 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     fn ScopedAllocatorExpand(self, sc: *SemaContext) {
         self.sc     = sc
-        self.ctx    = sc->ctx // ASTWriter rebuilds lists in this arena.
-        self._synth = LowerSynth(unsafe (sc as unsafe *SemaContext))
+        self.ctx    = sc->ctx        // ASTWriter rebuilds lists in this arena.
+        self._synth = LowerSynth(sc)
     }
 
     fn run(self) {
@@ -161,7 +167,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// # what the check shares
 
     /// `e` is a `@set_scoped_allocator` attribute.
-    pub static fn is_attr(sc: unsafe *SemaContext, e: unsafe *AnnotationEntry) -> bool {
+    pub static fn is_attr(sc: *SemaContext, e: unsafe *AnnotationEntry) -> bool {
         if e == &null || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
             return false
         }
@@ -170,7 +176,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     }
 
     /// `n` carries at least one `@set_scoped_allocator`.
-    pub static fn has_attr(sc: unsafe *SemaContext, n: unsafe *Stmt) -> bool {
+    pub static fn has_attr(sc: *SemaContext, n: *Stmt) -> bool {
         if n == &null || !n->has_attribute() {
             return false
         }
@@ -187,8 +193,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// The allocator type the attribute names: its one positional argument,
     /// read as a type. Null when the arguments are anything else (none,
     /// several, a keyword argument, an expression that is no type).
-    pub static fn allocator_type(sc: unsafe *SemaContext,
-                                 e:  unsafe *AnnotationEntry) -> unsafe *Type {
+    pub static fn allocator_type(sc: *SemaContext, e: unsafe *AnnotationEntry) -> unsafe *Type {
         if e->args.size() != 1 {
             return &null
         }
@@ -219,7 +224,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// The use of the attribute that gives a class or struct its arena:
     /// the first with one type argument. Null when there is none.
-    pub static fn record_attr(sc: unsafe *SemaContext, d: unsafe *Decl) -> unsafe *AnnotationEntry {
+    pub static fn record_attr(sc: *SemaContext, d: unsafe *Decl) -> unsafe *AnnotationEntry {
         if d == &null || !d->has_attribute() {
             return &null
         }
@@ -283,8 +288,8 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// form a base initializer is written in. Read by shape: this runs
     /// before X binds the callee, and a constructor may be called by name
     /// only as a base initializer (BaseInitCheck).
-    pub static fn is_base_init_shape(sc: unsafe *SemaContext, s: unsafe *Stmt) -> bool {
-        var unsafe *es = dyn_cast<ExpressionStmt>(s)
+    pub static fn is_base_init_shape(sc: *SemaContext, s: *Stmt) -> bool {
+        var *es? = dyn_cast<ExpressionStmt>(s)
         if es == &null || es->expr == &null {
             return false
         }
@@ -322,7 +327,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// How many statements open `blk` as base initializers: where a guard
     /// goes, after them.
-    pub static fn lead_base_inits(sc: unsafe *SemaContext, blk: unsafe *CompoundStmt) -> usize {
+    pub static fn lead_base_inits(sc: *SemaContext, blk: *CompoundStmt) -> usize {
         var n: usize = 0
         while n < blk->body.size() && ScopedAllocatorExpand::is_base_init_shape(sc, blk->body[n]) {
             n += 1
@@ -333,11 +338,9 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// `blk` with `stmts` after its base initializers, each recorded in
     /// SemaContext::scoped_lead.
-    pub static fn insert_lead(sc:          unsafe *SemaContext,
-                              blk:         unsafe *CompoundStmt,
-                              const stmts: [unsafe *Stmt]) {
+    pub static fn insert_lead(sc: *SemaContext, blk: *CompoundStmt, const stmts: [*Stmt]) {
         var at = ScopedAllocatorExpand::lead_base_inits(sc, blk)
-        var b  = ListBuilder<unsafe *Stmt>(sc->ctx)
+        var b  = ListBuilder<*Stmt>(sc->ctx)
         for var i: usize = 0; i < at; ++i {
             b.push(blk->body[i])
         }
@@ -357,18 +360,18 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// An expression body as the block it abbreviates, as ExprBodyDesugar
     /// makes it: `{ return e }`, or `{ e }` for `-> !`. The function has a
     /// written return type, or is `-> !`.
-    pub static fn expr_body_to_block(sc: unsafe *SemaContext, n: unsafe *FunctionDecl) {
-        var unsafe *e              = n->body_expr
-        var        s: unsafe *Stmt = &null
+    pub static fn expr_body_to_block(sc: *SemaContext, n: unsafe *FunctionDecl) {
+        var unsafe *e        = n->body_expr
+        var        s: *Stmt? = null
         if n->is_noreturn {
             s = ExpressionStmt::create(sc->ctx, e->range, e)
         } else {
             s = ReturnStmt::create(sc->ctx, e->range, e)
         }
 
-        var stmts = ListBuilder<unsafe *Stmt>(sc->ctx)
+        var stmts = ListBuilder<*Stmt>(sc->ctx)
         stmts.push(s)
-        var unsafe *body = CompoundStmt::create(sc->ctx, e->range)
+        var *body = CompoundStmt::create(sc->ctx, e->range)
         stmts.freeze_into(&body->body)
         n->body_block = body
         n->body_expr  = &null
@@ -393,36 +396,27 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         }
 
         if n->body_kind == FnBodyKind::Expr {
-            ScopedAllocatorExpand::expr_body_to_block(
-                unsafe (self.sc as unsafe *SemaContext),
-                n,
-            )
+            ScopedAllocatorExpand::expr_body_to_block(self.sc, n)
         }
 
         self._prepend(n->body_block, guards, true)
         return out
     }
 
-    fn transform_compound_stmt(self, n: unsafe *CompoundStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_compound_stmt(self, n: *CompoundStmt) -> cxx::std::vector<*Stmt> {
         var out = ASTWriter<ScopedAllocatorExpand>::transform_compound_stmt(
             self,
             n,
         )
 
-        if !ScopedAllocatorExpand::has_attr(
-            unsafe (self.sc as unsafe *SemaContext),
-            n,
-        ) {
+        if !ScopedAllocatorExpand::has_attr(self.sc, n) {
             return out
         }
 
         var guards: [unsafe *AnnotationEntry]
         for var i: usize = 0; i < n->annotations.size(); ++i {
             var unsafe *e = n->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(
-                unsafe (self.sc as unsafe *SemaContext),
-                e,
-            ) {
+            if ScopedAllocatorExpand::is_attr(self.sc, e) {
                 guards.push(e)
             }
         }
@@ -459,10 +453,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         var out: [unsafe *AnnotationEntry]
         for var i: usize = 0; i < d->annotations.size(); ++i {
             var unsafe *e = d->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(
-                unsafe (self.sc as unsafe *SemaContext),
-                e,
-            ) {
+            if ScopedAllocatorExpand::is_attr(self.sc, e) {
                 out.push(e)
             }
         }
@@ -476,16 +467,16 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// A block that already holds the guards (a second Expand over the same
     /// tree) is left as it is.
     priv fn _prepend(self,
-                     blk:         unsafe *CompoundStmt,
+                     blk:         *CompoundStmt?,
                      const attrs: [unsafe *AnnotationEntry],
                      body:        bool) {
         if blk == &null || attrs.size() == 0 || self._expanded(blk, attrs[0]) {
             return
         }
 
-        var stmts: [unsafe *Stmt]
+        var stmts: [*Stmt]
         for var i: usize = 0; i < attrs.size(); ++i {
-            var unsafe *g = self._guard(attrs[i])
+            var *g? = self._guard(attrs[i])
             if g != &null {
                 stmts.push(g)
             }
@@ -496,16 +487,12 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         }
 
         if body {
-            ScopedAllocatorExpand::insert_lead(
-                unsafe (self.sc as unsafe *SemaContext),
-                blk,
-                stmts,
-            )
+            ScopedAllocatorExpand::insert_lead(self.sc, blk, stmts)
 
             return
         }
 
-        var b = self.list_builder<unsafe *Stmt>()
+        var b = self.list_builder<*Stmt>()
         for var i: usize = 0; i < stmts.size(); ++i {
             b.push(stmts[i])
         }
@@ -519,17 +506,14 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// One of the block's leading statements (base initializers, then
     /// compiler-made locals) is the guard minted for `e`.
-    priv fn _expanded(self, blk: unsafe *CompoundStmt, e: unsafe *AnnotationEntry) -> bool {
+    priv fn _expanded(self, blk: *CompoundStmt, e: unsafe *AnnotationEntry) -> bool {
         for var i: usize = 0; i < blk->body.size(); ++i {
-            var unsafe *s = blk->body[i]
-            if ScopedAllocatorExpand::is_base_init_shape(
-                unsafe (self.sc as unsafe *SemaContext),
-                s,
-            ) {
+            var *s = blk->body[i]
+            if ScopedAllocatorExpand::is_base_init_shape(self.sc, s) {
                 continue
             }
 
-            var unsafe *ds = dyn_cast<DeclStmt>(s)
+            var *ds? = dyn_cast<DeclStmt>(s)
             if ds == &null
                 || ds->decl == &null
                 || !isa<VariableDecl>(ds->decl)
@@ -547,11 +531,8 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// `var <fresh> = AllocatorScope<A>()` for attribute `e`; null when its
     /// arguments are not one type.
-    priv fn _guard(self, e: unsafe *AnnotationEntry) -> unsafe *Stmt {
-        var unsafe *a = ScopedAllocatorExpand::allocator_type(
-            unsafe (self.sc as unsafe *SemaContext),
-            e,
-        )
+    priv fn _guard(self, e: unsafe *AnnotationEntry) -> *Stmt? {
+        var unsafe *a = ScopedAllocatorExpand::allocator_type(self.sc, e)
 
         if a == &null {
             return &null
@@ -589,7 +570,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
         vd->init        = call
         vd->is_implicit = true
-        return unsafe (DeclStmt::create(self.sc->ctx, at, unsafe (vd as unsafe *Decl)) as unsafe *Stmt)
+        return DeclStmt::create(self.sc->ctx, at, unsafe (vd as unsafe *Decl))
     }
 
     /// # the fields
@@ -600,10 +581,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// them, indices renumbered. Nothing without alloc.k in the build: no
     /// class to name.
     priv fn _add_arena(self, d: unsafe *Decl) {
-        var unsafe *e = ScopedAllocatorExpand::record_attr(
-            unsafe (self.sc as unsafe *SemaContext),
-            d,
-        )
+        var unsafe *e = ScopedAllocatorExpand::record_attr(self.sc, d)
 
         if e == &null || self.sc->well_known == &null {
             return
@@ -685,10 +663,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         var unsafe *ga = self.sc->ctx->alloc_array<ChainType::GenericArg>(1)
         ga[0].name       = &null
         ga[0].name_range = SourceRange::invalid()
-        ga[0].ty = ScopedAllocatorExpand::allocator_type(
-            unsafe (self.sc as unsafe *SemaContext),
-            e,
-        )
+        ga[0].ty         = ScopedAllocatorExpand::allocator_type(self.sc, e)
 
         var unsafe *seg = self.sc->ctx->alloc_array<ChainType::ChainSegment>(1)
         seg[0].name          = head

@@ -83,12 +83,12 @@ import Sema::SemaContext::{
 import Sema::Type::TypeUtil::TypeUtil
 
 pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
-    pub var  sc:       unsafe *SemaContext
+    pub var  sc:       *SemaContext
     priv var tu:       TypeUtil
-    priv var _en:      unsafe *EnumDecl    = &null ///< the Null lang item's pattern.
-    priv var _null_ix: u32                 = 0     ///< its payload-less variant's tag.
+    priv var _en:      unsafe *EnumDecl = &null ///< the Null lang item's pattern.
+    priv var _null_ix: u32              = 0     ///< its payload-less variant's tag.
 
-    fn NullableTypeLowering(self, sc: unsafe *SemaContext) {
+    fn NullableTypeLowering(self, sc: *SemaContext) {
         self.sc  = sc
         self.ctx = sc->ctx
         self.tu  = TypeUtil(sc)

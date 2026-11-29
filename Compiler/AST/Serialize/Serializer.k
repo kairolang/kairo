@@ -111,7 +111,13 @@ fn hook_alloc(ar: *ASTArchive, cat: u8) -> unsafe *void {
     }
 
     if cat == CAT_STMT {
-        return unsafe (stmt_alloc(ar) as unsafe *void)
+        var s: *Stmt? = stmt_alloc(ar)
+        if s? {
+            var made: *Stmt = s
+            return unsafe (made as unsafe *void)
+        }
+
+        return &null
     }
 
     if cat == CAT_TYPE {
@@ -131,7 +137,7 @@ fn hook_io(ar: *ASTArchive, cat: u8, p: unsafe *void) {
     } else if cat == CAT_EXPR {
         expr_io(ar, unsafe (p as unsafe *Expr))
     } else if cat == CAT_STMT {
-        stmt_io(ar, unsafe (p as unsafe *Stmt))
+        stmt_io(ar, unsafe (p as unsafe *Stmt as *Stmt))
     } else if cat == CAT_TYPE {
         type_io(ar, unsafe (p as unsafe *Type))
     } else if cat == CAT_PATTERN {
@@ -272,14 +278,14 @@ fn io_tu(ar: *ASTArchive, tu: unsafe *TranslationUnit) {
                     prog->add_item(TopLevelItem::from_decl(d))
                 }
             } else if kind == TopLevelKind::Stmt {
-                var s: unsafe *Stmt = &null
+                var s: *Stmt? = null
                 if !ar->reading() {
                     s = prog->items.get(i)->as_stmt()
                 }
 
                 ar->stmt<Stmt>(&s)
                 if ar->reading() {
-                    prog->add_item(TopLevelItem::from_stmt(s))
+                    prog->add_item(TopLevelItem::from_stmt(unwrap!(s)))
                 }
             } else {
                 var e: unsafe *Expr = &null

@@ -242,13 +242,13 @@ pub struct Slot {
 }
 
 pub class MatchLowering derives ASTWriter<MatchLowering> {
-    pub var  sc:          unsafe *SemaContext
+    pub var  sc:          *SemaContext
     priv var tu:          TypeUtil
     priv var ps:          PatternSpace
     priv var synth:       LowerSynth
     priv var layout:      EnumLayoutQuery ///< every read and test of an ADT value.
     priv var ops:         OperatorLowering ///< a record pattern's `op ==` test (_eq_test); one instance per run, so minted names stay unique.
-    priv var _fn_matches: usize               = 0 ///< matches lowered so far in this function.
+    priv var _fn_matches: usize            = 0 ///< matches lowered so far in this function.
 
     /// # one match
 
@@ -288,7 +288,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     @copy fn MatchLowering(self, const other: Self) = delete
     @move fn MatchLowering(self, other: Self) = delete
 
-    fn MatchLowering(self, sc: unsafe *SemaContext) {
+    fn MatchLowering(self, sc: *SemaContext) {
         self.sc     = sc
         self.ctx    = sc->ctx
         self.tu     = TypeUtil(sc)
@@ -319,9 +319,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return out
     }
 
-    fn transform_match_stmt(self, n: unsafe *MatchStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_match_stmt(self, n: *MatchStmt) -> cxx::std::vector<*Stmt> {
         ASTWriter<MatchLowering>::transform_match_stmt(self, n) // inner matches, guards, bodies first.
-        var unsafe *out = self._lower(
+        var *out? = self._lower(
             n->scrutinee,
             unsafe &n->cases,
             n->decision,
@@ -339,7 +339,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     fn transform_match_expr(self, n: unsafe *MatchExpr) -> unsafe *Expr {
         ASTWriter<MatchLowering>::transform_match_expr(self, n)
-        var unsafe *out = self._lower(
+        var *out? = self._lower(
             n->scrutinee,
             unsafe &n->cases,
             n->decision,
@@ -364,15 +364,14 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// A value-form match whose value is discarded is the statement form:
     /// no arm index, no ternary.
-    fn transform_expression_stmt(self,
-                                 n: unsafe *ExpressionStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_expression_stmt(self, n: *ExpressionStmt) -> cxx::std::vector<*Stmt> {
         var unsafe *m = dyn_cast<MatchExpr>(self.tu.strip_parens(n->expr))
         if m == &null {
             return ASTWriter<MatchLowering>::transform_expression_stmt(self, n)
         }
 
         ASTWriter<MatchLowering>::transform_match_expr(self, m)
-        var unsafe *out = self._lower(
+        var *out? = self._lower(
             m->scrutinee,
             unsafe &m->cases,
             m->decision,
@@ -385,7 +384,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return self._one_stmt(n)
         }
 
-        return self._one_stmt(unsafe (out as unsafe *Stmt))
+        return self._one_stmt(out)
     }
 
     /// # one match
@@ -398,7 +397,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                    decision:  unsafe *void,
                    at:        SourceRange,
                    value:     bool,
-                   ty:        unsafe *Type) -> unsafe *CompoundStmt {
+                   ty:        unsafe *Type) -> *CompoundStmt? {
         if decision == &null {
             return &null
         }
@@ -418,7 +417,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             }
         }
 
-        var pre: [unsafe *Stmt]
+        var pre: [*Stmt]
         self._bind_scrutinee(scrutinee, 0, unsafe &pre)
         if !self._renderable() {
             return &null
@@ -436,8 +435,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         self._declare_state(&pre)
 
-        var code: [unsafe *Stmt]
-        var root                 = self._t->nodes[self._t->root as usize]
+        var code: [*Stmt]
+        var root          = self._t->nodes[self._t->root as usize]
         var skip_root = !self._value
             && root.kind == DKind::Leaf
             && !self._arms[root.arm as usize].slots
@@ -479,7 +478,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 code.push(self._label_stmt(self._arms[k].label))
             }
 
-            code.push(unsafe (self._arm_block(k as u32) as unsafe *Stmt))
+            code.push(self._arm_block(k as u32))
             if (k as i32) != last {
                 code.push(self._jump(self._end))
                 end_used = true
@@ -490,7 +489,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             code.push(self._label_stmt(self._end))
         }
 
-        var all: [unsafe *Stmt]
+        var all: [*Stmt]
         for var i: usize = 0; i < pre.size(); ++i {
             all.push(pre[i])
         }
@@ -543,7 +542,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Bind `e0` once. A tuple literal binds each element instead, in order;
     /// an element no pattern reaches is still evaluated.
-    priv fn _bind_scrutinee(self, e0: unsafe *Expr, occ: i32, pre: unsafe *[unsafe *Stmt]) {
+    priv fn _bind_scrutinee(self, e0: unsafe *Expr, occ: i32, pre: unsafe *[*Stmt]) {
         var unsafe *e  = self.tu.strip_parens(e0)
         var unsafe *tl = dyn_cast<TupleLiteralExpr>(e)
         if tl != &null {
@@ -592,7 +591,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         vd->type_ = lt
         vd->init  = e
         pre->push(
-            unsafe (DeclStmt::create(self.ctx, self._at, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, self._at, unsafe (vd as unsafe *Decl)),
         )
 
         if occ >= 0 {
@@ -793,7 +792,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Slots, the arm index and the guard continuation: declared before the
     /// first goto, all trivially constructible.
-    priv fn _declare_state(self, @inout pre: [unsafe *Stmt]) {
+    priv fn _declare_state(self, @inout pre: [*Stmt]) {
         var any_shared = false
         for var k: usize = 0; k < self._arms.size(); ++k {
             var *a = &self._arms[k]
@@ -831,7 +830,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
                 s.var_->init = &null
                 pre.push(
-                    unsafe (DeclStmt::create(self.ctx, self._at, unsafe (s.var_ as unsafe *Decl)) as unsafe *Stmt),
+                    DeclStmt::create(
+                        self.ctx,
+                        self._at,
+                        unsafe (s.var_ as unsafe *Decl),
+                    ),
                 )
 
                 self._slots.push(s)
@@ -849,7 +852,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             self._arm_ix->type_ = self._u32()
             self._arm_ix->init  = &null
             pre.push(
-                unsafe (DeclStmt::create(self.ctx, self._at, unsafe (self._arm_ix as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    self._at,
+                    unsafe (self._arm_ix as unsafe *Decl),
+                ),
             )
         }
 
@@ -864,7 +871,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             self._cont->type_ = self._u32()
             self._cont->init  = &null
             pre.push(
-                unsafe (DeclStmt::create(self.ctx, self._at, unsafe (self._cont as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    self._at,
+                    unsafe (self._cont as unsafe *Decl),
+                ),
             )
         }
     }
@@ -876,7 +887,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// The statements that point `arm`'s slots at node `i`'s occurrences.
-    priv fn _set_slots(self, arm: u32, i: u32, @inout out: [unsafe *Stmt]) {
+    priv fn _set_slots(self, arm: u32, i: u32, @inout out: [*Stmt]) {
         if !self._arms[arm as usize].slots {
             return
         }
@@ -939,7 +950,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// The arm's binder declarations, in the mode each was written with.
-    priv fn _arm_binders(self, arm: u32, @inout out: [unsafe *Stmt]) {
+    priv fn _arm_binders(self, arm: u32, @inout out: [*Stmt]) {
         var *a  = &self._arms[arm as usize]
         var rep = self._t->nodes[a->rep as usize]
         self._ro_written.clear()
@@ -978,7 +989,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             }
 
             out.push(
-                unsafe (DeclStmt::create(self.ctx, b.pat->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    b.pat->range,
+                    unsafe (vd as unsafe *Decl),
+                ),
             )
         }
     }
@@ -1010,7 +1025,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     priv fn _arm_reads_only(self, arm: u32) -> bool {
         var unsafe *mc = self._cases->get(arm as usize)
         if mc->body != &null {
-            return self._ro_stmt(unsafe (mc->body as unsafe *Stmt))
+            return self._ro_stmt(mc->body)
         }
 
         return self._ro_expr(mc->expression)
@@ -1035,14 +1050,14 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return c != &null && isa<BuiltinType>(c)
     }
 
-    priv fn _ro_stmt(self, s: unsafe *Stmt) -> bool {
+    priv fn _ro_stmt(self, s: *Stmt?) -> bool {
         if s == &null {
             return true
         }
 
         match s->kind {
             case StmtKind::CompoundStmt {
-                var unsafe *c = cast<CompoundStmt>(s)
+                var *c = cast<CompoundStmt>(s)
                 for var i: usize = 0; i < c->body.size(); ++i {
                     if !self._ro_stmt(c->body[i]) {
                         return false
@@ -1056,18 +1071,16 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 var unsafe *vd = dyn_cast<VariableDecl>(cast<DeclStmt>(s)->decl)
                 return vd != &null && self._ro_scalar(vd->type_) && self._ro_expr(vd->init)
             } case StmtKind::ConditionalStmt {
-                var unsafe *c = cast<ConditionalStmt>(s)
+                var *c = cast<ConditionalStmt>(s)
                 return !c->is_eval
                     && self._ro_expr(c->cond)
-                    && self._ro_stmt(unsafe (c->then_ as unsafe *Stmt))
+                    && self._ro_stmt(c->then_)
                     && self._ro_stmt(c->else_)
             } case StmtKind::WhileLoopStmt {
-                var unsafe *w = cast<WhileLoopStmt>(s)
-                return self._ro_expr(w->cond) && self._ro_stmt(unsafe (w->body as unsafe *Stmt))
+                var *w = cast<WhileLoopStmt>(s)
+                return self._ro_expr(w->cond) && self._ro_stmt(w->body)
             } case StmtKind::LoopStmt {
-                return self._ro_stmt(
-                    unsafe (cast<LoopStmt>(s)->body as unsafe *Stmt),
-                )
+                return self._ro_stmt(cast<LoopStmt>(s)->body)
             } case StmtKind::BreakStmt {
                 return true
             } case StmtKind::ContinueStmt {
@@ -1204,7 +1217,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// The guard's own binders: `const T& x = <occurrence>`, never the
     /// arm's decls, which are declared in the arm block in their own mode.
-    priv fn _guard_binders(self, arm: u32, @inout out: [unsafe *Stmt]) {
+    priv fn _guard_binders(self, arm: u32, @inout out: [*Stmt]) {
         var *a  = &self._arms[arm as usize]
         var rep = self._t->nodes[a->rep as usize]
         for var k: u32 = 0; k < rep.nbind; ++k {
@@ -1223,19 +1236,23 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
             g->init = self._binder_init(arm, vd)
             out.push(
-                unsafe (DeclStmt::create(self.ctx, b.pat->range, unsafe (g as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    b.pat->range,
+                    unsafe (g as unsafe *Decl),
+                ),
             )
         }
     }
 
     /// Statement form: `{ binders; body }`.
-    priv fn _arm_block(self, arm: u32) -> unsafe *CompoundStmt {
-        var unsafe *mc                 = self._cases->get(arm as usize)
-        var        out: [unsafe *Stmt]
+    priv fn _arm_block(self, arm: u32) -> *CompoundStmt {
+        var unsafe *mc          = self._cases->get(arm as usize)
+        var        out: [*Stmt]
         self._arm_binders(arm, &out)
         if mc->body != &null {
-            for var i: usize = 0; i < mc->body->body.size(); ++i {
-                out.push(mc->body->body[i])
+            for var i: usize = 0; i < unwrap!(mc->body)->body.size(); ++i {
+                out.push(unwrap!(mc->body)->body[i])
             }
         } else if mc->expression != &null {
             out.push(self._expr_stmt(mc->expression))
@@ -1253,7 +1270,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             )
         }
 
-        var stmts: [unsafe *Stmt]
+        var stmts: [*Stmt]
         self._arm_binders(arm, &stmts)
         var unsafe *e = self._moved_tail(arm, mc->expression)
         if stmts.size() == 0 {
@@ -1261,7 +1278,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
 
         stmts.push(self._expr_stmt(self._paren(e)))
-        var lb = self.list_builder<unsafe *Stmt>()
+        var lb = self.list_builder<*Stmt>()
         for var i: usize = 0; i < stmts.size(); ++i {
             lb.push(stmts[i])
         }
@@ -1447,10 +1464,10 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// `({ pre; code; (value); })` as a block holding its one statement,
     /// the shape _lower returns.
     priv fn _wrap_value(self,
-                        const pre: [unsafe *Stmt],
+                        const pre: [*Stmt],
                         value:     unsafe *Expr,
-                        code:      unsafe *[unsafe *Stmt]) -> unsafe *CompoundStmt {
-        var lb = self.list_builder<unsafe *Stmt>()
+                        code:      unsafe *[*Stmt]) -> *CompoundStmt {
+        var lb = self.list_builder<*Stmt>()
         for var i: usize = 0; i < pre.size(); ++i {
             lb.push((pre)[i])
         }
@@ -1464,12 +1481,12 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
 
         lb.push(self._expr_stmt(self._paren(value)))
-        var unsafe *body = CompoundStmt::create(self.ctx, self._at)
+        var *body = CompoundStmt::create(self.ctx, self._at)
         lb.freeze_into(&body->body)
         var unsafe *se = StmtExpr::create(self.ctx, self._at, body)
         se->type_          = self._ty
         se->value_category = Expr::ValueCategory::RValue
-        var one: [unsafe *Stmt]
+        var one: [*Stmt]
         one.push(self._expr_stmt(se))
         return self.synth.block(self._at, one)
     }
@@ -1478,7 +1495,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Node `i`'s code. Every path through it ends in a goto (or the
     /// noreturn policy call), so the order nodes are emitted in is free.
-    priv fn _node(self, i: u32, out: unsafe *[unsafe *Stmt]) {
+    priv fn _node(self, i: u32, out: unsafe *[*Stmt]) {
         var n = self._t->nodes[i as usize]
         match n.kind {
             case DKind::Fail {
@@ -1502,7 +1519,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Taking arm `arm` from node `i`: point the slots, then jump to the
     /// arm (statement form) or record it and jump to the join (value form).
-    priv fn _accept(self, arm: u32, i: u32, out: unsafe *[unsafe *Stmt]) {
+    priv fn _accept(self, arm: u32, i: u32, out: unsafe *[*Stmt]) {
         self._set_slots(arm, i, &*out)
         if self._value {
             out->push(
@@ -1529,7 +1546,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// A guard reached on one path is emitted where it is reached. One
     /// reached on several is a shared block (_shared_guards); each path
     /// points the slots, records which path it is, and jumps there.
-    priv fn _guard(self, i: u32, out: unsafe *[unsafe *Stmt]) {
+    priv fn _guard(self, i: u32, out: unsafe *[*Stmt]) {
         var n  = self._t->nodes[i as usize]
         var *a = &self._arms[n.arm as usize]
         if a->guards.size() > 1 {
@@ -1566,11 +1583,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// `{ const T& x = ...; if (guard) { <accept> } }`
-    priv fn _guard_block(self, arm: u32) -> unsafe *CompoundStmt {
-        var unsafe *mc                   = self._cases->get(arm as usize)
-        var        inner: [unsafe *Stmt]
+    priv fn _guard_block(self, arm: u32) -> *CompoundStmt {
+        var unsafe *mc            = self._cases->get(arm as usize)
+        var        inner: [*Stmt]
         self._guard_binders(arm, &inner)
-        var take: [unsafe *Stmt]
+        var take: [*Stmt]
         if self._value {
             take.push(
                 self._expr_stmt(
@@ -1606,7 +1623,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// The blocks of guards reached on several paths: the guard once, then
     /// a dispatch on the continuation to the failing path's next node.
-    priv fn _shared_guards(self, out: unsafe *[unsafe *Stmt]) {
+    priv fn _shared_guards(self, out: unsafe *[*Stmt]) {
         for var k: usize = 0; k < self._arms.size(); ++k {
             var unsafe *a = unsafe &self._arms[k]
             if a->guards.size() < 2 {
@@ -1614,7 +1631,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             }
 
             out->push(self._label_stmt(a->glabel))
-            out->push(unsafe (self._guard_block(k as u32) as unsafe *Stmt))
+            out->push(self._guard_block(k as u32))
             var cases: [DispatchCase]
             for var j: usize = 0; j + 1 < a->guards.size(); ++j {
                 var c = DispatchCase{}
@@ -1652,7 +1669,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Emit every queued node not yet emitted, each under its label. A
     /// node's code can queue more; the loop takes them too.
-    priv fn _drain(self, out: unsafe *[unsafe *Stmt]) {
+    priv fn _drain(self, out: unsafe *[*Stmt]) {
         while self._qi < self._queue.size() {
             var k = self._queue[self._qi]
             self._qi += 1
@@ -1663,7 +1680,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// # switches
 
-    priv fn _switch(self, i: u32, out: unsafe *[unsafe *Stmt]) {
+    priv fn _switch(self, i: u32, out: unsafe *[*Stmt]) {
         var n = self._t->nodes[i as usize]
         if n.strings {
             self._switch_strings(n, out)
@@ -1745,7 +1762,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// the policy follows the last edge, the last edge is taken untested:
     /// it is the only variant left, which is the switch's unreachable
     /// default spelled as control flow.
-    priv fn _chain(self, n: DNode, out: unsafe *[unsafe *Stmt]) {
+    priv fn _chain(self, n: DNode, out: unsafe *[*Stmt]) {
         var        count    = n.nedge
         var        other    = n.other
         var        open_end = other < 0 || self._t->nodes[other as usize].kind == DKind::Fail
@@ -1805,7 +1822,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Strings: `switch (s.len)` into one bucket per length, each a run of
     /// `memcmp`s; whatever no bucket takes goes to the default.
-    priv fn _switch_strings(self, n: DNode, out: unsafe *[unsafe *Stmt]) {
+    priv fn _switch_strings(self, n: DNode, out: unsafe *[*Stmt]) {
         // Each edge's text, decoded once: edge k's is texts[k].
         var texts = cxx::std::vector<cxx::std::vector<u8>>()
         for var k: u32 = 0; k < n.nedge; ++k {
@@ -2300,8 +2317,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// `if (c) { goto <child>; }`
-    priv fn _if_goto(self, c: unsafe *Expr, child: i32, @inout out: [unsafe *Stmt]) {
-        var take: [unsafe *Stmt]
+    priv fn _if_goto(self, c: unsafe *Expr, child: i32, @inout out: [*Stmt]) {
+        var take: [*Stmt]
         take.push(self._jump(self._target(child)))
         out.push(
             ConditionalStmt::create(
@@ -2322,9 +2339,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                       value:       unsafe *Expr,
                       const cases: [DispatchCase],
                       other:       i32,
-                      adt:         bool) -> unsafe *Stmt {
-        var unsafe *s = SwitchDispatchStmt::create(self.ctx, self._at, value)
-        var        lb = self.list_builder<DispatchCase>()
+                      adt:         bool) -> *Stmt {
+        var *s = SwitchDispatchStmt::create(self.ctx, self._at, value)
+        var lb = self.list_builder<DispatchCase>()
         for var i: usize = 0; i < cases.size(); ++i {
             lb.push((cases)[i])
         }
@@ -2346,7 +2363,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// value of the enum holds another, so the trap only kept a range check
     /// in front of every table load
     /// (CodeGenOptions::adt_tag_policy; --hardening=enum-tags restores it).
-    priv fn _policy(self, adt: bool) -> unsafe *Stmt {
+    priv fn _policy(self, adt: bool) -> *Stmt {
         var pol = if (adt) => (self.sc->opts.adt_unmatched) else => self.sc->opts.unmatched
         var name = if (pol == UnmatchedPolicy::Unreachable) => (LowerTargets::clang_unreachable())
                    else => LowerTargets::clang_trap()
@@ -2422,15 +2439,15 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return self.sc->builtin(BuiltinKind::Bool)
     }
 
-    priv fn _label_stmt(self, t: Token) -> unsafe *Stmt {
+    priv fn _label_stmt(self, t: Token) -> *Stmt {
         return LabelIntrinsicStmt::create(self.ctx, self._at, t)
     }
 
-    priv fn _jump(self, t: Token) -> unsafe *Stmt {
+    priv fn _jump(self, t: Token) -> *Stmt {
         return JumpIntrinsicStmt::create(self.ctx, self._at, t)
     }
 
-    priv fn _expr_stmt(self, e: unsafe *Expr) -> unsafe *Stmt {
+    priv fn _expr_stmt(self, e: unsafe *Expr) -> *Stmt {
         return ExpressionStmt::create(self.ctx, e->range, e)
     }
 

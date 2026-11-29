@@ -952,21 +952,21 @@ pub class ASTParse
     priv fn _parse_top_stmt(self,
                             program: unsafe *Program,
                             annot:   unsafe *Self::PendingAnnotations) -> bool {
-        var unsafe *s = self.parse_stmt()
+        var *s? = self.parse_stmt()
         if s == &null {
             return false
         }
 
         self._top_item_failed = is_recovery(s)
         if isa<ExpressionStmt>(s) {
-            var unsafe *es = cast<ExpressionStmt>(s)
+            var *es = cast<ExpressionStmt>(s)
             self._top_item_failed = self._top_item_failed
                 || es->expr == &null
                 || is_recovery(es->expr)
         }
 
         if isa<DeclStmt>(s) {
-            var unsafe *ds = cast<DeclStmt>(s)
+            var *ds = cast<DeclStmt>(s)
             if ds->decl != &null {
                 self.apply_annotations_to_decl(ds->decl, annot)
             }
@@ -1129,13 +1129,13 @@ pub class ASTParse
                     continue
                 }
 
-                var unsafe *s = item->as_stmt()
+                var *s = item->as_stmt()
                 if s == &null {
                     continue
                 }
 
                 if isa<DeclStmt>(s) {
-                    var unsafe *ds = cast<DeclStmt>(s)
+                    var *ds = cast<DeclStmt>(s)
                     if ds->decl != &null {
                         self._index_symbol_decl(
                             ds->decl,
@@ -1164,7 +1164,7 @@ pub class ASTParse
                 // here: those bind only inside their own body, which IS an
                 // executable scope, so sema's lexical stack owns them.
                 if isa<DestructuringDeclStmt>(s) {
-                    var unsafe *dd = cast<DestructuringDeclStmt>(s)
+                    var *dd = cast<DestructuringDeclStmt>(s)
                     for var b: usize = 0; b < dd->bindings.size(); ++b {
                         var bind = dd->bindings[b]
                         if bind.is_discard {
@@ -1200,7 +1200,7 @@ pub class ASTParse
     /// is indexed the same way; anything else in a branch is not a
     /// declaration.
     priv fn _index_eval_branches(self,
-                                 s:              unsafe *Stmt,
+                                 s:              *Stmt?,
                                  walk_dc:        unsafe *DeclContext,
                                  table_dc:       unsafe *DeclContext,
                                  owner_name_imm: u32) {
@@ -1208,7 +1208,7 @@ pub class ASTParse
             return
         }
 
-        var unsafe *c = cast<ConditionalStmt>(s)
+        var *c = cast<ConditionalStmt>(s)
         if !c->is_eval {
             return
         }
@@ -1218,7 +1218,7 @@ pub class ASTParse
             return
         }
 
-        if isa<ConditionalStmt>(c->else_) {
+        if isa<ConditionalStmt>(unwrap!(c->else_)) {
             self._index_eval_branches(
                 c->else_,
                 walk_dc,
@@ -1233,7 +1233,7 @@ pub class ASTParse
     }
 
     priv fn _index_eval_block(self,
-                              s:              unsafe *Stmt,
+                              s:              *Stmt?,
                               walk_dc:        unsafe *DeclContext,
                               table_dc:       unsafe *DeclContext,
                               owner_name_imm: u32) {
@@ -1241,15 +1241,15 @@ pub class ASTParse
             return
         }
 
-        var unsafe *b = cast<CompoundStmt>(s)
+        var *b = cast<CompoundStmt>(s)
         for var i: usize = 0; i < b->body.size(); ++i {
-            var unsafe *st = b->body[i]
+            var *st = b->body[i]
             if st == &null {
                 continue
             }
 
             if isa<DeclStmt>(st) {
-                var unsafe *ds = cast<DeclStmt>(st)
+                var *ds = cast<DeclStmt>(st)
                 if ds->decl != &null {
                     self._index_symbol_decl(
                         ds->decl,
@@ -3541,7 +3541,7 @@ pub class ASTParse
         self._pending_trailing.clear()
     }
 
-    pub fn _attach_trailing(self, n: unsafe *Stmt) {
+    pub fn _attach_trailing(self, n: *Stmt) {
         self._absorb_trailing_comments()
         for var i: usize = 0; i < self._pending_trailing.size(); ++i {
             var *c = &self._pending_trailing[i]
@@ -3896,9 +3896,7 @@ pub class ASTParse
     }
 
     /// transfers annotations to a statement node.
-    pub fn apply_annotations_to_node(self,
-                                     node:  unsafe *Stmt,
-                                     annot: unsafe *Self::PendingAnnotations) {
+    pub fn apply_annotations_to_node(self, node: *Stmt, annot: unsafe *Self::PendingAnnotations) {
         if annot->empty() {
             return
         }

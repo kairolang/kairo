@@ -1655,21 +1655,41 @@ pub class ASTArchive {
         self._write_ref(CAT_EXPR, unsafe (e as unsafe *void))
     }
 
-    pub fn <T: type> stmt(self, @inout p: unsafe *T) {
+    /// A statement field a valid tree always has. A recovery node may leave it unset, so a read
+    /// stores what was written, null included.
+    pub fn <T: type> stmt(self, @inout p: *T) {
         if self.reading() {
-            var unsafe *s = unsafe (self._read_ref(CAT_STMT) as unsafe *Stmt)
-            if s != &null && !self._stmt_is<T>(s) {
-                self.fail("statement of the wrong class for its field")
-                p = &null
-                return
-            }
-
-            p = unsafe (s as unsafe *T)
+            p = unsafe (self._read_stmt<T>() as *T)
             return
         }
 
-        var s: unsafe *Stmt = unsafe (p as unsafe *Stmt)
-        self._write_ref(CAT_STMT, unsafe (s as unsafe *void))
+        self._write_ref(CAT_STMT, unsafe (p as unsafe *void))
+    }
+
+    /// A statement field that may be absent (an else branch, a for-init).
+    pub fn <T: type> stmt(self, @inout p: *T?) {
+        if self.reading() {
+            p = unsafe (self._read_stmt<T>() as *T?)
+            return
+        }
+
+        var w: unsafe *void = &null
+        if p? {
+            var q: *T = p
+            w = unsafe (q as unsafe *void)
+        }
+
+        self._write_ref(CAT_STMT, w)
+    }
+
+    priv fn <T: type> _read_stmt(self) -> unsafe *T {
+        var unsafe *s = self._read_ref(CAT_STMT)
+        if s != &null && !self._stmt_is<T>(unsafe (s as unsafe *Stmt)) {
+            self.fail("statement of the wrong class for its field")
+            return &null
+        }
+
+        return unsafe (s as unsafe *T)
     }
 
     pub fn <T: type> type_(self, @inout p: unsafe *T) {
@@ -1805,8 +1825,8 @@ pub class ASTArchive {
         }
     }
 
-    pub fn <T: type> stmt_list(self, @inout l: FrozenList<unsafe *T>) {
-        var n = self.list<unsafe *T>(&l)
+    pub fn <T: type> stmt_list(self, @inout l: FrozenList<*T>) {
+        var n = self.list<*T>(&l)
         for var i: usize = 0; i < n; ++i {
             self.stmt<T>(&l.items[i])
         }

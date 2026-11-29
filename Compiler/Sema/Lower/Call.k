@@ -187,7 +187,7 @@ pub class PlanSlot {
 }
 
 pub class CallLowering derives ASTWriter<CallLowering> {
-    pub var  sc:          unsafe *SemaContext
+    pub var  sc:          *SemaContext
     priv var tu:          TypeUtil
     priv var synth:       LowerSynth
     priv var _slots:      [ThunkSlot]
@@ -200,7 +200,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     @copy fn CallLowering(self, const other: Self) = delete
     @move fn CallLowering(self, other: Self) = delete
 
-    fn CallLowering(self, sc: unsafe *SemaContext) {
+    fn CallLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
@@ -451,9 +451,9 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// `{ return <v> }`.
     priv fn _fill(self, th: unsafe *FunctionDecl, v: unsafe *Expr) {
-        var unsafe *ret  = ReturnStmt::create(self.ctx, v->range, v)
-        var unsafe *body = CompoundStmt::create(self.ctx, v->range)
-        var        b     = self.list_builder<unsafe *Stmt>()
+        var *ret  = ReturnStmt::create(self.ctx, v->range, v)
+        var *body = CompoundStmt::create(self.ctx, v->range)
+        var b     = self.list_builder<*Stmt>()
         b.push(ret)
         b.freeze_into(&body->body)
         th->body_block = body
@@ -782,7 +782,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             }
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         var wrap  = need_bind && self._sequenceable(n)
         if wrap {
             // Operand zero is the receiver: it evaluates first as written, so it
@@ -845,10 +845,14 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         stmts.push(
-            unsafe (ExpressionStmt::create(self.ctx, n->range, unsafe (n as unsafe *Expr)) as unsafe *Stmt),
+            ExpressionStmt::create(
+                self.ctx,
+                n->range,
+                unsafe (n as unsafe *Expr),
+            ),
         )
 
-        var unsafe *body = CompoundStmt::create(self.ctx, n->range)
+        var *body = CompoundStmt::create(self.ctx, n->range)
         stmts.freeze_into(&body->body)
         var unsafe *se = StmtExpr::create(self.ctx, n->range, body)
         se->type_          = n->type_
@@ -899,7 +903,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         // its C++ template parameters are the extension's, then its own:
         // the member's instance arguments, in the same order. Nothing in a
         // nullary call deduces them, so they are always spelled.
-        var unsafe *ie  = n->instance
+        var        *ie? = n->instance
         var unsafe *pt  = canon_unqual(s->param->type_->canonical)
         var unsafe *ext = decl_extension_of(unsafe (th as unsafe *Decl))
         var ext_generic = ext != &null
@@ -928,7 +932,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     /// `T` -> the instance's argument for it; anything else dependent -> null.
-    priv fn _subst(self, t: unsafe *Type, ie: unsafe *InstanceEntry) -> unsafe *Type {
+    priv fn _subst(self, t: unsafe *Type, ie: *InstanceEntry) -> unsafe *Type {
         if t == &null || !t->is_dependent() {
             return t
         }
@@ -1053,11 +1057,11 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return true
     }
 
-    priv fn _bind(self, e: unsafe *Expr, stmts: *ListBuilder<unsafe *Stmt>) -> unsafe *Expr {
+    priv fn _bind(self, e: unsafe *Expr, stmts: *ListBuilder<*Stmt>) -> unsafe *Expr {
         var unsafe *vd = self.synth.local(e->range, "carg", e->type_, e)
         self.synth.mark_extended(e)
         stmts->push(
-            unsafe (DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)),
         )
 
         return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)

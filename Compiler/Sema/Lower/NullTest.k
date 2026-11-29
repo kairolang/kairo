@@ -69,11 +69,11 @@ import Sema::Type::NullnessFlow::{
 import Token::TokenKind::TokenKind
 
 pub class NullTestLowering derives ASTWriter<NullTestLowering> {
-    pub var  sc:       unsafe *SemaContext
+    pub var  sc:       *SemaContext
     priv var synth:    LowerSynth
     priv var _is_null: unsafe *FunctionDecl = &null ///< the layout's AdtRole::IsNull member.
 
-    fn NullTestLowering(self, sc: unsafe *SemaContext) {
+    fn NullTestLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.synth = LowerSynth(sc)

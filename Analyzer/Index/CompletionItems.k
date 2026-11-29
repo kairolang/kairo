@@ -347,7 +347,7 @@ extend IndexWalker {
             if item.kind == TopLevelKind::Decl {
                 out->push(item.as_decl())
             } else if item.kind == TopLevelKind::Stmt {
-                var unsafe *st = item.as_stmt()
+                var *st = item.as_stmt()
                 if (st != &null) && isa<Statements::DeclStmt>(st) {
                     out->push(cast<Statements::DeclStmt>(st)->decl)
                 }
@@ -504,7 +504,7 @@ extend IndexWalker {
             }
         }
 
-        var fails = extension_bounds_fail(self.sc, e->methods[0], inst)
+        var fails = extension_bounds_fail(unwrap!(self.sc), e->methods[0], inst)
         if hit == null {
             self.xb_cache_[key] = self.xb_fails_.size() as u32
             self.xb_keys_e_.push(e as usize as u64)
@@ -693,8 +693,8 @@ extend IndexWalker {
     /// The cursor is after `recv.` / `recv->` / `recv::` (`colons`).
     fn complete_member_(self, recv_type: unsafe *Type, recv_decl: unsafe *Decl, colons: bool) {
         self.completed = true
-        var ac = AccessCheck(self.sc)
-        var ml = MemberLookup(self.sc)
+        var ac = AccessCheck(unwrap!(self.sc))
+        var ml = MemberLookup(unwrap!(self.sc))
         self.ac_         = &ac
         self.ac_through_ = recv_type
         self.ml_         = &ml
@@ -743,13 +743,13 @@ extend IndexWalker {
             dc = dc->dc_parent
         }
 
-        if self.sc->g == &null {
+        if unwrap!(self.sc)->g == &null {
             return false
         }
 
-        var fids = self.sc->g->all_fids()
+        var fids = unwrap!(self.sc)->g->all_fids()
         for var i: usize = 0; i < fids.size(); ++i {
-            var *ctx? = self.sc->g->get_context(fids[i])
+            var *ctx? = unwrap!(self.sc)->g->get_context(fids[i])
             if (ctx != &null)
                 && (ctx->tu != &null)
                 && (!ctx->tu->is_foreign)
@@ -869,15 +869,15 @@ extend IndexWalker {
             self.items.push(it)
         }
 
-        if self.sc->types == &null {
+        if unwrap!(self.sc)->types == &null {
             return
         }
 
-        var ac = AccessCheck(self.sc)
-        var ml = MemberLookup(self.sc)
+        var ac = AccessCheck(unwrap!(self.sc))
+        var ml = MemberLookup(unwrap!(self.sc))
         self.ac_ = &ac
         self.ml_ = &ml
-        var unsafe *exts = ml.extensions_of_type(self.sc->types->builtin(b))
+        var unsafe *exts = ml.extensions_of_type(unwrap!(self.sc)->types->builtin(b))
         if exts != &null {
             for var i: usize = 0; i < exts->size(); ++i {
                 var unsafe *e = (*exts)[i]
@@ -909,7 +909,7 @@ extend IndexWalker {
                 self.named_poly_ = false
             }
 
-            if (self.sc->tu != &null) && (recv_decl == self.sc->tu->cxx_module) {
+            if (unwrap!(self.sc)->tu != &null) && (recv_decl == unwrap!(self.sc)->tu->cxx_module) {
                 // `cxx::`: the module binds `std`, every reopening of it, in
                 // its own table (ImportResolution, _bind_cxx).
                 self.items_of_table_(dc)
@@ -994,8 +994,8 @@ extend IndexWalker {
         }
 
         if self.cur_dc_ != &null {
-            var ac = AccessCheck(self.sc)
-            var ml = MemberLookup(self.sc)
+            var ac = AccessCheck(unwrap!(self.sc))
+            var ml = MemberLookup(unwrap!(self.sc))
             self.ac_ = &ac
             self.ml_ = &ml
             var unsafe *dc = self.cur_dc_
@@ -1011,7 +1011,7 @@ extend IndexWalker {
             self.ml_ = null
         }
 
-        var unsafe *tu = self.sc->tu
+        var unsafe *tu = unwrap!(self.sc)->tu
         if tu == &null {
             return
         }

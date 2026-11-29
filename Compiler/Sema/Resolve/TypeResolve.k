@@ -269,7 +269,7 @@ pub class PatternPackFinder derives RecursiveASTVisitor<PatternPackFinder> {
 ///                     and `extend i32` is i32, neither of which a decl can
 ///                     say.
 pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
 
     var cur_dc: unsafe *DeclContext = &null
     /// Where the out-of-line definition being resolved was WRITTEN, while its
@@ -295,8 +295,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     pub var n_dependent: usize = 0
     pub var n_errored:   usize = 0
 
-    pub fn TypeResolution(self, sc: unsafe *SemaContext) {
-        self.sc = sc
+    pub fn TypeResolution(self, sc: *SemaContext?) {
+        self.sc = unwrap!(sc)
     }
 
     /// > 0 while a generic ARGUMENT is resolved: there a generic value
@@ -3211,7 +3211,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
         }
 
-        var unsafe *e = GenericArgs::instance(self.sc, canon, unsafe &args)
+        var *e? = GenericArgs::instance(self.sc, canon, unsafe &args)
 
         if e == &null {
             return &null
@@ -4074,7 +4074,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
         }
 
-        var unsafe *e = GenericArgs::instance(self.sc, canon, unsafe &args)
+        var *e? = GenericArgs::instance(self.sc, canon, unsafe &args)
 
         if e == &null {
             return &null
@@ -4745,7 +4745,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // the primary (a pattern) and is deferred (#5).
         var unsafe *inst = canon
         if !dep && gps.size() > 0 {
-            var unsafe *e = GenericArgs::instance(self.sc, canon, unsafe &args)
+            var *e? = GenericArgs::instance(self.sc, canon, unsafe &args)
 
             if e != &null {
                 inst = e->decl
@@ -5348,7 +5348,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// constant (Compiler/Spec/Eval.md#eval-for), usable in a computed value.
     priv var _ef_binds: [unsafe *Decl]
 
-    fn traverse_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> unsafe *RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
         var pushed = false
         if n != &null
             && n->is_eval
@@ -5359,7 +5359,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             pushed = true
         }
 
-        var unsafe *r = RecursiveASTVisitor<TypeResolution>::traverse_ranged_for_stmt(
+        var *r = RecursiveASTVisitor<TypeResolution>::traverse_ranged_for_stmt(
             self,
             n,
         )
@@ -6414,7 +6414,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// Declared BEFORE its body is walked so a self-referential local type
     /// (`class Node { var next: *Node }`) resolves.
-    fn traverse_decl_stmt(self, n: unsafe *DeclStmt) -> unsafe *DeclStmt {
+    fn traverse_decl_stmt(self, n: *DeclStmt) -> *DeclStmt {
         if n == &null {
             return n
         }
@@ -6439,13 +6439,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Every brace scope is a frame. A function body pushes one too (via
     /// this, from traverse_block); a frame per block is cheap and makes
     /// shadowing between sibling blocks right for free.
-    fn traverse_compound_stmt(self, n: unsafe *CompoundStmt) -> unsafe *CompoundStmt {
+    fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
         if n == &null {
             return n
         }
 
         self.ltypes.push_back(LocalScope())
-        var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_compound_stmt(
+        var *out = RecursiveASTVisitor<TypeResolution>::traverse_compound_stmt(
             self,
             n,
         )
@@ -6630,7 +6630,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        var unsafe *e = self.sc->instances->register_explicit(
+        var *e? = self.sc->instances->register_explicit(
             primary,
             unsafe &args,
             d,
@@ -6786,7 +6786,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// mention is only recorded, unless both latches are gone already, and
     /// the driver claims it at the group's turn (FrontendAction::
     /// _settle_once, which calls back with the log unset).
-    pub fn report_selection(self, e: unsafe *InstanceEntry, at: SourceRange) {
+    pub fn report_selection(self, e: *InstanceEntry, at: SourceRange) {
         if self.sc->once_log != &null {
             var amb = e->ambiguous_a != &null
                 && !self.sc->instances->taken(e, InstanceLatch::Ambiguity)
@@ -6816,7 +6816,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// not be decided there (InstanceEntry::undecided): not selected, and
     /// reported once, at the first written mention, so C++ never picks a
     /// body Kairo did not type against. The caller holds the claim.
-    priv fn _undecided_partial(self, e: unsafe *InstanceEntry, at: SourceRange) {
+    priv fn _undecided_partial(self, e: *InstanceEntry, at: SourceRange) {
         var nm = decl_name(e->primary, self.sc->ctx)
         var b = self.sc->diag->report(
             DiagID::SC158E,
@@ -6839,7 +6839,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// at the first written mention of it (one report per instance; later
     /// mentions and unwritten ones, such as a substitution, stay quiet). The
     /// caller holds the claim.
-    priv fn _ambiguous_partials(self, e: unsafe *InstanceEntry, at: SourceRange) {
+    priv fn _ambiguous_partials(self, e: *InstanceEntry, at: SourceRange) {
         var nm = decl_name(e->primary, self.sc->ctx)
         var b = self.sc->diag->report(
             DiagID::SC157E,
@@ -6941,7 +6941,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     /// fwd-declared spec + its definition. Both define -> redefinition.
-    priv fn _link_spec(self, e: unsafe *InstanceEntry, prev: unsafe *Decl, cur: unsafe *Decl) {
+    priv fn _link_spec(self, e: *InstanceEntry, prev: unsafe *Decl, cur: unsafe *Decl) {
         var both = false
         if isa<Declarations::ClassDecl>(prev) {
             both = TypeResolution::_link_spec_pair<Declarations::ClassDecl>(

@@ -230,7 +230,7 @@ pub class Speller {
     /// spelled over (`requires __builtin_is_same<J::Item, T>()` at
     /// `FromIterator<i64>` reads `T` as `i64`; the specialization declares
     /// no `T`). Null everywhere else: a clause is spelled as written.
-    pub var pred_subst: unsafe *InstanceEntry = &null
+    pub var pred_subst: *InstanceEntry? = null
     /// While InterfaceEmitter writes a pack-expanded variant's payload struct
     /// (a template over one element): the enum's pack parameter, which
     /// spells there as that element, LowerTargets::adt_pack_elem(). Null

@@ -603,7 +603,7 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
 }
 
 pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
 
     // The constructor under analysis (one at a time).
@@ -650,7 +650,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     // The function being traversed, for the stray-assignment rule.
     priv var _fn: unsafe *FunctionDecl = &null
 
-    fn CtorInitCheck(self, sc: unsafe *SemaContext) {
+    fn CtorInitCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
         self._ce = ConstEval(sc)
@@ -975,7 +975,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return false
         }
 
-        var stmts = f->body_block->body
+        var stmts = unwrap!(f->body_block)->body
         self._elem_layout(fields)
 
         // The frontier: the last statement assigning a field written once
@@ -1153,7 +1153,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
         var crossing: [unsafe *Decl]
         for var i: usize = 0; i <= frontier; ++i {
-            var unsafe *ds = dyn_cast<Statements::DeclStmt>(stmts[i])
+            var *ds? = dyn_cast<Statements::DeclStmt>(stmts[i])
             if ds == &null || ds->decl == &null || !isa<VariableDecl>(ds->decl) {
                 continue
             }
@@ -1237,7 +1237,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
     /// # the walk over S_pre
 
-    priv fn _stmt(self, s: unsafe *Stmt) {
+    priv fn _stmt(self, s: *Stmt?) {
         if s == &null {
             return
         }
@@ -1263,11 +1263,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             } case StmtKind::UnsafeBlockStmt {
                 self._block(cast<Statements::UnsafeBlockStmt>(s)->body)
             } case StmtKind::ContextBindingStmt {
-                var unsafe *cb = cast<Statements::ContextBindingStmt>(s)
+                var *cb = cast<Statements::ContextBindingStmt>(s)
                 self._scan_expr(cb->value)
                 self._block(cb->body)
             } case StmtKind::ExpressionStmt {
-                var unsafe *es = cast<Statements::ExpressionStmt>(s)
+                var *es = cast<Statements::ExpressionStmt>(s)
                 self._scan_expr(es->expr)
                 if es->expr != &null
                     && es->expr->type_ != &null
@@ -1275,7 +1275,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                     self._st.dead = true
                 }
             } case StmtKind::ReturnStmt {
-                var unsafe *r = cast<Statements::ReturnStmt>(s)
+                var *r = cast<Statements::ReturnStmt>(s)
                 self._scan_expr(r->value)
                 if !self._quiet {
                     var b = self.sc->diag->report(
@@ -1308,7 +1308,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             } case StmtKind::ContinueStmt {
                 self._st.dead = true
             } case StmtKind::ConditionalStmt {
-                var unsafe *c = cast<Statements::ConditionalStmt>(s)
+                var *c = cast<Statements::ConditionalStmt>(s)
                 self._scan_expr(c->cond)
                 var before = self._st
                 self._block(c->then_)
@@ -1320,7 +1320,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
                 self._meet(then_st)
             } case StmtKind::MatchStmt {
-                var unsafe *m = cast<Statements::MatchStmt>(s)
+                var *m = cast<Statements::MatchStmt>(s)
                 self._scan_expr(m->scrutinee)
                 var before = self._st
                 var acc    = CtorFlow{}
@@ -1359,11 +1359,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             } case StmtKind::LoopStmt {
                 self._loop(cast<Statements::LoopStmt>(s)->body)
             } case StmtKind::WhileLoopStmt {
-                var unsafe *w = cast<Statements::WhileLoopStmt>(s)
+                var *w = cast<Statements::WhileLoopStmt>(s)
                 self._scan_expr(w->cond)
                 self._loop(w->body)
             } case StmtKind::IndexedForStmt {
-                var unsafe *fs = cast<Statements::IndexedForStmt>(s)
+                var *fs = cast<Statements::IndexedForStmt>(s)
                 if fs->init != &null {
                     self._stmt(fs->init)
                 }
@@ -1371,7 +1371,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                 self._scan_expr(fs->cond)
                 self._loop_with_update(fs->body, fs->update)
             } case StmtKind::RangedForStmt {
-                var unsafe *rf = cast<Statements::RangedForStmt>(s)
+                var *rf = cast<Statements::RangedForStmt>(s)
                 self._scan_expr(rf->iterable)
                 self._loop(rf->body)
             } case StmtKind::TryCatchStmt {
@@ -1405,7 +1405,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
     }
 
-    priv fn _block(self, b: unsafe *Statements::CompoundStmt) {
+    priv fn _block(self, b: *Statements::CompoundStmt?) {
         if b == &null {
             return
         }
@@ -1417,11 +1417,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
     /// A body that may run zero times or many: what it assigns is at most
     /// maybe-assigned after it, and a const field may not be assigned in it.
-    priv fn _loop(self, body: unsafe *Statements::CompoundStmt) {
+    priv fn _loop(self, body: *Statements::CompoundStmt) {
         self._loop_with_update(body, &null)
     }
 
-    priv fn _loop_with_update(self, body: unsafe *Statements::CompoundStmt, update: unsafe *Expr) {
+    priv fn _loop_with_update(self, body: *Statements::CompoundStmt, update: unsafe *Expr) {
         var before = self._st
         self._loops += 1
         self._block(body)
@@ -1485,7 +1485,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         self._replay(unsafe &sc.events)
     }
 
-    priv fn _scan_stmt(self, s: unsafe *Stmt) {
+    priv fn _scan_stmt(self, s: *Stmt?) {
         if s == &null {
             return
         }
@@ -2009,7 +2009,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// last whole write, so the reporting walk reaches the path missing it.
     priv fn _settle(self,
                     fields: FrozenList<unsafe *FieldDecl>,
-                    stmts:  FrozenList<unsafe *Stmt>) -> [usize] {
+                    stmts:  FrozenList<*Stmt>) -> [usize] {
         var out: [usize]
         var any          = false
         for var i: usize = 0; i < fields.size(); ++i {
@@ -2098,7 +2098,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                      fd:          unsafe *FieldDecl,
                      const cname: string,
                      at:          SourceRange,
-                     stmts:       FrozenList<unsafe *Stmt>) {
+                     stmts:       FrozenList<*Stmt>) {
         var nm = self.sc->ctx->get_spelling(fd->name)
         if fd->is_const() {
             var b = self.sc->diag->report(

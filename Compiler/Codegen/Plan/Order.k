@@ -256,7 +256,7 @@ extend EmitPlan {
         // `extern`, because the header ships with that root's objects.
         var t3: cxx::std::vector<PlanEntry>
         for var i: usize = 0; i < self._insts.size(); ++i {
-            var unsafe *ie   = self._insts[i]
+            var        *ie   = self._insts[i]
             var unsafe *prim = Speller::rep(ie->primary)
             // An explicit specialization is the instance's definition; an
             // explicit instantiation after it would have no effect
@@ -313,7 +313,7 @@ extend EmitPlan {
             // An instance over a value C++ computes writes no line at all
             // (InterfaceEmitter::_instantiation); nothing to collide.
             var computed = false
-            var *ia      = &t3[i].inst->args
+            var *ia      = &unwrap!(t3[i].inst)->args
             for var k: usize = 0; k < ia->size(); ++k {
                 var unsafe *v = dyn_cast<TypeExpr>((*ia)[k])
                 if v != &null && v->is_value && !v->is_exact() {
@@ -331,7 +331,7 @@ extend EmitPlan {
 
             self._spell.fold_sizes   = true
             self._spell.sizes_folded = 0
-            keys.push_back(self._spell.args_str(t3[i].inst->args))
+            keys.push_back(self._spell.args_str(unwrap!(t3[i].inst)->args))
             folded.push_back((self._spell.sizes_folded > 0) as u8)
             self._spell.fold_sizes = false
             drop.push_back(0)

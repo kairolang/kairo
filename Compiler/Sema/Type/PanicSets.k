@@ -491,15 +491,13 @@ pub class PanicTypeIds derives PackSetOrder {
 }
 
 pub class PanicSets {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var tu:  TypeUtil
     priv var ids: PanicTypeIds
 
-    fn PanicSets(self) {
-        self.sc = &null
-    }
+    fn PanicSets(self) { }
 
-    pub fn PanicSets(self, sc: unsafe *SemaContext) {
+    pub fn PanicSets(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
         var ps: *PreprocessorSymbolTable? = null
@@ -668,7 +666,7 @@ pub class PanicSets {
             return
         }
 
-        var unsafe *e = self.sc->instances->entry_of(d)
+        var *e? = self.sc->instances->entry_of(d)
         if e == &null {
             return
         }

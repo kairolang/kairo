@@ -78,7 +78,7 @@ extend EmitIR {
     /// copy. VAL / COUNT: a range is `LO + I` and `HI - LO` (`+ 1` when
     /// inclusive); an array its elements; an eval generator's values are
     /// computed once, into `static constexpr` locals, ahead of the expansion.
-    prot fn _eval_for(self, n: unsafe *RangedForStmt) {
+    prot fn _eval_for(self, n: *RangedForStmt) {
         var        sz    = "decltype(sizeof(0))"
         var        at    = n->range
         var unsafe *elem = n->iter_elem
@@ -277,7 +277,7 @@ extend EmitIR {
     /// is. A plain binder is a copy (`auto x`), `*x` the element's address,
     /// several plain names a structured binding; the shapes StmtTyping lets
     /// through.
-    prot fn _cxx_dependent_for(self, n: unsafe *RangedForStmt) {
+    prot fn _cxx_dependent_for(self, n: *RangedForStmt) {
         var at   = n->range
         var s    = self._cg->sink
         var nb   = n->bindings.size()
@@ -342,7 +342,7 @@ extend EmitIR {
     /// of another integer type a narrowing error in that instance, and the
     /// static_assert a bound that is no integer. `..=` runs to `hi` without
     /// stepping past it, as IterLowering::_range does.
-    prot fn _inst_range_for(self, n: unsafe *RangedForStmt) {
+    prot fn _inst_range_for(self, n: *RangedForStmt) {
         var        at              = n->range
         var unsafe *s              = self._cg->sink
         var        x: unsafe *Expr = n->iterable
@@ -443,7 +443,7 @@ extend EmitIR {
         s->spell(at, "}}")
     }
 
-    prot fn _pack_for(self, n: unsafe *RangedForStmt) {
+    prot fn _pack_for(self, n: *RangedForStmt) {
         var at = n->range
         if n->bindings.size() != 1 {
             self._ice(
@@ -553,7 +553,7 @@ extend EmitIR {
         ) + "> " + LowerTargets::eval_for_ret_val() + ";"
     }
 
-    prot fn _while(self, n: unsafe *WhileLoopStmt) {
+    prot fn _while(self, n: *WhileLoopStmt) {
         var own = isa<BinaryOperatorExpr>(n->cond) // `(a == b)` brings its own parens; a second pair is C786W.
         self._cg->sink->spell(
             SourceRange::from_bounds(n->range.start, 5 as u32),
@@ -571,7 +571,7 @@ extend EmitIR {
     /// `switch (v) { case lo: goto L; case lo ... hi: goto L; default: goto D; }`:
     /// MatchLowering's dispatch. The cases hold only gotos, so a user
     /// `break` never meets this switch. `...` is clang's case range.
-    prot fn _switch_dispatch(self, n: unsafe *SwitchDispatchStmt) {
+    prot fn _switch_dispatch(self, n: *SwitchDispatchStmt) {
         self._cg->sink->spell(n->range, "switch (")
         self.emit(n->value)
         self._cg->sink->spell(n->range, ") {")
@@ -601,7 +601,7 @@ extend EmitIR {
         self._cg->sink->spell(n->range, "}")
     }
 
-    prot fn _for(self, n: unsafe *IndexedForStmt) {
+    prot fn _for(self, n: *IndexedForStmt) {
         if n->is_eval {
             self._ice(
                 n->range,
@@ -615,17 +615,17 @@ extend EmitIR {
         )
 
         if n->init != &null {
-            var unsafe *ds = dyn_cast<DeclStmt>(n->init)
+            var *ds? = dyn_cast<DeclStmt>(unwrap!(n->init))
             if ds == &null {
                 self._ice(n->range, "EmitIR: for-init is not a DeclStmt")
             }
 
-            if !isa<VariableDecl>(ds->decl) {
+            if !isa<VariableDecl>(unwrap!(ds)->decl) {
                 self._ice(n->range, "EmitIR: for-init is not a variable")
             }
 
             self._in_for_init = true
-            self._var_decl(cast<VariableDecl>(ds->decl))
+            self._var_decl(cast<VariableDecl>(unwrap!(ds)->decl))
             self._in_for_init = false
         }
 

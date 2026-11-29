@@ -1183,7 +1183,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var saved_unsafe = self.dyn()->unsafe_depth
         self.dyn()->unsafe_depth = 0
         if n->body_block != &null {
-            self.dyn()->dispatch_stmt(n->body_block)
+            self.dyn()->dispatch_stmt(unwrap!(n->body_block))
         }
 
         self.dyn()->unsafe_depth = saved_unsafe
@@ -1700,7 +1700,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// # statements
 
     fn traverse_expression_stmt(self,
-                                n: unsafe *Statements::ExpressionStmt) -> unsafe *Statements::ExpressionStmt {
+                                n: *Statements::ExpressionStmt) -> *Statements::ExpressionStmt {
         if n == &null || n->expr == &null {
             return n
         }
@@ -1814,8 +1814,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return false
     }
 
-    fn traverse_return_stmt(self,
-                            n: unsafe *Statements::ReturnStmt) -> unsafe *Statements::ReturnStmt {
+    fn traverse_return_stmt(self, n: *Statements::ReturnStmt) -> *Statements::ReturnStmt {
         if n == &null {
             return n
         }
@@ -1825,8 +1824,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return n
     }
 
-    fn traverse_break_stmt(self,
-                           n: unsafe *Statements::BreakStmt) -> unsafe *Statements::BreakStmt {
+    fn traverse_break_stmt(self, n: *Statements::BreakStmt) -> *Statements::BreakStmt {
         if n == &null {
             return n
         }
@@ -1838,8 +1836,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return n
     }
 
-    fn traverse_continue_stmt(self,
-                              n: unsafe *Statements::ContinueStmt) -> unsafe *Statements::ContinueStmt {
+    fn traverse_continue_stmt(self, n: *Statements::ContinueStmt) -> *Statements::ContinueStmt {
         if n == &null {
             return n
         }
@@ -1849,8 +1846,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return n
     }
 
-    priv fn _type_return(self,
-                         n: unsafe *Statements::ReturnStmt) -> unsafe *Statements::ReturnStmt {
+    priv fn _type_return(self, n: *Statements::ReturnStmt) -> *Statements::ReturnStmt {
         var unsafe *fr = self.cur_frame()
         if fr == &null {
             if n->value != &null {
@@ -1954,7 +1950,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// the code after from their join; a branch that diverges contributes
     /// nothing (Compiler/Spec/Nullables.md#definitions-and-conditions).
     fn traverse_conditional_stmt(self,
-                                 n: unsafe *Statements::ConditionalStmt) -> unsafe *Statements::ConditionalStmt {
+                                 n: *Statements::ConditionalStmt) -> *Statements::ConditionalStmt {
         if n == &null {
             return n
         }
@@ -2004,7 +2000,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self.dyn()->flow.env = null_env_copy(c.f)
         // An else-if link is a ConditionalStmt of its own, decided when it
         // is dispatched; a final `else` here is the dependent chain's.
-        var sup_else = sel == 2 && n->else_ != &null && !isa<Statements::ConditionalStmt>(n->else_)
+        var sup_else = sel == 2 && n->else_ != &null && !isa<Statements::ConditionalStmt>(unwrap!(n->else_))
         if sup_else {
             self.dyn()->sc->diag->push_suppress()
         }
@@ -2098,8 +2094,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// `outer: while ...`: the loop's `break outer` joins into it, not into
     /// whichever loop is innermost (Compiler/Spec/Nullables.md#loops).
-    fn traverse_labeled_stmt(self,
-                             n: unsafe *Statements::LabeledStmt) -> unsafe *Statements::LabeledStmt {
+    fn traverse_labeled_stmt(self, n: *Statements::LabeledStmt) -> *Statements::LabeledStmt {
         if n == &null {
             return n
         }
@@ -2116,8 +2111,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// The head holds what every back edge brings (NullnessFlow::
     /// loop_enter); the condition, typed there, narrows the body; after the
     /// loop, its false set joined with each `break`.
-    fn traverse_while_loop_stmt(self,
-                                n: unsafe *Statements::WhileLoopStmt) -> unsafe *Statements::WhileLoopStmt {
+    fn traverse_while_loop_stmt(self, n: *Statements::WhileLoopStmt) -> *Statements::WhileLoopStmt {
         if n == &null {
             return n
         }
@@ -2139,7 +2133,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     /// `loop { }`: left only by a `break` (or not at all).
-    fn traverse_loop_stmt(self, n: unsafe *Statements::LoopStmt) -> unsafe *Statements::LoopStmt {
+    fn traverse_loop_stmt(self, n: *Statements::LoopStmt) -> *Statements::LoopStmt {
         if n == &null {
             return n
         }
@@ -2154,7 +2148,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_indexed_for_stmt(self,
-                                 n: unsafe *Statements::IndexedForStmt) -> unsafe *Statements::IndexedForStmt {
+                                 n: *Statements::IndexedForStmt) -> *Statements::IndexedForStmt {
         if n == &null {
             return n
         }
@@ -2193,20 +2187,20 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     fn iter_elem_type(self,
                       at: unsafe *Expr,
                       t:  unsafe *Type,
-                      rf: unsafe *Statements::RangedForStmt = &null) -> unsafe *Type {
+                      rf: *Statements::RangedForStmt? = null) -> unsafe *Type {
         if t == &null {
             return &null
         }
 
-        var kind                        = Statements::IterKind::None
-        var _op:  unsafe *Decl          = &null
-        var inst: unsafe *InstanceEntry = &null
+        var kind                  = Statements::IterKind::None
+        var _op:  unsafe *Decl    = &null
+        var inst: *InstanceEntry? = null
         var unsafe *elem = self._iter_classify(
             at,
             t,
             unsafe &kind,
             unsafe &_op,
-            unsafe &inst,
+            &inst,
             rf,
         )
 
@@ -2230,8 +2224,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                          t:    unsafe *Type,
                          kind: unsafe *Statements::IterKind,
                          _op:  unsafe *(unsafe *Decl),
-                         inst: unsafe *(unsafe *InstanceEntry),
-                         rf:   unsafe *Statements::RangedForStmt = &null) -> unsafe *Type {
+                         inst: *(*InstanceEntry?),
+                         rf:   *Statements::RangedForStmt? = null) -> unsafe *Type {
         var cands = cxx::std::vector<unsafe *Decl>()
         self.dyn()->ml.lookup(
             self.dyn()->tu.strip_nullable(t),
@@ -2349,7 +2343,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// a by-value parameter is then a read of it for ParamPassInference,
     /// which passes the parameter as `const T&`.
     priv fn _binders_take_const(self,
-                                rf:    unsafe *Statements::RangedForStmt,
+                                rf:    *Statements::RangedForStmt?,
                                 forms: *cxx::std::vector<unsafe *Decl>) -> bool {
         if rf == &null {
             return false
@@ -2394,8 +2388,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                            t:    unsafe *Type,
                            kind: unsafe *Statements::IterKind,
                            _op:  unsafe *(unsafe *Decl),
-                           inst: unsafe *(unsafe *InstanceEntry),
-                           rf:   unsafe *Statements::RangedForStmt) -> unsafe *Type {
+                           inst: *(*InstanceEntry?),
+                           rf:   *Statements::RangedForStmt?) -> unsafe *Type {
         var arr = self.dyn()->tu.element_of(t)
         if arr != &null {
             *kind = Statements::IterKind::Array
@@ -2540,7 +2534,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     priv fn _cxx_range(self,
                        at: unsafe *Expr,
                        t:  unsafe *Type,
-                       rf: unsafe *Statements::RangedForStmt,
+                       rf: *Statements::RangedForStmt?,
                        ok: unsafe *bool) -> unsafe *Type {
         *ok = false
         // The object, cv kept: a const range must pick `begin() const`, so
@@ -2585,13 +2579,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self._split_friends(&mb, &hb)
         self._split_friends(&me, &he)
 
-        var bt:  unsafe *Type          = &null
-        var et:  unsafe *Type          = &null
-        var bf:  unsafe *FunctionDecl  = &null
-        var ef:  unsafe *FunctionDecl  = &null
-        var bi:  unsafe *InstanceEntry = &null
-        var ei:  unsafe *InstanceEntry = &null
-        var free                       = false
+        var bt:  unsafe *Type         = &null
+        var et:  unsafe *Type         = &null
+        var bf:  unsafe *FunctionDecl = &null
+        var ef:  unsafe *FunctionDecl = &null
+        var bi:  *InstanceEntry?      = null
+        var ei:  *InstanceEntry?      = null
+        var free                      = false
         if mb.size() > 0 || me.size() > 0 {
             // Members, both or neither: one alone is not a fallback to the
             // free pair ([stmt.ranged]/1.2), it is an error.
@@ -2612,23 +2606,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 return &null
             }
 
-            bf = self._cxx_member(
-                at,
-                obj,
-                unsafe &mb,
-                kb,
-                unsafe &bt,
-                unsafe &bi,
-            )
+            bf = self._cxx_member(at, obj, unsafe &mb, kb, unsafe &bt, &bi)
 
-            ef = self._cxx_member(
-                at,
-                obj,
-                unsafe &me,
-                ke,
-                unsafe &et,
-                unsafe &ei,
-            )
+            ef = self._cxx_member(at, obj, unsafe &me, ke, unsafe &et, &ei)
         } else {
             var scopes = cxx::std::vector<unsafe *DeclContext>()
             self.dyn()->ml.associated_scopes(obj, &scopes)
@@ -2668,8 +2648,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
 
             free = true
-            bf   = self._cxx_free(at, unsafe &fb, kb, unsafe &bt, unsafe &bi)
-            ef   = self._cxx_free(at, unsafe &fe, ke, unsafe &et, unsafe &ei)
+            bf   = self._cxx_free(at, unsafe &fb, kb, unsafe &bt, &bi)
+            ef   = self._cxx_free(at, unsafe &fe, ke, unsafe &et, &ei)
         }
 
         if bf == &null || ef == &null {
@@ -2733,7 +2713,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// name (a copy, `auto x`), one `*x` (the element's address) or `_`, or
     /// plain names destructured (`auto [a, b]`). Anything else is reported
     /// here, the iterable poisoned.
-    priv fn _dependent_for_shape(self, rf: unsafe *Statements::RangedForStmt) -> bool {
+    priv fn _dependent_for_shape(self, rf: *Statements::RangedForStmt) -> bool {
         var n = rf->bindings.size()
         for var i: usize = 0; i < n; ++i {
             var unsafe *b    = rf->bindings.get(i)
@@ -2811,7 +2791,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                         cands:      unsafe *cxx::std::vector<unsafe *Decl>,
                         const name: string,
                         ty:         unsafe *(unsafe *Type),
-                        inst:       unsafe *(unsafe *InstanceEntry)) -> unsafe *FunctionDecl {
+                        inst:       *(*InstanceEntry?)) -> unsafe *FunctionDecl {
         var args: [ArgInfo]
         var r = self.dyn()->ovl.resolve(
             cands,
@@ -2844,7 +2824,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                       cands:      unsafe *cxx::std::vector<unsafe *Decl>,
                       const name: string,
                       ty:         unsafe *(unsafe *Type),
-                      inst:       unsafe *(unsafe *InstanceEntry)) -> unsafe *FunctionDecl {
+                      inst:       *(*InstanceEntry?)) -> unsafe *FunctionDecl {
         var args: [ArgInfo]
         args.push(self.dyn()->arg_info(at))
         var r = self.dyn()->ovl.resolve(
@@ -2950,9 +2930,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var key = vd as usize as u64
         self.dyn()->sc->binder_convs[key] = ops[0]
-        var unsafe *inst = self.dyn()->conversion_instance(ops[0], fu)
-        if inst != &null {
-            self.dyn()->sc->binder_conv_instances[key] = inst
+        var inst: *InstanceEntry? = self.dyn()->conversion_instance(ops[0], fu)
+        if inst? {
+            var conv: *InstanceEntry = inst
+            self.dyn()->sc->binder_conv_instances[key] = conv
         }
     }
 
@@ -3027,8 +3008,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
     }
 
-    fn traverse_ranged_for_stmt(self,
-                                n: unsafe *Statements::RangedForStmt) -> unsafe *Statements::RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> *Statements::RangedForStmt {
         if n == &null {
             return n
         }
@@ -3142,7 +3122,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// bound without narrowing. Left unmarked, the loop reaches EmitIR with
     /// no lowering. The binder is untyped, as every value the instance types
     /// is, so it takes no written type and no shorthand.
-    priv fn _instance_range(self, n: unsafe *Statements::RangedForStmt) {
+    priv fn _instance_range(self, n: *Statements::RangedForStmt) {
         var unsafe *r = dyn_cast<RangeExpr>(
             self.dyn()->tu.strip_parens(n->iterable),
         )
@@ -3223,7 +3203,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// body, and a generator value gives each value up to its binder
     /// (IterLowering::_given): neither is borrowed. A binder with a written
     /// type converts the element, and a `*x` binder is a pointer.
-    priv fn _binder_modes(self, n: unsafe *Statements::RangedForStmt) {
+    priv fn _binder_modes(self, n: *Statements::RangedForStmt) {
         var k = n->iter_kind
         if k != Statements::IterKind::Array
             && k != Statements::IterKind::Slice
@@ -3298,7 +3278,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// for a loop that is not over a record's `op in`. The builtin
     /// containers are held to the rule like any other type.
     priv fn _iter_yield_rule(self,
-                             n:    unsafe *Statements::RangedForStmt,
+                             n:    *Statements::RangedForStmt,
                              elem: unsafe *Type) -> Statements::IterYield {
         var free = Statements::IterYield::Free
         if n->iter_kind != Statements::IterKind::User || n->iter_op == &null || elem == &null {
@@ -3344,7 +3324,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// a list of the tuple's arity holds each binder to its element's row.
     /// Another arity is _bind_tuple_yield's SC042E.
     priv fn _check_tuple_binders(self,
-                                 n:        unsafe *Statements::RangedForStmt,
+                                 n:        *Statements::RangedForStmt,
                                  f:        unsafe *FunctionDecl,
                                  hf:       unsafe *FunctionDecl,
                                  elem:     unsafe *Type,
@@ -3392,7 +3372,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// `for e in m` over a tuple yield with a pointer element: SC298E, with
     /// the binder list of the tuple's arity it takes instead.
     priv fn _whole_tuple_binder(self,
-                                n:        unsafe *Statements::RangedForStmt,
+                                n:        *Statements::RangedForStmt,
                                 f:        unsafe *FunctionDecl,
                                 b:        unsafe *Statements::Binding,
                                 elem:     unsafe *Type,
@@ -3445,7 +3425,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// read-only (the const form, or a `*const T`). `in_tuple`: `elem` is
     /// an element of a tuple yield.
     priv fn _check_iter_binder(self,
-                               n:        unsafe *Statements::RangedForStmt,
+                               n:        *Statements::RangedForStmt,
                                f:        unsafe *FunctionDecl,
                                b:        unsafe *Statements::Binding,
                                elem:     unsafe *Type,
@@ -3558,7 +3538,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// however many. False when that text is not the file's own, which only
     /// withholds a fix-it.
     priv fn _bare_for_header(self,
-                             n: unsafe *Statements::RangedForStmt,
+                             n: *Statements::RangedForStmt,
                              b: unsafe *Statements::Binding) -> bool {
         var text = self.dyn()->sc->ctx->get_spelling(
             SourceRange(n->range.start, b->range.start),
@@ -3620,7 +3600,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// or a `*const T`; over a value element, the element. Which elements
     /// are pointers is read off the declaration (fn_iter_yield_elems).
     priv fn _bind_tuple_yield(self,
-                              n:        unsafe *Statements::RangedForStmt,
+                              n:        *Statements::RangedForStmt,
                               elem:     unsafe *Type,
                               by_const: bool) {
         var unsafe *tt   = canon_unqual(elem)
@@ -3684,7 +3664,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// const_iterator): what `for *x` may point at is read-only. The
     /// element type itself is kept unqualified (canonicals carry no quals),
     /// so the constness is read off the loop's own `*it` here.
-    priv fn _cxx_yields_const(self, n: unsafe *Statements::RangedForStmt) -> bool {
+    priv fn _cxx_yields_const(self, n: *Statements::RangedForStmt) -> bool {
         if n->iter_kind != Statements::IterKind::Cxx || n->cxx_deref == &null {
             return false
         }
@@ -3716,7 +3696,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// read, so unless every `yield` names a mutable place `x` points to
     /// const. Read off the generator's typed body: one this TU has not
     /// typed yet (declared below the loop) is read as mutable.
-    priv fn _user_yields_readonly(self, n: unsafe *Statements::RangedForStmt) -> bool {
+    priv fn _user_yields_readonly(self, n: *Statements::RangedForStmt) -> bool {
         if n->iter_kind != Statements::IterKind::User {
             return false
         }
@@ -3749,7 +3729,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// its declaration as an `op in` is: `-> yield T` at `T = *P` yields
     /// values, so `*x` there is the address of the yielded value.
     priv fn _binds_yielded_pointer(self,
-                                   n:    unsafe *Statements::RangedForStmt,
+                                   n:    *Statements::RangedForStmt,
                                    elem: unsafe *Type) -> bool {
         if !self.dyn()->tu.for_binds_yielded_pointer(n, elem) {
             return false
@@ -3788,9 +3768,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// says nothing about the element's const: without this a `for *e` over
     /// a const `[T]` wrote the elements and compiled. A slice is a view over
     /// storage it does not own and keeps its elements' own const.
-    priv fn _const_owner_iter(self,
-                              n:  unsafe *Statements::RangedForStmt,
-                              it: unsafe *Type) -> bool {
+    priv fn _const_owner_iter(self, n: *Statements::RangedForStmt, it: unsafe *Type) -> bool {
         if it == &null {
             return false
         }
@@ -3816,7 +3794,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// make, and the failure would surface as clang's "variable type is an
     /// abstract class" in emitted code. Said here, at the binding,
     /// with the `for *h` that iterates by pointer.
-    priv fn _by_value_abstract(self, n: unsafe *Statements::RangedForStmt, elem: unsafe *Type) {
+    priv fn _by_value_abstract(self, n: *Statements::RangedForStmt, elem: unsafe *Type) {
         if elem == &null || n->iter_kind != Statements::IterKind::Cxx || n->bindings.size() != 1 {
             return
         }
@@ -3867,7 +3845,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_destructuring_decl_stmt(self,
-                                        n: unsafe *Statements::DestructuringDeclStmt) -> unsafe *Statements::DestructuringDeclStmt {
+                                        n: *Statements::DestructuringDeclStmt) -> *Statements::DestructuringDeclStmt {
         if n == &null {
             return n
         }
@@ -3935,7 +3913,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_context_binding_stmt(self,
-                                     n: unsafe *Statements::ContextBindingStmt) -> unsafe *Statements::ContextBindingStmt {
+                                     n: *Statements::ContextBindingStmt) -> *Statements::ContextBindingStmt {
         if n == &null {
             return n
         }
@@ -3959,8 +3937,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// After it, the join of the arms' ends, a diverging arm excluded: the
     /// state before the match is not joined in, since a match is exhaustive
     /// (a non-exhaustive one is SC120E), so no path skips every arm.
-    fn traverse_match_stmt(self,
-                           n: unsafe *Statements::MatchStmt) -> unsafe *Statements::MatchStmt {
+    fn traverse_match_stmt(self, n: *Statements::MatchStmt) -> *Statements::MatchStmt {
         if n == &null {
             return n
         }
@@ -4005,7 +3982,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
             self.dyn()->match_guard(mc)
             if mc->body != &null {
-                self.dyn()->dispatch_stmt(mc->body)
+                self.dyn()->dispatch_stmt(unwrap!(mc->body))
             }
 
             if mc->expression != &null {
@@ -4057,8 +4034,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// A `catch` arm starts from the state before the `try` with whatever
     /// the body assigns assumed (it may throw anywhere); after the
     /// statement, the body's end joined with every arm's.
-    fn traverse_try_catch_stmt(self,
-                               n: unsafe *Statements::TryCatchStmt) -> unsafe *Statements::TryCatchStmt {
+    fn traverse_try_catch_stmt(self, n: *Statements::TryCatchStmt) -> *Statements::TryCatchStmt {
         if n == &null {
             return n
         }
@@ -4075,7 +4051,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.type_catch_binder(arm->decl, arm->filter)
             self.dyn()->flow.env = null_env_copy(arm_entry)
             if arm->body != &null {
-                self.dyn()->dispatch_stmt(arm->body)
+                self.dyn()->dispatch_stmt(unwrap!(arm->body))
             }
 
             var end = null_env_copy(self.dyn()->flow.env)
@@ -4087,7 +4063,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_unsafe_block_stmt(self,
-                                  n: unsafe *Statements::UnsafeBlockStmt) -> unsafe *Statements::UnsafeBlockStmt {
+                                  n: *Statements::UnsafeBlockStmt) -> *Statements::UnsafeBlockStmt {
         if n == &null {
             return n
         }
@@ -4107,7 +4083,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// Only assembly: the other inline languages are their own
     /// matter (c-cpp-calling.mdx says `inline "c++"` is not supported).
     fn traverse_inline_block_stmt(self,
-                                  n: unsafe *Statements::InlineBlockStmt) -> unsafe *Statements::InlineBlockStmt {
+                                  n: *Statements::InlineBlockStmt) -> *Statements::InlineBlockStmt {
         if n == &null || n->lang != Statements::FFILang::Asm || self.dyn()->in_unsafe() {
             return n
         }
@@ -4126,7 +4102,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_runtime_assert_stmt(self,
-                                    n: unsafe *Statements::RuntimeAssertStmt) -> unsafe *Statements::RuntimeAssertStmt {
+                                    n: *Statements::RuntimeAssertStmt) -> *Statements::RuntimeAssertStmt {
         if n == &null {
             return n
         }
@@ -4146,7 +4122,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_static_assert_stmt(self,
-                                   n: unsafe *Statements::StaticAssertStmt) -> unsafe *Statements::StaticAssertStmt {
+                                   n: *Statements::StaticAssertStmt) -> *Statements::StaticAssertStmt {
         if n == &null {
             return n
         }
@@ -4162,8 +4138,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return n
     }
 
-    fn traverse_panic_stmt(self,
-                           n: unsafe *Statements::PanicStmt) -> unsafe *Statements::PanicStmt {
+    fn traverse_panic_stmt(self, n: *Statements::PanicStmt) -> *Statements::PanicStmt {
         if n == &null {
             return n
         }
@@ -4179,8 +4154,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// `yield e` types against the enclosing generator's element. Every
     /// other place a `yield` can sit is an error here, so EmitIR only ever
     /// meets one inside a function it knows is a generator.
-    fn traverse_yield_stmt(self,
-                           n: unsafe *Statements::YieldStmt) -> unsafe *Statements::YieldStmt {
+    fn traverse_yield_stmt(self, n: *Statements::YieldStmt) -> *Statements::YieldStmt {
         if n == &null {
             return n
         }
@@ -4273,8 +4247,8 @@ class YieldPlaceScan derives RecursiveASTVisitor<YieldPlaceScan> {
 
     fn YieldPlaceScan(self) { }
 
-    pub fn any_readonly(self, body: unsafe *Statements::CompoundStmt) -> bool {
-        self.traverse_compound_stmt(body)
+    pub fn any_readonly(self, body: *Statements::CompoundStmt?) -> bool {
+        self.traverse_compound_stmt(unwrap!(body))
         return self.readonly
     }
 

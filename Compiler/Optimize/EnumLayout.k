@@ -317,7 +317,7 @@ pub fn niche_unknown() -> u64 {
 /// (`is_null()`, `__value()`, its constructors) is layout-independent by
 /// construction and is named through SemaContext::nullable_member.
 pub class EnumLayoutQuery {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
 
@@ -335,11 +335,9 @@ pub class EnumLayoutQuery {
     /// driver thread, as CopyMoveLowering reads the triviality bits.
     pub var foreign: bool = false
 
-    fn EnumLayoutQuery(self) {
-        self.sc = &null
-    }
+    fn EnumLayoutQuery(self) { }
 
-    pub fn EnumLayoutQuery(self, sc: unsafe *SemaContext) {
+    pub fn EnumLayoutQuery(self, sc: *SemaContext) {
         self.sc    = sc
         self.tu    = TypeUtil(sc)
         self.synth = LowerSynth(sc)
@@ -2084,10 +2082,10 @@ pub class EnumLayoutQuery {
             cap = cap | 0xFFFFFFFF
         }
 
-        var all = cxx::std::vector<unsafe *InstanceEntry>()
+        var all = cxx::std::vector<*InstanceEntry>()
         self.sc->instances->collect_upto(cap, &all)
         for var i: usize = 0; i < all.size(); ++i {
-            var unsafe *e  = all[i]
+            var        *e  = all[i]
             var unsafe *en = dyn_cast<Declarations::EnumDecl>(e->primary)
             if en == &null || !self.has_layout(en) || e->decl == &null {
                 continue
@@ -2130,7 +2128,7 @@ pub class EnumLayoutQuery {
     /// returned through memory, which only a remark tells the user, at the
     /// set's formation (InstanceEntry::formed_at), in that TU only.
     priv fn _sweep_type_ids(self,
-                            e:    unsafe *InstanceEntry,
+                            e:    *InstanceEntry,
                             en:   unsafe *Declarations::EnumDecl,
                             t:    unsafe *Type,
                             size: u64) {
@@ -2855,11 +2853,11 @@ pub class AdtLayoutKnobs {
 }
 
 pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
 
-    fn EnumLayoutLowering(self, sc: unsafe *SemaContext) {
+    fn EnumLayoutLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
@@ -3026,7 +3024,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
 
         // A dependent call (a generic body's) has no instance entry: its T is
         // the instance's, which is the case reported below.
-        var unsafe *ie = n->instance
+        var *ie? = n->instance
         if ie != &null && ie->args.size() != 1 {
             kairo::std::ice_fail(
                 "EnumLayoutLowering: __builtin_niche_of instance without its one argument",
@@ -3078,7 +3076,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// (Compiler/Spec/Panic.md#canonical-sets; PanicSets is the one place an id is computed). A
     /// compiler test hook: what a `catch e: T` will compare the tag with.
     priv fn _type_id_of(self, n: unsafe *CallExpr) -> unsafe *Expr {
-        var unsafe *ie = n->instance
+        var *ie? = n->instance
         if ie != &null && ie->args.size() != 1 {
             kairo::std::ice_fail(
                 "EnumLayoutLowering: __builtin_type_id instance without its one argument",
@@ -3154,8 +3152,8 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// alike), so a T that depends on a generic parameter has none here: the
     /// call is answered before any instantiation, as NicheOf's is.
     priv fn _kairo_trait(self, n: unsafe *CallExpr, k: WellKnownType) -> unsafe *Expr {
-        var unsafe *ie              = n->instance
-        var        t:  unsafe *Type = &null
+        var *ie?              = n->instance
+        var t:   unsafe *Type = &null
         if ie != &null && ie->args.size() == 1 {
             t = ie->args[0]
         }

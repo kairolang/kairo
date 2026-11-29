@@ -167,7 +167,7 @@ fn replay_now_ms() -> u64 {
 class ReplayObserver derives SemaObserver {
     pub fn ReplayObserver(self) = default
 
-    priv fn say_(self, const what: string, sc: unsafe *SemaContext) {
+    priv fn say_(self, const what: string, sc: *SemaContext?) {
         if sc == &null || sc->ctx == &null {
             return
         }
@@ -177,12 +177,12 @@ class ReplayObserver derives SemaObserver {
     }
 
     /* OVERRIDE */
-    pub fn on_checked(self, sc: unsafe *SemaContext) {
+    pub fn on_checked(self, sc: *SemaContext) {
         self.say_("checked", sc)
     }
 
     /* OVERRIDE */
-    pub fn on_lowered(self, sc: unsafe *SemaContext) {
+    pub fn on_lowered(self, sc: *SemaContext) {
         self.say_("lowered", sc)
     }
 }

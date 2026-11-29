@@ -1109,22 +1109,22 @@ pub struct CondStates {
 pub struct BodyFlow {
     pub var st:     MoveState
     pub var loops:  [LoopFrame]
-    pub var blocks: [[unsafe *Statements::FinallyStmt]]
+    pub var blocks: [[*Statements::FinallyStmt]]
     pub var tries:  [TryFrame]
     pub var locals: [[unsafe *Decl]]
     pub var ends:   LocalEnds
-    pub var leaves: usize                               = 0
+    pub var leaves: usize                        = 0
 }
 
 pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
-    pub var  sc:     unsafe *SemaContext
+    pub var  sc:     *SemaContext
     priv var _tu:    TypeUtil
     priv var _st:    MoveState
     priv var _loops: [LoopFrame]
     /// Pending finally bodies per open block, innermost block last (file
     /// header, Flow). Per body: saved and cleared across a nested function
     /// or closure like _st is.
-    priv var _blocks: [[unsafe *Statements::FinallyStmt]]
+    priv var _blocks: [[*Statements::FinallyStmt]]
     /// The `try` bodies open in this body, innermost last; per body like
     /// _blocks.
     priv var _tries: [TryFrame]
@@ -1307,7 +1307,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     priv var _derived_sites: [unsafe *Expressions::BinaryOperatorExpr]
     priv var _derived_read:  llvm::DenseMap<u64, u64>
 
-    fn MoveCheck(self, sc: unsafe *SemaContext) {
+    fn MoveCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }
@@ -1531,7 +1531,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         if self._inst_binders.size() > 0 && n->body_block != &null {
             var scan = BinderWriteScan()
             scan.binders = self._inst_binders
-            scan.dyn()->dispatch_stmt(unsafe (n->body_block as unsafe *Stmt))
+            scan.dyn()->dispatch_stmt(n->body_block)
             if scan.sites.size() > 0 {
                 n->binder_write_site.from_vec(unsafe &scan.sites, self.sc->ctx)
                 n->binder_write_of.from_vec(unsafe &scan.of, self.sc->ctx)
@@ -1681,7 +1681,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if n->body_block != &null {
-            self.dyn()->traverse_block(n->body_block)
+            self.dyn()->traverse_block(unwrap!(n->body_block))
         }
 
         if n->body_expr != &null {
@@ -4059,10 +4059,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// # statements
 
-    fn dispatch_stmt(self, s: unsafe *Stmt) -> unsafe *Stmt {
-        if s == &null {
-            return s
+    fn dispatch_stmt(self, sn: *Stmt?) -> *Stmt? {
+        if sn == null {
+            return null
         }
+
+        var s: *Stmt = sn
 
         if self.stop {
             return s
@@ -4082,7 +4084,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         match s->kind {
             case StmtKind::CompoundStmt {
-                var unsafe *n = cast<Statements::CompoundStmt>(s)
+                var *n = cast<Statements::CompoundStmt>(s)
                 self._blocks.push([])
                 self._block_locals.push([])
 
@@ -4106,7 +4108,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             } case StmtKind::DeclStmt {
                 // A local of the innermost open block: its scope is the
                 // block's rest, left by every exit of the block.
-                var unsafe *ds = cast<Statements::DeclStmt>(s)
+                var        *ds = cast<Statements::DeclStmt>(s)
                 var unsafe *vd = dyn_cast<VariableDecl>(ds->decl)
                 if vd != &null && !vd->is_static() && !self._block_locals.is_empty() {
                     self._block_locals[self._block_locals.size() - 1].push(
@@ -4157,8 +4159,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             } case StmtKind::ConditionalStmt {
                 // The then block runs on the condition's true state, the
                 // else (or the fallthrough) on its false state.
-                var unsafe *n = cast<Statements::ConditionalStmt>(s)
-                var        r  = self._cond(n->cond)
+                var *n = cast<Statements::ConditionalStmt>(s)
+                var r  = self._cond(n->cond)
                 self._st = r.t
                 self.dyn()->traverse_block(n->then_)
                 var taken = self._st.copy()
@@ -4170,7 +4172,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._st = move_join(taken, self._st)
                 return s
             } case StmtKind::WhileLoopStmt {
-                var unsafe *n = cast<Statements::WhileLoopStmt>(s)
+                var *n = cast<Statements::WhileLoopStmt>(s)
                 self._loop(
                     n->cond,
                     n->body,
@@ -4181,11 +4183,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
                 return s
             } case StmtKind::LoopStmt {
-                var unsafe *n = cast<Statements::LoopStmt>(s)
+                var *n = cast<Statements::LoopStmt>(s)
                 self._loop(&null, n->body, &null, false, &null)
                 return s
             } case StmtKind::RangedForStmt {
-                var unsafe *n = cast<Statements::RangedForStmt>(s)
+                var *n = cast<Statements::RangedForStmt>(s)
                 if n->iterable != &null {
                     self.dispatch_expr(n->iterable)
                     // An element's address is an address into what is iterated.
@@ -4211,7 +4213,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._loop(&null, n->body, &null, true, n)
                 return s
             } case StmtKind::IndexedForStmt {
-                var unsafe *n = cast<Statements::IndexedForStmt>(s)
+                var *n = cast<Statements::IndexedForStmt>(s)
                 if n->init != &null {
                     self._for_init = true
                     self.dispatch_stmt(n->init)
@@ -4228,7 +4230,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
                 return s
             } case StmtKind::MatchStmt {
-                var unsafe *n = cast<Statements::MatchStmt>(s)
+                var *n = cast<Statements::MatchStmt>(s)
                 if n->scrutinee != &null {
                     self.dispatch_expr(n->scrutinee)
                 }
@@ -4243,10 +4245,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._arms_finish(false)
                 return s
             } case StmtKind::TryCatchStmt {
-                var unsafe *n     = cast<Statements::TryCatchStmt>(s)
-                var        before = self._st.copy()
-                var        frame  = TryFrame()
-                var        cxx    = false
+                var *n     = cast<Statements::TryCatchStmt>(s)
+                var before = self._st.copy()
+                var frame  = TryFrame()
+                var cxx    = false
                 frame.block_depth = self._blocks.size()
                 for var i: usize = 0; i < n->arms.size(); ++i {
                     var unsafe *arm = n->arms.get(i)
@@ -4286,7 +4288,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._st = acc
                 return s
             } case StmtKind::ReturnStmt {
-                var unsafe *n = cast<Statements::ReturnStmt>(s)
+                var *n = cast<Statements::ReturnStmt>(s)
                 self._leaves += 1
                 if n->value != &null {
                     self._return(n->value)
@@ -4301,7 +4303,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._st.dead = true
                 return s
             } case StmtKind::PanicStmt {
-                var unsafe *n = cast<Statements::PanicStmt>(s)
+                var *n = cast<Statements::PanicStmt>(s)
                 if n->payload != &null {
                     self.dispatch_expr(n->payload)
                 }
@@ -4310,7 +4312,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._st.dead = true
                 return s
             } case StmtKind::LabeledStmt {
-                var unsafe *n = cast<Statements::LabeledStmt>(s)
+                var *n = cast<Statements::LabeledStmt>(s)
                 self._pending_has_label = true
                 self._pending_label     = n->label
                 if n->inner != &null {
@@ -4320,8 +4322,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._pending_has_label = false
                 return s
             } case StmtKind::BreakStmt {
-                var unsafe *n = cast<Statements::BreakStmt>(s)
-                var        f  = self._target_frame(n->has_label, n->label)
+                var *n = cast<Statements::BreakStmt>(s)
+                var f  = self._target_frame(n->has_label, n->label)
                 self._leaves += 1
                 if f != usize::MAX {
                     self._run_finallys_to(self._loops[f].block_depth)
@@ -4331,8 +4333,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._st.dead = true
                 return s
             } case StmtKind::ContinueStmt {
-                var unsafe *n = cast<Statements::ContinueStmt>(s)
-                var        f  = self._target_frame(n->has_label, n->label)
+                var *n = cast<Statements::ContinueStmt>(s)
+                var f  = self._target_frame(n->has_label, n->label)
                 self._leaves += 1
                 if f != usize::MAX {
                     self._run_finallys_to(self._loops[f].block_depth)
@@ -4362,10 +4364,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// no break the code after it is dead.
     priv fn _loop(self,
                   cond:   unsafe *Expr,
-                  body:   unsafe *Statements::CompoundStmt,
+                  body:   *Statements::CompoundStmt,
                   update: unsafe *Expr,
                   finite: bool,
-                  rf:     unsafe *Statements::RangedForStmt) {
+                  rf:     *Statements::RangedForStmt?) {
         var entry = self._st.copy()
         // The body CompoundStmt is dispatched next and lands at exactly this
         // index: cond and update are expressions, an IndexedForStmt init a
@@ -4415,7 +4417,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var k = self._blocks[i].size()
         while k > 0 {
             k = k - 1
-            var unsafe *fin = self._blocks[i][k]
+            var *fin = self._blocks[i][k]
             if fin != &null && fin->body != &null {
                 self._fin_depth += 1
                 self.dispatch_stmt(fin->body)
@@ -4515,9 +4517,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// the back-edge state (body exit joined with every `continue`).
     priv fn _loop_pass(self,
                        cond:   unsafe *Expr,
-                       body:   unsafe *Statements::CompoundStmt,
+                       body:   *Statements::CompoundStmt,
                        update: unsafe *Expr,
-                       rf:     unsafe *Statements::RangedForStmt) -> MoveState {
+                       rf:     *Statements::RangedForStmt?) -> MoveState {
         var top = self._loops.size() - 1
         self._loops[top].continues.clear()
         // Each step of a `for` may panic (its `op in`).
@@ -5283,8 +5285,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         // The type it builds is its first type argument: the instance's,
         // or as written where the call names a generic parameter.
         var built: unsafe *Type = &null
-        if n->instance != &null && n->instance->args.size() > 0 {
-            built = n->instance->args[0]
+        if n->instance != &null && unwrap!(n->instance)->args.size() > 0 {
+            built = unwrap!(n->instance)->args[0]
         } else if n->dep_args.size() > 0 {
             built = n->dep_args[0]
         } else {
@@ -6319,7 +6321,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `(*const K, *V)`) a copy of what it points at, over a value part a
     /// copy of the part. Over a generator value the parts are moved, as a
     /// lone binder is.
-    priv fn _for_binder_copies(self, n: unsafe *Statements::RangedForStmt) {
+    priv fn _for_binder_copies(self, n: *Statements::RangedForStmt) {
         var k = n->iter_kind
         if k != IterKind::Array
             && k != IterKind::Slice
@@ -6368,9 +6370,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// Part `i` of `n`'s tuple yield is a pointer (`-> yield (*const K, *V)`),
     /// so a `const *k` binder takes it without copying what it points at.
-    priv fn _tuple_yield_pointer_part(self,
-                                      n: unsafe *Statements::RangedForStmt,
-                                      i: usize) -> bool {
+    priv fn _tuple_yield_pointer_part(self, n: *Statements::RangedForStmt, i: usize) -> bool {
         if n->iter_yield != Statements::IterYield::Tuple || n->iter_op == &null {
             return false
         }
@@ -6387,7 +6387,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// destructures a pointer part of a tuple yield, so `const *` before its
     /// name binds the pointer.
     priv fn _for_binder_copy(self,
-                             n:            unsafe *Statements::RangedForStmt,
+                             n:            *Statements::RangedForStmt,
                              bn:           unsafe *Statements::Binding,
                              pointer_part: bool) {
         var unsafe *bd = bn->decl

@@ -470,10 +470,10 @@ pub fn sema_dump_phase_str(p: SemaPhase) -> string {
 ///        so a binding row says WHERE it was written, not just what it bound
 ///        to: the single most useful column when chasing a wrong shadow.
 pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
-    pub var sc:   unsafe *SemaContext
+    pub var sc:   *SemaContext
     pub var ctx:  *ASTContext
     pub var opts: PrintOptions
-    pub var fid:  u32                 = 0
+    pub var fid:  u32          = 0
 
     /// ONE buffered painter for the whole dump, flushed once in run(). A
     /// painter per section double-spaced every row, since both newline() and
@@ -515,7 +515,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     priv var _inferred:     [string]         ///< rows for the inferred-decls list.
     priv var _tu:           TypeUtil         ///< only for str(); holds no state.
 
-    pub fn SemaDump(self, sc: unsafe *SemaContext, opts: PrintOptions) {
+    pub fn SemaDump(self, sc: *SemaContext, opts: PrintOptions) {
         self.sc   = sc
         self.ctx  = sc->ctx
         self.opts = opts
@@ -2101,7 +2101,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
     /// A MatchStmt is not an expression, so it gets its own row for the
     /// facts the MatchExpr row carries.
-    fn visit_match_stmt(self, n: unsafe *MatchStmt) -> bool {
+    fn visit_match_stmt(self, n: *MatchStmt) -> bool {
         if !self._expr_mode || n == &null {
             return true
         }
@@ -2190,7 +2190,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     /// `  [instance <args>]` for a call slot X filled with a registry entry.
-    priv fn _note_instance(self, ie: unsafe *InstanceEntry) {
+    priv fn _note_instance(self, ie: *InstanceEntry?) {
         if ie == &null {
             return
         }

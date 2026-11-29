@@ -118,7 +118,7 @@ extend EmitPlan {
         }
 
         if DeclFacts::decl_is_instance(c) {
-            var unsafe *e = self._cg->instances->entry_of(c)
+            var *e? = self._cg->instances->entry_of(c)
             if e == &null && DeclFacts::decl_is_imported(c) { // no registry entry: nothing of ours to name.
                 return
             }
@@ -130,7 +130,7 @@ extend EmitPlan {
                 )
             }
 
-            self._admit_instance(e, need)
+            self._admit_instance(unwrap!(e), need)
             return
         }
 
@@ -285,7 +285,7 @@ extend EmitPlan {
     /// `Box<Foo>`: the primary at `need`, each argument at `need` only
     /// where the primary stores it by value, else Fwd; the instance itself
     /// recorded for tier 3.
-    priv fn _admit_instance(self, e: unsafe *InstanceEntry, need: PlanNeed) {
+    priv fn _admit_instance(self, e: *InstanceEntry, need: PlanNeed) {
         var unsafe *prim = Speller::rep(e->primary)
         // clang instantiates it from the PCH, but its arguments are spelled in
         // THIS TU's text: `std::vector<Loc::File::File *>` in a foreign class's
@@ -977,11 +977,11 @@ extend EmitPlan {
     /// Fwd. A record instance as a type naming it does (_admit: an interface's
     /// is its witness, an imported one clang's), Complete: its explicit
     /// instantiation lays it out.
-    priv fn _admit_reached(self, e: unsafe *InstanceEntry) {
-        var rs = cxx::std::vector<unsafe *InstanceEntry>()
+    priv fn _admit_reached(self, e: *InstanceEntry) {
+        var rs = cxx::std::vector<*InstanceEntry>()
         self._cg->instances->reached_of(e, unsafe &rs)
         for var i: usize = 0; i < rs.size(); ++i {
-            var unsafe *r = rs[i]
+            var *r = rs[i]
             if isa<Declarations::FunctionDecl>(r->primary) {
                 self._admit_instance(r, PlanNeed::Fwd)
             } else if r->decl != &null {

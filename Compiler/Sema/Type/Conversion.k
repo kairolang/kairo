@@ -52,8 +52,16 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
-    AssocType,       BuiltinKind, QualifiedType, RecordType,      builtin_info,
-    canon_has_const, canon_quals, canon_unqual,  float_precision, float_widens_exactly,
+    AssocType,
+    BuiltinKind,
+    QualifiedType,
+    RecordType,
+    builtin_info,
+    canon_has_const,
+    canon_quals,
+    canon_unqual,
+    float_precision,
+    float_widens_exactly,
     is_c_character,
 }
 import AST::Node::Casting::{
@@ -229,18 +237,16 @@ pub fn literal_fits_int(lo:       u64,
 }
 
 pub class Conversion {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
     pub var tu: TypeUtil
     /// For the user rung's `op as` lookup only. `op as` is member-only
     /// (OperatorSignatureCheck rejects and poisons one in an extension), so
     /// the extension index the first lookup builds contributes no candidate.
     priv var _ml: MemberLookup
 
-    fn Conversion(self) {
-        self.sc = &null
-    }
+    fn Conversion(self) { }
 
-    fn Conversion(self, sc: unsafe *SemaContext) {
+    fn Conversion(self, sc: *SemaContext) {
         self.sc  = sc
         self.tu  = TypeUtil(sc)
         self._ml = MemberLookup(sc)
@@ -252,7 +258,7 @@ pub class Conversion {
     /// the error cap on them. Std is held to the same fixed mode:
     /// SemaContext::in_library covers builtin and std.
     fn implicit_enabled(self) -> bool {
-        var sc = self.sc
+        var *sc = self.sc
         if sc->in_library() {
             return true
         }

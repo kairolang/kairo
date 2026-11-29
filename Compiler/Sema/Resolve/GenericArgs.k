@@ -65,7 +65,7 @@ import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
 
 pub class GenericArgs {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
 
     /// Emit diagnostics. Off for a caller that only probes: ChainBinding
     /// binds `Foo<A>::x` ahead of X, which types the same expression
@@ -77,11 +77,9 @@ pub class GenericArgs {
     /// canonical. The instance is then instantiation-dependent.
     pub var inst_dependent: bool = false
 
-    fn GenericArgs(self) {
-        self.sc = &null
-    }
+    fn GenericArgs(self) { }
 
-    fn GenericArgs(self, sc: unsafe *SemaContext) {
+    fn GenericArgs(self, sc: *SemaContext) {
         self.sc = sc
     }
 
@@ -427,9 +425,9 @@ pub class GenericArgs {
     /// minted on first mention. The entry is asked for from `sc`'s file,
     /// with `primary`'s names read in the file that declares it.
     /// Null when the registry refuses the instance.
-    static fn instance(sc:      unsafe *SemaContext,
+    static fn instance(sc:      *SemaContext,
                        primary: unsafe *Decl,
-                       args:    unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *InstanceEntry {
+                       args:    unsafe *cxx::std::vector<unsafe *Type>) -> *InstanceEntry? {
         return sc->instances->instance_for(
             primary,
             args,

@@ -754,7 +754,7 @@ pub class FunctionDecl
     pub var move_out_panic: FrozenList<unsafe *Type>
     pub var move_out_state: MoveOutState             = MoveOutState::None
     pub var body_kind:      FnBodyKind               = FnBodyKind::None
-    pub var body_block:     unsafe *CompoundStmt     = &null ///< when body_kind == Block.
+    pub var body_block:     *CompoundStmt?           = null ///< when body_kind == Block.
     pub var body_expr:      unsafe *Expr             = &null ///< when body_kind == Expr.
     /// --check-past-syntax-errors only (Driver/CompilerRecovery.k): the
     /// block body had syntax errors and was dropped before Sema, so the
@@ -2429,7 +2429,7 @@ pub class VisibilityGroupDecl derives Decl {
 ///
 pub class EvalBlockDecl derives Decl {
     pub var body: FrozenList<unsafe *Decl>
-    pub var stmt: unsafe *Stmt             = &null
+    pub var stmt: *Stmt?                   = null
 
     pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *EvalBlockDecl {
         var unsafe *node = ctx->alloc<EvalBlockDecl>()
@@ -2466,8 +2466,8 @@ pub class EvalBlockDecl derives Decl {
 ///  test "should add correctly" { assert 1 + 1 == 2, "" }
 ///
 pub class TestDecl derives Decl, DeclContext {
-    pub var label: unsafe *Expr         = &null ///< StringLiteralExpr label.
-    pub var body:  unsafe *CompoundStmt = &null
+    pub var label: unsafe *Expr   = &null ///< StringLiteralExpr label.
+    pub var body:  *CompoundStmt? = null
 
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
@@ -2564,9 +2564,9 @@ pub class MacroDecl derives Decl {
 ///  via DeclContext for its params + locals.
 ///
 pub class ProcedureMacroDecl derives Decl, DeclContext {
-    pub var name:   Token                                 ///< the `@name` identifier.
+    pub var name:   Token                                ///< the `@name` identifier.
     pub var params: FrozenList<unsafe *ParamDecl>
-    pub var body:   unsafe *CompoundStmt          = &null
+    pub var body:   *CompoundStmt?                = null
 
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,

@@ -1599,7 +1599,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     //  STATEMENTS  source-faithful
 
-    fn src_stmt(self, stmt: unsafe *Stmt) {
+    fn src_stmt(self, stmt: *Stmt?) {
         if stmt == &null {
             self.p.paint(Color::Error, "<error>")
             return
@@ -1754,7 +1754,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Error, "<error>")
     }
 
-    priv fn _s_compound(self, stmt: unsafe *Statements::CompoundStmt) {
+    priv fn _s_compound(self, stmt: *Statements::CompoundStmt) {
         if stmt->body.is_empty() {
             self.p.paint(Color::Punct, "{}")
             return
@@ -1772,7 +1772,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, " }")
     }
 
-    priv fn _s_return(self, stmt: unsafe *Statements::ReturnStmt) {
+    priv fn _s_return(self, stmt: *Statements::ReturnStmt) {
         self.p.paint(Color::Keyword, "return")
         if stmt->value != &null {
             self.p.put(" ")
@@ -1780,7 +1780,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _s_break(self, stmt: unsafe *Statements::BreakStmt) {
+    priv fn _s_break(self, stmt: *Statements::BreakStmt) {
         self.p.paint(Color::Keyword, "break")
         if stmt->has_label {
             self.p.put(" ")
@@ -1788,7 +1788,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _s_continue(self, stmt: unsafe *Statements::ContinueStmt) {
+    priv fn _s_continue(self, stmt: *Statements::ContinueStmt) {
         self.p.paint(Color::Keyword, "continue")
         if stmt->has_label {
             self.p.put(" ")
@@ -1796,7 +1796,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _s_assert(self, stmt: unsafe *Statements::RuntimeAssertStmt) {
+    priv fn _s_assert(self, stmt: *Statements::RuntimeAssertStmt) {
         self.p.paint(Color::Keyword, "assert ")
         self.src_expr(stmt->condition)
         if stmt->message != &null {
@@ -1805,7 +1805,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _s_static_assert(self, stmt: unsafe *Statements::StaticAssertStmt) {
+    priv fn _s_static_assert(self, stmt: *Statements::StaticAssertStmt) {
         self.p.paint(Color::Keyword, "assert static ")
         self.src_expr(stmt->condition)
         if stmt->message != &null {
@@ -1816,13 +1816,13 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// `name:;`: after lowering these are the lowerings' labels, and the
     /// dump reads as the C++ EmitIR writes for them.
-    priv fn _s_label_intrinsic(self, stmt: unsafe *Statements::LabelIntrinsicStmt) {
+    priv fn _s_label_intrinsic(self, stmt: *Statements::LabelIntrinsicStmt) {
         self.p.paint(Color::Ident, self.tok(stmt->name))
         self.p.paint(Color::Punct, ":;")
     }
 
     /// `goto name;`, for the same reason.
-    priv fn _s_jump_intrinsic(self, stmt: unsafe *Statements::JumpIntrinsicStmt) {
+    priv fn _s_jump_intrinsic(self, stmt: *Statements::JumpIntrinsicStmt) {
         self.p.paint(Color::Keyword, "goto ")
         self.p.paint(Color::Ident, self.tok(stmt->target))
         self.p.paint(Color::Punct, ";")
@@ -1830,7 +1830,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// `switch (v) { case lo: goto L; case lo ... hi: goto L; default: goto D; }`,
     /// or `default: <stmt>`: the shape EmitIR writes.
-    priv fn _s_switch_dispatch(self, stmt: unsafe *Statements::SwitchDispatchStmt) {
+    priv fn _s_switch_dispatch(self, stmt: *Statements::SwitchDispatchStmt) {
         self.p.paint(Color::Keyword, "switch ")
         self.p.paint(Color::Punct, "(")
         self.src_expr(stmt->value)
@@ -1863,7 +1863,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, " }")
     }
 
-    priv fn _s_conditional(self, stmt: unsafe *Statements::ConditionalStmt) {
+    priv fn _s_conditional(self, stmt: *Statements::ConditionalStmt) {
         self.p.paint(Color::Keyword, "if ")
         self.src_expr(stmt->cond)
         self.p.put(" ")
@@ -1874,14 +1874,14 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _s_while(self, stmt: unsafe *Statements::WhileLoopStmt) {
+    priv fn _s_while(self, stmt: *Statements::WhileLoopStmt) {
         self.p.paint(Color::Keyword, "while ")
         self.src_expr(stmt->cond)
         self.p.put(" ")
         self.src_stmt(stmt->body)
     }
 
-    priv fn _s_ranged_for(self, stmt: unsafe *Statements::RangedForStmt) {
+    priv fn _s_ranged_for(self, stmt: *Statements::RangedForStmt) {
         self.p.paint(Color::Keyword, "for ")
         if stmt->is_eval {
             self.p.paint(Color::Keyword, "eval ")
@@ -1894,7 +1894,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_stmt(stmt->body)
     }
 
-    priv fn _s_indexed_for(self, stmt: unsafe *Statements::IndexedForStmt) {
+    priv fn _s_indexed_for(self, stmt: *Statements::IndexedForStmt) {
         self.p.paint(Color::Keyword, "for ")
         if stmt->is_eval {
             self.p.paint(Color::Keyword, "eval ")
@@ -1912,7 +1912,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_stmt(stmt->body)
     }
 
-    priv fn _s_match(self, stmt: unsafe *Statements::MatchStmt) {
+    priv fn _s_match(self, stmt: *Statements::MatchStmt) {
         self.p.paint(Color::Keyword, "match ")
         self.src_expr(stmt->scrutinee)
         self.p.paint(Color::Punct, " { ")
@@ -1927,13 +1927,13 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, " }")
     }
 
-    priv fn _s_labeled(self, stmt: unsafe *Statements::LabeledStmt) {
+    priv fn _s_labeled(self, stmt: *Statements::LabeledStmt) {
         self.p.paint(Color::Ident, self.tok(stmt->label))
         self.p.paint(Color::Punct, ": ")
         self.src_stmt(stmt->inner)
     }
 
-    priv fn _s_try(self, stmt: unsafe *Statements::TryCatchStmt) {
+    priv fn _s_try(self, stmt: *Statements::TryCatchStmt) {
         self.p.paint(Color::Keyword, "try ")
         self.src_stmt(stmt->try_body)
         for var i: usize = 0; i < stmt->arms.size(); ++i {
@@ -1953,7 +1953,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _s_context(self, stmt: unsafe *Statements::ContextBindingStmt) {
+    priv fn _s_context(self, stmt: *Statements::ContextBindingStmt) {
         self.src_expr(stmt->value)
         self.p.paint(Color::Keyword, " as ")
         if stmt->bindings.size() == 1 {
@@ -1968,7 +1968,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_stmt(stmt->body)
     }
 
-    priv fn _s_destructure(self, stmt: unsafe *Statements::DestructuringDeclStmt) {
+    priv fn _s_destructure(self, stmt: *Statements::DestructuringDeclStmt) {
         var is_tuple = stmt->kind_ == Statements::DestructureKind::Tuple
         self.p.paint(Color::Keyword, (if (stmt->leading_is_const) => ("const ") else => "var "))
         self.p.paint(Color::Punct, (if (is_tuple) => ("(") else => "{"))
@@ -1978,7 +1978,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_expr(stmt->value)
     }
 
-    priv fn _s_inline(self, stmt: unsafe *Statements::InlineBlockStmt) {
+    priv fn _s_inline(self, stmt: *Statements::InlineBlockStmt) {
         self.p.paint(Color::Keyword, "inline ")
         self.p.paint(Color::Literal, f"\"{self._inline_lang(stmt->lang)}\"")
         self.p.paint(Color::Punct, " { ... }")
@@ -3035,7 +3035,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         // member-position `eval if` / `eval for`. A for loop prints its own
         // `eval`; ConditionalStmt does not carry it yet (StmtParse FIXME).
         if eb->stmt != &null {
-            if isa<Statements::ConditionalStmt>(eb->stmt) {
+            if isa<Statements::ConditionalStmt>(unwrap!(eb->stmt)) {
                 self.p.paint(Color::Keyword, "eval ")
             }
 
@@ -3101,7 +3101,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._param_list(pm->params)
         self.p.put(" ")
         if pm->body != &null {
-            self.src_stmt(unsafe (pm->body as unsafe *Stmt))
+            self.src_stmt(pm->body)
         } else {
             self.p.paint(Color::Punct, "{}")
         }
@@ -3331,7 +3331,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /* OVERRIDE */
-    fn dispatch_stmt(self, s: unsafe *Stmt) -> unsafe *Stmt {
+    fn dispatch_stmt(self, s: *Stmt?) -> *Stmt? {
         var is_last = self._pending_last
         self.dump_stmt_row(s, is_last)
         return s
@@ -3354,7 +3354,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.dyn()->dispatch_decl(d)
     }
 
-    priv fn _child_stmt(self, s: unsafe *Stmt, is_last: bool) {
+    priv fn _child_stmt(self, s: *Stmt?, is_last: bool) {
         self._pending_last = is_last
         self.dyn()->dispatch_stmt(s)
     }
@@ -4110,7 +4110,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// args are CANONICALS, which only Sema can spell (TypeUtil::str; src_type
     /// renders them `<error>`), so the tree marks the slot and --print-sema /
     /// --print-lowered print the args themselves.
-    priv fn _instance(self, ie: unsafe *InstanceEntry) {
+    priv fn _instance(self, ie: *InstanceEntry?) {
         if ie == &null {
             return
         }
@@ -4718,7 +4718,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     //  STMT dump row
 
-    fn dump_stmt_row(self, stmt: unsafe *Stmt, is_last: bool) {
+    fn dump_stmt_row(self, stmt: *Stmt?, is_last: bool) {
         if stmt == &null {
             self._head("<null-stmt>", is_last)
             self.p.newline()
@@ -4952,7 +4952,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.newline()
     }
 
-    priv fn _ds_compound(self, stmt: unsafe *Statements::CompoundStmt, is_last: bool) {
+    priv fn _ds_compound(self, stmt: *Statements::CompoundStmt, is_last: bool) {
         self._head("CompoundStmt", is_last)
         self._dim(f"({stmt->body.size()})")
         self.p.newline()
@@ -4964,7 +4964,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _ds_decl(self, stmt: unsafe *Statements::DeclStmt, is_last: bool) {
+    priv fn _ds_decl(self, stmt: *Statements::DeclStmt, is_last: bool) {
         self._head("DeclStmt", is_last)
         self.p.newline()
         self.p.enter(is_last)
@@ -4972,7 +4972,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _ds_return(self, stmt: unsafe *Statements::ReturnStmt, is_last: bool) {
+    priv fn _ds_return(self, stmt: *Statements::ReturnStmt, is_last: bool) {
         self._head("ReturnStmt", is_last)
         self.p.newline()
         if stmt->value != &null {
@@ -4982,7 +4982,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _ds_break(self, stmt: unsafe *Statements::BreakStmt, is_last: bool) {
+    priv fn _ds_break(self, stmt: *Statements::BreakStmt, is_last: bool) {
         self._head("BreakStmt", is_last)
         if stmt->has_label {
             self.p.put(" ")
@@ -4992,7 +4992,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.newline()
     }
 
-    priv fn _ds_continue(self, stmt: unsafe *Statements::ContinueStmt, is_last: bool) {
+    priv fn _ds_continue(self, stmt: *Statements::ContinueStmt, is_last: bool) {
         self._head("ContinueStmt", is_last)
         if stmt->has_label {
             self.p.put(" ")
@@ -5020,7 +5020,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// `cases=<n> default=<label | policy>`; children are the value, each
     /// case's lo then hi, then the policy statement when there is one.
-    priv fn _ds_switch_dispatch(self, stmt: unsafe *Statements::SwitchDispatchStmt, is_last: bool) {
+    priv fn _ds_switch_dispatch(self, stmt: *Statements::SwitchDispatchStmt, is_last: bool) {
         self._head("SwitchDispatchStmt", is_last)
         var dflt = "policy"
         if stmt->default_stmt == &null {
@@ -5049,7 +5049,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _ds_conditional(self, stmt: unsafe *Statements::ConditionalStmt, is_last: bool) {
+    priv fn _ds_conditional(self, stmt: *Statements::ConditionalStmt, is_last: bool) {
         self._head("ConditionalStmt", is_last)
         self.p.newline()
         self.p.enter(is_last)
@@ -5075,24 +5075,24 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _ds_while(self, stmt: unsafe *Statements::WhileLoopStmt, is_last: bool) {
+    priv fn _ds_while(self, stmt: *Statements::WhileLoopStmt, is_last: bool) {
         self._head("WhileLoopStmt", is_last)
         self.p.newline()
         self.p.enter(is_last)
         self._child_expr(stmt->cond, false)
-        self._child_stmt(unsafe (stmt->body as unsafe *Stmt), true)
+        self._child_stmt(stmt->body, true)
         self.p.leave()
     }
 
-    priv fn _ds_loop(self, stmt: unsafe *Statements::LoopStmt, is_last: bool) {
+    priv fn _ds_loop(self, stmt: *Statements::LoopStmt, is_last: bool) {
         self._head("LoopStmt", is_last)
         self.p.newline()
         self.p.enter(is_last)
-        self._child_stmt(unsafe (stmt->body as unsafe *Stmt), true)
+        self._child_stmt(stmt->body, true)
         self.p.leave()
     }
 
-    priv fn _ds_ranged_for(self, stmt: unsafe *Statements::RangedForStmt, is_last: bool) {
+    priv fn _ds_ranged_for(self, stmt: *Statements::RangedForStmt, is_last: bool) {
         self._head("RangedForStmt", is_last)
         if stmt->is_eval {
             self._dim("eval")
@@ -5107,7 +5107,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _ds_indexed_for(self, stmt: unsafe *Statements::IndexedForStmt, is_last: bool) {
+    priv fn _ds_indexed_for(self, stmt: *Statements::IndexedForStmt, is_last: bool) {
         self._head("IndexedForStmt", is_last)
         if stmt->is_eval {
             self._dim("eval")
@@ -5125,7 +5125,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _ds_match(self, stmt: unsafe *Statements::MatchStmt, is_last: bool) {
+    priv fn _ds_match(self, stmt: *Statements::MatchStmt, is_last: bool) {
         self._head("MatchStmt", is_last)
         self._dim(f"({stmt->cases.size()} cases)")
         self.p.newline()
@@ -5141,7 +5141,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _ds_labeled(self, stmt: unsafe *Statements::LabeledStmt, is_last: bool) {
+    priv fn _ds_labeled(self, stmt: *Statements::LabeledStmt, is_last: bool) {
         self._head("LabeledStmt", is_last)
         self.p.put(" ")
         self.p.paint(Color::Ident, self.tok(stmt->label))
@@ -5151,7 +5151,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _ds_try(self, stmt: unsafe *Statements::TryCatchStmt, is_last: bool) {
+    priv fn _ds_try(self, stmt: *Statements::TryCatchStmt, is_last: bool) {
         self._head("TryCatchStmt", is_last)
         self._dim(f"({stmt->arms.size()} arms)")
         self.p.newline()
@@ -5181,7 +5181,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     priv fn _ds_block_stmt(self,
                            const kind: string,
-                           body:       unsafe *Statements::CompoundStmt,
+                           body:       *Statements::CompoundStmt,
                            is_last:    bool) {
         self._head(kind, is_last)
         self.p.newline()
@@ -5190,18 +5190,18 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _ds_context(self, stmt: unsafe *Statements::ContextBindingStmt, is_last: bool) {
+    priv fn _ds_context(self, stmt: *Statements::ContextBindingStmt, is_last: bool) {
         self._head("ContextBindingStmt", is_last)
         self.p.put(" as ")
         self._src_binding_list(stmt->bindings)
         self.p.newline()
         self.p.enter(is_last)
         self._child_expr(stmt->value, false)
-        self._child_stmt(unsafe (stmt->body as unsafe *Stmt), true)
+        self._child_stmt(stmt->body, true)
         self.p.leave()
     }
 
-    priv fn _ds_destructure(self, stmt: unsafe *Statements::DestructuringDeclStmt, is_last: bool) {
+    priv fn _ds_destructure(self, stmt: *Statements::DestructuringDeclStmt, is_last: bool) {
         self._head("DestructuringDeclStmt", is_last)
         self.p.put(" ")
         self.p.paint(Color::Dim, (if (stmt->kind_ == Statements::DestructureKind::Tuple) => ("tuple ") else => "struct "))
@@ -5217,7 +5217,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _ds_eval_block(self, stmt: unsafe *Statements::EvalBlockStmt, is_last: bool) {
+    priv fn _ds_eval_block(self, stmt: *Statements::EvalBlockStmt, is_last: bool) {
         self._head("EvalBlockStmt", is_last)
         self._dim(f"({stmt->body.size()} decls)")
         self.p.newline()
@@ -6080,7 +6080,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if has_body {
-            self._child_stmt(unsafe (td->body as unsafe *Stmt), true)
+            self._child_stmt(td->body, true)
         }
 
         self.p.leave()
@@ -6106,7 +6106,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if has_body {
-            self._child_stmt(unsafe (pm->body as unsafe *Stmt), true)
+            self._child_stmt(pm->body, true)
         }
 
         self.p.leave()
@@ -6133,7 +6133,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.dyn()->dispatch_pattern(pat)
     }
 
-    fn dump_stmt(self, stmt: unsafe *Stmt, is_last: bool) {
+    fn dump_stmt(self, stmt: *Stmt, is_last: bool) {
         self._pending_last = is_last
         self.dyn()->dispatch_stmt(stmt)
     }

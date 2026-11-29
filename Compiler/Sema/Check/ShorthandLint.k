@@ -78,10 +78,10 @@ import Sema::Type::TypeUtil::TypeUtil
 
 /// The pass. Read-only: emits warnings, writes nothing to the AST.
 pub class ShorthandLint derives RecursiveASTVisitor<ShorthandLint> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
 
-    fn ShorthandLint(self, sc: unsafe *SemaContext) {
+    fn ShorthandLint(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }

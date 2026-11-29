@@ -268,7 +268,7 @@ pub class PlanEntry {
     pub var off:  usize        = 0
     pub var own:  bool         = false              ///< declared by the TU being emitted.
     /// Tier 3 only: the instance. `decl` is the primary.
-    pub var inst: unsafe *InstanceEntry = &null
+    pub var inst: *InstanceEntry? = null
     /// Tier 3 only: this TU defines the instantiation.
     pub var is_home: bool = false
     /// Tiers 0 and 1: the extension scope this entry declares or defines,
@@ -397,9 +397,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _decl_need: cxx::std::vector<u8>
     /// The admission in progress comes from a body walk, or from the
     /// expansion of an entry only bodies reach at its strength.
-    prot var _in_body: bool                                    = false
+    prot var _in_body: bool                             = false
     prot var _queue:   cxx::std::vector<usize>
-    prot var _insts:   cxx::std::vector<unsafe *InstanceEntry>
+    prot var _insts:   cxx::std::vector<*InstanceEntry>
     /// _insts' members by address: what _insts already holds.
     prot var _inst_seen: llvm::DenseSet<u64>
     /// _rank_of's walk: fid -> this TU's order (u32::MAX: not met).
@@ -407,7 +407,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _ranked: bool                  = false
     /// Member-template instances admitted (no tier-3 line, so not _insts):
     /// their reach is followed once.
-    prot var _members: cxx::std::vector<unsafe *InstanceEntry>
+    prot var _members: cxx::std::vector<*InstanceEntry>
     /// Every extension scope the plan touches. Indexed while the closure
     /// runs (it grows); PlanEntry::scope points in only once it is done.
     prot var _scopes: cxx::std::vector<ExtScope>
@@ -561,7 +561,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     }
 
     /// The tier-3 instances the plan admitted (run() first).
-    pub fn instances(self) -> unsafe *cxx::std::vector<unsafe *InstanceEntry> {
+    pub fn instances(self) -> unsafe *cxx::std::vector<*InstanceEntry> {
         return unsafe &self._insts
     }
 
@@ -800,7 +800,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             } else {
                 nm = self._spell.qual_name(e->decl)
                 if e->inst != &null {
-                    nm += self._spell.args_str(e->inst->args)
+                    nm += self._spell.args_str(unwrap!(e->inst)->args)
                 }
 
                 kd = self._kind_name(e->decl)
@@ -1005,7 +1005,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 // A constructor's instance is checked (its bounds) but never
                 // homed: C++ has no explicit instantiation of a constructor
                 // by that spelling, and the call instantiates it implicitly.
-                var unsafe *ie = cast<CallExpr>(e)->instance
+                var *ie? = cast<CallExpr>(e)->instance
                 if ie != &null && cast<CallExpr>(e)->ctor_decl == &null {
                     self._admit_instance(ie, PlanNeed::Fwd)
                 }
@@ -1091,7 +1091,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         return true
     }
 
-    fn visit_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> bool {
+    fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
         if n == &null {
             return true
         }

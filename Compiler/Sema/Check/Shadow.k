@@ -159,19 +159,19 @@ pub class ShadowFrame {
 
 /// The pass. Read-only: emits diagnostics, writes nothing to the AST.
 pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
 
     priv var _frames:   [ShadowFrame]
-    priv var _self_imm: u32                           = u32::MAX
+    priv var _self_imm: u32           = u32::MAX
 
     /// A function body's params live in the frame pushed by
     /// traverse_function_decl; the body's own CompoundStmt must NOT push a
     /// second frame, or a local colliding with a param would look like a
     /// shadow instead of the redefinition N already reported.
     /// The pointer form, and why, is NameResolution::_join_block's.
-    priv var _join_block: unsafe *CompoundStmt = &null
+    priv var _join_block: *CompoundStmt? = null
 
-    fn ShadowCheck(self, sc: unsafe *SemaContext) {
+    fn ShadowCheck(self, sc: *SemaContext) {
         self.sc = sc
     }
 
@@ -305,7 +305,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             return n
         }
 
-        var unsafe *saved_join = self._join_block
+        var *saved_join? = self._join_block
 
         self._frames.push(ShadowFrame())
         for var i: usize = 0; i < n->params.size(); ++i {
@@ -333,7 +333,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             return n
         }
 
-        var unsafe *saved_join = self._join_block
+        var *saved_join? = self._join_block
 
         self._frames.push(ShadowFrame())
         for var i: usize = 0; i < n->params.size(); ++i {
@@ -356,7 +356,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         return out
     }
 
-    fn traverse_compound_stmt(self, n: unsafe *CompoundStmt) -> unsafe *CompoundStmt {
+    fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
         if n == &null {
             return n
         }
@@ -370,7 +370,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             self._frames.push(ShadowFrame())
         }
 
-        var unsafe *out = RecursiveASTVisitor<ShadowCheck>::traverse_compound_stmt(
+        var *out = RecursiveASTVisitor<ShadowCheck>::traverse_compound_stmt(
             self,
             n,
         )
@@ -403,7 +403,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
 
     /// ## statement-level binders
 
-    fn traverse_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> unsafe *RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
         if n == &null {
             return n
         }
@@ -418,7 +418,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
 
         self._frames.push(ShadowFrame())
         self._declare_bindings(&n->bindings)
-        var unsafe *saved_join = self._join_block
+        var *saved_join? = self._join_block
         self._join_block = n->body
         n->body          = self.dyn()->traverse_block(n->body)
         self._join_block = saved_join
@@ -426,7 +426,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         return n
     }
 
-    fn traverse_indexed_for_stmt(self, n: unsafe *IndexedForStmt) -> unsafe *IndexedForStmt {
+    fn traverse_indexed_for_stmt(self, n: *IndexedForStmt) -> *IndexedForStmt {
         if n == &null {
             return n
         }
@@ -448,7 +448,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             n->update = self.dyn()->dispatch_expr(n->update)
         }
 
-        var unsafe *saved_join = self._join_block
+        var *saved_join? = self._join_block
         self._join_block = n->body
         n->body          = self.dyn()->traverse_block(n->body)
         self._join_block = saved_join
@@ -456,8 +456,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         return n
     }
 
-    fn traverse_context_binding_stmt(self,
-                                     n: unsafe *ContextBindingStmt) -> unsafe *ContextBindingStmt {
+    fn traverse_context_binding_stmt(self, n: *ContextBindingStmt) -> *ContextBindingStmt {
         if n == &null {
             return n
         }
@@ -472,7 +471,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
 
         self._frames.push(ShadowFrame())
         self._declare_bindings(&n->bindings)
-        var unsafe *saved_join = self._join_block
+        var *saved_join? = self._join_block
         self._join_block = n->body
         n->body          = self.dyn()->traverse_block(n->body)
         self._join_block = saved_join
@@ -482,8 +481,8 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
 
     /// Destructuring declares into the ENCLOSING frame (a decl statement,
     /// not a scope), so no frame push.
-    fn traverse_destructuring_decl_stmt(self, n: unsafe *DestructuringDeclStmt)
-            -> unsafe *DestructuringDeclStmt {
+    fn traverse_destructuring_decl_stmt(self, n: *DestructuringDeclStmt)
+            -> *DestructuringDeclStmt {
         if n == &null {
             return n
         }
@@ -500,7 +499,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         return n
     }
 
-    fn traverse_try_catch_stmt(self, n: unsafe *TryCatchStmt) -> unsafe *TryCatchStmt {
+    fn traverse_try_catch_stmt(self, n: *TryCatchStmt) -> *TryCatchStmt {
         if n == &null {
             return n
         }
@@ -518,7 +517,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             var unsafe *arm = n->arms.get(i)
             self._frames.push(ShadowFrame())
             self._declare_binder_decl(arm->decl)
-            var unsafe *saved_join = self._join_block
+            var *saved_join? = self._join_block
             self._join_block = arm->body
             if arm->body != &null {
                 self.dyn()->dispatch_stmt(arm->body)
@@ -589,7 +588,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             }
 
             if mc->body != &null {
-                var unsafe *saved_join = self._join_block
+                var *saved_join? = self._join_block
                 self._join_block = mc->body
                 self.dyn()->dispatch_stmt(mc->body)
                 self._join_block = saved_join

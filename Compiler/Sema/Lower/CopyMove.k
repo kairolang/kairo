@@ -64,10 +64,10 @@ import Sema::SemaContext::{
 }
 
 pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var synth: LowerSynth
 
-    fn CopyMoveLowering(self, sc: unsafe *SemaContext) {
+    fn CopyMoveLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.synth = LowerSynth(sc)

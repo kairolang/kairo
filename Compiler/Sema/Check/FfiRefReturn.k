@@ -141,13 +141,13 @@ fn ffi_ref_referee(t: unsafe *Type) -> unsafe *Type {
 }
 
 pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     /// The return types judged as such by visit_function_decl; visit_type
     /// reports every other written `ffi::ref`.
     priv var _returns: [unsafe *Type]
 
-    fn FfiRefReturnCheck(self, sc: unsafe *SemaContext) {
+    fn FfiRefReturnCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }
@@ -676,8 +676,8 @@ fn local_storage(d: unsafe *Decl) -> unsafe *Decl {
 /// a place (an lvalue; an xvalue too for `mref`) whose storage outlives
 /// the call. A temporary or a local would leave the caller a reference
 /// to nothing, which C++ only warns about.
-pub fn check_ref_return_value(sc:       unsafe *SemaContext,
-                              n:        unsafe *ReturnStmt,
+pub fn check_ref_return_value(sc:       *SemaContext,
+                              n:        *ReturnStmt?,
                               fd:       unsafe *FunctionDecl,
                               declared: unsafe *Type) {
     if n == &null || n->value == &null || fd == &null || (!is_ffi_ref_spelled(fd->return_type)) {

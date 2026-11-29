@@ -49,10 +49,10 @@ import Sema::SemaContext::{
 }
 
 pub class ClassAllocatorCheck derives RecursiveASTVisitor<ClassAllocatorCheck> {
-    pub var  sc:   unsafe *SemaContext
-    priv var _lib: bool                = false
+    pub var  sc:   *SemaContext
+    priv var _lib: bool         = false
 
-    fn ClassAllocatorCheck(self, sc: unsafe *SemaContext) {
+    fn ClassAllocatorCheck(self, sc: *SemaContext) {
         self.sc = sc
     }
 

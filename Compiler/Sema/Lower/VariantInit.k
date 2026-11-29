@@ -88,11 +88,11 @@ import Sema::Type::TypeUtil::TypeUtil
 import Sema::Type::VariadicEnum::VariadicEnum
 
 pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
 
-    fn VariantInitLowering(self, sc: unsafe *SemaContext) {
+    fn VariantInitLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)

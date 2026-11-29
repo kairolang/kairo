@@ -50,7 +50,7 @@ import AST::Node::Base::{
 /// declare into, and whether it is decided (or discarded with a branch of
 /// another one).
 struct EvalIfRow {
-    var head:  unsafe *Stmt        = &null
+    var head:  *Stmt?              = null
     var owner: unsafe *DeclContext = &null
     var done:  bool                = false
 }
@@ -60,7 +60,7 @@ struct EvalIfRow {
 struct EvalDeclRow {
     var decl: unsafe *Decl = &null
     var at:   usize        = 0
-    var arm:  unsafe *Stmt = &null
+    var arm:  *Stmt?       = null
 }
 
 pub class EvalBranchTable {
@@ -70,7 +70,7 @@ pub class EvalBranchTable {
     fn EvalBranchTable(self) { }
 
     /// File `head`, whose branches declare into `owner`; its index.
-    fn add_if(self, head: unsafe *Stmt, owner: unsafe *DeclContext) -> usize {
+    fn add_if(self, head: *Stmt, owner: unsafe *DeclContext) -> usize {
         var r = EvalIfRow{}
         r.head  = head
         r.owner = owner
@@ -79,7 +79,7 @@ pub class EvalBranchTable {
     }
 
     /// `d` sits in branch `arm` of the `eval if` filed at `at`.
-    fn add_decl(self, at: usize, arm: unsafe *Stmt, d: unsafe *Decl) {
+    fn add_decl(self, at: usize, arm: *Stmt, d: unsafe *Decl) {
         var r = EvalDeclRow{}
         r.decl = d
         r.at   = at
@@ -89,7 +89,7 @@ pub class EvalBranchTable {
 
     /// `head` is decided, or gone with a discarded branch: it holds nothing
     /// back any more. A head never filed is ignored.
-    fn retire(self, head: unsafe *Stmt) {
+    fn retire(self, head: *Stmt) {
         for var i: usize = 0; i < self._ifs.size(); ++i {
             if self._ifs[i].head == head {
                 self._ifs[i].done = true

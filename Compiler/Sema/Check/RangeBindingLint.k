@@ -87,14 +87,14 @@ pub struct RangeBindCand {
 
 /// The pass. Read-only: emits SC281W, writes nothing to the AST.
 pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var _cand: [RangeBindCand]
     /// VariableDecl -> its index in _cand, plus one.
     priv var _index: llvm::DenseMap<u64, u64>
     /// The references an approving node has claimed: one approval each.
     priv var _approved: llvm::DenseSet<u64>
 
-    fn RangeBindingLint(self, sc: unsafe *SemaContext) {
+    fn RangeBindingLint(self, sc: *SemaContext) {
         self.sc = sc
     }
 

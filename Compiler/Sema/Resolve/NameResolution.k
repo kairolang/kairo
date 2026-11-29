@@ -338,10 +338,10 @@ pub class NameHit {
 ///        N, so it is reported as an error, loudly, where a test will see
 ///        it   rather than left to surface as a null deref in T or codegen.
 pub class NameBindingVerifier derives RecursiveASTVisitor<NameBindingVerifier> {
-    pub var sc:         unsafe *SemaContext
-    pub var violations: usize               = 0
+    pub var sc:         *SemaContext
+    pub var violations: usize        = 0
 
-    fn NameBindingVerifier(self, sc: unsafe *SemaContext) {
+    fn NameBindingVerifier(self, sc: *SemaContext) {
         self.sc = sc
     }
 
@@ -426,7 +426,7 @@ pub class NameBindingVerifier derives RecursiveASTVisitor<NameBindingVerifier> {
 ///                    traverse_function_decl / traverse_closure_expr.
 ///                    Checked BEFORE unqualified (NameLookup contract).
 pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
 
     var cur_dc: unsafe *DeclContext = &null ///< table-owning scope cursor.
     /// The declaration the innermost DeclStmt holds, while it is walked.
@@ -447,7 +447,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// it, so a block reached first (one in a default argument) still gets
     /// its own frame, and a binder whose body is null arms nothing. Each
     /// binder sets it around its body and restores it after.
-    priv var _join_block: unsafe *CompoundStmt = &null
+    priv var _join_block: *CompoundStmt? = null
 
     /// Set while the bare identifier heading an UnresolvedConstructorPattern
     /// (`case n`, `case n(...)`) is being bound, so a miss there can say
@@ -487,7 +487,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// NameLookup::unqualified_in_body.
     priv var _ool_lexical: unsafe *DeclContext = &null
 
-    fn NameResolution(self, sc: unsafe *SemaContext) {
+    fn NameResolution(self, sc: *SemaContext) {
         self.sc = sc
     }
 
@@ -2057,8 +2057,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return n
         }
 
-        var unsafe *saved_dc   = self.cur_dc
-        var unsafe *saved_join = self._join_block
+        var unsafe *saved_dc    = self.cur_dc
+        var        *saved_join? = self._join_block
 
         // An out-of-line def resolves against the type it was written FOR,
         // not the scope it was written IN. N(a) recorded that as semantic_dc.
@@ -2136,7 +2136,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return n
         }
 
-        var unsafe *saved_join = self._join_block
+        var *saved_join? = self._join_block
 
         self.locals.push(LocalScope())
         self.sc->trace.open_scope(
@@ -2190,7 +2190,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// Every brace-delimited scope. Overriding traverse_compound_stmt (not
     /// traverse_block) is deliberate: dispatch_stmt routes a nested bare
     /// block straight here, so a traverse_block-only override would miss it.
-    fn traverse_compound_stmt(self, n: unsafe *CompoundStmt) -> unsafe *CompoundStmt {
+    fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
         if n == &null {
             return n
         }
@@ -2210,7 +2210,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             )
         }
 
-        var unsafe *out = RecursiveASTVisitor<NameResolution>::traverse_compound_stmt(
+        var *out = RecursiveASTVisitor<NameResolution>::traverse_compound_stmt(
             self,
             n,
         )
@@ -2708,7 +2708,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// `var (a, b) = a` therefore refer to an outer `x` / `a`, exactly like
     /// `var x = x` does.
 
-    fn traverse_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> unsafe *RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
         if n == &null {
             return n
         }
@@ -2733,7 +2733,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         )
 
         self._declare_bindings(&n->bindings)
-        var unsafe *saved_join = self._join_block
+        var *saved_join? = self._join_block
         self._join_block = n->body
         n->body          = self.dyn()->traverse_block(n->body)
         self._join_block = saved_join
@@ -2744,7 +2744,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
     /// The init clause declares INTO the loop's own scope, not the enclosing
     /// one: `for var i = 0; ...` twice in a row is two `i`s.
-    fn traverse_indexed_for_stmt(self, n: unsafe *IndexedForStmt) -> unsafe *IndexedForStmt {
+    fn traverse_indexed_for_stmt(self, n: *IndexedForStmt) -> *IndexedForStmt {
         if n == &null {
             return n
         }
@@ -2773,7 +2773,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             n->update = self.dyn()->dispatch_expr(n->update)
         }
 
-        var unsafe *saved_join = self._join_block
+        var *saved_join? = self._join_block
         self._join_block = n->body
         n->body          = self.dyn()->traverse_block(n->body)
         self._join_block = saved_join
@@ -2782,8 +2782,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         return n
     }
 
-    fn traverse_context_binding_stmt(self,
-                                     n: unsafe *ContextBindingStmt) -> unsafe *ContextBindingStmt {
+    fn traverse_context_binding_stmt(self, n: *ContextBindingStmt) -> *ContextBindingStmt {
         if n == &null {
             return n
         }
@@ -2806,7 +2805,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         )
 
         self._declare_bindings(&n->bindings)
-        var unsafe *saved_join = self._join_block
+        var *saved_join? = self._join_block
         self._join_block = n->body
         n->body          = self.dyn()->traverse_block(n->body)
         self._join_block = saved_join
@@ -2817,8 +2816,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
     /// Destructuring declares into the ENCLOSING frame (it is a decl
     /// statement, not a scope), so there is no frame push here.
-    fn traverse_destructuring_decl_stmt(self, n: unsafe *DestructuringDeclStmt)
-            -> unsafe *DestructuringDeclStmt {
+    fn traverse_destructuring_decl_stmt(self, n: *DestructuringDeclStmt)
+            -> *DestructuringDeclStmt {
         if n == &null {
             return n
         }
@@ -2836,7 +2835,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         return n
     }
 
-    fn traverse_try_catch_stmt(self, n: unsafe *TryCatchStmt) -> unsafe *TryCatchStmt {
+    fn traverse_try_catch_stmt(self, n: *TryCatchStmt) -> *TryCatchStmt {
         if n == &null {
             return n
         }
@@ -2865,7 +2864,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             )
 
             self._declare_binder_decl(arm->decl)
-            var unsafe *saved_join = self._join_block
+            var *saved_join? = self._join_block
             self._join_block = arm->body
             if arm->body != &null {
                 self.dyn()->dispatch_stmt(arm->body)
@@ -2961,7 +2960,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             }
 
             if mc->body != &null {
-                var unsafe *saved_join = self._join_block
+                var *saved_join? = self._join_block
                 self._join_block = mc->body
                 self.dyn()->dispatch_stmt(mc->body)
                 self._join_block = saved_join
@@ -3893,7 +3892,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// A named non-variable decl at statement scope (`fn inner`, `class
     /// Local`, `type Row = ...`). In no table by design; visible to its OWN
     /// body (recursion), so it is declared BEFORE the walk, unlike `var`.
-    fn traverse_decl_stmt(self, n: unsafe *DeclStmt) -> unsafe *DeclStmt {
+    fn traverse_decl_stmt(self, n: *DeclStmt) -> *DeclStmt {
         if n == &null {
             return n
         }

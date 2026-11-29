@@ -135,7 +135,7 @@ import Token::Token::Token
 import Token::TokenKind::TokenKind
 
 pub class OperatorLowering derives ASTWriter<OperatorLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var synth: LowerSynth
 
     /// The place operator whose body is being rewritten, or null. A `return`
@@ -148,11 +148,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     priv var _record: bool                               = false
     pub var  made:    cxx::std::vector<unsafe *CallExpr>
 
-    fn OperatorLowering(self) {
-        self.sc = &null
-    }
+    fn OperatorLowering(self) { }
 
-    fn OperatorLowering(self, sc: unsafe *SemaContext) {
+    fn OperatorLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.synth = LowerSynth(sc)
@@ -210,7 +208,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         return out
     }
 
-    fn transform_return_stmt(self, n: unsafe *ReturnStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_return_stmt(self, n: *ReturnStmt) -> cxx::std::vector<*Stmt> {
         var out = ASTWriter<OperatorLowering>::transform_return_stmt(self, n)
         if self._place_fn != &null && n->value != &null && !n->value->is_poisoned() {
             n->value = self._place_value(n->value)
@@ -633,7 +631,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             }
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         var unsafe *t = self.synth.bind(at, "ecast", ut, v, unsafe &stmts)
         var miss: unsafe *Expr = &null
         if dense {
@@ -739,7 +737,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             return unsafe (n as unsafe *Expr)
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         var unsafe *s = self.synth.bind(
             at,
             "dcs",
@@ -807,7 +805,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     priv fn _crash_if(self,
                       n:    unsafe *TypeCastExpr,
                       en:   unsafe *EnumDecl,
-                      miss: unsafe *Expr) -> unsafe *Stmt {
+                      miss: unsafe *Expr) -> *Stmt {
         var at   = n->range
         var tu   = TypeUtil(self.sc)
         var full = self.ctx->sm->get_line_col(at.start)
@@ -1037,14 +1035,18 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         mv->type_          = lt
         mv->value_category = Expr::ValueCategory::RValue
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         stmts.push(
-            unsafe (DeclStmt::create(self.ctx, n->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, n->range, unsafe (vd as unsafe *Decl)),
         )
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, mut))
         stmts.push(
-            unsafe (ExpressionStmt::create(self.ctx, n->range, unsafe (mv as unsafe *Expr)) as unsafe *Stmt),
+            ExpressionStmt::create(
+                self.ctx,
+                n->range,
+                unsafe (mv as unsafe *Expr),
+            ),
         )
 
         return self.synth.stmt_expr(n, &stmts, lt)
@@ -1144,13 +1146,17 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
         asg->adopt_sema(n)
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         stmts.push(
-            unsafe (DeclStmt::create(self.ctx, n->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, n->range, unsafe (vd as unsafe *Decl)),
         )
 
         stmts.push(
-            unsafe (ExpressionStmt::create(self.ctx, n->range, unsafe (asg as unsafe *Expr)) as unsafe *Stmt),
+            ExpressionStmt::create(
+                self.ctx,
+                n->range,
+                unsafe (asg as unsafe *Expr),
+            ),
         )
 
         return self.synth.stmt_expr(
@@ -1180,7 +1186,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                   f:        unsafe *FunctionDecl,
                   via_free: bool,
                   args:     unsafe *[unsafe *Expr],
-                  inst:     unsafe *InstanceEntry) -> unsafe *Expr {
+                  inst:     *InstanceEntry?) -> unsafe *Expr {
         var toks = self.list_builder<Token>()
         toks.push(_op)
         var fl = create_empty_frozen_list<Token>()
@@ -1204,7 +1210,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                          decl:       unsafe *Decl,
                          via_free:   bool,
                          const args: [unsafe *Expr],
-                         inst:       unsafe *InstanceEntry) -> unsafe *Expr {
+                         inst:       *InstanceEntry?) -> unsafe *Expr {
         var callee: unsafe *Expr = &null
         var all                  = self.list_builder<unsafe *Expr>()
 

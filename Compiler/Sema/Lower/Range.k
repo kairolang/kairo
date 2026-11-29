@@ -58,11 +58,11 @@ import Sema::SemaContext::{
 import Sema::Type::TypeUtil::TypeUtil
 
 pub class RangeLowering derives ASTWriter<RangeLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
 
-    fn RangeLowering(self, sc: unsafe *SemaContext) {
+    fn RangeLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)

@@ -121,7 +121,7 @@ pub class BarePackFinder derives RecursiveASTVisitor<BarePackFinder> {
 
 /// The pass. Diagnoses and poisons; rewrites nothing.
 pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     /// The expansion a call's argument list admits right now: the next
     /// PackExpansionExpr reached is that one, or it is misplaced.
@@ -130,7 +130,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     /// rules, not as fields.
     priv var _in_variant: bool = false
 
-    fn PackChecking(self, sc: unsafe *SemaContext) {
+    fn PackChecking(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }
@@ -558,7 +558,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         return n // the operand is the pack's own name: nothing more to check.
     }
 
-    fn traverse_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> unsafe *RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
         if n == &null {
             return n
         }

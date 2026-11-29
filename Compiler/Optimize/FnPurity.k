@@ -251,7 +251,7 @@ pub enum PurityWalk derives u8 {
 }
 
 pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     priv var _ml: MemberLookup
     /// The function whose body is being walked and the promise it made. A
@@ -283,7 +283,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     pub var n_lost_loop: usize = 0
     pub var n_lost_call: usize = 0
 
-    pub fn FnPurityCheck(self, sc: unsafe *SemaContext) {
+    pub fn FnPurityCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
         self._ml = MemberLookup(sc)
@@ -360,7 +360,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     priv fn _walk_body(self, n: unsafe *FunctionDecl) {
         if n->body_block != &null {
-            self.dyn()->traverse_block(n->body_block)
+            self.dyn()->traverse_block(unwrap!(n->body_block))
         } else if n->body_expr != &null {
             self.dyn()->dispatch_expr(n->body_expr)
         }
@@ -1730,7 +1730,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// array and a pack unroll to plain indexing; a slice reads through its
     /// pointer; anything else runs an iterator protocol (a container's,
     /// an `op in` generator's, C++'s begin/end) this check cannot see.
-    fn visit_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> bool {
+    fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
         if self._level == PurityLevel::None || n == &null {
             return true
         }
@@ -1766,7 +1766,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_runtime_assert_stmt(self, n: unsafe *RuntimeAssertStmt) -> bool {
+    fn visit_runtime_assert_stmt(self, n: *RuntimeAssertStmt) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._report(
                 n->range,

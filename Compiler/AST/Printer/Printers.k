@@ -69,11 +69,11 @@ pub class ExprPrinter {
 }
 
 pub class StmtPrinter {
-    static fn print(stmt: unsafe *Stmt, ctx: *ASTContext) -> string {
+    static fn print(stmt: *Stmt, ctx: *ASTContext) -> string {
         return StmtPrinter::print(stmt, ctx, PrintOptions::diag())
     }
 
-    pub static fn print(stmt: unsafe *Stmt, ctx: *ASTContext, opts: PrintOptions) -> string {
+    pub static fn print(stmt: *Stmt, ctx: *ASTContext, opts: PrintOptions) -> string {
         var d = AstDumper(ctx, opts)
         if opts.is_debug() {
             d.dump_stmt(stmt, true)

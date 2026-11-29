@@ -280,7 +280,7 @@ extend EmitPlan {
     /// the map. A record that conforms structurally has no recorded row, and a
     /// nested one cannot be declared ahead of the records that hold the map;
     /// both are left to C++'s own error, as a C++ type without a hash is.
-    fn _std_hash(self, prim: unsafe *Decl, e: unsafe *InstanceEntry) {
+    fn _std_hash(self, prim: unsafe *Decl, e: *InstanceEntry) {
         if e->args.size() != 1 || isa<Declarations::FunctionDecl>(prim) {
             return
         }

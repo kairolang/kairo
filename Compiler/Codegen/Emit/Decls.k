@@ -600,7 +600,7 @@ extend EmitIR {
         head += mreq
         self._cg->sink->spell(at, head)
         if is_ctor {
-            self._mem_inits(m, owner, unsafe &m->body_block->body, true)
+            self._mem_inits(m, owner, unsafe &unwrap!(m->body_block)->body, true)
         }
 
         self._req_in_head = mreq.size() > 0
@@ -1092,20 +1092,20 @@ extend EmitIR {
         // body starts with `X* self = &__kairo_self;`, so everything below it
         // (`self->v`, the receiver passed on) is the pointer form every
         // other extension member uses, and the body emits unchanged.
-        var unsafe *b = f->body_block
+        var *b? = f->body_block
         if b == &null {
             self._ice(f->range, "EmitIR: null block reached codegen")
         }
 
-        self._cg->sink->synth_at_start(b->range, clang::tok::l_brace)
-        self._param_guards(f, b->range)
+        self._cg->sink->synth_at_start(unwrap!(b)->range, clang::tok::l_brace)
+        self._param_guards(f, unwrap!(b)->range)
         if ext != &null && f->is_operator {
             var pro = if (f->is_const()) => ("const ") else => ""
             // `[i32; 2]`'s pointer is `int (*self)[2]`: one type-specifier.
             pro += self._spell.type_specifier(
                 ext->target,
             ) + "* " + LowerTargets::ext_receiver_name() + " = &" + LowerTargets::ext_self() + ";"
-            self._cg->sink->spell(b->range, pro)
+            self._cg->sink->spell(unwrap!(b)->range, pro)
         }
 
         // The value predicates of the function's `requires` (Compiler/Spec/Eval.md#evaluation-model,
@@ -1130,12 +1130,12 @@ extend EmitIR {
         if self._is_ctor(f) {
             var cba = self._spell.ctor_bound_asserts(f)
             for var i: usize = 0; i < cba.size(); ++i {
-                self._cg->sink->spell(b->range, cba[i])
+                self._cg->sink->spell(unwrap!(b)->range, cba[i])
             }
         }
 
         if ext == &null {
-            self._member_spec_dispatch(f, b->range)
+            self._member_spec_dispatch(f, unwrap!(b)->range)
         }
 
         var egen       = f->is_generator && f->is_eval()
@@ -1151,7 +1151,7 @@ extend EmitIR {
             }
 
             self._cg->sink->spell(
-                b->range,
+                unwrap!(b)->range,
                 "::" + LowerTargets::eval_buf() + "<" + self._spell._type(
                     et,
                 ) + "> " + LowerTargets::eval_yield_buf() + ";",
@@ -1162,19 +1162,19 @@ extend EmitIR {
         // its mem-initializers (_mem_inits).
         var from: usize = 0
         if self._is_ctor(f) {
-            from = self._lead_base_inits(b->body)
+            from = self._lead_base_inits(unwrap!(b)->body)
         }
 
         var dl = self._dynamic_layout_of(f)
         if dl != 0 {
-            self._dynamic_layout_body(f, dl, b)
-            from = b->body.size()
+            self._dynamic_layout_body(f, dl, unwrap!(b))
+            from = unwrap!(b)->body.size()
         }
 
         var saved_seq = self._pf_seq
         var saved_dc  = self._dc_decl.size()
         self._pf_seq = 0
-        self._stmts(b, from)
+        self._stmts(unwrap!(b), from)
         self._pf_seq = saved_seq
         while self._dc_decl.size() > saved_dc {
             self._dc_decl.pop_back()
@@ -1188,18 +1188,18 @@ extend EmitIR {
         // A push form (Emit/Push.k) that reaches its end ran the whole
         // sequence.
         if self._twin {
-            self._cg->sink->spell(b->range, "return true;")
+            self._cg->sink->spell(unwrap!(b)->range, "return true;")
         } else if egen {
             self._cg->sink->spell(
-                b->range,
+                unwrap!(b)->range,
                 "return " + LowerTargets::eval_yield_buf() + ";",
             )
         } else if f->is_generator && !f->has_yield {
-            self._cg->sink->spell(b->range, "co_return;")
+            self._cg->sink->spell(unwrap!(b)->range, "co_return;")
         }
 
         self._ef_gens = saved_gens
-        self._cg->sink->synth_at_end(b->range, clang::tok::r_brace)
+        self._cg->sink->synth_at_end(unwrap!(b)->range, clang::tok::r_brace)
         self._ul_leave(ul_mark)
         self._cur_fn  = saved_fn
         self._cur_ext = saved_ext
@@ -1231,10 +1231,7 @@ extend EmitIR {
     /// T's own. A polymorphic T without one would answer for the base, as a
     /// delete through it already destroys only the base: refused, here as
     /// in ConformanceChecking.
-    priv fn _dynamic_layout_body(self,
-                                 f:     unsafe *FunctionDecl,
-                                 which: u8,
-                                 b:     unsafe *CompoundStmt) {
+    priv fn _dynamic_layout_body(self, f: unsafe *FunctionDecl, which: u8, b: *CompoundStmt) {
         if f->params.size() != 1 || f->generic_params.size() != 1 || f->params[0] == &null {
             self._ice(
                 f->range,

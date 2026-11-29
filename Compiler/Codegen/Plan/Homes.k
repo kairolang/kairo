@@ -226,7 +226,7 @@ extend EmitPlan {
     }
 
     /// The codegen home of `ie`: assign_homes' choice, else its home_fid.
-    pub static fn home_of(ie: unsafe *InstanceEntry) -> u32 {
+    pub static fn home_of(ie: *InstanceEntry) -> u32 {
         var it = _HOMES.find(ie as usize as u64)
         if it != _HOMES.end() {
             return it->second
@@ -299,13 +299,13 @@ extend EmitPlan {
         // Instance -> its users, in plan order; and the instances in first-seen order.
         var users = llvm::DenseMap<u64, usize>()
         var lists = cxx::std::vector<cxx::std::vector<usize>>()
-        var order = cxx::std::vector<unsafe *InstanceEntry>()
+        var order = cxx::std::vector<*InstanceEntry>()
         for var i: usize = 0; i < plans.size(); ++i {
             var unsafe *v = plans[i]->instances()
             for var k: usize = 0; k < v->size(); ++k {
-                var unsafe *ie = (*v)[k]
-                var        key = ie as usize as u64
-                var        it  = users.find(key)
+                var *ie = (*v)[k]
+                var key = ie as usize as u64
+                var it  = users.find(key)
                 if it == users.end() {
                     users.try_emplace(key, lists.size())
                     lists.push_back(cxx::std::vector<usize>())
@@ -327,14 +327,14 @@ extend EmitPlan {
         // declaration, never its place in its file: every declaration one
         // macro invocation makes is at that invocation, and two generics
         // homed as one leave the second defined by a TU that does not hold it.
-        var gname = cxx::std::vector<string>()
-        var gcand = cxx::std::vector<cxx::std::vector<usize>>()
-        var gmembers = cxx::std::vector<cxx::std::vector<unsafe *InstanceEntry>>()
-        var prims   = llvm::DenseMap<u64, u32>()
-        var by_name = llvm::StringMap<u32>()
+        var gname    = cxx::std::vector<string>()
+        var gcand    = cxx::std::vector<cxx::std::vector<usize>>()
+        var gmembers = cxx::std::vector<cxx::std::vector<*InstanceEntry>>()
+        var prims    = llvm::DenseMap<u64, u32>()
+        var by_name  = llvm::StringMap<u32>()
         for var n: usize = 0; n < order.size(); ++n {
-            var unsafe *ie = order[n]
-            var        hit = at.find(ie->home_fid as u64)
+            var *ie = order[n]
+            var hit = at.find(ie->home_fid as u64)
             if hit == at.end() { // homed outside this codegen: as Sema said.
                 continue
             }
@@ -382,7 +382,7 @@ extend EmitPlan {
                 by_name.try_emplace(kairo::sref(name), g as u32)
                 gname.push_back(name)
                 gcand.push_back(cxx::std::vector<usize>())
-                gmembers.push_back(cxx::std::vector<unsafe *InstanceEntry>())
+                gmembers.push_back(cxx::std::vector<*InstanceEntry>())
             } else {
                 g = (git->second as usize)
             }
@@ -447,7 +447,7 @@ extend EmitPlan {
                 pick = (*cand)[0]
             }
 
-            for var ie: unsafe *InstanceEntry in gmembers[g] {
+            for var ie: *InstanceEntry in gmembers[g] {
                 _HOMES.try_emplace(ie as usize as u64, plans[pick]->_home)
             }
         }

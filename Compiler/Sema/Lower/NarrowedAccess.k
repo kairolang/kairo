@@ -85,12 +85,12 @@ import Sema::SemaContext::{
 }
 
 pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var synth: LowerSynth
     priv var _ref:  unsafe *FunctionDecl = &null ///< AdtRole::ValueRef:  `T& __value()`.
     priv var _cref: unsafe *FunctionDecl = &null ///< AdtRole::ValueCref: `const T& __value() const`.
 
-    fn NarrowedAccessLowering(self, sc: unsafe *SemaContext) {
+    fn NarrowedAccessLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.synth = LowerSynth(sc)

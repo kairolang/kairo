@@ -584,7 +584,7 @@ extend EmitPlan {
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
             if item.kind == TopLevelKind::Stmt {
-                var unsafe *ds = dyn_cast<DeclStmt>(item.as_stmt())
+                var *ds? = dyn_cast<DeclStmt>(item.as_stmt())
                 var unsafe *v = if (ds != &null
                                     && ds->decl != &null) => (dyn_cast<Declarations::VariableDecl>(
                                     ds->decl,

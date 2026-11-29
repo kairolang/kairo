@@ -441,8 +441,8 @@ pub class EmitIR {
                     // has a C++ form: ScriptLowering moves a script's
                     // statements into its `main`, and Sema rejects them in
                     // any other file, so reaching here means it did not run.
-                    var unsafe *s  = item.as_stmt()
-                    var unsafe *ds = dyn_cast<DeclStmt>(s)
+                    var *s   = item.as_stmt()
+                    var *ds? = dyn_cast<DeclStmt>(s)
                     if ds == &null || ds->decl == &null || !isa<VariableDecl>(ds->decl) {
                         self._ice(
                             s->range,
@@ -450,7 +450,7 @@ pub class EmitIR {
                         )
                     }
 
-                    self.emit(ds->decl)
+                    self.emit(unwrap!(ds)->decl)
                 } default {
                     self._ice(
                         item.as_expr()->range,

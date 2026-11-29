@@ -771,15 +771,15 @@ extend InterfaceEmitter {
     /// `template class X<A>;` in the home TU, `extern template ...` elsewhere.
     /// A function instance spells its signature with the args substituted.
     priv fn _instantiation(self, e: *PlanEntry) {
-        var unsafe *d  = e->decl
-        var unsafe *ie = e->inst
+        var unsafe *d   = e->decl
+        var        *ie? = e->inst
         // An instance over a value C++ computes (`Buf<twice(1)>`, Compiler/Spec/Eval.md
         // 0.2) may be the very specialization another spelling names
         // (`Buf<2>`), and C++ rejects two explicit instantiations of one: no
         // line; it is instantiated implicitly where used (its bodies are
         // visible, as every template's are).
-        for var i: usize = 0; i < ie->args.size(); ++i {
-            var unsafe *v = dyn_cast<TypeExpr>(ie->args[i])
+        for var i: usize = 0; i < unwrap!(ie)->args.size(); ++i {
+            var unsafe *v = dyn_cast<TypeExpr>(unwrap!(ie)->args[i])
             if v != &null && v->is_value && !v->is_exact() {
                 self._dm_instance_assert(d, ie)
                 return
@@ -808,7 +808,7 @@ extend InterfaceEmitter {
             // the canonical result (InstanceEntry::panic_result), which the
             // line below spells. The assert says it in words before the
             // instantiation's own mismatch would.
-            if ie->panic_result != &null
+            if unwrap!(ie)->panic_result != &null
                 && f->panic_result != &null
                 && (f->panic_result->is_dependent()
                     || f->panic_result->is_instantiation_dependent()) {
@@ -818,7 +818,7 @@ extend InterfaceEmitter {
                         f->panic_result,
                         ie,
                     ) + ", " + self._spell->_type(
-                        ie->panic_result,
+                        unwrap!(ie)->panic_result,
                     ) + "), \"C++ ordered this instance's panic set differently from Kairo\");",
                 )
             }
@@ -832,7 +832,7 @@ extend InterfaceEmitter {
             // equally valid, so there is no case to special.
             s += " ("
             s += self._spell->qual_name(d)
-            s += self._spell->args_str(ie->args)
+            s += self._spell->args_str(unwrap!(ie)->args)
             s += ")("
             // An extension member's receiver is a real first parameter; a
             // method's `self` is `this` and has no slot.
@@ -889,13 +889,13 @@ extend InterfaceEmitter {
 
             s += kw
             s += self._spell->qual_name(d)
-            s += self._spell->args_str(ie->args)
+            s += self._spell->args_str(unwrap!(ie)->args)
             s += ";"
         }
 
         self._cg->sink->spell(self._at(d), s)
         self._cg->sink->brk()
-        self._instance_layout_asserts(d, ie)
+        self._instance_layout_asserts(d, unwrap!(ie))
         self._instance_spec_assert(d, ie, e->is_home)
         var mas = self._spell->mixin_bound_asserts(d, ie)
         for var i: usize = 0; i < mas.size(); ++i {
@@ -972,7 +972,7 @@ extend InterfaceEmitter {
 
     /// Beside an instance's explicit instantiation in its home: the body
     /// Sema selected (InstanceEntry::pattern) is the one C++ selected.
-    priv fn _instance_spec_assert(self, d: unsafe *Decl, ie: unsafe *InstanceEntry, home: bool) {
+    priv fn _instance_spec_assert(self, d: unsafe *Decl, ie: *InstanceEntry?, home: bool) {
         if !home || ie == &null || isa<Declarations::FunctionDecl>(d) {
             return
         }
@@ -1003,7 +1003,7 @@ extend InterfaceEmitter {
     /// (ClassDecl::destructive on its node), pinned, so a trait that
     /// disagrees with Sema is a compile error here, never a skipped
     /// destructor. A body with a fixed answer needs none.
-    priv fn _dm_instance_assert(self, d: unsafe *Decl, ie: unsafe *InstanceEntry) {
+    priv fn _dm_instance_assert(self, d: unsafe *Decl, ie: *InstanceEntry?) {
         if ie == &null || ie->is_explicit || !isa<Declarations::ClassDecl>(d) {
             return
         }
@@ -1031,7 +1031,7 @@ extend InterfaceEmitter {
     /// written once per C++ TU (tid_seen; a header's guarded by its
     /// spelling's key): several instances, and a kcc include chain, share
     /// an element.
-    priv fn _type_id_specs(self, d: unsafe *Decl, ie: unsafe *InstanceEntry) {
+    priv fn _type_id_specs(self, d: unsafe *Decl, ie: *InstanceEntry?) {
         var unsafe *en = dyn_cast<Declarations::EnumDecl>(d)
         if en == &null || !en->adt_explicit_tags {
             return
@@ -1102,7 +1102,7 @@ extend InterfaceEmitter {
     /// instead of Sema reading a field that is not where it thinks. A
     /// niche-filled instance is its payload struct and nothing else, and is
     /// standard-layout, so it is passed and returned as its one field is.
-    priv fn _instance_layout_asserts(self, d: unsafe *Decl, ie: unsafe *InstanceEntry) {
+    priv fn _instance_layout_asserts(self, d: unsafe *Decl, ie: *InstanceEntry) {
         var unsafe *en = dyn_cast<Declarations::EnumDecl>(d)
         if en == &null || !en->is_adt || ie->adt_shape == (AdtShape::Unknown as u8) {
             return
@@ -1135,9 +1135,7 @@ extend InterfaceEmitter {
         self._cg->sink->brk()
     }
 
-    priv fn _ret_subst(self,
-                       f:  unsafe *Declarations::FunctionDecl,
-                       ie: unsafe *InstanceEntry) -> string {
+    priv fn _ret_subst(self, f: unsafe *Declarations::FunctionDecl, ie: *InstanceEntry?) -> string {
         if ie != &null && ie->panic_result != &null { // its set at the instance.
             return self._spell->_type(ie->panic_result)
         }

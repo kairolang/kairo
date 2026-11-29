@@ -171,7 +171,7 @@ pub class ForCopyScan derives RecursiveASTVisitor<ForCopyScan> {
         self.target = d
     }
 
-    pub fn scan(self, body: unsafe *CompoundStmt) {
+    pub fn scan(self, body: *CompoundStmt) {
         self.dyn()->traverse_block(body)
     }
 
@@ -275,9 +275,9 @@ pub class ForCopyScan derives RecursiveASTVisitor<ForCopyScan> {
         return out
     }
 
-    fn traverse_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> unsafe *RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
         ++self._depth
-        var unsafe *out = RecursiveASTVisitor<ForCopyScan>::traverse_ranged_for_stmt(
+        var *out = RecursiveASTVisitor<ForCopyScan>::traverse_ranged_for_stmt(
             self,
             n,
         )
@@ -300,10 +300,10 @@ pub class ForCopyScan derives RecursiveASTVisitor<ForCopyScan> {
 
 /// The pass. Read-only: emits warnings, writes nothing to the AST.
 pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
 
-    fn ForCopyLint(self, sc: unsafe *SemaContext) {
+    fn ForCopyLint(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }
@@ -322,12 +322,12 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
         self.run(tu)
     }
 
-    fn traverse_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> unsafe *RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
         if n == &null {
             return n
         }
 
-        var unsafe *out = RecursiveASTVisitor<ForCopyLint>::traverse_ranged_for_stmt(
+        var *out = RecursiveASTVisitor<ForCopyLint>::traverse_ranged_for_stmt(
             self,
             n,
         )
@@ -349,7 +349,7 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
             || iter == IterKind::Cxx
     }
 
-    priv fn _check(self, n: unsafe *RangedForStmt) {
+    priv fn _check(self, n: *RangedForStmt) {
         if n->is_eval || n->body == &null {
             return
         }
@@ -381,7 +381,7 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
     }
 
     priv fn _check_binder(self,
-                          n:    unsafe *RangedForStmt,
+                          n:    *RangedForStmt,
                           v:    unsafe *VariableDecl,
                           name: SourceRange,
                           i:    usize) {

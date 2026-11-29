@@ -169,13 +169,11 @@ pub fn constraint_conjuncts(e:   unsafe *Expr,
 }
 
 pub class TypeUtil {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
 
-    fn TypeUtil(self) {
-        self.sc = &null
-    }
+    fn TypeUtil(self) { }
 
-    pub fn TypeUtil(self, sc: unsafe *SemaContext) {
+    pub fn TypeUtil(self, sc: *SemaContext) {
         self.sc = sc
     }
 
@@ -304,9 +302,7 @@ pub class TypeUtil {
     /// the address of the generator's own slot. `elem` is the loop's
     /// element, the yielded pointer type. A plain `x` there is the pointer
     /// value itself.
-    fn for_binds_yielded_pointer(self,
-                                 n:    unsafe *Statements::RangedForStmt,
-                                 elem: unsafe *Type) -> bool {
+    fn for_binds_yielded_pointer(self, n: *Statements::RangedForStmt?, elem: unsafe *Type) -> bool {
         if n == &null
             || n->iter_kind != Statements::IterKind::User
             || n->iter_op != &null
@@ -333,7 +329,7 @@ pub class TypeUtil {
     /// form, a `*const T`) or, in a tuple yield, a value element. A loop
     /// over a mutable object that read through `op in (const self)` would
     /// take `op in (self)` with a `*x` binder, so that form decides.
-    fn pointer_binder_refused(self, n: unsafe *Statements::RangedForStmt, i: usize) -> bool {
+    fn pointer_binder_refused(self, n: *Statements::RangedForStmt, i: usize) -> bool {
         var unsafe *f = dyn_cast<Declarations::FunctionDecl>(n->iter_op)
         if f == &null || n->iter_elem == &null {
             return false
@@ -395,7 +391,7 @@ pub class TypeUtil {
     /// A `*x` binder keeps loop `n` on the `op in (const self)` it
     /// resolved to: the iterable is const, or its type declares no
     /// `op in (self)`.
-    fn const_form_kept(self, n: unsafe *Statements::RangedForStmt) -> bool {
+    fn const_form_kept(self, n: *Statements::RangedForStmt) -> bool {
         var unsafe *f = dyn_cast<Declarations::FunctionDecl>(n->iter_op)
         if f == &null || !f->is_const() {
             return false
@@ -406,7 +402,7 @@ pub class TypeUtil {
 
     /// `n`'s iterable is const to its `op in` (a const binding or
     /// parameter, a field through `const self`, a `const T&`).
-    fn const_iterable(self, n: unsafe *Statements::RangedForStmt) -> bool {
+    fn const_iterable(self, n: *Statements::RangedForStmt) -> bool {
         if n->iterable == &null || n->iterable->type_ == &null {
             return false
         }
@@ -1086,7 +1082,7 @@ pub class TypeUtil {
             )
 
         if inst && self.sc->instances != &null {
-            var unsafe *ie = self.sc->instances->entry_of(holder)
+            var *ie? = self.sc->instances->entry_of(holder)
             if ie != &null && idx < ie->args.size() {
                 a = canon_unqual(ie->args[idx])
             }

@@ -128,11 +128,11 @@ pub struct MatchVerdict {
 }
 
 pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     priv var _ps: PatternSpace
 
-    fn PatternChecking(self, sc: unsafe *SemaContext) {
+    fn PatternChecking(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
         self._ps = PatternSpace(sc)
@@ -154,7 +154,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
 
     /// # entry points
 
-    fn visit_match_stmt(self, n: unsafe *MatchStmt) -> bool {
+    fn visit_match_stmt(self, n: *MatchStmt) -> bool {
         if n == &null {
             return true
         }

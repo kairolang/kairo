@@ -575,7 +575,7 @@ pub class <D: type> ASTWriter {
     /// result and drop the rest. A splice in a non-list slot is a pass bug;
     /// assert guards it.
 
-    pub fn transform_stmt_scalar(self, s: unsafe *Stmt) -> unsafe *Stmt {
+    pub fn transform_stmt_scalar(self, s: *Stmt?) -> *Stmt? {
         if s == &null {
             return &null
         }
@@ -592,6 +592,12 @@ pub class <D: type> ASTWriter {
         }
 
         return results[0]
+    }
+
+    /// A block slot's rewrite: a transform keeps a block a block, so one statement comes back.
+    fn transform_block(self, b: *Statements::CompoundStmt) -> *Statements::CompoundStmt {
+        var r: *Stmt? = self.dyn()->transform_stmt_scalar(b)
+        return cast<Statements::CompoundStmt>(unwrap!(r))
     }
 
     fn transform_decl_scalar(self, d: unsafe *Decl) -> unsafe *Decl {
@@ -615,8 +621,8 @@ pub class <D: type> ASTWriter {
 
     /// # single-element vec helpers (kept terse; used pervasively below)
 
-    fn _one_stmt(self, s: unsafe *Stmt) -> cxx::std::vector<unsafe *Stmt> {
-        var v = cxx::std::vector<unsafe *Stmt>()
+    fn _one_stmt(self, s: *Stmt) -> cxx::std::vector<*Stmt> {
+        var v = cxx::std::vector<*Stmt>()
         v.push_back(s)
         return v
     }
@@ -634,9 +640,7 @@ pub class <D: type> ASTWriter {
         }
 
         if mc->body != &null {
-            mc->body = cast<Statements::CompoundStmt>(
-                self.dyn()->transform_stmt_scalar(mc->body),
-            )
+            mc->body = self.transform_block(unwrap!(mc->body))
         }
 
         if mc->expression != &null {
@@ -1163,9 +1167,7 @@ pub class <D: type> ASTWriter {
 
     fn transform_stmt_expr(self, n: *Expressions::StmtExpr) -> *Expr {
         if n->body != &null {
-            n->body = cast<Statements::CompoundStmt>(
-                self.dyn()->transform_stmt_scalar(n->body),
-            )
+            n->body = self.transform_block(n->body)
         }
 
         return n
@@ -1445,9 +1447,7 @@ pub class <D: type> ASTWriter {
         }
 
         if n->body_block != &null {
-            n->body_block = cast<Statements::CompoundStmt>(
-                self.dyn()->transform_stmt_scalar(n->body_block),
-            )
+            n->body_block = self.transform_block(unwrap!(n->body_block))
         }
 
         if n->body_expr != &null {
@@ -1664,10 +1664,12 @@ pub class <D: type> ASTWriter {
         return n
     }
 
-    fn transform_stmt(self, s: unsafe *Stmt) -> cxx::std::vector<unsafe *Stmt> {
-        if s == &null {
-            return cxx::std::vector<unsafe *Stmt>()
+    fn transform_stmt(self, sn: *Stmt?) -> cxx::std::vector<*Stmt> {
+        if sn == null {
+            return cxx::std::vector<*Stmt>()
         }
+
+        var s: *Stmt = sn
 
         if self.stop {
             return self._one_stmt(s)
@@ -1790,14 +1792,12 @@ pub class <D: type> ASTWriter {
         }
     }
 
-    fn transform_compound_stmt(self,
-                               n: unsafe *Statements::CompoundStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_compound_stmt(self, n: *Statements::CompoundStmt) -> cxx::std::vector<*Stmt> {
         self.dyn()->rebuild_stmt_list(&n->body)
         return self._one_stmt(n)
     }
 
-    fn transform_expression_stmt(self,
-                                 n: unsafe *Statements::ExpressionStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> cxx::std::vector<*Stmt> {
         if n->expr != &null {
             n->expr = self.dyn()->transform_expr(n->expr)
         }
@@ -1805,8 +1805,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_decl_stmt(self,
-                           n: unsafe *Statements::DeclStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_decl_stmt(self, n: *Statements::DeclStmt) -> cxx::std::vector<*Stmt> {
         // A single decl can splice into several decls. If that happens, the
         // surrounding stmt list must gain several DeclStmt wrappers so a
         // multi-decl result fans out into multiple DeclStmts here.
@@ -1820,7 +1819,7 @@ pub class <D: type> ASTWriter {
             return self._one_stmt(n)
         }
 
-        var out = cxx::std::vector<unsafe *Stmt>()
+        var out = cxx::std::vector<*Stmt>()
         for var i: usize = 0; i < decls.size(); i++ {
             var wrapper = Statements::DeclStmt::create(
                 self.ctx,
@@ -1834,8 +1833,7 @@ pub class <D: type> ASTWriter {
         return out
     }
 
-    fn transform_return_stmt(self,
-                             n: unsafe *Statements::ReturnStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_return_stmt(self, n: *Statements::ReturnStmt) -> cxx::std::vector<*Stmt> {
         if n->value != &null {
             n->value = self.dyn()->transform_expr(n->value)
         }
@@ -1843,18 +1841,15 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_break_stmt(self,
-                            n: unsafe *Statements::BreakStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_break_stmt(self, n: *Statements::BreakStmt) -> cxx::std::vector<*Stmt> {
         return self._one_stmt(n)
     }
 
-    fn transform_continue_stmt(self,
-                               n: unsafe *Statements::ContinueStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_continue_stmt(self, n: *Statements::ContinueStmt) -> cxx::std::vector<*Stmt> {
         return self._one_stmt(n)
     }
 
-    fn transform_panic_stmt(self,
-                            n: unsafe *Statements::PanicStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_panic_stmt(self, n: *Statements::PanicStmt) -> cxx::std::vector<*Stmt> {
         if n->payload != &null {
             n->payload = self.dyn()->transform_expr(n->payload)
         }
@@ -1862,8 +1857,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_yield_stmt(self,
-                            n: unsafe *Statements::YieldStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_yield_stmt(self, n: *Statements::YieldStmt) -> cxx::std::vector<*Stmt> {
         if n->value != &null {
             n->value = self.dyn()->transform_expr(n->value)
         }
@@ -1872,7 +1866,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_runtime_assert_stmt(self,
-                                     n: unsafe *Statements::RuntimeAssertStmt) -> cxx::std::vector<unsafe *Stmt> {
+                                     n: *Statements::RuntimeAssertStmt) -> cxx::std::vector<*Stmt> {
         if n->condition != &null {
             n->condition = self.dyn()->transform_expr(n->condition)
         }
@@ -1885,7 +1879,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_static_assert_stmt(self,
-                                    n: unsafe *Statements::StaticAssertStmt) -> cxx::std::vector<unsafe *Stmt> {
+                                    n: *Statements::StaticAssertStmt) -> cxx::std::vector<*Stmt> {
         if n->condition != &null {
             n->condition = self.dyn()->transform_expr(n->condition)
         }
@@ -1898,17 +1892,17 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_label_intrinsic_stmt(self,
-                                      n: unsafe *Statements::LabelIntrinsicStmt) -> cxx::std::vector<unsafe *Stmt> {
+                                      n: *Statements::LabelIntrinsicStmt) -> cxx::std::vector<*Stmt> {
         return self._one_stmt(n)
     }
 
     fn transform_jump_intrinsic_stmt(self,
-                                     n: unsafe *Statements::JumpIntrinsicStmt) -> cxx::std::vector<unsafe *Stmt> {
+                                     n: *Statements::JumpIntrinsicStmt) -> cxx::std::vector<*Stmt> {
         return self._one_stmt(n)
     }
 
     fn transform_switch_dispatch_stmt(self,
-                                      n: unsafe *Statements::SwitchDispatchStmt) -> cxx::std::vector<unsafe *Stmt> {
+                                      n: *Statements::SwitchDispatchStmt) -> cxx::std::vector<*Stmt> {
         if n->value != &null {
             n->value = self.dyn()->transform_expr(n->value)
         }
@@ -1936,14 +1930,12 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_conditional_stmt(self,
-                                  n: unsafe *Statements::ConditionalStmt) -> cxx::std::vector<unsafe *Stmt> {
+                                  n: *Statements::ConditionalStmt) -> cxx::std::vector<*Stmt> {
         if n->cond != &null {
             n->cond = self.dyn()->transform_expr(n->cond)
         }
 
-        n->then_ = cast<Statements::CompoundStmt>(
-            self.dyn()->transform_stmt_scalar(n->then_),
-        )
+        n->then_ = self.transform_block(n->then_)
 
         if n->else_ != &null {
             n->else_ = self.dyn()->transform_stmt_scalar(n->else_)
@@ -1952,30 +1944,23 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_while_loop_stmt(self,
-                                 n: unsafe *Statements::WhileLoopStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_while_loop_stmt(self, n: *Statements::WhileLoopStmt) -> cxx::std::vector<*Stmt> {
         if n->cond != &null {
             n->cond = self.dyn()->transform_expr(n->cond)
         }
 
-        n->body = cast<Statements::CompoundStmt>(
-            self.dyn()->transform_stmt_scalar(n->body),
-        )
+        n->body = self.transform_block(n->body)
 
         return self._one_stmt(n)
     }
 
-    fn transform_loop_stmt(self,
-                           n: unsafe *Statements::LoopStmt) -> cxx::std::vector<unsafe *Stmt> {
-        n->body = cast<Statements::CompoundStmt>(
-            self.dyn()->transform_stmt_scalar(n->body),
-        )
+    fn transform_loop_stmt(self, n: *Statements::LoopStmt) -> cxx::std::vector<*Stmt> {
+        n->body = self.transform_block(n->body)
 
         return self._one_stmt(n)
     }
 
-    fn transform_ranged_for_stmt(self,
-                                 n: unsafe *Statements::RangedForStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> cxx::std::vector<*Stmt> {
         if n->iterable != &null {
             n->iterable = self.dyn()->transform_expr(n->iterable)
         }
@@ -1990,15 +1975,12 @@ pub class <D: type> ASTWriter {
             n->ev_hi = self.dyn()->transform_expr(n->ev_hi)
         }
 
-        n->body = cast<Statements::CompoundStmt>(
-            self.dyn()->transform_stmt_scalar(n->body),
-        )
+        n->body = self.transform_block(n->body)
 
         return self._one_stmt(n)
     }
 
-    fn transform_indexed_for_stmt(self,
-                                  n: unsafe *Statements::IndexedForStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_indexed_for_stmt(self, n: *Statements::IndexedForStmt) -> cxx::std::vector<*Stmt> {
         if n->init != &null {
             n->init = self.dyn()->transform_stmt_scalar(n->init)
         }
@@ -2011,15 +1993,12 @@ pub class <D: type> ASTWriter {
             n->update = self.dyn()->transform_expr(n->update)
         }
 
-        n->body = cast<Statements::CompoundStmt>(
-            self.dyn()->transform_stmt_scalar(n->body),
-        )
+        n->body = self.transform_block(n->body)
 
         return self._one_stmt(n)
     }
 
-    fn transform_match_stmt(self,
-                            n: unsafe *Statements::MatchStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_match_stmt(self, n: *Statements::MatchStmt) -> cxx::std::vector<*Stmt> {
         if n->scrutinee != &null {
             n->scrutinee = self.dyn()->transform_expr(n->scrutinee)
         }
@@ -2035,20 +2014,17 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_labeled_stmt(self,
-                              n: unsafe *Statements::LabeledStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_labeled_stmt(self, n: *Statements::LabeledStmt) -> cxx::std::vector<*Stmt> {
         if n->inner != &null {
-            n->inner = self.dyn()->transform_stmt_scalar(n->inner)
+            var inner: *Stmt? = self.dyn()->transform_stmt_scalar(n->inner)
+            n->inner = unwrap!(inner)
         }
 
         return self._one_stmt(n)
     }
 
-    fn transform_try_catch_stmt(self,
-                                n: unsafe *Statements::TryCatchStmt) -> cxx::std::vector<unsafe *Stmt> {
-        n->try_body = cast<Statements::CompoundStmt>(
-            self.dyn()->transform_stmt_scalar(n->try_body),
-        )
+    fn transform_try_catch_stmt(self, n: *Statements::TryCatchStmt) -> cxx::std::vector<*Stmt> {
+        n->try_body = self.transform_block(n->try_body)
 
         for var i: usize = 0; i < n->arms.size(); i++ {
             if self.stop {
@@ -2061,48 +2037,39 @@ pub class <D: type> ASTWriter {
             }
 
             if arm->body != &null {
-                arm->body = cast<Statements::CompoundStmt>(
-                    self.dyn()->transform_stmt_scalar(arm->body),
-                )
+                arm->body = self.transform_block(unwrap!(arm->body))
             }
         }
 
         return self._one_stmt(n)
     }
 
-    fn transform_finally_stmt(self,
-                              n: unsafe *Statements::FinallyStmt) -> cxx::std::vector<unsafe *Stmt> {
-        n->body = cast<Statements::CompoundStmt>(
-            self.dyn()->transform_stmt_scalar(n->body),
-        )
+    fn transform_finally_stmt(self, n: *Statements::FinallyStmt) -> cxx::std::vector<*Stmt> {
+        n->body = self.transform_block(n->body)
 
         return self._one_stmt(n)
     }
 
     fn transform_unsafe_block_stmt(self,
-                                   n: unsafe *Statements::UnsafeBlockStmt) -> cxx::std::vector<unsafe *Stmt> {
-        n->body = cast<Statements::CompoundStmt>(
-            self.dyn()->transform_stmt_scalar(n->body),
-        )
+                                   n: *Statements::UnsafeBlockStmt) -> cxx::std::vector<*Stmt> {
+        n->body = self.transform_block(n->body)
 
         return self._one_stmt(n)
     }
 
     fn transform_context_binding_stmt(self,
-                                      n: unsafe *Statements::ContextBindingStmt) -> cxx::std::vector<unsafe *Stmt> {
+                                      n: *Statements::ContextBindingStmt) -> cxx::std::vector<*Stmt> {
         if n->value != &null {
             n->value = self.dyn()->transform_expr(n->value)
         }
 
-        n->body = cast<Statements::CompoundStmt>(
-            self.dyn()->transform_stmt_scalar(n->body),
-        )
+        n->body = self.transform_block(n->body)
 
         return self._one_stmt(n)
     }
 
     fn transform_destructuring_decl_stmt(self,
-                                         n: unsafe *Statements::DestructuringDeclStmt) -> cxx::std::vector<unsafe *Stmt> {
+                                         n: *Statements::DestructuringDeclStmt) -> cxx::std::vector<*Stmt> {
         if n->value != &null {
             n->value = self.dyn()->transform_expr(n->value)
         }
@@ -2111,12 +2078,11 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_inline_block_stmt(self,
-                                   n: unsafe *Statements::InlineBlockStmt) -> cxx::std::vector<unsafe *Stmt> {
+                                   n: *Statements::InlineBlockStmt) -> cxx::std::vector<*Stmt> {
         return self._one_stmt(n) // opaque foreign body.
     }
 
-    fn transform_eval_block_stmt(self,
-                                 n: unsafe *Statements::EvalBlockStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_eval_block_stmt(self, n: *Statements::EvalBlockStmt) -> cxx::std::vector<*Stmt> {
         self.dyn()->rebuild_decl_list(&n->body)
         return self._one_stmt(n)
     }
@@ -2252,9 +2218,7 @@ pub class <D: type> ASTWriter {
         }
 
         if n->body_block != &null {
-            n->body_block = cast<Statements::CompoundStmt>(
-                self.dyn()->transform_stmt_scalar(n->body_block),
-            )
+            n->body_block = self.transform_block(unwrap!(n->body_block))
         }
 
         if n->body_expr != &null {
@@ -2580,9 +2544,7 @@ pub class <D: type> ASTWriter {
         }
 
         if n->body != &null {
-            n->body = cast<Statements::CompoundStmt>(
-                self.dyn()->transform_stmt_scalar(n->body),
-            )
+            n->body = self.transform_block(unwrap!(n->body))
         }
 
         return self._one_decl(n)
@@ -2600,9 +2562,7 @@ pub class <D: type> ASTWriter {
         )
 
         if n->body != &null {
-            n->body = cast<Statements::CompoundStmt>(
-                self.dyn()->transform_stmt_scalar(n->body),
-            )
+            n->body = self.transform_block(unwrap!(n->body))
         }
 
         return self._one_decl(n)

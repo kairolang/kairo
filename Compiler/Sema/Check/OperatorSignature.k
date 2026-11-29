@@ -102,10 +102,10 @@ import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
 pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
 
-    fn OperatorSignatureCheck(self, sc: unsafe *SemaContext) {
+    fn OperatorSignatureCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }

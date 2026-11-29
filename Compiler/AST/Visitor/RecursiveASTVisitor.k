@@ -776,15 +776,12 @@ pub class <D: type> RecursiveASTVisitor {
     /// CompoundStmt-typed scalar child: rebind through the block. dispatch
     /// routes to traverse_compound_stmt; a RAV pass preserves block-ness
     /// (node-count rewrites belong in ASTWriter), so the downcast is sound.
-    /// null-safe for optional bodies (expr-bodied fn, bare default, etc.).
+    /// The caller tests an optional body (an expression-bodied fn has none) first. The walk
+    /// answers the block it was handed; the declared local keeps the generic body's `??` typed.
 
-    fn traverse_block(self,
-                      b: unsafe *Statements::CompoundStmt) -> unsafe *Statements::CompoundStmt {
-        if b == &null {
-            return b
-        }
-
-        return cast<Statements::CompoundStmt>(self.dyn()->dispatch_stmt(b))
+    fn traverse_block(self, b: *Statements::CompoundStmt) -> *Statements::CompoundStmt {
+        var out: *Stmt? = self.dyn()->dispatch_stmt(b)
+        return cast<Statements::CompoundStmt>(out ?? b)
     }
 
     // GenericArg (bare NamedIdentExpr / ChainExpr step): the named label is a
@@ -831,7 +828,7 @@ pub class <D: type> RecursiveASTVisitor {
         }
 
         if mc->body != &null {
-            self.dyn()->dispatch_stmt(mc->body)
+            self.dyn()->dispatch_stmt(unwrap!(mc->body))
         }
 
         if mc->expression != &null {
@@ -1590,7 +1587,7 @@ pub class <D: type> RecursiveASTVisitor {
         }
 
         if n->body_block != &null {
-            self.dyn()->traverse_block(n->body_block)
+            self.dyn()->traverse_block(unwrap!(n->body_block))
         }
 
         if n->body_expr != &null {
@@ -2523,10 +2520,12 @@ pub class <D: type> RecursiveASTVisitor {
 
     /// # STMT FAMILY
 
-    pub fn dispatch_stmt(self, s: unsafe *Stmt) -> unsafe *Stmt {
-        if s == &null {
-            return s
+    pub fn dispatch_stmt(self, sn: *Stmt?) -> *Stmt? {
+        if sn == null {
+            return null
         }
+
+        var s: *Stmt = sn
 
         if self.stop {
             return s
@@ -2658,8 +2657,7 @@ pub class <D: type> RecursiveASTVisitor {
 
     /// ## traverse bodies
 
-    fn traverse_compound_stmt(self,
-                              n: unsafe *Statements::CompoundStmt) -> unsafe *Statements::CompoundStmt {
+    fn traverse_compound_stmt(self, n: *Statements::CompoundStmt) -> *Statements::CompoundStmt {
         if self.dyn()->walkup_compound_stmt(n) == false {
             return n
         }
@@ -2688,7 +2686,7 @@ pub class <D: type> RecursiveASTVisitor {
         return n
     }
 
-    fn traverse_decl_stmt(self, n: unsafe *Statements::DeclStmt) -> unsafe *Statements::DeclStmt {
+    fn traverse_decl_stmt(self, n: *Statements::DeclStmt) -> *Statements::DeclStmt {
         if self.dyn()->walkup_decl_stmt(n) == false {
             return n
         }
@@ -2793,7 +2791,7 @@ pub class <D: type> RecursiveASTVisitor {
     }
 
     fn traverse_conditional_stmt(self,
-                                 n: unsafe *Statements::ConditionalStmt) -> unsafe *Statements::ConditionalStmt {
+                                 n: *Statements::ConditionalStmt) -> *Statements::ConditionalStmt {
         if self.dyn()->walkup_conditional_stmt(n) == false {
             return n
         }
@@ -2832,8 +2830,7 @@ pub class <D: type> RecursiveASTVisitor {
         return n
     }
 
-    fn traverse_ranged_for_stmt(self,
-                                n: unsafe *Statements::RangedForStmt) -> unsafe *Statements::RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> *Statements::RangedForStmt {
         if self.dyn()->walkup_ranged_for_stmt(n) == false {
             return n
         }
@@ -2936,7 +2933,7 @@ pub class <D: type> RecursiveASTVisitor {
             }
 
             if arm->body != &null { // discard (block, list element)
-                self.dyn()->dispatch_stmt(arm->body)
+                self.dyn()->dispatch_stmt(unwrap!(arm->body))
             }
         }
 
@@ -3061,7 +3058,7 @@ pub class <D: type> RecursiveASTVisitor {
 
     /// ## walkup
 
-    fn walkup_compound_stmt(self, n: unsafe *Statements::CompoundStmt) -> bool {
+    fn walkup_compound_stmt(self, n: *Statements::CompoundStmt) -> bool {
         if self.dyn()->visit_stmt(n) == false {
             return false
         }
@@ -3077,7 +3074,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_expression_stmt(n)
     }
 
-    fn walkup_decl_stmt(self, n: unsafe *Statements::DeclStmt) -> bool {
+    fn walkup_decl_stmt(self, n: *Statements::DeclStmt) -> bool {
         if self.dyn()->visit_stmt(n) == false {
             return false
         }
@@ -3157,7 +3154,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_jump_intrinsic_stmt(n)
     }
 
-    fn walkup_conditional_stmt(self, n: unsafe *Statements::ConditionalStmt) -> bool {
+    fn walkup_conditional_stmt(self, n: *Statements::ConditionalStmt) -> bool {
         if self.dyn()->visit_stmt(n) == false {
             return false
         }
@@ -3181,7 +3178,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_loop_stmt(n)
     }
 
-    fn walkup_ranged_for_stmt(self, n: unsafe *Statements::RangedForStmt) -> bool {
+    fn walkup_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> bool {
         if self.dyn()->visit_stmt(n) == false {
             return false
         }
@@ -3189,7 +3186,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_ranged_for_stmt(n)
     }
 
-    fn walkup_indexed_for_stmt(self, n: unsafe *Statements::IndexedForStmt) -> bool {
+    fn walkup_indexed_for_stmt(self, n: *Statements::IndexedForStmt) -> bool {
         if self.dyn()->visit_stmt(n) == false {
             return false
         }
@@ -3213,7 +3210,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_labeled_stmt(n)
     }
 
-    fn walkup_try_catch_stmt(self, n: unsafe *Statements::TryCatchStmt) -> bool {
+    fn walkup_try_catch_stmt(self, n: *Statements::TryCatchStmt) -> bool {
         if self.dyn()->visit_stmt(n) == false {
             return false
         }
@@ -3237,7 +3234,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_unsafe_block_stmt(n)
     }
 
-    fn walkup_context_binding_stmt(self, n: unsafe *Statements::ContextBindingStmt) -> bool {
+    fn walkup_context_binding_stmt(self, n: *Statements::ContextBindingStmt) -> bool {
         if self.dyn()->visit_stmt(n) == false {
             return false
         }
@@ -3245,7 +3242,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_context_binding_stmt(n)
     }
 
-    fn walkup_destructuring_decl_stmt(self, n: unsafe *Statements::DestructuringDeclStmt) -> bool {
+    fn walkup_destructuring_decl_stmt(self, n: *Statements::DestructuringDeclStmt) -> bool {
         if self.dyn()->visit_stmt(n) == false {
             return false
         }
@@ -3578,7 +3575,7 @@ pub class <D: type> RecursiveASTVisitor {
         }
 
         if n->body_block != &null {
-            self.dyn()->traverse_block(n->body_block)
+            self.dyn()->traverse_block(unwrap!(n->body_block))
         }
 
         if n->body_expr != &null {
@@ -4198,7 +4195,7 @@ pub class <D: type> RecursiveASTVisitor {
         }
 
         if n->body != &null {
-            self.dyn()->traverse_block(n->body)
+            self.dyn()->traverse_block(unwrap!(n->body))
         }
 
         return n
@@ -4229,7 +4226,7 @@ pub class <D: type> RecursiveASTVisitor {
         }
 
         if n->body != &null {
-            self.dyn()->traverse_block(n->body)
+            self.dyn()->traverse_block(unwrap!(n->body))
         }
 
         return n

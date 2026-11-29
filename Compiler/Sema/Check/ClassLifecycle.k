@@ -489,7 +489,7 @@ pub class LifecycleFailure {
 }
 
 pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     /// The arguments of the instance whose facts _compute is computing, or
     /// null for a pattern or a non-generic record: what _through reads a
@@ -516,18 +516,16 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// Unwired. Exists for the by-value member Sema::lifecycle, which is
     /// assigned the wired form once the SemaContext it borrows sits at its
     /// final address.
-    fn ClassLifecycle(self) {
-        self.sc = &null
-    }
+    fn ClassLifecycle(self) { }
 
-    fn ClassLifecycle(self, sc: unsafe *SemaContext) {
+    fn ClassLifecycle(self, sc: *SemaContext) {
         self.bind(sc)
     }
 
     /// Wire an already-constructed instance to `sc`. The way an owner
     /// that holds this by value sets it up: _facts_arena cannot be
     /// assigned, so `x = ClassLifecycle(sc)` does not compile.
-    fn bind(self, sc: unsafe *SemaContext) {
+    fn bind(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }
@@ -638,8 +636,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     pub fn facts_of(self, d_in: unsafe *Decl) -> unsafe *LifecycleFacts {
         var unsafe *d = NameLookup::representative(d_in)
         MemberLookup::ensure_filled(self.sc, d)
-        var        inst: unsafe *InstanceEntry = &null
-        var unsafe *body                       = d
+        var        inst: *InstanceEntry? = null
+        var unsafe *body                 = d
         if MemberLookup::unfilled(d) {
             inst = self._concrete_instance(d)
             var unsafe *pat = self.sc->body_of(d) // the selected partial spec's, if one was.
@@ -718,7 +716,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return
         }
 
-        var unsafe *e = self.sc->instances->entry_of(d)
+        var *e? = self.sc->instances->entry_of(d)
         if e == &null {
             return
         }
@@ -786,10 +784,10 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             }
         }
 
-        var unsafe *e = if (self.sc->instances != &null) => (self.sc->instances->entry_of(
-                            d,
-                        ))
-                        else => &null
+        var *e? = if (self.sc->instances != &null) => (self.sc->instances->entry_of(
+                      d,
+                  ))
+                  else => &null
         if e != &null {
             for var i: usize = 0; i < e->args.size(); ++i {
                 var unsafe *a = e->args[i]
@@ -871,12 +869,12 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// concrete arguments: the one kind of record whose facts are its own
     /// but computed from another's members. Null for an imported template's
     /// (clang's facts) and for anything still dependent.
-    priv fn _concrete_instance(self, d: unsafe *Decl) -> unsafe *InstanceEntry {
+    priv fn _concrete_instance(self, d: unsafe *Decl) -> *InstanceEntry? {
         if d == &null || !decl_is_instance(d) || self.sc->instances == &null {
             return &null
         }
 
-        var unsafe *e = self.sc->instances->entry_of(d)
+        var *e? = self.sc->instances->entry_of(d)
         if e == &null || e->primary == &null || decl_is_imported(e->primary) {
             return &null
         }
@@ -1284,7 +1282,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return
         }
 
-        var unsafe *e = self.sc->instances->entry_of(d)
+        var *e? = self.sc->instances->entry_of(d)
         if e == &null {
             return
         }
@@ -2812,7 +2810,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// NOT already report, so a failure the declaration shows is never
     /// reported again per instance. Nothing for an explicit specialization
     /// (it is a declaration of its own, checked as one) or a non-class.
-    fn instance_failures(self, e: unsafe *InstanceEntry, out: unsafe *[LifecycleFailure]) {
+    fn instance_failures(self, e: *InstanceEntry?, out: unsafe *[LifecycleFailure]) {
         if e == &null || out == &null || e->is_explicit || e->decl == &null {
             return
         }
@@ -3763,7 +3761,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 /// THE ClassLifecycle of `sc`'s run: Sema owns it and publishes it on
 /// SemaContext::lifecycle, untyped there because this file imports that one.
 /// Every reader comes through here, so the facts are one memo per TU.
-pub fn lifecycle_of(sc: unsafe *SemaContext) -> unsafe *ClassLifecycle {
+pub fn lifecycle_of(sc: *SemaContext?) -> unsafe *ClassLifecycle {
     if sc == &null || sc->lifecycle == &null {
         kairo::std::ice_fail("lifecycle facts read before Sema created them")
     }
@@ -3776,7 +3774,7 @@ pub fn lifecycle_of(sc: unsafe *SemaContext) -> unsafe *ClassLifecycle {
 /// binds such an lvalue as an xvalue and MoveCheck counts the move, both
 /// from this one answer. A category that hangs on a generic parameter is
 /// not MOVE here; the instance decides.
-pub fn moves_on_pass(sc: unsafe *SemaContext, t: unsafe *Type) -> bool {
+pub fn moves_on_pass(sc: *SemaContext, t: unsafe *Type) -> bool {
     if t == &null {
         return false
     }
@@ -3805,7 +3803,7 @@ pub fn moves_on_pass(sc: unsafe *SemaContext, t: unsafe *Type) -> bool {
 ///
 /// A plain `for` or `case` binder of such a type borrows its element
 /// read-only rather than copying it (control-flow.mdx, Loop binders).
-pub fn cannot_copy(sc: unsafe *SemaContext, t: unsafe *Type) -> bool {
+pub fn cannot_copy(sc: *SemaContext, t: unsafe *Type) -> bool {
     if t == &null {
         return false
     }

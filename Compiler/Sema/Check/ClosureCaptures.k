@@ -110,12 +110,12 @@ import Sema::SemaContext::{
 import Sema::Type::TypeUtil::TypeUtil
 
 pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     /// The closures around the one being resolved, innermost last; each is
     /// resolved before anything nested in it.
     priv var _open:     [unsafe *ClosureExpr]
-    pub var  n_errored: usize                                 = 0
+    pub var  n_errored: usize                 = 0
     /// Uses already reported by an inner function's scan: an enclosing
     /// local function's scan sees them free too.
     priv var _reported: [unsafe *NamedIdentExpr]
@@ -123,7 +123,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     /// top-level `var`s read as locals.
     priv var _fn_depth: usize = 0
 
-    fn ClosureCaptures(self, sc: unsafe *SemaContext) {
+    fn ClosureCaptures(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }
@@ -174,12 +174,12 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     /// After what the declaration holds: a function nested in this one is
     /// scanned first, so a use is reported by the innermost function that
     /// makes it, and this scan skips it (_reported).
-    fn traverse_decl_stmt(self, n: unsafe *DeclStmt) -> unsafe *DeclStmt {
+    fn traverse_decl_stmt(self, n: *DeclStmt) -> *DeclStmt {
         if n == &null {
             return n
         }
 
-        var unsafe *out = RecursiveASTVisitor<ClosureCaptures>::traverse_decl_stmt(
+        var *out = RecursiveASTVisitor<ClosureCaptures>::traverse_decl_stmt(
             self,
             n,
         )

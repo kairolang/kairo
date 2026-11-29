@@ -560,7 +560,7 @@ extend EmitIR {
         self._cg->sink->spell(n->range, t + ", void())")
     }
 
-    prot fn _decl(self, n: unsafe *DeclStmt) {
+    prot fn _decl(self, n: *DeclStmt) {
         if n->decl == &null {
             self._ice(n->range, "EmitIR: DeclStmt with no decl")
         }

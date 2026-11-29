@@ -133,11 +133,11 @@ extend EmitIR {
     /// generator loop (VariableDecl::gen_iter) and the loop it drives are
     /// written together when the loop takes the push form: the local is
     /// not declared, and the loop is _push_for.
-    prot fn _stmts(self, b: unsafe *CompoundStmt, from: usize) {
-        var pend:    unsafe *Stmt         = &null
+    prot fn _stmts(self, b: *CompoundStmt, from: usize) {
+        var pend:    *Stmt?               = null
         var pend_it: unsafe *VariableDecl = &null
         for var i: usize = from; i < b->body.size(); ++i {
-            var unsafe *s = b->body[i]
+            var *s = b->body[i]
             if pend != &null && s == pend {
                 self._push_for(pend_it, cast<WhileLoopStmt>(s))
                 pend = &null
@@ -147,9 +147,9 @@ extend EmitIR {
             if pend == &null {
                 var unsafe *vd = self._gen_iter_of(s)
                 if vd != &null {
-                    var unsafe *w = self._push_loop_of(b, i, vd)
+                    var *w? = self._push_loop_of(b, i, vd)
                     if w != &null && self._push_ok(vd, w) {
-                        pend    = unsafe (w as unsafe *Stmt)
+                        pend    = w
                         pend_it = vd
                         continue
                     }
@@ -161,8 +161,8 @@ extend EmitIR {
     }
 
     /// The generator local `s` declares (VariableDecl::gen_iter), or null.
-    priv fn _gen_iter_of(self, s: unsafe *Stmt) -> unsafe *VariableDecl {
-        var unsafe *ds = dyn_cast<DeclStmt>(s)
+    priv fn _gen_iter_of(self, s: *Stmt) -> unsafe *VariableDecl {
+        var *ds? = dyn_cast<DeclStmt>(s)
         if ds == &null || ds->decl == &null {
             return &null
         }
@@ -178,11 +178,11 @@ extend EmitIR {
     /// The loop of block `b`, after statement `i`, that resumes generator
     /// local `vd`: `while (vd.resume())`. Null when no such loop is there.
     priv fn _push_loop_of(self,
-                          b:  unsafe *CompoundStmt,
+                          b:  *CompoundStmt,
                           i:  usize,
-                          vd: unsafe *VariableDecl) -> unsafe *WhileLoopStmt {
+                          vd: unsafe *VariableDecl) -> *WhileLoopStmt? {
         for var j: usize = i + 1; j < b->body.size(); ++j {
-            var unsafe *w = dyn_cast<WhileLoopStmt>(b->body[j])
+            var *w? = dyn_cast<WhileLoopStmt>(b->body[j])
             if w == &null || w->cond == &null || w->body == &null {
                 continue
             }
@@ -208,7 +208,7 @@ extend EmitIR {
 
     /// Whether the loop `w` over generator local `vd` is written in push
     /// form here (file header, "When the loop keeps the coroutine").
-    priv fn _push_ok(self, vd: unsafe *VariableDecl, w: unsafe *WhileLoopStmt) -> bool {
+    priv fn _push_ok(self, vd: unsafe *VariableDecl, w: *WhileLoopStmt) -> bool {
         var unsafe *cf = self._cur_fn
         if cf == &null || !cf->no_unwind || cf->is_eval() || cf->is_async() {
             return false
@@ -273,7 +273,7 @@ extend EmitIR {
         }
 
         var scan = PushBodyScan(self._cg->ctx)
-        scan.run(unsafe (w->body as unsafe *Stmt))
+        scan.run(w->body)
         if scan.blocked || !scan.jumps_stay() {
             return false
         }
@@ -356,7 +356,7 @@ extend EmitIR {
     }
 
     /// The loop `w` over generator local `vd`, in push form (file header).
-    priv fn _push_for(self, vd: unsafe *VariableDecl, w: unsafe *WhileLoopStmt) {
+    priv fn _push_for(self, vd: unsafe *VariableDecl, w: *WhileLoopStmt) {
         var        at = w->range
         var        s  = self._cg->sink
         var unsafe *c = cast<CallExpr>(self._strip(vd->init))
@@ -380,7 +380,7 @@ extend EmitIR {
         self._pf_seq += 1
 
         var scan = PushBodyScan(self._cg->ctx)
-        scan.run(unsafe (w->body as unsafe *Stmt))
+        scan.run(w->body)
         var leaves = scan.has_return || scan.has_yield
         var outer  = self._pf_depth == 0
         var valued = self._twin || self._push_has_value()
@@ -447,7 +447,7 @@ extend EmitIR {
     /// A `return` in a push-form body: the function's flag and value, then
     /// stop the generator. In a push form itself the value is "the
     /// sequence ended" (true).
-    prot fn _push_return(self, n: unsafe *ReturnStmt) {
+    prot fn _push_return(self, n: *ReturnStmt) {
         var s = self._cg->sink
         s->spell(n->range, "{ " + LowerTargets::gen_ret_flag() + " = true;")
         if self._twin {

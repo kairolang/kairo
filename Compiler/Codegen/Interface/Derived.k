@@ -681,7 +681,7 @@ extend InterfaceEmitter {
 
         var unsafe *insts = self._plan->instances()
         for var i: usize = 0; i < insts->size(); ++i {
-            var unsafe *e = (*insts)[i]
+            var *e = (*insts)[i]
             if e == &null || !e->copy_denied || Speller::rep(e->primary) != Speller::rep(d) {
                 continue
             }

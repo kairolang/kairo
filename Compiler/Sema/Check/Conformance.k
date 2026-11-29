@@ -235,7 +235,7 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
     /// template definitions every TU that uses the instance holds. Only the
     /// conditions are walked.
     fn traverse_conditional_stmt(self,
-                                 n: unsafe *Statements::ConditionalStmt) -> unsafe *Statements::ConditionalStmt {
+                                 n: *Statements::ConditionalStmt) -> *Statements::ConditionalStmt {
         if n == &null || !n->is_eval {
             return RecursiveASTVisitor<_NestedUses>::traverse_conditional_stmt(
                 self,
@@ -243,17 +243,17 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
             )
         }
 
-        var unsafe *c = n
+        var *c = n
         while c != &null {
             if c->cond != &null {
                 self.dispatch_expr(c->cond)
             }
 
-            if c->else_ == &null || !isa<Statements::ConditionalStmt>(c->else_) {
+            if c->else_ == &null || !isa<Statements::ConditionalStmt>(unwrap!(c->else_)) {
                 break
             }
 
-            c = cast<Statements::ConditionalStmt>(c->else_)
+            c = cast<Statements::ConditionalStmt>(unwrap!(c->else_))
         }
 
         return n
@@ -323,7 +323,7 @@ struct ImplBlocker {
 /// (ConformanceChecking::extension_clause_false). A clause that cannot be
 /// decided, as for a dependent receiver, does not fail. False for a member
 /// of no extension or of one without bounds.
-pub fn extension_bounds_fail(sc:       unsafe *SemaContext,
+pub fn extension_bounds_fail(sc:       *SemaContext,
                              f:        unsafe *Declarations::FunctionDecl,
                              receiver: unsafe *Type) -> bool {
     if f == &null || receiver == &null {
@@ -340,11 +340,11 @@ pub fn extension_bounds_fail(sc:       unsafe *SemaContext,
 }
 
 pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
-    pub var  sc: unsafe *SemaContext
+    pub var  sc: *SemaContext
     priv var tu: TypeUtil
     priv var ml: MemberLookup
 
-    fn ConformanceChecking(self, sc: unsafe *SemaContext) {
+    fn ConformanceChecking(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
         self.ml = MemberLookup(sc)
@@ -526,7 +526,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // A generic operator's instance (`s |= o` through an extension's
         // `op |=`, a member template's `op []`) is an instantiation site,
         // as a call's is: its bounds are checked and their rows go with it.
-        var unsafe *oi = self._op_instance(e)
+        var *oi? = self._op_instance(e)
         if oi != &null {
             self._check_instance(oi, e->range)
         }
@@ -554,8 +554,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return true
         }
 
-        var unsafe *c  = cast<CallExpr>(e)
-        var unsafe *ie = c->instance
+        var unsafe *c   = cast<CallExpr>(e)
+        var        *ie? = c->instance
         if ie != &null {
             self._check_instance(ie, c->range)
         }
@@ -568,7 +568,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// The instance of the generic operator operator node `e` resolved
     /// to (OperatorTyping::_record, MemberTyping), or null.
-    priv fn _op_instance(self, e: unsafe *Expr) -> unsafe *InstanceEntry {
+    priv fn _op_instance(self, e: unsafe *Expr) -> *InstanceEntry? {
         match e->kind {
             case ExprKind::BinaryOperatorExpr {
                 return cast<BinaryOperatorExpr>(e)->op_instance
@@ -621,7 +621,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                                       f0:   unsafe *Declarations::FunctionDecl,
                                       rt:   unsafe *Type,
                                       at:   SourceRange,
-                                      inst: unsafe *InstanceEntry) {
+                                      inst: *InstanceEntry?) {
         var unsafe *f = f0
         var unsafe *fr = dyn_cast<Declarations::FunctionDecl>(
             NameLookup::representative(unsafe (f as unsafe *Decl)),
@@ -819,9 +819,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// The instance a member called on `rec` is emitted with: the call's
     /// own (`inst`) when it has one, else the record's.
-    priv fn _member_home(self,
-                         inst: unsafe *InstanceEntry,
-                         rec:  unsafe *Type) -> unsafe *InstanceEntry {
+    priv fn _member_home(self, inst: *InstanceEntry?, rec: unsafe *Type) -> *InstanceEntry? {
         if inst != &null {
             return inst
         }
@@ -1624,7 +1622,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// default-constructed, and hiding nothing of the bound (_hides_bound).
     /// An imported C++ class's constructors are clang's to judge. A class
     /// that derives the instance itself is TypeCycleCheck's.
-    priv fn _check_param_base_args(self, e: unsafe *InstanceEntry) {
+    priv fn _check_param_base_args(self, e: *InstanceEntry?) {
         if e == &null || e->primary == &null || !e->use_at.start.is_valid() {
             return
         }
@@ -2358,7 +2356,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     return
                 }
 
-                var unsafe *e = self.sc->instances->entry_of(r->decl)
+                var *e? = self.sc->instances->entry_of(r->decl)
                 if e != &null {
                     self._check_instance(e, at)
                 }
@@ -2603,11 +2601,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv var _cur_at: SourceRange = SourceRange::invalid()
     /// Roots whose chain already reported the depth limit: one error per
     /// use, however many branches of its chain run past it.
-    priv var _too_deep: [unsafe *InstanceEntry]
-    priv var _indexed:  bool                    = false
+    priv var _too_deep: [*InstanceEntry]
+    priv var _indexed:  bool             = false
     /// Instances first met with no range, and the range the visitor was
     /// under: checked there if no written use came by the end of the TU.
-    priv var _rangeless:    [unsafe *InstanceEntry]
+    priv var _rangeless:    [*InstanceEntry]
     priv var _rangeless_at: [SourceRange]
 
     /// `e` is used at `site`: a root of the discovery fixpoint. Its bounds
@@ -2682,12 +2680,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var unsafe *rep = NameLookup::representative(unsafe (f as unsafe *Decl))
-        var unsafe *ie  = GenericArgs::instance(self.sc, rep, unsafe &args)
+        var        *ie? = GenericArgs::instance(self.sc, rep, unsafe &args)
 
         self._check_instance(ie, e->range)
     }
 
-    priv fn _check_instance(self, e: unsafe *InstanceEntry, site: SourceRange) {
+    priv fn _check_instance(self, e: *InstanceEntry?, site: SourceRange) {
         if e == &null {
             return
         }
@@ -2731,7 +2729,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// argument does not meet. False when one did not: such an instance's
     /// body is not walked (it is marked walked here). The rows found are
     /// unioned into the instance's program-wide list (add_rows, D7).
-    priv fn _check_bounds(self, e: unsafe *InstanceEntry) -> bool {
+    priv fn _check_bounds(self, e: *InstanceEntry) -> bool {
         self._check_selection(e)
         self._check_dynamic_layout(e)
         var rows = cxx::std::vector<unsafe *ConformanceRow>()
@@ -2760,7 +2758,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// after move (Doc: Ownership): reported here, at the instance's use
     /// with its chain (Compiler/Spec/Generics.md#instance-diagnostics), not left to clang as a deleted copy
     /// constructor. A record instance asks each of its methods.
-    priv fn _check_reuse(self, e: unsafe *InstanceEntry) {
+    priv fn _check_reuse(self, e: *InstanceEntry?) {
         if e == &null || e->primary == &null || !e->use_at.start.is_valid() {
             return
         }
@@ -3094,7 +3092,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// `prim` the generic function, whose pack's elements are `e`'s
     /// trailing arguments, or null for a record's method).
     priv fn _reuse_in(self,
-                      e:    unsafe *InstanceEntry,
+                      e:    *InstanceEntry,
                       h:    unsafe *Declarations::FunctionDecl,
                       d:    *Deduction,
                       prim: unsafe *Decl) {
@@ -3198,7 +3196,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// (control-flow.mdx, Loop binders), and each write is refused here
     /// rather than left to clang as a write through `const T&`.
     priv fn _binder_writes_in(self,
-                              e: unsafe *InstanceEntry,
+                              e: *InstanceEntry,
                               h: unsafe *Declarations::FunctionDecl,
                               d: *Deduction) {
         for var i: usize = 0; i < h->binder_write_site.size() && i < h->binder_write_of.size(); ++i {
@@ -3250,7 +3248,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// (`...xs: T`, its one trailing variadic): its elements are `e`'s
     /// arguments from the type pack's position on (instance args are flat).
     priv fn _reuse_pack_element(self,
-                                e:    unsafe *InstanceEntry,
+                                e:    *InstanceEntry,
                                 x:    unsafe *PackExpansionExpr,
                                 prim: unsafe *Decl) -> unsafe *Type {
         if prim == &null {
@@ -3301,7 +3299,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// a type that expands it (`Outcome<i32, E...>`) substitutes.
     /// _bind_instance binds the pack's parameter as one type, which is
     /// left as it is: this adds the pack row beside it.
-    priv fn _bind_pack(self, d: *Deduction, e: unsafe *InstanceEntry, prim: unsafe *Decl) {
+    priv fn _bind_pack(self, d: *Deduction, e: *InstanceEntry, prim: unsafe *Decl) {
         var k = self._pack_arg_start(prim)
         if k == usize::MAX {
             return
@@ -3339,9 +3337,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// The first element of generic function `prim`'s type pack that
     /// cannot be copied at instance `e`, or null. Its elements are `e`'s
     /// arguments from the pack's position on (instance args are flat).
-    priv fn _uncopyable_pack_arg(self,
-                                 e:    unsafe *InstanceEntry,
-                                 prim: unsafe *Decl) -> unsafe *Type {
+    priv fn _uncopyable_pack_arg(self, e: *InstanceEntry, prim: unsafe *Decl) -> unsafe *Type {
         var k = self._pack_arg_start(prim)
         if k == usize::MAX {
             return &null
@@ -3369,8 +3365,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// became live (reported there, D6), and not for a reached one: a
     /// reached instance's rows are implied by its root's bounds, which its
     /// root's own use checks here.
-    priv var _rechecked: [unsafe *InstanceEntry]
-    priv fn _recheck(self, e: unsafe *InstanceEntry, site: SourceRange) {
+    priv var _rechecked: [*InstanceEntry]
+    priv fn _recheck(self, e: *InstanceEntry, site: SourceRange) {
         if e->failed {
             return
         }
@@ -3401,9 +3397,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// appended to `rows`; a bound not met is reported at `at`, with
     /// `chain`'s instantiation chain when non-null. False when one was not.
     priv fn _bound_rows(self,
-                        e:     unsafe *InstanceEntry,
+                        e:     *InstanceEntry,
                         at:    SourceRange,
-                        chain: unsafe *InstanceEntry,
+                        chain: *InstanceEntry?,
                         rows:  unsafe *cxx::std::vector<unsafe *ConformanceRow>) -> bool {
         var unsafe *prim = e->primary
         var        ok    = true
@@ -3513,10 +3509,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// instantiates. So K conforms to Hash here, as a `K impl Hash` bound's
     /// argument does; a K that does not is SC162E at the use. False then.
     priv fn _std_hash_ok(self,
-                         e:     unsafe *InstanceEntry,
+                         e:     *InstanceEntry,
                          prim:  unsafe *Decl,
                          at:    SourceRange,
-                         chain: unsafe *InstanceEntry) -> bool {
+                         chain: *InstanceEntry?) -> bool {
         if e->args.size() != 1 || isa<Declarations::FunctionDecl>(prim) || !decl_is_imported(prim) {
             return true
         }
@@ -3568,10 +3564,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// an instance carries its row. A bound not met is reported at `at`;
     /// false then.
     priv fn _extension_rows(self,
-                            e:     unsafe *InstanceEntry,
+                            e:     *InstanceEntry,
                             prim:  unsafe *Decl,
                             at:    SourceRange,
-                            chain: unsafe *InstanceEntry,
+                            chain: *InstanceEntry?,
                             rows:  unsafe *cxx::std::vector<unsafe *ConformanceRow>) -> bool {
         var unsafe *xd = decl_extension_of(prim)
         if xd == &null {
@@ -3621,10 +3617,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// the conjunct and why. A predicate the evaluator cannot decide (a
     /// struct's `sizeof`, an `eval fn`) is left to the emitted C++.
     priv fn _value_preds_ok(self,
-                            e:     unsafe *InstanceEntry,
+                            e:     *InstanceEntry,
                             prim:  unsafe *Decl,
                             at:    SourceRange,
-                            chain: unsafe *InstanceEntry) -> bool {
+                            chain: *InstanceEntry?) -> bool {
         var unsafe *req = decl_requires_clause(prim)
         if req == &null {
             return true
@@ -5041,10 +5037,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// f(x: T)` would accept `f(1)`. A dependent argument is the enclosing generic's
     /// to meet; `: type` (Duck) and no bound restrict nothing. SC292E.
     priv fn _kind_bounds_ok(self,
-                            e:     unsafe *InstanceEntry,
+                            e:     *InstanceEntry,
                             prim:  unsafe *Decl,
                             at:    SourceRange,
-                            chain: unsafe *InstanceEntry) -> bool {
+                            chain: *InstanceEntry?) -> bool {
         var ok  = true
         var gps = decl_generic_params(prim)
         for var i: usize = 0; i < gps.size(); ++i {
@@ -5168,7 +5164,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// that tie, or one whose `requires` clause the registry could not
     /// decide at these arguments (Compiler/Spec/Generics.md#where-groups-on-generic-functions). An expression head
     /// (`Fit<Big> { ... }`) mints its instance where T never sees it.
-    priv fn _check_selection(self, e: unsafe *InstanceEntry) {
+    priv fn _check_selection(self, e: *InstanceEntry?) {
         if e == &null || !e->use_at.start.is_valid() {
             return
         }
@@ -5223,7 +5219,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// through such a base is already undefined. Reported at the use, with
     /// its chain, usually `destroy<T>`'s caller. A fact still Unknown is
     /// left to the intrinsic's C++ static_assert.
-    priv fn _check_dynamic_layout(self, e: unsafe *InstanceEntry) {
+    priv fn _check_dynamic_layout(self, e: *InstanceEntry?) {
         if e == &null || e->primary == &null || !isa<Declarations::FunctionDecl>(e->primary) {
             return
         }
@@ -5275,7 +5271,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         b.emit()
     }
 
-    priv fn _check_facts(self, e: unsafe *InstanceEntry) {
+    priv fn _check_facts(self, e: *InstanceEntry?) {
         if e == &null || e->primary == &null || isa<Declarations::FunctionDecl>(e->primary) {
             return
         }
@@ -5315,7 +5311,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return
         }
 
-        var batch = cxx::std::vector<unsafe *InstanceEntry>()
+        var batch = cxx::std::vector<*InstanceEntry>()
         reg->drain(unsafe &batch)
         // M1's pass is a fresh one: a row's member lookup needs the
         // extension index run() builds.
@@ -5339,7 +5335,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// extension: instance arguments run in Speller::template_params order,
     /// an extension's first.
     priv fn _arg_of(self,
-                    e:    unsafe *InstanceEntry,
+                    e:    *InstanceEntry,
                     prim: unsafe *Decl,
                     gp:   unsafe *Declarations::GenericParamDecl) -> unsafe *Type {
         var        off: usize = 0
@@ -5368,7 +5364,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// bounds; its own reach is the worklist's next batch. The cycle state
     /// is the entry's (`checked`), never the decl's: every function instance
     /// shares its primary's decl.
-    priv fn _walk(self, e: unsafe *InstanceEntry) {
+    priv fn _walk(self, e: *InstanceEntry) {
         var unsafe *prim = e->primary
         if prim == &null {
             return
@@ -5464,7 +5460,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             var unsafe *rep = NameLookup::representative(callee)
             if e->depth >= self._depth_limit() {
-                var unsafe *have = self.sc->instances->find(rep, unsafe &args)
+                var *have? = self.sc->instances->find(rep, unsafe &args)
                 if have == &null || have->depth == 0 {
                     self._too_deep_at(
                         e,
@@ -5476,7 +5472,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 }
             }
 
-            var unsafe *ne = GenericArgs::instance(self.sc, rep, unsafe &args)
+            var *ne? = GenericArgs::instance(self.sc, rep, unsafe &args)
 
             if ne == &null {
                 continue
@@ -5516,7 +5512,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// them, each linked as reached by `outer` and made live below it at
     /// `at`. False when the chain ran past the depth limit (reported).
     priv fn _take_type(self,
-                       outer: unsafe *InstanceEntry,
+                       outer: *InstanceEntry?,
                        t:     unsafe *Type,
                        at:    SourceRange,
                        depth: u32) -> bool {
@@ -5577,7 +5573,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     return true
                 }
 
-                var unsafe *ne = self.sc->instances->entry_of(r->decl)
+                var *ne? = self.sc->instances->entry_of(r->decl)
                 if ne == &null {
                     return true
                 }
@@ -5587,8 +5583,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     return true
                 }
 
-                if outer->depth >= self._depth_limit() {
-                    self._too_deep_at(outer, self.tu.str(c), at)
+                if unwrap!(outer)->depth >= self._depth_limit() {
+                    self._too_deep_at(unwrap!(outer), self.tu.str(c), at)
                     return false
                 }
 
@@ -5620,15 +5616,15 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// Live `e`, at the depth limit, needs `next` at `at` in its body: the
     /// chain is too long (D4). One error per root, at the root's use, naming
     /// the chain's first three and last three instances.
-    priv fn _too_deep_at(self, e: unsafe *InstanceEntry, const next: string, at: SourceRange) {
-        var        chain: [unsafe *InstanceEntry]
-        var unsafe *r                             = e
+    priv fn _too_deep_at(self, e: *InstanceEntry, const next: string, at: SourceRange) {
+        var chain: [*InstanceEntry]
+        var r:     *InstanceEntry?  = e
         while r != &null {
             chain.push(r)
             r = r->via
         }
 
-        var unsafe *root = chain[chain.size() - 1]
+        var *root = chain[chain.size() - 1]
         for var i: usize = 0; i < self._too_deep.size(); ++i {
             if self._too_deep[i] == root {
                 return
@@ -5689,9 +5685,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// first use that needed it, so a second use of a failing instance adds
     /// nothing. Nothing for a root (`e` used directly). Public: a fact that
     /// fails for an instance (a lifecycle failure) reports at `use_at` with this.
-    fn chain_notes(self, b: *DiagBuilder, e: unsafe *InstanceEntry) {
-        var        hops: [unsafe *InstanceEntry]
-        var unsafe *h                            = e
+    fn chain_notes(self, b: *DiagBuilder, e: *InstanceEntry) {
+        var hops: [*InstanceEntry]
+        var h:    *InstanceEntry?  = e
         while h != &null && h->via != &null {
             hops.push(h)
             h = h->via
@@ -5726,7 +5722,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            var unsafe *hp = hops[i]
+            var *hp = hops[i]
             if !hp->via_at.start.is_valid() {
                 continue
             }
@@ -5739,7 +5735,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     /// `e` as the user reads it: `Wrap<Metric>`, `inner<Wrap<Metric>>`.
-    priv fn _inst_name(self, e: unsafe *InstanceEntry) -> string {
+    priv fn _inst_name(self, e: *InstanceEntry) -> string {
         if e->decl != &null && !isa<Declarations::FunctionDecl>(e->primary) {
             var unsafe *t = self.sc->types->record(e->decl, unsafe &e->args)
             if t != &null {
@@ -5769,7 +5765,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// `e`'s arguments bound to `prim`'s parameters (an extension
     /// member's extension's first; a record method's body sees its record's).
-    priv fn _bind_instance(self, d: *Deduction, e: unsafe *InstanceEntry, prim: unsafe *Decl) {
+    priv fn _bind_instance(self, d: *Deduction, e: *InstanceEntry, prim: unsafe *Decl) {
         var        k: usize = 0
         var unsafe *x       = decl_extension_of(prim)
         if x != &null {
@@ -7535,7 +7531,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _assoc_bound_arg(self,
                              c:     unsafe *ConstraintExpr,
                              owner: unsafe *Decl,
-                             e:     unsafe *InstanceEntry) -> unsafe *Type {
+                             e:     *InstanceEntry) -> unsafe *Type {
         if !isa<ChainExpr>(self.tu.strip_parens(c->lhs)) {
             return &null
         }
@@ -7561,7 +7557,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _bound_iface(self,
                          c:     unsafe *ConstraintExpr,
                          owner: unsafe *Decl,
-                         e:     unsafe *InstanceEntry) -> unsafe *Type {
+                         e:     *InstanceEntry) -> unsafe *Type {
         if c->rhs == &null || c->rhs->canonical == &null {
             return &null
         }
@@ -7674,7 +7670,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     x:     unsafe *Type,
                     iface: unsafe *Type,
                     row:   unsafe *ConformanceRow,
-                    e:     unsafe *InstanceEntry = &null) {
+                    e:     *InstanceEntry? = null) {
         var xs                                          = self.tu.str(x)
         var is                                          = self.tu.str(iface)
         var missing                                     = ""
@@ -8108,7 +8104,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                           const xs: string,
                           const is: string,
                           row:      unsafe *ConformanceRow,
-                          e:        unsafe *InstanceEntry) {
+                          e:        *InstanceEntry?) {
         var unsafe *other = row->clash
         var d = self.sc->diag->report(
             DiagID::SC163E,

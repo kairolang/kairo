@@ -109,11 +109,11 @@ import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
 pub class FStringLowering derives ASTWriter<FStringLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
 
-    fn FStringLowering(self, sc: unsafe *SemaContext) {
+    fn FStringLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
@@ -187,10 +187,10 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         var unsafe *usize_t = self.sc->builtin(BuiltinKind::USize)
 
-        var stmts      = self.list_builder<unsafe *Stmt>()
-        var args: [unsafe *Expr] // per hole: what the put reads.
-        var lens: [unsafe *VariableDecl] // the string locals whose `len` joins the bound.
-        var bound: u64 = 0
+        var stmts                         = self.list_builder<*Stmt>()
+        var args:  [unsafe *Expr] // per hole: what the put reads.
+        var lens:  [unsafe *VariableDecl] // the string locals whose `len` joins the bound.
+        var bound: u64                    = 0
 
         // 1. Bind, in source order.
         for var i: usize = 0; i < n->parts.size(); ++i {
@@ -206,7 +206,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 var unsafe *vd = self.synth.local(at, "arg", &null, e)
                 vd->place_ref = true
                 stmts.push(
-                    unsafe (DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+                    DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)),
                 )
 
                 arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
@@ -225,7 +225,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
                 var unsafe *vd = self.synth.local(at, "arg", str_t, call)
                 stmts.push(
-                    unsafe (DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+                    DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)),
                 )
 
                 lens.push(vd)
@@ -237,7 +237,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 // it is (a temporary lives to the end of the block).
                 vd->place_ref = self.sc->well_known->two_word()
                 stmts.push(
-                    unsafe (DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+                    DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)),
                 )
 
                 lens.push(vd)
@@ -254,7 +254,11 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     )
 
                     stmts.push(
-                        unsafe (DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+                        DeclStmt::create(
+                            self.ctx,
+                            at,
+                            unsafe (vd as unsafe *Decl),
+                        ),
                     )
 
                     obj = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
@@ -277,7 +281,11 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     )
 
                     stmts.push(
-                        unsafe (DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+                        DeclStmt::create(
+                            self.ctx,
+                            at,
+                            unsafe (vd as unsafe *Decl),
+                        ),
                     )
 
                     arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
@@ -348,7 +356,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         )
 
         stmts.push(
-            unsafe (DeclStmt::create(self.ctx, n->range, unsafe (buf as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, n->range, unsafe (buf as unsafe *Decl)),
         )
 
         // 3. Text and puts, in order.
@@ -506,7 +514,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                         n:     unsafe *StringLiteralExpr,
                         buf:   unsafe *VariableDecl,
                         text:  unsafe *cxx::std::vector<u8>,
-                        stmts: *ListBuilder<unsafe *Stmt>) {
+                        stmts: *ListBuilder<*Stmt>) {
         if text->size() == 0 {
             return
         }

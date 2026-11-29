@@ -108,7 +108,7 @@ pub class DeducedBinding {
 /// `t` with every type `same` equates read as one type: `same` is
 /// pairs (kept, replaced) as SemaContext::same_types holds them, and null
 /// names that list itself. `t` when nothing applies.
-pub fn unified_through(sc:   unsafe *SemaContext,
+pub fn unified_through(sc:   *SemaContext?,
                        t:    unsafe *Type,
                        same: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Type {
     if t == &null || sc == &null || !t->is_dependent() {
@@ -138,7 +138,7 @@ pub fn unified_through(sc:   unsafe *SemaContext,
 }
 
 pub class Substitution {
-    pub var sc:       unsafe *SemaContext
+    pub var sc:       *SemaContext
     pub var tu:       TypeUtil
     pub var bindings: cxx::std::vector<DeducedBinding>
     /// Type packs: one `ty == null` row OPENS a pack (owner, index): it is
@@ -157,11 +157,9 @@ pub class Substitution {
     /// for every use but Conversion::unified.
     pub var same: unsafe *cxx::std::vector<unsafe *Type> = &null
 
-    fn Substitution(self) {
-        self.sc = &null
-    }
+    fn Substitution(self) { }
 
-    fn Substitution(self, sc: unsafe *SemaContext) {
+    fn Substitution(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
     }
@@ -842,7 +840,7 @@ pub class Substitution {
                     return self.sc->types->record(primary, unsafe &args)
                 }
 
-                var unsafe *e = self.sc->instances->instance_for(
+                var *e? = self.sc->instances->instance_for(
                     primary,
                     unsafe &args,
                     self.sc->ctx->fid,
@@ -1030,7 +1028,7 @@ pub class Substitution {
                     self.tu.pattern_of(r->decl),
                 )
 
-                var unsafe *e = self.sc->instances->instance_for(
+                var *e? = self.sc->instances->instance_for(
                     primary,
                     unsafe &args,
                     self.sc->ctx->fid,

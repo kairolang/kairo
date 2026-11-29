@@ -833,8 +833,8 @@ pub class <T: type> OperatorTyping {
 
     /// Record the winner on the operator node. OperatorLowering reads these
     /// and never looks an operator up again.
-    priv fn _record(self, n: *Expr, d: unsafe *Decl, via_free: bool, inst: *InstanceEntry) {
-        var unsafe *iv = unsafe (inst as unsafe *InstanceEntry)
+    priv fn _record(self, n: *Expr, d: unsafe *Decl, via_free: bool, inst: *InstanceEntry?) {
+        var iv: *InstanceEntry? = inst
         match n->kind {
             case ExprKind::BinaryOperatorExpr {
                 var *b = cast<BinaryOperatorExpr>(n)
@@ -1168,7 +1168,7 @@ pub class <T: type> OperatorTyping {
     /// have: each node's own typing then finds its left operand done.
     priv fn _prewarm_left_spine(self, n: unsafe *BinaryOperatorExpr, expected: unsafe *Type) {
         var        spine: [unsafe *Expr]
-        var unsafe *cur  = n->lhs
+        var unsafe *cur                  = n->lhs
         while cur != &null && isa<BinaryOperatorExpr>(cur) && !self.dyn()->is_memoized(cur) {
             var ck = cast<BinaryOperatorExpr>(cur)->op_token.kind
             if !(self._is_arith(ck) || self._is_bitwise(ck)) {
@@ -1530,7 +1530,7 @@ pub class <T: type> OperatorTyping {
         if k == TokenKind::KwIn
             && self._is_dependent(rt)
             && self.dyn()->tu.record_decl(rt) != &null {
-            var in_found = false
+            var in_found                = false
             var in_args: [unsafe *Expr]
             in_args.push(n->lhs)
             var unsafe *in_t = self.resolve_user_op(
@@ -1608,7 +1608,7 @@ pub class <T: type> OperatorTyping {
                 && self._is_dependent(lt)
                 && self.dyn()->tu.record_decl(lt) != &null
                 && self._record_declares_op(k, lt, rt) {
-                var dep_found = false
+                var dep_found                = false
                 var dep_args: [unsafe *Expr]
                 dep_args.push(n->rhs)
                 var unsafe *dep_t = self.resolve_user_op(
@@ -1691,7 +1691,7 @@ pub class <T: type> OperatorTyping {
         var lb = self.dyn()->tu.kind_of(lt) != BuiltinKind::COUNT
         var rb = self.dyn()->tu.kind_of(rt) != BuiltinKind::COUNT
         if !(lb && rb) {
-            var found = false
+            var found                = false
             var args: [unsafe *Expr]
             args.push(n->rhs)
             // C++ operands get C++20's rewrite rule: a `!=` / `<` that cannot
@@ -2766,11 +2766,11 @@ pub class <T: type> OperatorTyping {
 
         *found = true
         var margs: [ArgInfo]
-        var ra    = self._typed_arg(n->rhs, ri)
+        var ra               = self._typed_arg(n->rhs, ri)
         ra.cat = Expr::ValueCategory::LValue // the narrowed read is the place's value.
         margs.push(ra.copy())
         var fargs: [ArgInfo]
-        var la    = self._typed_arg(n->lhs, li)
+        var la               = self._typed_arg(n->lhs, li)
         la.cat = Expr::ValueCategory::LValue
         fargs.push(la)
         fargs.push(ra)
@@ -2807,7 +2807,7 @@ pub class <T: type> OperatorTyping {
                            n:  unsafe *BinaryOperatorExpr,
                            lt: unsafe *Type,
                            rt: unsafe *Type) -> unsafe *Type {
-        var found = false
+        var found                = false
         var args: [unsafe *Expr]
         args.push(n->lhs)
         var unsafe *ut = self.resolve_user_op(
@@ -2862,7 +2862,7 @@ pub class <T: type> OperatorTyping {
         // A bounds-checked base has the `op ^^` its bounds grant, or none.
         var pg = self.dyn()->tu.op_checked_head(lt)
         if pg != &null && self._bounded(lt) {
-            var pfound = false
+            var pfound                = false
             var pargs: [unsafe *Expr]
             pargs.push(n->rhs)
             var put = self.resolve_user_op(
@@ -2900,7 +2900,7 @@ pub class <T: type> OperatorTyping {
         }
 
         if self.dyn()->tu.kind_of(lt) == BuiltinKind::COUNT {
-            var found = false
+            var found                = false
             var args: [unsafe *Expr]
             args.push(n->rhs)
             var ut = self.resolve_user_op(
@@ -3223,7 +3223,7 @@ pub class <T: type> OperatorTyping {
                 fix = if (n->is_postfix()) => (1) else => 0
             }
 
-            var found = false
+            var found         = false
             var args: [*Expr]
             var ut = self.resolve_user_op(
                 n,
@@ -3252,7 +3252,7 @@ pub class <T: type> OperatorTyping {
         if k == TokenKind::OpStar
             && self.dyn()->tu.pointee(ot) == &null
             && self._is_imported_record(ot) {
-            var found = false
+            var found         = false
             var args: [*Expr]
             var ut = self.resolve_user_op(
                 n,
@@ -4487,7 +4487,7 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var found = false
+        var found                = false
         var args: [unsafe *Expr]
         args.push(n->rhs)
         var rk = if (has_c) => (k) else => base

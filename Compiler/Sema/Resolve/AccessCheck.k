@@ -158,7 +158,7 @@ pub class DerivesStep {
 }
 
 pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     /// The functions being walked, innermost last: their classes are the
     /// use site's (a method's own class, a subclass for `prot`).
@@ -169,7 +169,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     priv var _quiet:   bool = false
     priv var _refused: bool = false
 
-    pub fn AccessCheck(self, sc: unsafe *SemaContext) {
+    pub fn AccessCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }

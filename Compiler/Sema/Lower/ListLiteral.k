@@ -149,12 +149,12 @@ import Sema::Type::TypeUtil::{
 }
 
 pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
-    pub var  sc: unsafe *SemaContext
+    pub var  sc: *SemaContext
     priv var tu: TypeUtil
 
     /// Backing declarations minted under the DeclStmt being rewritten, in the
     /// order they must run. Drained by the DeclStmt that opened the window.
-    priv var _pending: [unsafe *Stmt]
+    priv var _pending: [*Stmt]
 
     /// True while a DeclStmt that sits in a statement LIST is being rewritten.
     priv var _window: bool = false
@@ -176,7 +176,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
     /// The statements that fill the local of the DeclStmt being rewritten,
     /// in order. Drained, after that DeclStmt, by the window it opened.
-    priv var _fill: [unsafe *Stmt]
+    priv var _fill: [*Stmt]
 
     /// What _open_window saved.
     struct Window {
@@ -196,7 +196,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     @copy fn ListLiteralLowering(self, const other: Self) = delete
     @move fn ListLiteralLowering(self, other: Self) = delete
 
-    fn ListLiteralLowering(self, sc: unsafe *SemaContext) {
+    fn ListLiteralLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
@@ -215,7 +215,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
     /// # the statements a backing array can precede
 
-    fn transform_decl_stmt(self, n: unsafe *DeclStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_decl_stmt(self, n: *DeclStmt) -> cxx::std::vector<*Stmt> {
         var w = self._open_window()
         if n->decl != &null && isa<VariableDecl>(n->decl) {
             self._local_owner = cast<VariableDecl>(n->decl)
@@ -235,8 +235,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// statement: the other writers (IterLowering::_extend,
     /// LowerSynth::mark_extended) mark
     /// a literal that initializes a local they mint as a DeclStmt.
-    fn transform_expression_stmt(self,
-                                 n: unsafe *Statements::ExpressionStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> cxx::std::vector<*Stmt> {
         var w = self._open_window()
         var body = ASTWriter<ListLiteralLowering>::transform_expression_stmt(
             self,
@@ -266,13 +265,13 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// The backings minted under `w`, then `body`, then what fills its local.
     priv fn _close_window(self,
                           w:    Self::Window,
-                          body: cxx::std::vector<unsafe *Stmt>) -> cxx::std::vector<unsafe *Stmt> {
+                          body: cxx::std::vector<*Stmt>) -> cxx::std::vector<*Stmt> {
         self._window      = w.window
         self._scalar_slot = w.scalar
         self._ns_owner    = w.owner
         self._local_owner = w.local
 
-        var out = cxx::std::vector<unsafe *Stmt>()
+        var out = cxx::std::vector<*Stmt>()
         for var i: usize = w.mark; i < self._pending.size(); ++i {
             out.push_back(self._pending[i])
         }
@@ -337,8 +336,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     }
 
     /// The base body, with the init marked as the scalar slot it is.
-    fn transform_indexed_for_stmt(self,
-                                  n: unsafe *IndexedForStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_indexed_for_stmt(self, n: *IndexedForStmt) -> cxx::std::vector<*Stmt> {
         if n->init != &null {
             var saved = self._scalar_slot
             self._scalar_slot = true
@@ -354,7 +352,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             n->update = self.transform_expr(n->update)
         }
 
-        n->body = cast<CompoundStmt>(self.transform_stmt_scalar(n->body))
+        n->body = cast<CompoundStmt>(unwrap!(self.transform_stmt_scalar(n->body)))
         return self._one_stmt(n)
     }
 
@@ -681,7 +679,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             && self._window
             && self._local_owner != &null
         if fills {
-            var into: [unsafe *Stmt]
+            var into: [*Stmt]
             self._fill_calls(
                 n,
                 lb,
@@ -699,7 +697,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return empty
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         var unsafe *vd = self.synth.bind(
             n->range,
             "lit",
@@ -708,7 +706,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             unsafe &stmts,
         )
 
-        var into: [unsafe *Stmt]
+        var into: [*Stmt]
         self._fill_calls(n, lb, vd, keys, vals, kt, unsafe &into)
         for var i: usize = 0; i < into.size(); ++i {
             stmts.push(into[i])
@@ -737,7 +735,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                         const keys: [unsafe *Expr],
                         const vals: [unsafe *Expr],
                         kt:         unsafe *Type,
-                        out:        unsafe *[unsafe *Stmt]) {
+                        out:        unsafe *[*Stmt]) {
         var unsafe *unit = self.sc->builtin(BuiltinKind::Void)
         if lb.reserve != &null {
             var args = self.list_builder<unsafe *Expr>()
@@ -791,7 +789,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             }
 
             args.push(v)
-            var unsafe *add = self._expr_stmt(
+            var *add = self._expr_stmt(
                 self._built_call(v->range, vd, lb.add, self._add_inst, &args),
             )
 
@@ -801,22 +799,26 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             }
 
             // The bound key lives for its own entry only.
-            var unsafe *blk = CompoundStmt::create(self.ctx, v->range)
-            var        body = self.list_builder<unsafe *Stmt>()
+            var *blk = CompoundStmt::create(self.ctx, v->range)
+            var body = self.list_builder<*Stmt>()
             body.push(
-                unsafe (DeclStmt::create(self.ctx, kd->range, unsafe (kd as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    kd->range,
+                    unsafe (kd as unsafe *Decl),
+                ),
             )
 
             body.push(add)
             body.freeze_into(&blk->body)
-            out->push(unsafe (blk as unsafe *Stmt))
+            out->push(blk)
         }
     }
 
     /// The instances of the build's `reserve` and add when LiteralTyping
     /// bound them (SemaContext::literal_calls), for the literal _build is on.
-    priv var _reserve_inst: unsafe *InstanceEntry = &null
-    priv var _add_inst:     unsafe *InstanceEntry = &null
+    priv var _reserve_inst: *InstanceEntry? = null
+    priv var _add_inst:     *InstanceEntry? = null
 
     /// A member of an `extend` block is called as ExtensionLowering leaves
     /// it, `m(&vd, args...)`: that pass has run. Pushes `&vd` when `m` is
@@ -841,7 +843,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                         at:          SourceRange,
                         vd:          unsafe *VariableDecl,
                         m:           unsafe *Decl,
-                        inst:        unsafe *InstanceEntry,
+                        inst:        *InstanceEntry?,
                         @inout args: ListBuilder<unsafe *Expr>) -> unsafe *Expr {
         var unsafe *unit              = self.sc->builtin(BuiltinKind::Void)
         var        call: unsafe *Expr = &null
@@ -874,8 +876,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         return out
     }
 
-    priv fn _expr_stmt(self, e: unsafe *Expr) -> unsafe *Stmt {
-        return unsafe (Statements::ExpressionStmt::create(self.ctx, e->range, e) as unsafe *Stmt)
+    priv fn _expr_stmt(self, e: unsafe *Expr) -> *Stmt {
+        return Statements::ExpressionStmt::create(self.ctx, e->range, e)
     }
 
     /// # pieces
@@ -995,7 +997,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         }
 
         self._pending.push(
-            unsafe (DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)),
         )
 
         return self.synth.use_of(vd, at, Expr::ValueCategory::LValue)

@@ -132,7 +132,7 @@ fn _literal_message(m: unsafe *Expr) -> bool {
 extend EmitIR {
     /// # Statements
 
-    fn emit(self, s: unsafe *Stmt) {
+    fn emit(self, s: *Stmt?) {
         if s == &null {
             kairo::std::ice_fail("EmitIR: null stmt reached codegen")
         }
@@ -150,7 +150,7 @@ extend EmitIR {
             } case StmtKind::ReturnStmt {
                 self._return(cast<ReturnStmt>(s))
             } case StmtKind::ExpressionStmt {
-                var unsafe *n          = cast<ExpressionStmt>(s)
+                var        *n          = cast<ExpressionStmt>(s)
                 var unsafe *saved_stmt = self._stmt_node
                 self._stmt_node = n->expr
                 self.emit(n->expr)
@@ -165,7 +165,7 @@ extend EmitIR {
                 self._while(cast<WhileLoopStmt>(s))
                 self._ef_loops -= 1
             } case StmtKind::LoopStmt {
-                var unsafe *n = cast<LoopStmt>(s)
+                var *n = cast<LoopStmt>(s)
                 self._cg->sink->spell(n->range, "for (;;)")
                 self._ef_loops += 1
                 self.emit_block(n->body)
@@ -175,7 +175,7 @@ extend EmitIR {
                 self._for(cast<IndexedForStmt>(s))
                 self._ef_loops -= 1
             } case StmtKind::BreakStmt {
-                var unsafe *n = cast<BreakStmt>(s)
+                var *n = cast<BreakStmt>(s)
                 if n->has_label {
                     self._ice(
                         s->range,
@@ -190,7 +190,7 @@ extend EmitIR {
                     self._cg->sink->spell(n->range, "break;")
                 }
             } case StmtKind::ContinueStmt {
-                var unsafe *n = cast<ContinueStmt>(s)
+                var *n = cast<ContinueStmt>(s)
                 if n->has_label {
                     self._ice(
                         s->range,
@@ -206,7 +206,7 @@ extend EmitIR {
             } case StmtKind::UnsafeBlockStmt {
                 self.emit_block(cast<UnsafeBlockStmt>(s)->body)
             } case StmtKind::RangedForStmt {
-                var unsafe *rf = cast<RangedForStmt>(s)
+                var *rf = cast<RangedForStmt>(s)
                 if rf->iter_kind == IterKind::Pack {
                     self._pack_for(rf)
                 } else if rf->cxx_dependent {
@@ -226,7 +226,7 @@ extend EmitIR {
             } case StmtKind::MatchStmt {
                 self._ice(s->range, "EmitIR: match MatchLowering left in place")
             } case StmtKind::TryCatchStmt {
-                var unsafe *t = cast<TryCatchStmt>(s)
+                var *t = cast<TryCatchStmt>(s)
                 if !t->cxx {
                     self._ice(
                         s->range,
@@ -261,11 +261,11 @@ extend EmitIR {
                     "EmitIR: labeled loop; the label lowering owns it",
                 )
             } case StmtKind::LabelIntrinsicStmt {
-                var unsafe *n = cast<LabelIntrinsicStmt>(s)
+                var *n = cast<LabelIntrinsicStmt>(s)
                 self._name(n->name)
                 self._cg->sink->spell(n->range, ":;")
             } case StmtKind::JumpIntrinsicStmt {
-                var unsafe *n = cast<JumpIntrinsicStmt>(s)
+                var *n = cast<JumpIntrinsicStmt>(s)
                 // Out of an `eval for` copy (a lambda no goto leaves): stop
                 // the fold; the jump after the expansion takes it on.
                 if n->ef_leave {
@@ -307,7 +307,7 @@ extend EmitIR {
     /// catch (T& e) { arm } ...`, each arm's binding a reference to the
     /// exception (PanicLowering typed it), or the type alone when the arm
     /// binds nothing.
-    priv fn _cxx_try(self, n: unsafe *TryCatchStmt) {
+    priv fn _cxx_try(self, n: *TryCatchStmt) {
         self._cg->sink->spell(n->range, "try")
         self.emit_block(n->try_body)
         for var i: usize = 0; i < n->arms.size(); ++i {
@@ -335,7 +335,7 @@ extend EmitIR {
         }
     }
 
-    fn emit_block(self, n: unsafe *CompoundStmt) {
+    fn emit_block(self, n: *CompoundStmt?) {
         if n == &null {
             kairo::std::ice_fail("EmitIR: null block reached codegen")
         }
@@ -351,7 +351,7 @@ extend EmitIR {
     /// has the expression's range, which can be shorter than six bytes: the
     /// borrow is clipped to it, or a lone literal near the end of its file
     /// reads past the buffer (TokenSink::_bytes ICEs).
-    priv fn _return_kw_at(self, n: unsafe *ReturnStmt) -> SourceRange {
+    priv fn _return_kw_at(self, n: *ReturnStmt) -> SourceRange {
         var len = n->range.size()
         if len > (6 as u32) {
             len = (6)
@@ -391,7 +391,7 @@ extend EmitIR {
         return "return;"
     }
 
-    priv fn _return(self, n: unsafe *ReturnStmt) {
+    priv fn _return(self, n: *ReturnStmt) {
         // In a closure: the lambda's own return, to the closure's type.
         if self._closure != &null {
             self._cg->sink->synth(self._return_kw_at(n), clang::tok::kw_return)
@@ -548,7 +548,7 @@ extend EmitIR {
     /// which is the zero-copy path, and an exactness cast would turn it into
     /// a prvalue. A differing type is cast to the element and binds the
     /// prvalue overload.
-    priv fn _yield(self, n: unsafe *YieldStmt) {
+    priv fn _yield(self, n: *YieldStmt) {
         if self._cur_fn == &null || !self._cur_fn->is_generator {
             self._ice(
                 n->range,
@@ -688,7 +688,7 @@ extend EmitIR {
     /// no Kairo pass can decide it; clang does, per instance, and a false one
     /// is that instance's error. The message must be a literal in C++, so it
     /// is spelled from the source text, not emitted as a `string` value.
-    priv fn _static_assert(self, n: unsafe *StaticAssertStmt) {
+    priv fn _static_assert(self, n: *StaticAssertStmt) {
         self._cg->sink->spell(n->range, "static_assert(")
         self.emit(n->condition)
         // StringLowering has already replaced the message with a `string`
@@ -716,7 +716,7 @@ extend EmitIR {
     /// stack buffer of the runtime's limit. That branch is a cold, noinline
     /// lambda: the buffer is in its frame, not the caller's, and the message
     /// is never evaluated while the condition holds.
-    priv fn _assert(self, n: unsafe *RuntimeAssertStmt) {
+    priv fn _assert(self, n: *RuntimeAssertStmt) {
         var *sm = self._cg->ctx->sm
         var lc  = sm->get_line_col(n->range.start)
         var at = f"kairo: assertion failed at {sm->get_filename(n->range.start)}:{lc.line}:{lc.column}: "
@@ -770,7 +770,7 @@ extend EmitIR {
     /// The weight written on one branch of `n`, as a BranchHint: the `if`'s
     /// own `@likely` / `@unlikely` (LangAttrs) for the then-branch, the
     /// `else`'s for `of_else`. An `eval if` has no branch to weigh.
-    priv fn _branch_hint(self, n: unsafe *ConditionalStmt, of_else: bool) -> u8 {
+    priv fn _branch_hint(self, n: *ConditionalStmt, of_else: bool) -> u8 {
         if of_else {
             return n->else_hint
         }
@@ -801,7 +801,7 @@ extend EmitIR {
     }
 
     /// `n` is written `@unpredictable if`.
-    priv fn _unpredictable(self, n: unsafe *ConditionalStmt) -> bool {
+    priv fn _unpredictable(self, n: *ConditionalStmt) -> bool {
         if n->is_eval || !n->has_attribute() {
             return false
         }
@@ -831,7 +831,7 @@ extend EmitIR {
         return ""
     }
 
-    priv fn _if(self, n: unsafe *ConditionalStmt) {
+    priv fn _if(self, n: *ConditionalStmt) {
         var own = isa<BinaryOperatorExpr>(n->cond) // `(a == b)` brings its own parens; a second pair is C786W.
         // An `eval if` EvalIfFolding could not fold (a function body only):
         // C++ chooses, and discards the other branch in a template.
@@ -894,7 +894,7 @@ extend EmitIR {
                 eh += " " + ea
             }
 
-            self._cg->sink->spell(n->else_->range, eh)
+            self._cg->sink->spell(unwrap!(n->else_)->range, eh)
             self.emit(n->else_) // a ConditionalStmt (else-if) or a CompoundStmt.
         }
     }

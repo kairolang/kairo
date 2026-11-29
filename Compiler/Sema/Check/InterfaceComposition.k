@@ -132,10 +132,10 @@ pub class _SelfAssocUses derives RecursiveASTVisitor<_SelfAssocUses> {
 }
 
 pub class InterfaceComposition {
-    pub var  sc: unsafe *SemaContext
+    pub var  sc: *SemaContext
     priv var tu: TypeUtil
 
-    fn InterfaceComposition(self, sc: unsafe *SemaContext) {
+    fn InterfaceComposition(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
     }

@@ -96,8 +96,8 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
 
     fn AllocSugarDesugar(self, sc: *SemaContext) {
         self.sc     = sc
-        self.ctx    = sc->ctx // ASTWriter rebuilds lists in this arena.
-        self._synth = LowerSynth(unsafe (sc as unsafe *SemaContext))
+        self.ctx    = sc->ctx        // ASTWriter rebuilds lists in this arena.
+        self._synth = LowerSynth(sc)
     }
 
     fn run(self) {

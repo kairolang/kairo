@@ -69,15 +69,13 @@ import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 
 pub class ScriptRules {
-    priv var sc: unsafe *SemaContext
+    priv var sc: *SemaContext
     priv var tu: TypeUtil
     priv var ce: ConstEval
 
-    fn ScriptRules(self) {
-        self.sc = &null
-    }
+    fn ScriptRules(self) { }
 
-    fn ScriptRules(self, sc: unsafe *SemaContext) {
+    fn ScriptRules(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
         self.ce = ConstEval(sc)
@@ -96,7 +94,7 @@ pub class ScriptRules {
             return &null
         }
 
-        var unsafe *ds = dyn_cast<DeclStmt>(item.as_stmt())
+        var *ds? = dyn_cast<DeclStmt>(item.as_stmt())
         if ds == &null {
             return &null
         }

@@ -109,7 +109,7 @@ struct ScopeLocal {
 }
 
 pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
 
     /// Block nesting inside the current function body (the body is 1; 0
@@ -124,7 +124,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     /// locals die with it, so the taint a local carries dies there too.
     priv var _locals: [ScopeLocal]
 
-    fn ScopeEscapeCheck(self, sc: unsafe *SemaContext) {
+    fn ScopeEscapeCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }
@@ -165,7 +165,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         self._locals = []
 
         if n->body_block != &null {
-            self.dyn()->traverse_block(n->body_block)
+            self.dyn()->traverse_block(unwrap!(n->body_block))
         }
 
         self._depth  = s_depth
@@ -180,13 +180,13 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         return false
     }
 
-    fn traverse_compound_stmt(self, n: unsafe *CompoundStmt) -> unsafe *CompoundStmt {
+    fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
         if n == &null {
             return n
         }
 
         self._depth += 1
-        var unsafe *out = RecursiveASTVisitor<ScopeEscapeCheck>::traverse_compound_stmt(
+        var *out = RecursiveASTVisitor<ScopeEscapeCheck>::traverse_compound_stmt(
             self,
             n,
         )
@@ -256,7 +256,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
 
     /// # the rules
 
-    fn visit_return_stmt(self, n: unsafe *ReturnStmt) -> bool {
+    fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
         if n == &null {
             return true
         }

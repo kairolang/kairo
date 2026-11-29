@@ -97,12 +97,12 @@ import Token::Token::Token
 /// targets the enclosing loop). A closure or a nested function is a
 /// barrier: no `break` in it can leave a loop outside it.
 class LoopExitFinder derives RecursiveASTVisitor<LoopExitFinder> {
-    var sc:    unsafe *SemaContext
-    var label: u32                         ///< imm of the inspected loop's label, or u32::MAX.
-    var depth: u32                 = 0
-    var found: bool                = false
+    var sc:    *SemaContext
+    var label: u32                  ///< imm of the inspected loop's label, or u32::MAX.
+    var depth: u32          = 0
+    var found: bool         = false
 
-    fn LoopExitFinder(self, sc: unsafe *SemaContext, label: u32) {
+    fn LoopExitFinder(self, sc: *SemaContext, label: u32) {
         self.sc    = sc
         self.label = label
     }
@@ -143,8 +143,7 @@ class LoopExitFinder derives RecursiveASTVisitor<LoopExitFinder> {
         return n
     }
 
-    fn traverse_ranged_for_stmt(self,
-                                n: unsafe *Statements::RangedForStmt) -> unsafe *Statements::RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> *Statements::RangedForStmt {
         self.depth += 1
         RecursiveASTVisitor<LoopExitFinder>::traverse_ranged_for_stmt(self, n)
         self.depth -= 1
@@ -161,17 +160,16 @@ class LoopExitFinder derives RecursiveASTVisitor<LoopExitFinder> {
 }
 
 pub class FallThrough {
-    priv var sc:            unsafe *SemaContext
+    priv var sc:            *SemaContext
     priv var _tu:           TypeUtil
     priv var _unknown_ends: bool
 
     fn FallThrough(self) {
-        self.sc            = &null
         self._unknown_ends = true
     }
 
     /// `unknown_ends_path`: see "Unknowns" in the file header.
-    fn FallThrough(self, sc: unsafe *SemaContext, unknown_ends_path: bool) {
+    fn FallThrough(self, sc: *SemaContext, unknown_ends_path: bool) {
         self.sc            = sc
         self._tu           = TypeUtil(sc)
         self._unknown_ends = unknown_ends_path
@@ -179,7 +177,7 @@ pub class FallThrough {
 
     /// Can control leave `s` at its bottom and continue with the next
     /// statement? See the file header for the rule per statement.
-    fn falls_through(self, s: unsafe *Stmt) -> bool {
+    fn falls_through(self, s: *Stmt?) -> bool {
         if s == &null {
             return true
         }
@@ -214,7 +212,7 @@ pub class FallThrough {
             } case StmtKind::ExpressionStmt {
                 return !self.diverges(cast<Statements::ExpressionStmt>(s)->expr)
             } case StmtKind::ConditionalStmt {
-                var unsafe *c = cast<Statements::ConditionalStmt>(s)
+                var *c = cast<Statements::ConditionalStmt>(s)
                 // A decided `eval if typeof T == U`: only the taken
                 // side ever runs; the other is emptied, not a path.
                 if c->eval_taken == Statements::EvalTaken::Then {
@@ -238,7 +236,7 @@ pub class FallThrough {
             } case StmtKind::MatchStmt {
                 return self._match_falls_through(cast<Statements::MatchStmt>(s))
             } case StmtKind::TryCatchStmt {
-                var unsafe *t = cast<Statements::TryCatchStmt>(s)
+                var *t = cast<Statements::TryCatchStmt>(s)
                 if self.block_falls_through(t->try_body) {
                     return true
                 }
@@ -252,7 +250,7 @@ pub class FallThrough {
 
                 return false
             } case StmtKind::LabeledStmt {
-                var unsafe *l = cast<Statements::LabeledStmt>(s)
+                var *l = cast<Statements::LabeledStmt>(s)
                 return self._loop_falls_through(l->inner, self._imm(l->label))
             } case StmtKind::LoopStmt {
                 return self._loop_falls_through(s, u32::MAX)
@@ -266,14 +264,14 @@ pub class FallThrough {
         }
     }
 
-    fn block_falls_through(self, b: unsafe *Statements::CompoundStmt) -> bool {
+    fn block_falls_through(self, b: *Statements::CompoundStmt?) -> bool {
         if b == &null {
             return true
         }
 
         var dead = false
         for var i: usize = 0; i < b->body.size(); ++i {
-            var unsafe *s = b->body[i]
+            var *s = b->body[i]
             if s == &null {
                 continue
             }
@@ -310,24 +308,24 @@ pub class FallThrough {
     /// # loops
 
     /// `label` is the imm of a LabeledStmt wrapping `s`, or -1.
-    priv fn _loop_falls_through(self, s: unsafe *Stmt, label: u32) -> bool {
+    priv fn _loop_falls_through(self, s: *Stmt?, label: u32) -> bool {
         if s == &null {
             return true
         }
 
-        var body: unsafe *Statements::CompoundStmt = &null
+        var body: *Statements::CompoundStmt? = null
         match s->kind {
             case StmtKind::LoopStmt {
                 body = cast<Statements::LoopStmt>(s)->body
             } case StmtKind::WhileLoopStmt {
-                var unsafe *w = cast<Statements::WhileLoopStmt>(s)
+                var *w = cast<Statements::WhileLoopStmt>(s)
                 if !self.is_true_literal(w->cond) {
                     return true
                 }
 
                 body = w->body
             } case StmtKind::IndexedForStmt {
-                var unsafe *f = cast<Statements::IndexedForStmt>(s)
+                var *f = cast<Statements::IndexedForStmt>(s)
                 if f->cond != &null && !self.is_true_literal(f->cond) {
                     return true
                 }
@@ -364,7 +362,7 @@ pub class FallThrough {
 
     /// A non-exhaustive match is already PatternChecking's SC120E: whether
     /// it "ends the path" is the caller's unknown policy.
-    priv fn _match_falls_through(self, m: unsafe *Statements::MatchStmt) -> bool {
+    priv fn _match_falls_through(self, m: *Statements::MatchStmt) -> bool {
         if !m->is_exhaustive {
             return !self._unknown_ends
         }
@@ -419,10 +417,10 @@ pub class FallThrough {
 /// only when it is exhaustive). Before every lowering, so every statement it
 /// sees was written by the user.
 pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _ft: FallThrough
 
-    fn ControlFlowAnalysis(self, sc: unsafe *SemaContext) {
+    fn ControlFlowAnalysis(self, sc: *SemaContext) {
         self.sc  = sc
         self._ft = FallThrough(sc, false)
     }
@@ -506,7 +504,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
                 continue
             }
 
-            var st: unsafe *Stmt = &null
+            var st: *Stmt? = null
             if item.get_kind() == TopLevelKind::Stmt {
                 st = item.as_stmt()
             }
@@ -563,8 +561,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
         }
     }
 
-    fn traverse_compound_stmt(self,
-                              n: unsafe *Statements::CompoundStmt) -> unsafe *Statements::CompoundStmt {
+    fn traverse_compound_stmt(self, n: *Statements::CompoundStmt) -> *Statements::CompoundStmt {
         if n == &null {
             return n
         }
@@ -573,14 +570,14 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
             return n
         }
 
-        var cut: unsafe *Stmt = &null ///< the statement that ended the path.
-        var i:   usize        = 0
+        var cut: *Stmt? = null ///< the statement that ended the path.
+        var i:   usize  = 0
         while i < n->body.size() {
             if self.stop {
                 break
             }
 
-            var unsafe *s = n->body[i]
+            var *s = n->body[i]
             if s == &null {
                 ++i
                 continue
@@ -591,11 +588,11 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
                 // folded `eval if` ended (its taken branch spliced into this
                 // block) ends only on this target, so the region stops where
                 // that branch does: the code after it runs on every other.
-                var fold               = self._fold_of(cut)
-                var j                  = i
-                var last: unsafe *Stmt = &null
+                var fold         = self._fold_of(cut)
+                var j            = i
+                var last: *Stmt? = null
                 while j < n->body.size() {
-                    var unsafe *d = n->body[j]
+                    var *d = n->body[j]
                     if d != &null {
                         if d->kind == StmtKind::LabelIntrinsicStmt {
                             break
@@ -637,7 +634,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
     }
 
     /// The innermost folded function-body `eval if` holding `s`, or invalid.
-    priv fn _fold_of(self, s: unsafe *Stmt) -> SourceRange {
+    priv fn _fold_of(self, s: *Stmt) -> SourceRange {
         var best = SourceRange::invalid()
         if !s->range.start.is_valid() {
             return best
@@ -657,7 +654,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
         return best
     }
 
-    priv fn _report(self, cut: unsafe *Stmt, first: unsafe *Stmt, last: unsafe *Stmt) {
+    priv fn _report(self, cut: *Stmt, first: *Stmt, last: *Stmt) {
         self._report_at(cut->range, self._why(cut), first->range, last->range)
     }
 
@@ -709,7 +706,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
     }
 
     /// The note at the statement that ended the path.
-    priv fn _why(self, s: unsafe *Stmt) -> string {
+    priv fn _why(self, s: *Stmt) -> string {
         match s->kind {
             case StmtKind::ReturnStmt {
                 return "any code after this 'return' is never run"
@@ -750,7 +747,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
 
     /// Is there a `label!` anywhere in `s`? Only asked of dead statements,
     /// which are rare, so the walk is not worth caching.
-    priv fn _contains_label(self, s: unsafe *Stmt) -> bool {
+    priv fn _contains_label(self, s: *Stmt?) -> bool {
         if s == &null {
             return false
         }
@@ -771,14 +768,14 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
                     cast<Statements::ContextBindingStmt>(s)->body,
                 )
             } case StmtKind::ConditionalStmt {
-                var unsafe *c = cast<Statements::ConditionalStmt>(s)
+                var *c = cast<Statements::ConditionalStmt>(s)
                 if self._block_contains_label(c->then_) {
                     return true
                 }
 
                 return self._contains_label(c->else_)
             } case StmtKind::MatchStmt {
-                var unsafe *m = cast<Statements::MatchStmt>(s)
+                var *m = cast<Statements::MatchStmt>(s)
                 for var i: usize = 0; i < m->cases.size(); ++i {
                     if self._block_contains_label(m->cases.get(i)->body) {
                         return true
@@ -787,7 +784,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
 
                 return false
             } case StmtKind::TryCatchStmt {
-                var unsafe *t = cast<Statements::TryCatchStmt>(s)
+                var *t = cast<Statements::TryCatchStmt>(s)
                 if self._block_contains_label(t->try_body) {
                     return true
                 }
@@ -825,7 +822,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
         }
     }
 
-    priv fn _block_contains_label(self, b: unsafe *Statements::CompoundStmt) -> bool {
+    priv fn _block_contains_label(self, b: *Statements::CompoundStmt?) -> bool {
         if b == &null {
             return false
         }

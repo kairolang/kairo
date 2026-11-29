@@ -113,7 +113,7 @@ pub enum EvalFailure derives u8 {
 }
 
 pub class ConstEval {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
     pub var tu: TypeUtil
 
     /// Why the last evaluation failed: the sub-expression that does not
@@ -137,11 +137,9 @@ pub class ConstEval {
     priv var _en:  unsafe *EnumDecl = &null
     priv var _pos: usize            = 0
 
-    fn ConstEval(self) {
-        self.sc = &null
-    }
+    fn ConstEval(self) { }
 
-    fn ConstEval(self, sc: unsafe *SemaContext) {
+    fn ConstEval(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
     }

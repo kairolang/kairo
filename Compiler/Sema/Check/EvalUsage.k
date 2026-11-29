@@ -145,9 +145,9 @@ import Token::TokenKind::TokenKind
 
 /// The first `return` with a value in a statement, not counting closures'.
 pub class ReturnFinder derives RecursiveASTVisitor<ReturnFinder> {
-    pub var found: unsafe *ReturnStmt = &null
+    pub var found: *ReturnStmt? = null
     fn ReturnFinder(self) { }
-    fn visit_return_stmt(self, n: unsafe *ReturnStmt) -> bool {
+    fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
         if self.found == &null && n->value != &null {
             self.found = n
         }
@@ -440,7 +440,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
 /// The check below holds such a field's default to the eval rules, and
 /// FieldInitLowering makes the default's thunk `constexpr` by the same
 /// answer.
-pub fn field_in_eval_class(sc: unsafe *SemaContext, f: unsafe *Declarations::FieldDecl) -> bool {
+pub fn field_in_eval_class(sc: *SemaContext, f: unsafe *Declarations::FieldDecl) -> bool {
     var        tu     = TypeUtil(sc)
     var unsafe *dc    = f->semantic_dc
     var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
@@ -490,7 +490,7 @@ pub struct EvalNeedRow {
 }
 
 pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
-    pub var  sc: unsafe *SemaContext
+    pub var  sc: *SemaContext
     priv var tu: TypeUtil
 
     /// The function whose body is walked (innermost), or null.
@@ -508,7 +508,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     priv var _ctx:    u32 = 0
     priv var _ctx_fn: u32 = 0
 
-    fn EvalUsageChecking(self, sc: unsafe *SemaContext) {
+    fn EvalUsageChecking(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
     }
@@ -1468,7 +1468,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// # eval for
 
-    fn traverse_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> unsafe *RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
         if !n->is_eval || self._in_eval_fn() {
             return RecursiveASTVisitor<EvalUsageChecking>::traverse_ranged_for_stmt(
                 self,
@@ -1516,7 +1516,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     fn visit_labeled_stmt(self, n: *LabeledStmt) -> bool {
-        var unsafe *rf = dyn_cast<RangedForStmt>(n->inner)
+        var *rf? = dyn_cast<RangedForStmt>(n->inner)
         if rf == &null || !rf->is_eval || self._in_eval_fn() {
             return true
         }
@@ -1532,7 +1532,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         return true
     }
 
-    priv fn _check_eval_for(self, n: unsafe *RangedForStmt) {
+    priv fn _check_eval_for(self, n: *RangedForStmt) {
         if n->bindings.size() != 1 {
             self._err(
                 n->range,
@@ -1656,7 +1656,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// A `return` with a value inside an `eval for` goes through a slot the
     /// expansion default-constructs (EmitIR::_eval_for).
-    priv fn _check_return_slot(self, n: unsafe *RangedForStmt) {
+    priv fn _check_return_slot(self, n: *RangedForStmt) {
         if self._fns.size() == 0 {
             return
         }

@@ -266,7 +266,7 @@ pub class Sema {
         // Only now: `sc` was assigned from a temporary, and the instance
         // keeps `&self.sc` while `sc` keeps `&self.lifecycle`, so both have
         // to be the members' final addresses.
-        self.lifecycle.bind(unsafe &self.sc)
+        self.lifecycle.bind(&self.sc)
         self.sc.lifecycle = unsafe &self.lifecycle
     }
 
@@ -562,7 +562,7 @@ pub class Sema {
         // pass reports it. The codes are validated by AttributeCheck::run.
         {
             var _p = TimeRegion("NoWarnScopes")
-            AttributeCheck(unsafe &self.sc).register_suppressions()
+            AttributeCheck(&self.sc).register_suppressions()
         }
 
         // First: no later pass may see an untaken `eval if` branch (Compiler/Spec/Eval.md#folding-eval-if).
@@ -639,7 +639,7 @@ pub class Sema {
 
         var _t = TimeRegion("Names")
         self.sc.require_phase(SemaPhase::Verified)
-        var nr = NameResolution(unsafe &self.sc)
+        var nr = NameResolution(&self.sc)
         nr.run()
         // Between N and T, and only in the builtin TU: N has bound the names,
         // and T has not yet resolved `[T;]` in `Vector(items: const [T;])`,
@@ -717,7 +717,7 @@ pub class Sema {
         // see one branch as if E had folded it.
         {
             var _p = TimeRegion("EvalIfLateFolding")
-            EvalIfFolding(unsafe &self.sc).run_late()
+            EvalIfFolding(&self.sc).run_late()
         }
 
         // Algebraic interfaces normalized to regular ones, after their leaves
@@ -763,7 +763,7 @@ pub class Sema {
         // witness calls are emitted against them.
         {
             var _p = TimeRegion("Conformance")
-            ConformanceChecking(unsafe &self.sc).run()
+            ConformanceChecking(&self.sc).run()
         }
 
         self.sc.advance_phase(SemaPhase::Typed)
@@ -887,7 +887,7 @@ pub class Sema {
         // this one asks which initializers are constant, a fact of X's types.
         {
             var _p = TimeRegion("ScriptJumps")
-            JumpLabelCheck(unsafe &self.sc).run_script_jumps()
+            JumpLabelCheck(&self.sc).run_script_jumps()
         }
 
         // `where` dispatch groups (where.mdx): what may be guarded, the
@@ -931,7 +931,7 @@ pub class Sema {
         // (the overload, the constructor, the operator), as AccessCheck.
         {
             var _p = TimeRegion("DeprecatedUses")
-            AttributeCheck(unsafe &self.sc).run_uses()
+            AttributeCheck(&self.sc).run_uses()
         }
 
         self._pass<InitCheck>("InitCheck")
@@ -1008,7 +1008,7 @@ pub class Sema {
         self.sc.begin_lower(LowerStep::ImplicitConv)
         self.sc.begin_lower(LowerStep::VariantInit)
         self._lowering<EnumLayoutLowering>("EnumLayoutLowering")
-        NullableTypeLowering(unsafe &self.sc).lower_types_for_tool()
+        NullableTypeLowering(&self.sc).lower_types_for_tool()
     }
 
     /// Desugar/lowering pipeline (ASTWriter passes). Order within this
@@ -1096,7 +1096,7 @@ pub class Sema {
         {
             var _p  = TimeRegion("ScriptLowering")
             var _ma = self._arena_total()
-            ScriptLowering(unsafe &self.sc, self.sc.script_root).run()
+            ScriptLowering(&self.sc, self.sc.script_root).run()
             self._arena_note("L:ScriptLowering", _ma)
         }
 
@@ -1240,7 +1240,7 @@ pub class Sema {
         // by codegen.
         {
             var _p = TimeRegion("PurityInference")
-            var pi = FnPurityCheck(unsafe &self.sc)
+            var pi = FnPurityCheck(&self.sc)
             pi.settle(self.sc.opts.infer_purity)
             purity_inferred_const()->fetch_add(pi.n_const as u64)
             purity_inferred_pure()->fetch_add(pi.n_pure as u64)
@@ -1262,7 +1262,7 @@ pub class Sema {
         {
             var _p  = TimeRegion("EnumLayoutSweep")
             var _ma = self._arena_total()
-            EnumLayoutQuery(unsafe &self.sc).sweep()
+            EnumLayoutQuery(&self.sc).sweep()
             self._arena_note("L:EnumLayoutSweep", _ma)
         }
 
@@ -1295,7 +1295,7 @@ pub class Sema {
 
         var _t = TimeRegion("Collect")
         self.sc.require_phase(SemaPhase::Lowered)
-        ConformanceChecking(unsafe &self.sc).discover()
+        ConformanceChecking(&self.sc).discover()
         self.sc.advance_phase(SemaPhase::MonoCollected)
         return !self._hard_stop()
     }
@@ -1318,8 +1318,8 @@ pub class Sema {
 
         var _t = TimeRegion("Instantiate")
         self.sc.require_phase(SemaPhase::MonoCollected)
-        if PanicInstances(unsafe &self.sc).run() {
-            EnumLayoutQuery(unsafe &self.sc).sweep()
+        if PanicInstances(&self.sc).run() {
+            EnumLayoutQuery(&self.sc).sweep()
         }
 
         self.sc.advance_phase(SemaPhase::Complete)

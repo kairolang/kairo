@@ -417,9 +417,9 @@ pub class InstanceEntry {
     /// The fill went through the demanding TU's own header set (its `alt`,
     /// the primary's set could not spell an argument), and which set that
     /// was: only a demander with the same set would have filled it alike.
-    pub var fill_alt:      unsafe *void                            = &null
-    pub var fill_used_alt: bool                                    = false
-    pub var fill_reqs:     cxx::std::vector<unsafe *InstanceEntry>
+    pub var fill_alt:      unsafe *void                     = &null
+    pub var fill_used_alt: bool                             = false
+    pub var fill_reqs:     cxx::std::vector<*InstanceEntry>
     pub var fill_req_fids: cxx::std::vector<u32> ///< parallel: the fid each request named.
     /// Minted, Live, or Walked (InstLiveness): Walked once its reach has
     /// been walked (ConformanceChecking::discover), every instance its body
@@ -440,8 +440,8 @@ pub class InstanceEntry {
     /// body (a call, a type) that did: one hop of the instantiation chain
     /// D6's notes print. Null / invalid at a root. Unlike `reached_by` (the
     /// first reacher, for homing) this is the hop that gave it its depth.
-    pub var via:    unsafe *InstanceEntry = &null
-    pub var via_at: SourceRange           = SourceRange::invalid()
+    pub var via:    *InstanceEntry? = null
+    pub var via_at: SourceRange     = SourceRange::invalid()
     /// The instances its body reaches once its arguments are known
     /// (ConformanceChecking's reach: `outer<M>` calling `inner(Wrap<T>
     /// {...})` reaches `inner<Wrap<M>>` and `Wrap<M>`), in reach order,
@@ -449,11 +449,11 @@ pub class InstanceEntry {
     /// how EmitPlan finds them: every plan holding this instance holds these
     /// too, their explicit instantiation in their home and `extern template`
     /// elsewhere. Writer: add_reach, under the lock.
-    pub var reached: cxx::std::vector<unsafe *InstanceEntry>
+    pub var reached: cxx::std::vector<*InstanceEntry>
     /// The first instance whose body reached this one, or null (never
     /// reached). The chain diagnostics follow `via` instead: an instance a
     /// tree names is a root whoever reaches it later.
-    pub var reached_by: unsafe *InstanceEntry = &null
+    pub var reached_by: *InstanceEntry? = null
     fn InstanceEntry(self) { }
 }
 
@@ -468,7 +468,7 @@ pub class InstantiationRegistry {
     /// Keys are _hash's, which keeps clear of DenseMap's reserved values.
     /// Its order means nothing (hashes of pointers), so nothing iterates
     /// it for output: collect() reads _order instead.
-    priv var _table: llvm::DenseMap<u64, cxx::std::vector<unsafe *InstanceEntry>>
+    priv var _table: llvm::DenseMap<u64, cxx::std::vector<*InstanceEntry>>
     /// primary -> its partial specializations, in registration order. The
     /// lists live in _partials_arena: partials_of() hands one out, and a
     /// DenseMap rehash would move it.
@@ -484,7 +484,7 @@ pub class InstantiationRegistry {
     /// `spec_args` stay EMPTY (they are the user-written `<...>` of an
     /// explicit spec, and every printer reads them that way), so this is how
     /// a holder of the node alone gets back its args.
-    priv var _by_node: llvm::DenseMap<u64, unsafe *InstanceEntry>
+    priv var _by_node: llvm::DenseMap<u64, *InstanceEntry>
     /// The conformance table: hash of (conformer, interface) -> rows. Same
     /// arena and lock as the instances; rows are immutable once added.
     priv var _rows: llvm::DenseMap<u64, cxx::std::vector<unsafe *ConformanceRow>>
@@ -506,19 +506,19 @@ pub class InstantiationRegistry {
     /// through _new_entry, which appends here, so nothing can mint around
     /// it. collect() reads this, never the hash table: anything that
     /// iterates the registry gets the same order on every run.
-    priv var _order: [unsafe *InstanceEntry]
+    priv var _order: [*InstanceEntry]
     /// The entries drop_entries took out and sweep_dead has not cleared
     /// yet: a live check's, between a retraction and the moment the
     /// replaced trees are freed.
-    priv var _dropped: [unsafe *InstanceEntry]
+    priv var _dropped: [*InstanceEntry]
     /// The rows sweep_dead took out of the tables and has not cleared yet.
     priv var _dead_rows: [unsafe *ConformanceRow]
     /// When set (FrontendAction::refresh), every mark_live of an entry
     /// that is already live is recorded here with the use that asked: in a
     /// fresh run the FIRST use in the one-thread order owns the entry's
     /// reports, and a re-check has to know when it added an earlier one.
-    pub var relive_log: unsafe *cxx::std::vector<unsafe *InstanceEntry> = &null
-    pub var relive_at:  unsafe *cxx::std::vector<SourceRange>           = &null
+    pub var relive_log: unsafe *cxx::std::vector<*InstanceEntry> = &null
+    pub var relive_at:  unsafe *cxx::std::vector<SourceRange>    = &null
     /// The key of a request made outside any group's Sema (header indexing
     /// before Sema: rank 0; codegen after it: the driver raises the floor),
     /// which keeps such mints in time order around Sema's.
@@ -536,7 +536,7 @@ pub class InstantiationRegistry {
     /// The entry for (primary, args), or null if none was ever named.
     pub fn find(self,
                 primary: unsafe *Decl,
-                args_in: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *InstanceEntry {
+                args_in: unsafe *cxx::std::vector<unsafe *Type>) -> *InstanceEntry? {
         var        dd    = cxx::std::vector<unsafe *Type>()
         var unsafe *args = self._set_args(primary, args_in, unsafe &dd)
         var        rlock = kairo::std::SharedLock(self._mu)
@@ -545,7 +545,7 @@ pub class InstantiationRegistry {
 
     /// The entry an IMPLICIT node was minted for, or null (an explicit spec,
     /// or not a registry node at all).
-    pub fn entry_of(self, node: unsafe *Decl) -> unsafe *InstanceEntry {
+    pub fn entry_of(self, node: unsafe *Decl) -> *InstanceEntry? {
         var rlock = kairo::std::SharedLock(self._mu)
         var it    = self._by_node.find(node as usize as u64)
         if it == self._by_node.end() {
@@ -564,7 +564,7 @@ pub class InstantiationRegistry {
                         primary: unsafe *Decl,
                         args_in: unsafe *cxx::std::vector<unsafe *Type>,
                         fid:     u32,
-                        ctx:     *ASTContext?) -> unsafe *InstanceEntry {
+                        ctx:     *ASTContext?) -> *InstanceEntry? {
         if primary == &null || args_in == &null || ctx == &null {
             return &null
         }
@@ -585,7 +585,7 @@ pub class InstantiationRegistry {
         var kr:  u64 = 0
         var ks:  u64 = 0
         self._mint_key(unsafe &kr, unsafe &ks)
-        var unsafe *hit = self._probe(h, primary, *args)
+        var *hit? = self._probe(h, primary, *args)
         if hit != &null {
             self._claim(hit, kr, ks, fid)
             return hit
@@ -596,15 +596,7 @@ pub class InstantiationRegistry {
             return &null
         }
 
-        var unsafe *e = self._new_entry(
-            primary,
-            *args,
-            node,
-            false,
-            fid,
-            kr,
-            ks,
-        )
+        var *e = self._new_entry(primary, *args, node, false, fid, kr, ks)
 
         self._table[h].push_back(e)
         self._by_node[node as usize as u64] = e
@@ -625,7 +617,7 @@ pub class InstantiationRegistry {
                              primary: unsafe *Decl,
                              args_in: unsafe *cxx::std::vector<unsafe *Type>,
                              spec:    unsafe *Decl,
-                             fid:     u32) -> unsafe *InstanceEntry {
+                             fid:     u32) -> *InstanceEntry? {
         if primary == &null || args_in == &null || spec == &null {
             return &null
         }
@@ -638,20 +630,20 @@ pub class InstantiationRegistry {
         var kr:  u64 = 0
         var ks:  u64 = 0
         self._mint_key(unsafe &kr, unsafe &ks)
-        var unsafe *hit = self._probe(h, primary, *args)
+        var *hit? = self._probe(h, primary, *args)
         if hit != &null {
             self._claim(hit, kr, ks, fid)
             return hit
         }
 
-        var unsafe *e = self._new_entry(primary, *args, spec, true, fid, kr, ks)
+        var *e = self._new_entry(primary, *args, spec, true, fid, kr, ks)
         self._table[h].push_back(e)
         return e
     }
 
     /// After T links a fwd-declared spec to its definition the representative
     /// changes; the entry must point at it BEFORE any RecordType is minted.
-    pub fn retarget(self, e: unsafe *InstanceEntry, rep: unsafe *Decl) {
+    pub fn retarget(self, e: *InstanceEntry?, rep: unsafe *Decl) {
         if e == &null || rep == &null {
             return
         }
@@ -686,7 +678,7 @@ pub class InstantiationRegistry {
         (*slot)->push_back(spec)
         for var it = self._table.begin(); it != self._table.end(); ++it {
             for var i: usize = 0; i < it->second.size(); ++i {
-                var unsafe *e = it->second[i]
+                var *e = it->second[i]
                 if e->primary == primary && !e->is_explicit {
                     self._select_into(e)
                 }
@@ -772,7 +764,7 @@ pub class InstantiationRegistry {
 
         for var t = self._table.begin(); t != self._table.end(); ++t {
             for var i: usize = 0; i < t->second.size(); ++i {
-                var unsafe *e = t->second[i]
+                var *e = t->second[i]
                 if e->primary == primary && e->is_explicit {
                     out->push_back(e->decl)
                 }
@@ -892,7 +884,7 @@ pub class InstantiationRegistry {
 
     /// Under the write lock. Idempotent: a re-selection (register_partial)
     /// overwrites every field it owns.
-    priv fn _select_into(self, e: unsafe *InstanceEntry) {
+    priv fn _select_into(self, e: *InstanceEntry) {
         e->pattern = &null
         e->pattern_args.clear()
         e->ambiguous_a = &null
@@ -1623,7 +1615,7 @@ pub class InstantiationRegistry {
     /// `inner` is reached by `outer`'s body (ConformanceChecking's reach).
     /// Once per pair; `inner` keeps its first reacher. An instance that
     /// reaches itself (`f<T>` calling `f<T>`) records nothing.
-    pub fn add_reach(self, outer: unsafe *InstanceEntry, inner: unsafe *InstanceEntry) {
+    pub fn add_reach(self, outer: *InstanceEntry?, inner: *InstanceEntry?) {
         if outer == &null || inner == &null || outer == inner {
             return
         }
@@ -1643,9 +1635,7 @@ pub class InstantiationRegistry {
 
     /// `e`'s reached instances, in reach order, appended to `out`. A copy:
     /// a later TU's reach may still append to the entry's own list.
-    pub fn reached_of(self,
-                      e:   unsafe *InstanceEntry,
-                      out: unsafe *cxx::std::vector<unsafe *InstanceEntry>) {
+    pub fn reached_of(self, e: *InstanceEntry?, out: unsafe *cxx::std::vector<*InstanceEntry>) {
         if e == &null || out == &null {
             return
         }
@@ -1662,7 +1652,7 @@ pub class InstantiationRegistry {
     /// and the same on every run. Never a first-writer: a TU that checks
     /// the instance after another adds what it found, however it differs.
     pub fn add_rows(self,
-                    e:    unsafe *InstanceEntry,
+                    e:    *InstanceEntry?,
                     rows: unsafe *cxx::std::vector<unsafe *ConformanceRow>) {
         if e == &null || rows == &null {
             return
@@ -1695,7 +1685,7 @@ pub class InstantiationRegistry {
     /// A shared probe first: after the first TU every caller finds
     /// the latch set, and the panic sweeps ask once per entry per
     /// TU, so they should not queue on the exclusive lock.
-    pub fn claim(self, e: unsafe *InstanceEntry, l: InstanceLatch) -> bool {
+    pub fn claim(self, e: *InstanceEntry?, l: InstanceLatch) -> bool {
         if e == &null {
             return false
         }
@@ -1717,16 +1707,16 @@ pub class InstantiationRegistry {
     /// `l` is already taken for `e`: a later claim is sure to lose. A
     ///    false answer can go stale at once (another thread may take it),
     ///    which is why a front that sees one only records the mention.
-    pub fn taken(self, e: unsafe *InstanceEntry, l: InstanceLatch) -> bool {
+    pub fn taken(self, e: *InstanceEntry?, l: InstanceLatch) -> bool {
         return e != &null && self._latched(e, l)
     }
 
-    priv fn _latched(self, e: unsafe *InstanceEntry, l: InstanceLatch) -> bool {
+    priv fn _latched(self, e: *InstanceEntry, l: InstanceLatch) -> bool {
         var rlock = kairo::std::SharedLock(self._mu)
         return *self._latch(e, l)
     }
 
-    priv fn _latch(self, e: unsafe *InstanceEntry, l: InstanceLatch) -> unsafe *bool {
+    priv fn _latch(self, e: *InstanceEntry, l: InstanceLatch) -> unsafe *bool {
         match l {
             case InstanceLatch::Ambiguity {
                 return unsafe &e->ambiguity_reported
@@ -1742,7 +1732,7 @@ pub class InstantiationRegistry {
         return unsafe &e->panic_done
     }
 
-    pub fn mark_failed(self, e: unsafe *InstanceEntry) {
+    pub fn mark_failed(self, e: *InstanceEntry?) {
         if e == &null {
             return
         }
@@ -1758,7 +1748,7 @@ pub class InstantiationRegistry {
     pub fn dead_shells(self, out: unsafe *llvm::DenseSet<u64>) {
         var lock = kairo::std::LockGuard(self._mu)
         for var i: usize = 0; i < self._dropped.size(); ++i {
-            var unsafe *e = self._dropped[i]
+            var *e = self._dropped[i]
             if e->decl != &null && e->decl != e->primary && !e->is_explicit {
                 out->insert(e->decl as usize as u64)
             }
@@ -1895,7 +1885,7 @@ pub class InstantiationRegistry {
 
         var shells = llvm::DenseSet<u64>()
         for var i: usize = 0; i < self._dropped.size(); ++i {
-            var unsafe *e = self._dropped[i]
+            var *e = self._dropped[i]
             if e->decl != &null && e->decl != e->primary && !e->is_explicit {
                 shells.insert(e->decl as usize as u64)
             }
@@ -2009,7 +1999,7 @@ pub class InstantiationRegistry {
         // The dropped entries and their nodes: unreachable, and what they
         // name is about to be freed.
         for var i: usize = 0; i < self._dropped.size(); ++i {
-            var unsafe *e = self._dropped[i]
+            var *e = self._dropped[i]
             if e->decl != &null && e->decl != e->primary && !e->is_explicit {
                 e->decl->lexical_dc  = &null
                 e->decl->semantic_dc = &null
@@ -2046,7 +2036,7 @@ pub class InstantiationRegistry {
     /// name (Sema/Incremental/Retract.k). The entries and their
     /// nodes stay allocated in the registry's arena: an address
     /// handed out again could be met by a stale key.
-    pub fn drop_entries(self, dead: *cxx::std::vector<unsafe *InstanceEntry>) {
+    pub fn drop_entries(self, dead: *cxx::std::vector<*InstanceEntry>) {
         if dead->empty() {
             return
         }
@@ -2066,23 +2056,23 @@ pub class InstantiationRegistry {
             }
         }
 
-        var kept: [unsafe *InstanceEntry]
+        var kept: [*InstanceEntry]
         for var i: usize = 0; i < self._order.size(); ++i {
-            var unsafe *e = self._order[i]
+            var *e = self._order[i]
             if gone.contains(e as usize as u64) {
                 continue
             }
 
             kept.push(e)
-            if e->via != &null && gone.contains(e->via as usize as u64) {
+            if e->via != &null && gone.contains(unwrap!(e->via) as usize as u64) {
                 e->via = &null
             }
 
-            if e->reached_by != &null && gone.contains(e->reached_by as usize as u64) {
+            if e->reached_by != &null && gone.contains(unwrap!(e->reached_by) as usize as u64) {
                 e->reached_by = &null
             }
 
-            var r = cxx::std::vector<unsafe *InstanceEntry>()
+            var r = cxx::std::vector<*InstanceEntry>()
             for var k: usize = 0; k < e->reached.size(); ++k {
                 if !gone.contains(e->reached[k] as usize as u64) {
                     r.push_back(e->reached[k])
@@ -2095,7 +2085,7 @@ pub class InstantiationRegistry {
 
             // What a kept shell's fill asked for: a dropped request is not
             // asked for again (rerequest would put it back on the worklist).
-            var fq = cxx::std::vector<unsafe *InstanceEntry>()
+            var fq = cxx::std::vector<*InstanceEntry>()
             var ff = cxx::std::vector<u32>()
             for var k: usize = 0; k < e->fill_reqs.size(); ++k {
                 if !gone.contains(e->fill_reqs[k] as usize as u64) {
@@ -2114,7 +2104,7 @@ pub class InstantiationRegistry {
 
         self._order = kept
         for var it = self._table.begin(); it != self._table.end(); ++it {
-            var b = cxx::std::vector<unsafe *InstanceEntry>()
+            var b = cxx::std::vector<*InstanceEntry>()
             for var k: usize = 0; k < it->second.size(); ++k {
                 if !gone.contains(it->second[k] as usize as u64) {
                     b.push_back(it->second[k])
@@ -2132,7 +2122,7 @@ pub class InstantiationRegistry {
     /// Every entry, in worklist (mint) order: deterministic, though not
     /// sorted: an output that must not move when an unrelated TU mints
     /// first (EmitPlan's tier 3, a golden dump) still sorts by its own key.
-    pub fn collect(self, @inout out: cxx::std::vector<unsafe *InstanceEntry>) {
+    pub fn collect(self, @inout out: cxx::std::vector<*InstanceEntry>) {
         var rlock = kairo::std::SharedLock(self._mu)
         for var i: usize = 0; i < self._order.size(); ++i {
             out.push_back(self._order[i])
@@ -2143,7 +2133,7 @@ pub class InstantiationRegistry {
     /// entries a one-thread run holds when the group of `rank` asks
     /// (`_order` is sorted by key). Past it are only later groups' mints,
     /// whose fronts may be running beside the caller. u64::MAX is collect().
-    pub fn collect_upto(self, rank: u64, @inout out: cxx::std::vector<unsafe *InstanceEntry>) {
+    pub fn collect_upto(self, rank: u64, @inout out: cxx::std::vector<*InstanceEntry>) {
         var rlock = kairo::std::SharedLock(self._mu)
         for var i: usize = 0; i < self._order.size(); ++i {
             if self._order[i]->ord_rank > rank {
@@ -2161,7 +2151,7 @@ pub class InstantiationRegistry {
 
     /// A use at `at` of `e`, which is live already: nothing to do in a
     /// run, and what a live check's re-check records (relive_log).
-    pub fn note_reuse(self, e: unsafe *InstanceEntry, at: SourceRange) {
+    pub fn note_reuse(self, e: *InstanceEntry?, at: SourceRange) {
         if self.relive_log == &null || e == &null {
             return
         }
@@ -2176,9 +2166,9 @@ pub class InstantiationRegistry {
     /// first need fixes the depth, the range and the hop. True when it was
     /// not live before.
     pub fn mark_live(self,
-                     e:      unsafe *InstanceEntry,
+                     e:      *InstanceEntry?,
                      at:     SourceRange,
-                     via:    unsafe *InstanceEntry,
+                     via:    *InstanceEntry?,
                      via_at: SourceRange) -> bool {
         if e == &null {
             return false
@@ -2218,7 +2208,7 @@ pub class InstantiationRegistry {
     /// ones newly needed, and they come back on the next call, so draining
     /// until this yields nothing is the discovery fixpoint. Deterministic:
     /// liveness and the order are both functions of the input.
-    pub fn drain(self, out: unsafe *cxx::std::vector<unsafe *InstanceEntry>) {
+    pub fn drain(self, out: unsafe *cxx::std::vector<*InstanceEntry>) {
         if out == &null {
             return
         }
@@ -2227,7 +2217,7 @@ pub class InstantiationRegistry {
         // A scan, not a cursor: an entry minted long ago (by T, by a losing
         // candidate) may become live only now, in a later TU.
         for var i: usize = 0; i < self._order.size(); ++i {
-            var unsafe *e = self._order[i]
+            var *e = self._order[i]
             self._check_live(e)
             if e->liveness == InstLiveness::Live {
                 out->push_back(e)
@@ -2235,7 +2225,7 @@ pub class InstantiationRegistry {
         }
     }
 
-    pub fn set_checked(self, e: unsafe *InstanceEntry) {
+    pub fn set_checked(self, e: *InstanceEntry?) {
         if e == &null {
             return
         }
@@ -2250,7 +2240,7 @@ pub class InstantiationRegistry {
 
     /// Debug: the liveness byte and the chain length agree. Under the lock,
     /// or with nothing else in flight.
-    priv fn _check_live(self, e: unsafe *InstanceEntry) {
+    priv fn _check_live(self, e: *InstanceEntry) {
         eval if defined!(DEBUG) {
             if (e->depth == 0) != (e->liveness == InstLiveness::Minted) {
                 kairo::std::ice_fail(
@@ -2337,7 +2327,7 @@ pub class InstantiationRegistry {
     priv fn _probe(self,
                    h:          u64,
                    primary:    unsafe *Decl,
-                   const args: cxx::std::vector<unsafe *Type>) -> unsafe *InstanceEntry {
+                   const args: cxx::std::vector<unsafe *Type>) -> *InstanceEntry? {
         var it = self._table.find(h)
         if it == self._table.end() {
             return &null
@@ -2346,7 +2336,7 @@ pub class InstantiationRegistry {
         var unsafe *b = unsafe &it->second
         var        n  = args.size()
         for var i: usize = 0; i < b->size(); ++i {
-            var unsafe *e = (*b)[i]
+            var *e = (*b)[i]
             if e->primary != primary {
                 continue
             }
@@ -2378,13 +2368,13 @@ pub class InstantiationRegistry {
                        is_explicit: bool,
                        fid:         u32,
                        kr:          u64,
-                       ks:          u64) -> unsafe *InstanceEntry {
+                       ks:          u64) -> *InstanceEntry {
         var mem: unsafe *void = self._arena.alloc(
             sizeof(InstanceEntry),
             alignof(InstanceEntry),
         )
 
-        var unsafe *e = kairo::construct_at<InstanceEntry>(mem)
+        var e: *InstanceEntry = unsafe (kairo::construct_at<InstanceEntry>(mem) as *InstanceEntry)
         e->primary     = primary
         e->decl        = decl
         e->is_explicit = is_explicit
@@ -2439,7 +2429,7 @@ pub class InstantiationRegistry {
 
     /// A request for `e` that came earlier in the one-thread order than
     /// the one that minted it takes it over: its key, its home. Under the lock.
-    priv fn _claim(self, e: unsafe *InstanceEntry, kr: u64, ks: u64, fid: u32) {
+    priv fn _claim(self, e: *InstanceEntry, kr: u64, ks: u64, fid: u32) {
         self._record(e, fid)
         if !Self::_key_less(kr, ks, e->ord_rank, e->ord_seq) {
             return
@@ -2462,7 +2452,7 @@ pub class InstantiationRegistry {
 
     /// Insert `e` at its key's place. Almost always the end: requests come
     /// in order but for the groups running beside each other.
-    priv fn _insert_ordered(self, e: unsafe *InstanceEntry) {
+    priv fn _insert_ordered(self, e: *InstanceEntry) {
         var hi        = self._order.size()
         var lo: usize = 0
         if hi == 0
@@ -2478,8 +2468,8 @@ pub class InstantiationRegistry {
         }
 
         while lo < hi {
-            var        mid = lo + (hi - lo) / 2
-            var unsafe *m  = self._order[mid]
+            var mid = lo + (hi - lo) / 2
+            var *m  = self._order[mid]
             if Self::_key_less(m->ord_rank, m->ord_seq, e->ord_rank, e->ord_seq) {
                 lo = mid + 1
             } else {
@@ -2497,12 +2487,12 @@ pub class InstantiationRegistry {
     }
 
     /// `e`'s index in the worklist, by its key; size() if absent.
-    priv fn _find_ordered(self, e: unsafe *InstanceEntry) -> usize {
+    priv fn _find_ordered(self, e: *InstanceEntry) -> usize {
         var lo: usize = 0
         var hi        = self._order.size()
         while lo < hi {
-            var        mid = lo + (hi - lo) / 2
-            var unsafe *m  = self._order[mid]
+            var mid = lo + (hi - lo) / 2
+            var *m  = self._order[mid]
             if Self::_key_less(m->ord_rank, m->ord_seq, e->ord_rank, e->ord_seq) {
                 lo = mid + 1
             } else {
@@ -2530,7 +2520,7 @@ pub class InstantiationRegistry {
 
     /// A request made while this thread fills a foreign shell joins that
     /// fill's list (InstanceEntry::fill_reqs). Under the lock.
-    priv fn _record(self, e: unsafe *InstanceEntry, fid: u32) {
+    priv fn _record(self, e: *InstanceEntry, fid: u32) {
         var unsafe *rec = *sema_fill_record()
         if rec == &null {
             return
@@ -2563,7 +2553,7 @@ pub class InstantiationRegistry {
     /// Record `at` in `fid` as where `e`'s panic set was formed, if no
     /// request earlier in the one-thread order has (PanicSets::note_formed;
     /// the register-cliff remark's anchor).
-    pub fn note_formed(self, e: unsafe *InstanceEntry, fid: u32, at: SourceRange) {
+    pub fn note_formed(self, e: *InstanceEntry?, fid: u32, at: SourceRange) {
         if e == &null {
             return
         }
@@ -2584,7 +2574,7 @@ pub class InstantiationRegistry {
 
     /// The calling thread is about to fill `shell`'s entry `e`: start
     /// recording its requests. Returns what end_fill restores.
-    pub fn begin_fill(self, e: unsafe *InstanceEntry, fid: i64, alt: unsafe *void) -> unsafe *void {
+    pub fn begin_fill(self, e: *InstanceEntry?, fid: i64, alt: unsafe *void) -> unsafe *void {
         var unsafe **slot = sema_fill_record()
         var unsafe *prev  = *slot
         if e == &null {
@@ -2604,7 +2594,7 @@ pub class InstantiationRegistry {
 
     /// A nested fill's requests are the outer fill's too: a re-request of
     /// the outer one must make them all, as the outer fill did.
-    pub fn end_fill(self, e: unsafe *InstanceEntry, prev: unsafe *void) {
+    pub fn end_fill(self, e: *InstanceEntry?, prev: unsafe *void) {
         *sema_fill_record() = prev
         if e == &null || prev == &null {
             return
@@ -2622,7 +2612,7 @@ pub class InstantiationRegistry {
     /// than the caller: make the requests that fill made, as the caller's
     /// own fill would have, so their homes and order are the caller's. A
     /// no-op for any later caller.
-    pub fn rerequest(self, e: unsafe *InstanceEntry, fid: i64, alt: unsafe *void) {
+    pub fn rerequest(self, e: *InstanceEntry?, fid: i64, alt: unsafe *void) {
         if e == &null {
             return
         }
