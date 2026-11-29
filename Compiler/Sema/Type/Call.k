@@ -51,6 +51,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "utility"
 ffi "c++" import "vector"
@@ -3399,8 +3400,8 @@ pub class <T: type> CallTyping {
             return
         }
 
-        var np                                = f->params.size()
-        var map: kairo::std::StackBuf<i32, 8>
+        var np                             = f->params.size()
+        var map: llvm::SmallVector<i32, 8>
         for var i: usize = 0; i < np; ++i {
             map.push_back(-1)
         }
@@ -3447,12 +3448,12 @@ pub class <T: type> CallTyping {
 
             var slot = pi + off
             if slot < np {
-                map[(slot as u32)] = (i as i32)
+                map[slot] = (i as i32)
             }
         }
 
         if pack_at != usize::MAX && pack_lo != (-1 as i32) {
-            map[(pack_at as u32)] = pack_lo
+            map[pack_at] = pack_lo
         }
 
         n->arg_map.from_buf(map.data(), map.size(), self.dyn()->sc->ctx)

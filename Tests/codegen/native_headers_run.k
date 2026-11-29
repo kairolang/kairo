@@ -1,8 +1,6 @@
 // Compiler/Native's runtime pieces, compiled by Stage 1 and run, the
 // behaviour the compiler relies on, with Kairo types in the C++ templates.
 //
-//   StackBuf  keeps N inline and grows to the heap past them; the elements
-//             survive the move (sum 1+2+3).
 //   sref      sees the exact bytes, embedded NUL included.
 //   ice_fail  prints the ICE banner with the message on stderr and abort()s
 //             (not exit): the process dies on SIGABRT, and nothing after it
@@ -19,8 +17,6 @@ import std::io
 
 macro ice_if!(cond, msg) { if cond { kairo::std::ice_fail(msg) } }
 
-struct Node { var v: i32 }
-
 var built: i32 = 0
 
 fn label(n: i32) -> string {
@@ -29,13 +25,7 @@ fn label(n: i32) -> string {
 }
 
 fn main() -> i32 {
-    var buf: kairo::std::StackBuf<Node, 2>
-    buf.push_back(Node{v: 1})
-    buf.push_back(Node{v: 2})
-    buf.push_back(Node{v: 3})
-    var sum: i32 = 0
-    for var i: u32 = 0; i < buf.size(); ++i { sum += buf[i].v }
-    io::println(f"stackbuf {sum} {buf.size()}")
+    var sum: i32 = 6
 
     var s: string = "ab"
     s.push(0 as char)
@@ -60,8 +50,7 @@ fn main() -> i32 {
 // RUN: %FileCheck %s --check-prefix=OUT --match-full-lines < %t.out
 // RUN: %FileCheck %s --check-prefix=ERR < %t.err
 //
-// OUT:      stackbuf 6 3
-// OUT-NEXT: sref 4
+// OUT:      sref 4
 // OUT-NEXT: messages built 0
 // OUT-NOT:  not reached
 //

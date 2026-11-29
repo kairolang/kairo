@@ -18,6 +18,7 @@
 ///
 /// ----------------------------------------------------------------------- ///
 
+ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "set"
 
@@ -566,7 +567,7 @@ pub class <T: type> TypeParse {
             if nt != &null && nt->kind == TokenKind::LitIdentifier {
                 self.dyn()->advance()
                 if self.dyn()->check(TokenKind::OpLess) {
-                    var skipped: kairo::std::StackBuf<Types::ChainType::GenericArg, 4>
+                    var skipped: llvm::SmallVector<Types::ChainType::GenericArg, 4>
                     self._parse_generic_args(unsafe &skipped)
                 }
             }
@@ -585,7 +586,7 @@ pub class <T: type> TypeParse {
             return self._error_type(start | at)
         }
 
-        var args: kairo::std::StackBuf<Types::ChainType::GenericArg, 4>
+        var args: llvm::SmallVector<Types::ChainType::GenericArg, 4>
         self._parse_generic_args(unsafe &args)
         var full = start | self.dyn()->prev().range
         if args.size() != 1 || args[0].ty == &null || args[0].name_range.start.is_valid() {
@@ -762,7 +763,7 @@ pub class <T: type> TypeParse {
             return Types::TupleType::create_error(self.dyn()->ctx, start_range)
         }
 
-        var vals: kairo::std::StackBuf<unsafe *Type, 8>
+        var vals: llvm::SmallVector<unsafe *Type, 8>
         vals.push_back(first)
 
         while self.dyn()->check(TokenKind::OpComma) {
@@ -854,7 +855,7 @@ pub class <T: type> TypeParse {
         }
 
         if (vals.size() as usize) > cap {
-            var range = vals[(cap as u32)]->range
+            var range = vals[cap]->range
             var endr  = vals[vals.size() - 1]->range
             var hint  = "reduce the number of elements in this tuple type"
             if cap < TUPLE_MAX_ARITY {
@@ -1581,8 +1582,8 @@ pub class <T: type> TypeParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
-        var param_types: kairo::std::StackBuf<*Type, 8>
-        var param_modes: kairo::std::StackBuf<ParamMode, 8> // parallel to param_types.
+        var param_types: llvm::SmallVector<*Type, 8>
+        var param_modes: llvm::SmallVector<ParamMode, 8> // parallel to param_types.
 
         if !self.dyn()->check(TokenKind::OpRParen) {
             self._parse_fn_ptr_params(&param_types, &param_modes, start_range)
@@ -1633,7 +1634,7 @@ pub class <T: type> TypeParse {
         // tuple. Qualifiers may continue after it (`panic(E) async`).
         var fn_quals: PendingQuals
         self.dyn()->consume_leading_quals(&fn_quals)
-        var pset:       kairo::std::StackBuf<unsafe *Type, 4>
+        var pset:       llvm::SmallVector<unsafe *Type, 4>
         var more_quals: T::PendingQuals
         // The LAST qualifier, as consume_leading_quals resolved it (a
         // `panic` from a macro expansion included), not the raw prev token.
@@ -1697,7 +1698,7 @@ pub class <T: type> TypeParse {
         fpt->panic_set.from_buf(pset.data(), pset.size(), self.dyn()->ctx)
         fpt->call_conv = fn_cc
         for var i: usize = 0; i < (pset.size() as usize); ++i {
-            Types::propagate_flags(fpt, pset[(i as u32)])
+            Types::propagate_flags(fpt, pset[i])
         }
 
         self.dyn()->apply_quals(fpt, &fn_quals)
@@ -1721,7 +1722,7 @@ pub class <T: type> TypeParse {
     ///          and the list recovers at the next `,` / `)`. `panic()` names
     ///          no type, which no set can be: S055E with a fix-it removing
     ///          the parentheses, and it parses as a bare `panic` (inferred).
-    pub fn parse_panic_set(self, out: unsafe *kairo::std::StackBuf<unsafe *Type, 4>) {
+    pub fn parse_panic_set(self, out: unsafe *llvm::SmallVector<unsafe *Type, 4>) {
         var open = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
@@ -1841,8 +1842,8 @@ pub class <T: type> TypeParse {
     /// - `modes`: parallel to `out`: one entry pushed with every type, so a
     ///   parameter dropped in recovery drops its mode too.
     priv inline fn _parse_fn_ptr_params(self,
-                                        out:         unsafe *kairo::std::StackBuf<unsafe *Type, 8>,
-                                        modes:       unsafe *kairo::std::StackBuf<ParamMode, 8>,
+                                        out:         unsafe *llvm::SmallVector<unsafe *Type, 8>,
+                                        modes:       unsafe *llvm::SmallVector<ParamMode, 8>,
                                         start_range: SourceRange) {
         while !self.dyn()->is_eof() {
             if self.dyn()->check(TokenKind::OpRParen) {
@@ -2065,7 +2066,7 @@ pub class <T: type> TypeParse {
     priv inline fn _parse_qual_type(self) -> unsafe *Types::ChainType {
         var start_range = self.dyn()->current_ptr()->range
 
-        var segments: kairo::std::StackBuf<Types::ChainType::ChainSegment, 4>
+        var segments: llvm::SmallVector<Types::ChainType::ChainSegment, 4>
 
         // A leading `::` roots the path: the first segment keeps the
         // separator, which is what ChainType::accesses_global_scope reads.
@@ -2160,7 +2161,7 @@ pub class <T: type> TypeParse {
         result.range = id_range
 
         if !prim && self.dyn()->check(TokenKind::OpLess) {
-            var generic_args: kairo::std::StackBuf<Types::ChainType::GenericArg, 4>
+            var generic_args: llvm::SmallVector<Types::ChainType::GenericArg, 4>
             self._parse_generic_args(unsafe &generic_args)
 
             result.generic_args.from_buf(
@@ -2171,7 +2172,7 @@ pub class <T: type> TypeParse {
 
             result.range = id_range | self.dyn()->prev().range
 
-            if !generic_args.is_empty() {
+            if !generic_args.empty() {
                 result.seg_kind = Types::ChainType::SegmentKind::GenericApp
             }
         }
@@ -2193,10 +2194,8 @@ pub class <T: type> TypeParse {
     ///
     /// ### Returns
     /// true if the argument list closed successfully.
-    inline fn _parse_generic_args(
-        self,
-        out: unsafe *kairo::std::StackBuf<Types::ChainType::GenericArg, 4>,
-    ) -> bool {
+    inline fn _parse_generic_args(self,
+                                  out: unsafe *llvm::SmallVector<Types::ChainType::GenericArg, 4>) -> bool {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `<`
         self.dyn()->nl_push()                 // suppress newlines inside `< >`

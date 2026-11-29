@@ -21,6 +21,7 @@
 ///
 /// ------------------------------------------------------------------------- ///
 
+ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "set"
 ffi "c++" import "vector"
@@ -589,8 +590,8 @@ pub class <T: type> ExprParse {
         // accumulate `::` steps only (Direction::North), with generics.
         // stop before `(`, `..`, `.`, `[` the pattern parser owns those.
         if self.dyn()->check(TokenKind::OpColonColon) {
-            var chain_steps: kairo::std::StackBuf<ChainExpr::Step, 4>
-            var chain_start                                           = base->range
+            var chain_steps: llvm::SmallVector<ChainExpr::Step, 4>
+            var chain_start                                        = base->range
             while self.dyn()->check(TokenKind::OpColonColon) {
                 var step = self._parse_access_step()
                 if step.name == &null {
@@ -1071,7 +1072,7 @@ pub class <T: type> ExprParse {
             )
 
             var lt_range = self.dyn()->current_ptr()->range
-            var gargs: kairo::std::StackBuf<ChainType::GenericArg, 4>
+            var gargs: llvm::SmallVector<ChainType::GenericArg, 4>
             self.dyn()->_parse_generic_args(&gargs)
             self.dyn()->forgive_close()
 
@@ -1133,7 +1134,7 @@ pub class <T: type> ExprParse {
                     var sl = self.dyn()->current_ptr()->range
                     self.dyn()->advance(T::SkipNL::After)
                     self.dyn()->nl_push()
-                    var sargs: kairo::std::StackBuf<*Expr, 8>
+                    var sargs: llvm::SmallVector<*Expr, 8>
                     if !self.dyn()->check(TokenKind::OpRParen) {
                         self._parse_call_args(&sargs, sl)
                     }
@@ -1186,7 +1187,7 @@ pub class <T: type> ExprParse {
             var lp = self.dyn()->current_ptr()->range
             self.dyn()->advance(T::SkipNL::After) // consume `(`
             self.dyn()->nl_push()
-            var cargs: kairo::std::StackBuf<*Expr, 8>
+            var cargs: llvm::SmallVector<*Expr, 8>
             if !self.dyn()->check(TokenKind::OpRParen) {
                 self._parse_call_args(&cargs, lp)
             }
@@ -1221,8 +1222,8 @@ pub class <T: type> ExprParse {
             return gae
         }
 
-        var args:    kairo::std::StackBuf<unsafe *Expr, 8>
-        var has_args                                       = false
+        var args:    llvm::SmallVector<unsafe *Expr, 8>
+        var has_args                                    = false
         if self.dyn()->check(TokenKind::OpLParen) {
             has_args = true
             var lparen = self.dyn()->current_ptr()->range
@@ -1252,7 +1253,7 @@ pub class <T: type> ExprParse {
         // nothing: what follows belongs to the enclosing expression
         // (`@alloc(size: n, align: a) as unsafe *Header`).
         var sized = false
-        for var ai: u32 = 0; ai < args.size(); ++ai {
+        for var ai: usize = 0; ai < args.size(); ++ai {
             if args[ai] != &null
                 && isa<Expressions::NamedArgExpr>(args[ai])
                 && self.dyn()->ctx->get_spelling(
@@ -2162,7 +2163,7 @@ pub class <T: type> ExprParse {
     ///   ...                      -> wrap in PackExpansionExpr
     ///   as                       -> wrap in TypeCastExpr
     ///
-    /// chain steps are accumulated into a StackBuf. when a non-access postfix
+    /// chain steps are accumulated into a SmallVector. when a non-access postfix
     /// or end-of-postfix is reached, any pending steps are frozen into a
     /// ChainExpr before wrapping. this keeps ChainExpr pure (access only)
     /// while allowing arbitrary postfix interleaving.
@@ -2173,8 +2174,8 @@ pub class <T: type> ExprParse {
         }
 
         // pending chain steps accumulator
-        var chain_steps: kairo::std::StackBuf<ChainExpr::Step, 8>
-        var chain_start                                           = base->range
+        var chain_steps: llvm::SmallVector<ChainExpr::Step, 8>
+        var chain_start                                        = base->range
 
         while !self.dyn()->is_eof() {
             // brush a trailing comment so the newline-continuation guard below
@@ -2399,7 +2400,7 @@ pub class <T: type> ExprParse {
                 return result
             }
 
-            var ops: kairo::std::StackBuf<Token, 3>
+            var ops: llvm::SmallVector<Token, 3>
             self.dyn()->_parse_and_validate_op_spelling(&ops)
             result.op_tokens.from_buf(ops.data(), ops.size(), self.dyn()->ctx)
             result.range = sep_range | self.dyn()->prev().range
@@ -2422,7 +2423,7 @@ pub class <T: type> ExprParse {
             var ft = self.dyn()->current()
             self.dyn()->advance()
             result.target = ChainExpr::StepTarget::Operator
-            var fops: kairo::std::StackBuf<Token, 3>
+            var fops: llvm::SmallVector<Token, 3>
             fops.push_back(self.dyn()->_stored_op_token(ft))
             result.op_tokens.from_buf(fops.data(), fops.size(), self.dyn()->ctx)
             result.range = sep_range | ft.range
@@ -2537,7 +2538,7 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::OpLess) && self._can_take_generic_args(id_tok) {
             if result.access_kind == ChainExpr::AccessKind::ColonColon {
                 if self._is_generic_name(id_tok) {
-                    var generic_args: kairo::std::StackBuf<ChainType::GenericArg, 4>
+                    var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
                     self.dyn()->_parse_generic_args(&generic_args)
                     self.dyn()->forgive_close()
 
@@ -2743,11 +2744,11 @@ pub class <T: type> ExprParse {
         type ASTTentativeGuard = T::TentativeGuard
 
         var t = ASTTentativeGuard(self.dyn())
-        var generic_args: kairo::std::StackBuf<ChainType::GenericArg, 4>
+        var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
         var ok = self.dyn()->_parse_generic_args(&generic_args)
         self.dyn()->forgive_close()
 
-        if ok && !generic_args.is_empty() {
+        if ok && !generic_args.empty() {
             if Self::_follows_generic_args(self.dyn()->ig_kind()) {
                 step->generic_args.from_buf(
                     generic_args.data(),
@@ -2807,13 +2808,13 @@ pub class <T: type> ExprParse {
         )
 
         var t = ASTTentativeGuard(self.dyn())
-        var generic_args: kairo::std::StackBuf<ChainType::GenericArg, 4>
+        var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
         var ok = self.dyn()->_parse_generic_args(&generic_args)
         self.dyn()->forgive_close()
 
-        if ok && !generic_args.is_empty() {
+        if ok && !generic_args.empty() {
             if Self::_follows_generic_args(self.dyn()->ig_kind()) {
-                var ops: kairo::std::StackBuf<Token, 3>
+                var ops: llvm::SmallVector<Token, 3>
                 ops.push_back(op_tok)
                 result->op_tokens.from_buf(
                     ops.data(),
@@ -2844,7 +2845,7 @@ pub class <T: type> ExprParse {
     /// if no steps are pending, returns base unchanged.
     priv inline fn _flush_chain(self,
                                 base:         unsafe *Expr,
-                                @inout steps: kairo::std::StackBuf<ChainExpr::Step, 8>,
+                                @inout steps: llvm::SmallVector<ChainExpr::Step, 8>,
                                 chain_start:  SourceRange) -> unsafe *Expr {
         if steps.size() == 0 {
             return base
@@ -2872,7 +2873,7 @@ pub class <T: type> ExprParse {
         var lparen_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
-        var args: kairo::std::StackBuf<*Expr, 8>
+        var args: llvm::SmallVector<*Expr, 8>
 
         // empty arg list: foo()
         if self.dyn()->check(TokenKind::OpRParen) {
@@ -2930,7 +2931,7 @@ pub class <T: type> ExprParse {
     /// and rhs=value. sema distinguishes named vs positional by checking
     /// if the arg is an AssignOperatorExpr with a bare NamedIdentExpr lhs.
     pub fn _parse_call_args(self,
-                            out:         unsafe *kairo::std::StackBuf<unsafe *Expr, 8>,
+                            out:         unsafe *llvm::SmallVector<unsafe *Expr, 8>,
                             start_range: SourceRange) {
         while !self.dyn()->is_eof() {
             self.dyn()->advance(T::SkipNL::Only)
@@ -3616,7 +3617,7 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::OpLess) && self._can_take_generic_args(id_tok) {
             var verdict = self._generic_verdict(*id_ptr)
             if verdict == Self::GenericVerdict::Generic {
-                var generic_args: kairo::std::StackBuf<ChainType::GenericArg, 4>
+                var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
                 self.dyn()->_parse_generic_args(&generic_args)
                 self.dyn()->forgive_close()
 
@@ -3629,12 +3630,12 @@ pub class <T: type> ExprParse {
                 nte->range = id_range | self.dyn()->prev().range
             } else if verdict == Self::GenericVerdict::Unknown { // no evidence tentative parse
                 var t = ASTTentativeGuard(self.dyn())
-                var generic_args: kairo::std::StackBuf<ChainType::GenericArg, 4>
+                var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
                 var ok = self.dyn()->_parse_generic_args(&generic_args)
 
                 self.dyn()->forgive_close()
 
-                if ok && !generic_args.is_empty() {
+                if ok && !generic_args.empty() {
                     // check what follows: must be a valid postfix continuation
                     var k = self.dyn()->ig_kind()
                     if k == TokenKind::OpLParen
@@ -3762,7 +3763,7 @@ pub class <T: type> ExprParse {
         // check for generic args on first segment
         if self.dyn()->check(TokenKind::OpLess) && self._can_take_generic_args(*id_ptr) {
             if self._is_generic_name(*id_ptr) {
-                var generic_args: kairo::std::StackBuf<ChainType::GenericArg, 4>
+                var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
                 self.dyn()->_parse_generic_args(&generic_args)
                 self.dyn()->forgive_close()
 
@@ -3786,7 +3787,7 @@ pub class <T: type> ExprParse {
         // ChainExpr(base=ChainExpr(global, [::foo]), steps=[::bar, ::baz]).
         // Sema can flatten that nesting when it needs to.
 
-        var steps_buf: kairo::std::StackBuf<ChainExpr::Step, 1>
+        var steps_buf: llvm::SmallVector<ChainExpr::Step, 1>
         steps_buf.push_back(first_step)
         ce->steps.from_buf(steps_buf.data(), steps_buf.size(), self.dyn()->ctx)
         ce->range = start_range | self.dyn()->prev().range
@@ -3961,7 +3962,7 @@ pub class <T: type> ExprParse {
     priv inline fn _finish_tuple_literal(self,
                                          start_range: SourceRange,
                                          first:       unsafe *Expr) -> unsafe *Expr {
-        var elements: kairo::std::StackBuf<unsafe *Expr, 8>
+        var elements: llvm::SmallVector<unsafe *Expr, 8>
         elements.push_back(first)
 
         var first_comma = self.dyn()->current_ptr()->range
@@ -4046,8 +4047,8 @@ pub class <T: type> ExprParse {
             return &null
         }
 
-        var args: kairo::std::StackBuf<ChainType::GenericArg, 2>
-        var arg                                                  = ChainType::GenericArg{}
+        var args: llvm::SmallVector<ChainType::GenericArg, 2>
+        var arg                                               = ChainType::GenericArg{}
         arg.name       = &null
         arg.name_range = SourceRange::invalid()
         if isa<VectorType>(ty) {
@@ -4102,7 +4103,7 @@ pub class <T: type> ExprParse {
             return ll
         }
 
-        var elements: kairo::std::StackBuf<unsafe *Expr, 8>
+        var elements: llvm::SmallVector<unsafe *Expr, 8>
 
         // as in an argument list, newlines inside `[ ]` are not significant:
         // `[a,` newline `b` newline `]` and an element continued on the next
@@ -4263,7 +4264,7 @@ pub class <T: type> ExprParse {
             return node
         }
 
-        var parts: kairo::std::StackBuf<unsafe *Expr, 8>
+        var parts: llvm::SmallVector<unsafe *Expr, 8>
         // A string another file wrote (an imported macro's body): its holes
         // are that file's raw tokens, whose imms index its tables, not ours.
         var foreign = imm_tbl != self.dyn()->ctx->get_imm_table()
@@ -4382,7 +4383,7 @@ pub class <T: type> ExprParse {
     priv inline fn _finish_set_literal(self,
                                        start_range: SourceRange,
                                        first:       unsafe *Expr) -> *Expr {
-        var elements: kairo::std::StackBuf<unsafe *Expr, 8>
+        var elements: llvm::SmallVector<unsafe *Expr, 8>
         elements.push_back(first)
 
         while self.dyn()->check(TokenKind::OpComma) {
@@ -4444,7 +4445,7 @@ pub class <T: type> ExprParse {
                                        start_range: SourceRange,
                                        first_key:   unsafe *Expr) -> *Expr {
         // current token is `:` after first key
-        var entries: kairo::std::StackBuf<Expressions::MapLiteralExpr::Entry, 8>
+        var entries: llvm::SmallVector<Expressions::MapLiteralExpr::Entry, 8>
 
         // parse first value
         self.dyn()->advance(T::SkipNL::After) // consume `:`
@@ -4557,7 +4558,7 @@ pub class <T: type> ExprParse {
 
     priv inline fn _parse_anon_initializer(self, start_range: SourceRange) -> *Expr {
         // current token is `.` (first field)
-        var fields: kairo::std::StackBuf<Expressions::InitField, 8>
+        var fields: llvm::SmallVector<Expressions::InitField, 8>
 
         while !self.dyn()->is_eof() {
             if self.dyn()->check(TokenKind::OpRBrace) {
@@ -4745,7 +4746,7 @@ pub class <T: type> ExprParse {
         var lbrace_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `{`
 
-        var fields: kairo::std::StackBuf<Expressions::InitField, 8>
+        var fields: llvm::SmallVector<Expressions::InitField, 8>
 
         // the field list is brace-delimited: a newline before `}` with no
         // trailing comma, or inside a value, ends nothing. Popped
@@ -5247,7 +5248,7 @@ pub class <T: type> ExprParse {
         }
 
         var body = CompoundStmt::create(self.dyn()->ctx, jump->range)
-        var one: kairo::std::StackBuf<unsafe *Stmt, 1>
+        var one: llvm::SmallVector<unsafe *Stmt, 1>
         one.push_back(jump)
         body->body.from_buf(one.data(), one.size(), self.dyn()->ctx)
         var se = Expressions::StmtExpr::create(
@@ -5683,8 +5684,8 @@ pub class <T: type> ExprParse {
 
         self._require_parens(then_expr)
 
-        var else_ifs:  kairo::std::StackBuf<Expressions::IfExpr::ElseIf, 4>
-        var else_expr: unsafe *Expr                                         = &null
+        var else_ifs:  llvm::SmallVector<Expressions::IfExpr::ElseIf, 4>
+        var else_expr: unsafe *Expr                                      = &null
 
         // else / else-if chain
         while self._skip_nl_if_next(TokenKind::KwElse) {
@@ -5869,8 +5870,8 @@ pub class <T: type> ExprParse {
             self._require_parens(try_expr)
         }
 
-        var arms:        kairo::std::StackBuf<Expressions::TryCatchExpr::CatchArm, 4>
-        var seen_default                                                              = false
+        var arms:        llvm::SmallVector<Expressions::TryCatchExpr::CatchArm, 4>
+        var seen_default                                                           = false
 
         while self._skip_nl_if_next(TokenKind::KwCatch) {
             // a default arm is terminal; another arm after it is an error.
@@ -5926,7 +5927,7 @@ pub class <T: type> ExprParse {
         // may hold a bare `try`, unless that one ran past its own default: then
         // it took arms meant for this one.
         for var i: usize = 0; i < (arms.size() as usize); ++i {
-            var unsafe *body = arms[(i as u32)].body
+            var unsafe *body = arms[i].body
             if i + 1 < (arms.size() as usize) {
                 self._require_parens(body)
             } else if self._is_open_form(body)
@@ -5985,7 +5986,7 @@ pub class <T: type> ExprParse {
             )
         }
 
-        var cases: kairo::std::StackBuf<MatchCase, 8>
+        var cases: llvm::SmallVector<MatchCase, 8>
         for var i: usize = 0; i < core.cases.size(); ++i {
             var src = *core.cases.get(i)
             if src.body != &null {

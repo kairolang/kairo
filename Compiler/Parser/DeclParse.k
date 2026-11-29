@@ -24,6 +24,7 @@
 ///
 /// ------------------------------------------------------------------------- ///
 
+ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
@@ -414,7 +415,7 @@ pub class <T: type> DeclParse {
         var t = ASTTentativeGuard(self.dyn())
         self.dyn()->advance(T::SkipNL::After) // past `fn`
         if self.dyn()->check(TokenKind::OpLess) {
-            var gp: kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>
+            var gp: llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
             self._parse_generic_params(&gp) // allocates; acceptable, discarded
         }
 
@@ -769,7 +770,7 @@ pub class <T: type> DeclParse {
     priv fn _close_vis_group(self,
                              vg:      unsafe *Declarations::VisibilityGroupDecl,
                              start:   SourceRange,
-                             members: unsafe *kairo::std::StackBuf<unsafe *Decl, 8>) {
+                             members: unsafe *llvm::SmallVector<unsafe *Decl, 8>) {
         if self.dyn()->check(TokenKind::OpRBrace) {
             self.dyn()->advance(T::SkipNL::Before)
         } else {
@@ -800,7 +801,7 @@ pub class <T: type> DeclParse {
         var vg       = self._open_vis_group()
         var vis_kind = (vg->group_visibility as VisibilityKind)
 
-        var members: kairo::std::StackBuf<unsafe *Decl, 8>
+        var members: llvm::SmallVector<unsafe *Decl, 8>
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             if self.dyn()->check(TokenKind::TkNewLine)
@@ -844,8 +845,8 @@ pub class <T: type> DeclParse {
         self,
         owner:              unsafe *DeclContext,
         owner_name:         Token,
-        @inout fields_out:  kairo::std::StackBuf<unsafe *Declarations::FieldDecl, 8>,
-        @inout methods_out: kairo::std::StackBuf<unsafe *Declarations::FunctionDecl, 8>,
+        @inout fields_out:  llvm::SmallVector<unsafe *Declarations::FieldDecl, 8>,
+        @inout methods_out: llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8>,
         allow_methods:      bool,
         field_idx:          unsafe *u32,
     ) {
@@ -853,7 +854,7 @@ pub class <T: type> DeclParse {
         var vg       = self._open_vis_group()
         var vis_kind = (vg->group_visibility as VisibilityKind)
 
-        var members: kairo::std::StackBuf<unsafe *Decl, 8>
+        var members: llvm::SmallVector<unsafe *Decl, 8>
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             if self.dyn()->check(TokenKind::TkNewLine)
@@ -1003,7 +1004,7 @@ pub class <T: type> DeclParse {
     /// true if recovery was entered while parsing type params.
     priv fn _parse_generic_or_spec_intro(
         self,
-        out:   unsafe *kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>,
+        out:   unsafe *llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>,
         intro: *Declarations::SpecKind,
     ) -> bool {
         *intro = Declarations::SpecKind::None
@@ -1038,7 +1039,7 @@ pub class <T: type> DeclParse {
     ///
     /// ### Returns
     /// true on clean close, false on recovery.
-    priv fn _parse_spec_args(self, @inout out: kairo::std::StackBuf<unsafe *Type, 4>) -> bool {
+    priv fn _parse_spec_args(self, @inout out: llvm::SmallVector<unsafe *Type, 4>) -> bool {
         if !self.dyn()->check(TokenKind::OpLess) {
             return false
         }
@@ -1163,9 +1164,9 @@ pub class <T: type> DeclParse {
     /// - `head_has_params`: true when the decl head bound type parameters
     ///   (`<P> Name<...>`); false for the `<> Name<...>` marker.
     priv fn _classify_spec(self,
-                           @inout spec_args: kairo::std::StackBuf<unsafe *Type, 4>,
+                           @inout spec_args: llvm::SmallVector<unsafe *Type, 4>,
                            head_has_params:  bool) -> Declarations::SpecKind {
-        if spec_args.is_empty() {
+        if spec_args.empty() {
             return Declarations::SpecKind::Explicit
         }
 
@@ -1176,7 +1177,7 @@ pub class <T: type> DeclParse {
         }
 
         for var i: usize = 0; i < ((spec_args.size()) as usize); ++i {
-            if !self._is_simple_ident_type((spec_args)[(i as u32)]) {
+            if !self._is_simple_ident_type((spec_args)[i]) {
                 return Declarations::SpecKind::Partial // free var in a structured pattern
             }
         }
@@ -1197,10 +1198,10 @@ pub class <T: type> DeclParse {
     /// function forms are rejected.
     priv fn _classify_record_spec(
         self,
-        spec_args: unsafe *kairo::std::StackBuf<unsafe *Type, 4>,
-        gparams:   unsafe *kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>,
+        spec_args: unsafe *llvm::SmallVector<unsafe *Type, 4>,
+        gparams:   unsafe *llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>,
     ) -> Declarations::SpecKind {
-        var k = self._classify_spec(&*spec_args, !gparams->is_empty())
+        var k = self._classify_spec(&*spec_args, !gparams->empty())
         if k != Declarations::SpecKind::Primary {
             return k
         }
@@ -1210,14 +1211,14 @@ pub class <T: type> DeclParse {
         }
 
         for var i: usize = 0; i < ((spec_args->size()) as usize); ++i {
-            var unsafe *ct  = cast<ChainType>((*spec_args)[(i as u32)])
+            var unsafe *ct  = cast<ChainType>((*spec_args)[i])
             var unsafe *seg = ct->segments.get(0)
             if seg == &null || seg->name == &null {
                 return k
             }
 
             var        arg = self.dyn()->ctx->get_spelling(seg->name->name)
-            var unsafe *gp = (*gparams)[(i as u32)]
+            var unsafe *gp = (*gparams)[i]
             if gp == &null {
                 return k
             }
@@ -1264,7 +1265,7 @@ pub class <T: type> DeclParse {
     /// malformed list, recovers to `>` and returns what parsed.
     priv fn _parse_generic_params(
         self,
-        @inout out: kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>,
+        @inout out: llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>,
     ) -> bool {
         if !self.dyn()->check(TokenKind::OpLess) {
             return false
@@ -1469,8 +1470,8 @@ pub class <T: type> DeclParse {
         // each is routed to its own list so the impl (structural) vs derives
         // (nominal, vtable) distinction survives into sema.
         if self.dyn()->check(TokenKind::KwImpl) || self.dyn()->check(TokenKind::KwDerives) {
-            var impl_edges:    kairo::std::StackBuf<Declarations::InheritEdge, 4>
-            var derives_edges: kairo::std::StackBuf<Declarations::InheritEdge, 4>
+            var impl_edges:    llvm::SmallVector<Declarations::InheritEdge, 4>
+            var derives_edges: llvm::SmallVector<Declarations::InheritEdge, 4>
             self._parse_param_bounds(&impl_edges, &derives_edges)
             gp->impl_bounds.from_buf(
                 impl_edges.data(),
@@ -1556,11 +1557,9 @@ pub class <T: type> DeclParse {
         ).first(r)->emit()
     }
 
-    priv fn _parse_param_bounds(
-        self,
-        @inout impl_out:    kairo::std::StackBuf<Declarations::InheritEdge, 4>,
-        @inout derives_out: kairo::std::StackBuf<Declarations::InheritEdge, 4>,
-    ) {
+    priv fn _parse_param_bounds(self,
+                                @inout impl_out:    llvm::SmallVector<Declarations::InheritEdge, 4>,
+                                @inout derives_out: llvm::SmallVector<Declarations::InheritEdge, 4>) {
         while true {
             var is_derives = self.dyn()->check(TokenKind::KwDerives)
             var is_impl    = self.dyn()->check(TokenKind::KwImpl)
@@ -1644,8 +1643,7 @@ pub class <T: type> DeclParse {
 
     /// ### Returns
     /// false if validation failed
-    pub fn _parse_and_validate_op_spelling(self,
-                                           out: unsafe *kairo::std::StackBuf<Token, 3>) -> bool {
+    pub fn _parse_and_validate_op_spelling(self, out: unsafe *llvm::SmallVector<Token, 3>) -> bool {
         // `op delete`, the destructor's pre-0.2.0 spelling: keyed as `op
         // finally` (a token minted with that spelling, so OperatorFacts and
         // Speller read "finally" off it). The callers report the spelling.
@@ -1936,9 +1934,9 @@ pub class <T: type> DeclParse {
         //   `fn <T> name(...)`  -> type params
         //   `fn <> name<i32>()` -> specialization marker (#68)
         var fn_intro: Declarations::SpecKind = Declarations::SpecKind::None
-        var gparams: kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>
+        var gparams: llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
         self._parse_generic_or_spec_intro(unsafe &gparams, &fn_intro)
-        var has_generics = !gparams.is_empty()
+        var has_generics = !gparams.empty()
         fd->generic_params.from_buf(
             gparams.data(),
             gparams.size(),
@@ -1994,7 +1992,7 @@ pub class <T: type> DeclParse {
                     fd->old_dtor_at = self.dyn()->current_ptr()->range
                 }
 
-                var ops: kairo::std::StackBuf<Token, 3>
+                var ops: llvm::SmallVector<Token, 3>
                 self._parse_and_validate_op_spelling(unsafe &ops)
                 fd->op_token.from_buf(ops.data(), ops.size(), self.dyn()->ctx)
                 fd->name = Token()
@@ -2035,7 +2033,7 @@ pub class <T: type> DeclParse {
                         fd->old_dtor_at = self.dyn()->current_ptr()->range
                     }
 
-                    var ops: kairo::std::StackBuf<Token, 3>
+                    var ops: llvm::SmallVector<Token, 3>
                     self._parse_and_validate_op_spelling(unsafe &ops)
                     fd->op_token.from_buf(
                         ops.data(),
@@ -2060,7 +2058,7 @@ pub class <T: type> DeclParse {
             // Only meaningful when a `<>` introducer preceded the name.
             if (fn_intro != Declarations::SpecKind::None || has_generics)
                 && self.dyn()->check(TokenKind::OpLess) {
-                var sargs: kairo::std::StackBuf<unsafe *Type, 4>
+                var sargs: llvm::SmallVector<unsafe *Type, 4>
                 self._parse_spec_args(&sargs)
                 fd->spec_args.from_buf(
                     sargs.data(),
@@ -2164,7 +2162,7 @@ pub class <T: type> DeclParse {
             ))
         }
 
-        var params: kairo::std::StackBuf<unsafe *Declarations::ParamDecl, 4>
+        var params: llvm::SmallVector<unsafe *Declarations::ParamDecl, 4>
         self._parse_param_list(&params)
         fd->params.from_buf(params.data(), params.size(), self.dyn()->ctx)
         // The list's `)`, where a fix-it inserts a ` panic` specifier.
@@ -2333,7 +2331,7 @@ pub class <T: type> DeclParse {
         var base  = NamedIdentExpr::create(self.dyn()->ctx, first.range, first)
 
         var ce = ChainExpr::create(self.dyn()->ctx, start, base)
-        var steps: kairo::std::StackBuf<ChainExpr::Step, 4>
+        var steps: llvm::SmallVector<ChainExpr::Step, 4>
 
         // we are sitting on the first `::`
         while self.dyn()->check(TokenKind::OpColonColon) {
@@ -2389,7 +2387,7 @@ pub class <T: type> DeclParse {
     /// ### Returns
     /// true if a trailing variadic pack `...name: T` was seen.
     priv fn _parse_param_list(self,
-                              @inout out: kairo::std::StackBuf<unsafe *Declarations::ParamDecl, 4>) -> bool {
+                              @inout out: llvm::SmallVector<unsafe *Declarations::ParamDecl, 4>) -> bool {
         var lparen_tok = self.dyn()->current() // kept whole: expansion-aware diags below need the token, not just the range
         var lparen     = lparen_tok.range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
@@ -2777,7 +2775,7 @@ pub class <T: type> DeclParse {
     /// closure then drew a follow-on "not captured" error for every
     /// free name after the syntax error.
     priv fn _parse_capture_list(self,
-                                @inout out: kairo::std::StackBuf<ClosureExpr::Capture, 4>) -> bool {
+                                @inout out: llvm::SmallVector<ClosureExpr::Capture, 4>) -> bool {
         self.dyn()->advance(T::SkipNL::After) // consume opening `|`
 
         // empty capture list `| |`
@@ -3047,7 +3045,7 @@ pub class <T: type> DeclParse {
                 // `panic(E1, E2)`: the declared set (TypeParse::parse_panic_set
                 // has the disambiguation rule).
                 if self.dyn()->check(TokenKind::OpLParen) {
-                    var pset: kairo::std::StackBuf<unsafe *Type, 4>
+                    var pset: llvm::SmallVector<unsafe *Type, 4>
                     self.dyn()->parse_panic_set(&pset)
                     fd->panic_set.from_buf(
                         pset.data(),
@@ -3795,7 +3793,7 @@ pub class <T: type> DeclParse {
     /// which list it fills). Visibility/virtual modifiers attach
     /// per-edge. Stops at `{`, `requires`, or a non-comma token.
     priv fn _parse_inherit_edges(self,
-                                 @inout out: kairo::std::StackBuf<Declarations::InheritEdge, 4>) {
+                                 @inout out: llvm::SmallVector<Declarations::InheritEdge, 4>) {
         var kw: string = if (self.dyn()->check(TokenKind::KwDerives)) => ("derives") else => "impl"
         self.dyn()->advance(T::SkipNL::After) // consume `derives` / `impl`
 
@@ -3835,7 +3833,7 @@ pub class <T: type> DeclParse {
     ///        unparenthesized is warned.
     priv fn _parse_derives_expr(self,
                                 id:  *Declarations::InterfaceDecl,
-                                out: unsafe *kairo::std::StackBuf<Declarations::InheritEdge, 4>) -> bool {
+                                out: unsafe *llvm::SmallVector<Declarations::InheritEdge, 4>) -> bool {
         self.dyn()->advance(T::SkipNL::After) // consume `derives` (or a recovered `impl`)
         var stop = self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral).plus(
             T::ExprStopKind::StopComma,
@@ -3930,7 +3928,7 @@ pub class <T: type> DeclParse {
     /// as a type to `out` in source order. False after a diagnostic.
     priv fn _derives_leaves(self,
                             e_in:     unsafe *Expr,
-                            out:      unsafe *kairo::std::StackBuf<Declarations::InheritEdge, 4>,
+                            out:      unsafe *llvm::SmallVector<Declarations::InheritEdge, 4>,
                             composed: unsafe *bool) -> bool {
         var unsafe *e = e_in
         while e != &null && isa<ParenExpr>(e) {
@@ -4090,8 +4088,8 @@ pub class <T: type> DeclParse {
     /// filling the provided edge buffers. Either may be absent.
     priv fn _parse_class_heritage(
         self,
-        derives_out: unsafe *kairo::std::StackBuf<Declarations::InheritEdge, 4>,
-        impl_out:    unsafe *kairo::std::StackBuf<Declarations::InheritEdge, 4>,
+        derives_out: unsafe *llvm::SmallVector<Declarations::InheritEdge, 4>,
+        impl_out:    unsafe *llvm::SmallVector<Declarations::InheritEdge, 4>,
     ) {
         while true {
             // heritage clauses may sit on their own continuation line:
@@ -4235,8 +4233,8 @@ pub class <T: type> DeclParse {
         self,
         owner:         unsafe *DeclContext,
         owner_name:    Token,
-        fields_out:    unsafe *kairo::std::StackBuf<unsafe *Declarations::FieldDecl, 8>,
-        methods_out:   unsafe *kairo::std::StackBuf<unsafe *Declarations::FunctionDecl, 8>,
+        fields_out:    unsafe *llvm::SmallVector<unsafe *Declarations::FieldDecl, 8>,
+        methods_out:   unsafe *llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8>,
         allow_methods: bool,
     ) -> bool {
         if self.dyn()->is_eof() {
@@ -4635,10 +4633,10 @@ pub class <T: type> DeclParse {
         //   `class <> Box<T>`   -> primary via specialization form (#68)
         //   `class <> Box<i32>` -> explicit specialization
         //   `class <> Box<[T]>` -> partial specialization
-        var gparams: kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>
+        var gparams: llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
         var intro: Declarations::SpecKind = Declarations::SpecKind::None
         self._parse_generic_or_spec_intro(unsafe &gparams, &intro)
-        var has_generics = !gparams.is_empty()
+        var has_generics = !gparams.empty()
 
         if !self.dyn()->check_is_ident() {
             self.dyn()->diag->report(
@@ -4677,7 +4675,7 @@ pub class <T: type> DeclParse {
         // A bare `Name<i32>` with neither head is still not a specialization.
         if (intro != Declarations::SpecKind::None || has_generics)
             && self.dyn()->check(TokenKind::OpLess) {
-            var sargs: kairo::std::StackBuf<unsafe *Type, 4>
+            var sargs: llvm::SmallVector<unsafe *Type, 4>
             self._parse_spec_args(&sargs)
             slots.spec_args->from_buf(
                 sargs.data(),
@@ -4711,10 +4709,10 @@ pub class <T: type> DeclParse {
             return d
         }
 
-        var ilist: kairo::std::StackBuf<Declarations::InheritEdge, 4>
+        var ilist: llvm::SmallVector<Declarations::InheritEdge, 4>
         if is_class {
             var unsafe *cd = cast<Declarations::ClassDecl>(d)
-            var dlist: kairo::std::StackBuf<Declarations::InheritEdge, 4>
+            var dlist: llvm::SmallVector<Declarations::InheritEdge, 4>
             self._parse_class_heritage(unsafe &dlist, unsafe &ilist)
             cd->derives_list.from_buf(
                 dlist.data(),
@@ -4745,8 +4743,8 @@ pub class <T: type> DeclParse {
 
         if self.dyn()->check(TokenKind::OpLBrace) {
             self.dyn()->enter_scope(ScopeKind::Block, slots.dc)
-            var fields:  kairo::std::StackBuf<unsafe *Declarations::FieldDecl, 8>
-            var methods: kairo::std::StackBuf<unsafe *Declarations::FunctionDecl, 8> // a struct's or union's: ctors + operators only
+            var fields:  llvm::SmallVector<unsafe *Declarations::FieldDecl, 8>
+            var methods: llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8> // a struct's or union's: ctors + operators only
             self._parse_member_body(slots.dc, name, &fields, &methods, is_class)
             slots.fields->from_buf(
                 fields.data(),
@@ -4808,8 +4806,8 @@ pub class <T: type> DeclParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `interface`
 
-        var gparams:     kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>
-        var has_generics                                                                 = false
+        var gparams:     llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
+        var has_generics                                                              = false
         if self.dyn()->check(TokenKind::OpLess) {
             self._parse_generic_params(&gparams)
             has_generics = true
@@ -4861,7 +4859,7 @@ pub class <T: type> DeclParse {
         // interface composition via `derives <expr>`. `impl` is accepted for
         // recovery only: an interface that composes others conforms to
         // nothing, it derives.
-        var dlist: kairo::std::StackBuf<Declarations::InheritEdge, 4>
+        var dlist: llvm::SmallVector<Declarations::InheritEdge, 4>
         if self.dyn()->check(TokenKind::KwImpl) {
             var it = self._cur_range()
             var b = self.dyn()->diag->report(
@@ -4900,8 +4898,8 @@ pub class <T: type> DeclParse {
         // accepts a body for recovery via _parse_member_body's method path,
         // which yields FunctionDecls with body_kind set sema rejects bodies).
         self.dyn()->enter_scope(ScopeKind::Block, id)
-        var fields:  kairo::std::StackBuf<unsafe *Declarations::FieldDecl, 8> // sema rejects fields in interfaces
-        var methods: kairo::std::StackBuf<unsafe *Declarations::FunctionDecl, 8>
+        var fields:  llvm::SmallVector<unsafe *Declarations::FieldDecl, 8> // sema rejects fields in interfaces
+        var methods: llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8>
         self._parse_member_body(id, name, &fields, &methods, true)
         id->methods.from_buf(methods.data(), methods.size(), self.dyn()->ctx)
 
@@ -4933,10 +4931,10 @@ pub class <T: type> DeclParse {
         // those, the specialization arguments live in the *target type*
         // (`Foo<bool>`) rather than after a name, so there is no separate
         // _parse_spec_args step here.
-        var gparams: kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>
+        var gparams: llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
         var ext_intro: Declarations::SpecKind = Declarations::SpecKind::None
         self._parse_generic_or_spec_intro(unsafe &gparams, &ext_intro)
-        var has_generics = !gparams.is_empty()
+        var has_generics = !gparams.empty()
 
         var target = self.dyn()->parse_type()
         if target == &null || is_recovery(target) {
@@ -4970,7 +4968,7 @@ pub class <T: type> DeclParse {
 
         ed->spec_kind = ext_intro
 
-        var ilist: kairo::std::StackBuf<Declarations::InheritEdge, 4>
+        var ilist: llvm::SmallVector<Declarations::InheritEdge, 4>
         while self.dyn()->check(TokenKind::KwImpl) {
             self._parse_inherit_edges(&ilist)
         }
@@ -4993,8 +4991,8 @@ pub class <T: type> DeclParse {
         }
 
         self.dyn()->enter_scope(ScopeKind::Block, ed)
-        var fields:  kairo::std::StackBuf<unsafe *Declarations::FieldDecl, 8> // not valid in extends; sema rejects
-        var methods: kairo::std::StackBuf<unsafe *Declarations::FunctionDecl, 8>
+        var fields:  llvm::SmallVector<unsafe *Declarations::FieldDecl, 8> // not valid in extends; sema rejects
+        var methods: llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8>
         self._parse_member_body(
             unsafe (ed as unsafe *DeclContext),
             Token(),
@@ -5026,8 +5024,8 @@ pub class <T: type> DeclParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `enum`
 
-        var gparams:     kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>
-        var has_generics                                                                 = false
+        var gparams:     llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
+        var has_generics                                                              = false
         if self.dyn()->check(TokenKind::OpLess) {
             self._parse_generic_params(&gparams)
             has_generics = true
@@ -5108,9 +5106,9 @@ pub class <T: type> DeclParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `{`
 
-        var variants: kairo::std::StackBuf<unsafe *Declarations::EnumVariantDecl, 8>
-        var vidx:     u32                                                            = 0
-        var any_adt                                                                  = false
+        var variants: llvm::SmallVector<unsafe *Declarations::EnumVariantDecl, 8>
+        var vidx:     u32                                                         = 0
+        var any_adt                                                               = false
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             if self.dyn()->check(TokenKind::TkNewLine) || self.dyn()->check(TokenKind::OpComma) {
@@ -5200,8 +5198,8 @@ pub class <T: type> DeclParse {
         // ADT payload: `Found { key: K, value: V }`
         if self.dyn()->check(TokenKind::OpLBrace) {
             self.dyn()->advance(T::SkipNL::After) // consume `{`
-            var pf:   kairo::std::StackBuf<unsafe *Declarations::FieldDecl, 4>
-            var fidx: u32                                                      = 0
+            var pf:   llvm::SmallVector<unsafe *Declarations::FieldDecl, 4>
+            var fidx: u32                                                   = 0
             while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
                 if self.dyn()->check(TokenKind::TkNewLine)
                     || self.dyn()->check(TokenKind::OpComma) {
@@ -5290,8 +5288,8 @@ pub class <T: type> DeclParse {
         var start = self._cur_range()
         self.dyn()->advance(T::SkipNL::After) // consume `type`
 
-        var gparams:     kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>
-        var has_generics                                                                 = false
+        var gparams:     llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
+        var has_generics                                                              = false
         if self.dyn()->check(TokenKind::OpLess) {
             self._parse_generic_params(&gparams)
             has_generics = true
@@ -5768,7 +5766,7 @@ pub class <T: type> DeclParse {
 
         // typed param list (reuse the function param parser shape)
         if self.dyn()->check(TokenKind::OpLParen) {
-            var params: kairo::std::StackBuf<unsafe *Declarations::ParamDecl, 4>
+            var params: llvm::SmallVector<unsafe *Declarations::ParamDecl, 4>
             self._parse_param_list(&params)
             pm->params.from_buf(params.data(), params.size(), self.dyn()->ctx)
         }
@@ -5852,7 +5850,7 @@ pub class <T: type> DeclParse {
         )
 
         // base path
-        var segs: kairo::std::StackBuf<Token, 8>
+        var segs: llvm::SmallVector<Token, 8>
         for var i: usize = 0; i < spec.segments.size(); ++i {
             segs.push_back(spec.segments[i])
         }
@@ -5863,11 +5861,11 @@ pub class <T: type> DeclParse {
 
         // selective items
         if spec.has_items {
-            var items: kairo::std::StackBuf<Declarations::ImportItem, 8>
+            var items: llvm::SmallVector<Declarations::ImportItem, 8>
             for var i: usize = 0; i < spec.items.size(); ++i {
-                var *s                                  = &spec.items[i]
-                var item                                = Declarations::ImportItem{}
-                var sub: kairo::std::StackBuf<Token, 4>
+                var *s                               = &spec.items[i]
+                var item                             = Declarations::ImportItem{}
+                var sub: llvm::SmallVector<Token, 4>
                 for var j: usize = 0; j < s->sub_path.size(); ++j {
                     sub.push_back(s->sub_path[j])
                 }
@@ -6052,7 +6050,7 @@ pub class <T: type> DeclParse {
                 lang_tok,
             )
 
-            var decls: kairo::std::StackBuf<unsafe *Decl, 8>
+            var decls: llvm::SmallVector<unsafe *Decl, 8>
 
             while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
                 if self.dyn()->check(TokenKind::TkNewLine)
@@ -6234,7 +6232,7 @@ pub class <T: type> DeclParse {
     ///          the full-mode symbol index makes (ASTParse::_index_eval_branches).
     ///          The hoist recursion (ASTParse::_index_hoist_decl, EvalBlockDecl)
     ///          puts `out` in the table as if hoisted.
-    priv fn _index_eval_chain(self, out: unsafe *kairo::std::StackBuf<unsafe *Decl, 8>) {
+    priv fn _index_eval_chain(self, out: unsafe *llvm::SmallVector<unsafe *Decl, 8>) {
         while !self.dyn()->is_eof() {
             var depth: u32 = 0
             while !self.dyn()->is_eof() {
@@ -6347,7 +6345,7 @@ pub class <T: type> DeclParse {
 
         if self.dyn()->mode == T::ParseMode::Index {
             if self.dyn()->check_peek(TokenKind::KwIf) {
-                var decls: kairo::std::StackBuf<unsafe *Decl, 8>
+                var decls: llvm::SmallVector<unsafe *Decl, 8>
                 self._index_eval_chain(unsafe &decls)
                 eb->body.from_buf(decls.data(), decls.size(), self.dyn()->ctx)
                 eb->range = start | self.dyn()->prev().range
@@ -6402,7 +6400,7 @@ pub class <T: type> DeclParse {
         self.dyn()->advance(T::SkipNL::After) // consume `{`
 
         var eb = Declarations::EvalBlockDecl::create(self.dyn()->ctx, start)
-        var decls: kairo::std::StackBuf<unsafe *Decl, 8>
+        var decls: llvm::SmallVector<unsafe *Decl, 8>
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             if self.dyn()->check(TokenKind::TkNewLine)
@@ -6571,12 +6569,12 @@ pub class <T: type> DeclParse {
 
     /// Parses a complete closure signature with structured error recovery.
     pub fn _parse_closure_sig(self) -> (FrozenList<unsafe *Declarations::ParamDecl>, FrozenList<unsafe *Declarations::GenericParamDecl>, FrozenList<ClosureExpr::Capture>, Declarations::FnModifier, unsafe *Type, bool) {
-        var gparams:  kairo::std::StackBuf<unsafe *Declarations::GenericParamDecl, 2>
-        var params:   kairo::std::StackBuf<unsafe *Declarations::ParamDecl, 4>
-        var captures: kairo::std::StackBuf<ClosureExpr::Capture, 4>
-        var ret_type:           unsafe *Type = &null
-        var explicit_no_capture              = false
-        var errs_at_start                    = self.dyn()->diag->error_count()
+        var gparams:            llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
+        var params:             llvm::SmallVector<unsafe *Declarations::ParamDecl, 4>
+        var captures:           llvm::SmallVector<ClosureExpr::Capture, 4>
+        var ret_type:           unsafe *Type                                                 = &null
+        var explicit_no_capture                                                              = false
+        var errs_at_start = self.dyn()->diag->error_count()
 
         // optional generic params: `fn <T> |captures| (params) -> T`
         if self.dyn()->check(TokenKind::OpLess) {
@@ -6672,7 +6670,7 @@ pub class <T: type> DeclParse {
                 var pk = self._cur_range()
                 self.dyn()->advance()
                 if self.dyn()->check(TokenKind::OpLParen) {
-                    var pset: kairo::std::StackBuf<unsafe *Type, 4>
+                    var pset: llvm::SmallVector<unsafe *Type, 4>
                     self.dyn()->parse_panic_set(&pset)
                     self.dyn()->closure_panic_set.from_buf(
                         pset.data(),

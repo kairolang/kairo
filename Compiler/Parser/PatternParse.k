@@ -38,6 +38,7 @@
 ///
 /// ----------------------------------------------------------------------- ///
 
+ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
 
 import AST::Node::Base::{
@@ -66,8 +67,14 @@ import AST::Node::Patterns::{
     WildcardPattern,
 }
 import AST::Node::PrimaryExpressions::{
-    BooleanLiteralExpr, ChainExpr,      CharacterLiteralExpr, FloatingLiteralExpr,
-    IntegerLiteralExpr, NamedIdentExpr, NullLiteralExpr,      StringLiteralExpr,
+    BooleanLiteralExpr,
+    ChainExpr,
+    CharacterLiteralExpr,
+    FloatingLiteralExpr,
+    IntegerLiteralExpr,
+    NamedIdentExpr,
+    NullLiteralExpr,
+    StringLiteralExpr,
 }
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
@@ -306,7 +313,7 @@ pub class <T: type> PatternParse {
             ))
         }
 
-        var elems: kairo::std::StackBuf<unsafe *AstPattern, 8>
+        var elems: llvm::SmallVector<unsafe *AstPattern, 8>
 
         while !self.dyn()->is_eof() {
             if self.dyn()->check(TokenKind::OpRParen) {
@@ -363,10 +370,10 @@ pub class <T: type> PatternParse {
         var start = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `[`
 
-        var prefix:       kairo::std::StackBuf<unsafe *AstPattern, 8>
-        var suffix:       kairo::std::StackBuf<unsafe *AstPattern, 8>
-        var seen_rest                                                 = false
-        var rest_binding: unsafe *AstPattern                          = &null
+        var prefix:       llvm::SmallVector<unsafe *AstPattern, 8>
+        var suffix:       llvm::SmallVector<unsafe *AstPattern, 8>
+        var seen_rest                                              = false
+        var rest_binding: unsafe *AstPattern                       = &null
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRSquare) {
             // rest element: `..` or `..name`
@@ -473,8 +480,8 @@ pub class <T: type> PatternParse {
         var variant = self.dyn()->current()
         self.dyn()->advance()
 
-        var has_parens                                             = false
-        var subs:      kairo::std::StackBuf<unsafe *AstPattern, 8>
+        var has_parens                                          = false
+        var subs:      llvm::SmallVector<unsafe *AstPattern, 8>
         if self.dyn()->check(TokenKind::OpLParen) {
             has_parens = true
             self._parse_ctor_payload(&subs)
@@ -520,9 +527,9 @@ pub class <T: type> PatternParse {
 
         // constructor with payload: `lead ( ... )`
         if self.dyn()->check(TokenKind::OpLParen) {
-            var subs: kairo::std::StackBuf<unsafe *AstPattern, 8>
+            var subs: llvm::SmallVector<unsafe *AstPattern, 8>
             self._parse_ctor_payload(&subs)
-            return self._build_ctor(start, lead, true, subs)
+            return self._build_ctor(start, lead, true, &subs)
         }
 
         // bare literal value
@@ -535,8 +542,8 @@ pub class <T: type> PatternParse {
         }
 
         // bare (nullary) path constructor / name
-        var empty: kairo::std::StackBuf<unsafe *AstPattern, 8>
-        return self._build_ctor(start, lead, false, empty)
+        var empty: llvm::SmallVector<unsafe *AstPattern, 8>
+        return self._build_ctor(start, lead, false, &empty)
     }
 
     /// The lead, or `-` over a numeric literal as one prefix UnaryOperatorExpr
@@ -614,10 +621,10 @@ pub class <T: type> PatternParse {
 
     /// shared hit/miss split for constructor patterns (paren + bare path).
     priv fn _build_ctor(self,
-                        start:      SourceRange,
-                        head:       unsafe *Expr,
-                        has_parens: bool,
-                        const subs: kairo::std::StackBuf<unsafe *AstPattern, 8>) -> *AstPattern {
+                        start:       SourceRange,
+                        head:        unsafe *Expr,
+                        has_parens:  bool,
+                        @inout subs: llvm::SmallVector<unsafe *AstPattern, 8>) -> *AstPattern {
         if self._head_resolves(head) {
             var node = ConstructorPattern::create(
                 self.dyn()->ctx,
@@ -688,7 +695,7 @@ pub class <T: type> PatternParse {
     //  Constructor payload   `( p (, p)* ,? )`
 
     /// precondition: current is `(`. Consumes through the matching `)`.
-    priv fn _parse_ctor_payload(self, @inout out: kairo::std::StackBuf<unsafe *AstPattern, 8>) {
+    priv fn _parse_ctor_payload(self, @inout out: llvm::SmallVector<unsafe *AstPattern, 8>) {
         var lparen = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
