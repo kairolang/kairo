@@ -124,7 +124,7 @@ extend EmitPlan {
         }
 
         if !seen {
-            self._assoc_seen.push_back(row)
+            self._assoc_seen.push(row)
             for var i: usize = 0; i < row->assoc_rows.size(); ++i {
                 self._witness_row(row->assoc_rows[i])
             }

@@ -17,6 +17,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import API::LinkABI::{
     CALL_CONV_PRESERVE_ALL,
@@ -201,7 +202,7 @@ extend Speller {
         var unsafe *r = cast<RecordType>(c)
         var unsafe *d = r->decl
         if d != &null && DeclFacts::decl_is_imported(d) {
-            var cands = cxx::std::vector<unsafe *Decl>()
+            var cands = llvm::SmallVector<unsafe *Decl, 4>()
             cands.push_back(d)
             cands.push_back(Speller::rep(d))
             cands.push_back(

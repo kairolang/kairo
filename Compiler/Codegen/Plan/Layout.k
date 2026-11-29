@@ -188,8 +188,8 @@ extend EmitPlan {
         self._pbv_depth += 1
         var ans = self._param_by_value_walk(p, idx)
         self._pbv_depth -= 1
-        self._pbv_key.push_back(key)
-        self._pbv_val.push_back(ans as u8)
+        self._pbv_key.push(key)
+        self._pbv_val.push(ans as u8)
         return ans
     }
 
@@ -447,7 +447,7 @@ extend EmitPlan {
         }
 
         var at = self._vp_rows.size()
-        self._vp_rows.push_back(row)
+        self._vp_rows.push(row)
         self._vp_memo.try_emplace(key, at as u64)
         return at
     }

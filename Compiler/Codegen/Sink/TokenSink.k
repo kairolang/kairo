@@ -185,8 +185,8 @@ pub class TokenSink derives EmitSink {
     /// its anchor (an index into _held_list), so an exact one can take them
     /// back (_steal). Keyed as _used is.
     priv var _held:      llvm::DenseMap<u64, u64>
-    priv var _held_list: cxx::std::vector<HeldByte>
-    priv var _stage:     SinkStage                  = SinkStage::Filling
+    priv var _held_list: [HeldByte]
+    priv var _stage:     SinkStage                = SinkStage::Filling
     /// The last punctuator, while it is still the last token: one past its
     /// index (0 for none), its anchor, and the byte it claimed (invalid when
     /// it went to the arena). _pair reads them to place the second half of
@@ -197,11 +197,11 @@ pub class TokenSink derives EmitSink {
     priv var _open_byte: SourceLocation
     /// System headers the stream needs (system_header), for KairoInject to
     /// enter ahead of it: a token stream has no line for an #include.
-    pub var system_headers: cxx::std::vector<string>
+    pub var system_headers: [string]
     /// What agree_call recorded. A site names its token by index: a
     /// token's location is final only after finish().
-    pub var agree_sites: cxx::std::vector<AgreeSite>
-    pub var agree_alts:  cxx::std::vector<AgreeAlt>
+    pub var agree_sites: [AgreeSite]
+    pub var agree_alts:  [AgreeAlt]
 
     fn TokenSink(self,
                  pp:     unsafe *clang::Preprocessor,
@@ -244,12 +244,12 @@ pub class TokenSink derives EmitSink {
         s.at   = at
         s.decl = decl
         s.name = name
-        self.agree_sites.push_back(s)
+        self.agree_sites.push(s)
     }
 
     override fn agree_adl(self) {
         if self.agree_on && self.agree_sites.size() > 0 {
-            self.agree_sites.back().adl = true
+            self.agree_sites[self.agree_sites.size() - 1].adl = true
         }
     }
 
@@ -261,7 +261,7 @@ pub class TokenSink derives EmitSink {
         var a = AgreeAlt{}
         a.site = (self.agree_sites.size() - 1) as u32
         a.name = name
-        self.agree_alts.push_back(a)
+        self.agree_alts.push(a)
     }
 
     /// The raw clang location of token `i`. Final after finish().
@@ -529,7 +529,7 @@ pub class TokenSink derives EmitSink {
             }
         }
 
-        self.system_headers.push_back(name.copy())
+        self.system_headers.push(name.copy())
         return true
     }
 
@@ -912,7 +912,7 @@ pub class TokenSink derives EmitSink {
         h.anchor                    = anchor
         h.len                       = len
         self._held[at.raw() as u64] = (self._held_list.size() as u64)
-        self._held_list.push_back(h)
+        self._held_list.push(h)
     }
 
     /// The exact token's byte `at`, taken back from the inexact token that

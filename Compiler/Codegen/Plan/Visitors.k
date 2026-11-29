@@ -115,7 +115,7 @@ import Token::TokenKind::TokenKind
 /// it. The plan roots each one as an own declaration and EmitIR emits each
 /// one's bodies at namespace scope, so both walk the same list.
 pub class HoistedLocals derives RecursiveASTVisitor<HoistedLocals> {
-    pub var found: cxx::std::vector<unsafe *Decl>
+    pub var found: [unsafe *Decl]
 
     fn HoistedLocals(self) { }
 
@@ -125,7 +125,7 @@ pub class HoistedLocals derives RecursiveASTVisitor<HoistedLocals> {
         }
 
         if Speller::is_hoisted_local(n->decl) {
-            self.found.push_back(n->decl)
+            self.found.push(n->decl)
         }
 
         return true
@@ -554,10 +554,10 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
 /// captures. Its capture of `x` is a write when it takes a by-copy `x` by
 /// mutable pointer or moves it.
 pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
-    pub var  written: bool                           = false
-    priv var _held:   cxx::std::vector<unsafe *Decl>
-    priv var _mode:   cxx::std::vector<CaptureMode>
-    priv var _reads:  cxx::std::vector<unsafe *Expr>
+    pub var  written: bool           = false
+    priv var _held:   [unsafe *Decl]
+    priv var _mode:   [CaptureMode]
+    priv var _reads:  [unsafe *Expr]
     /// A call's callee is a read (run_var).
     priv var _calls: bool = false
 
@@ -569,8 +569,8 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
                 continue
             }
 
-            self._held.push_back(c->held[i].decl)
-            self._mode.push_back(c->held[i].mode)
+            self._held.push(c->held[i].decl)
+            self._mode.push(c->held[i].mode)
         }
 
         if c->body_block != &null {
@@ -583,8 +583,8 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
     /// call THROUGH `d` (a `fn` value) reads it. EmitIR asks this of a
     /// local bound to a small closure (EmitIR::_direct_closure).
     fn run_var(self, d: unsafe *Decl, body: *Stmt?) {
-        self._held.push_back(d)
-        self._mode.push_back(CaptureMode::Copy)
+        self._held.push(d)
+        self._mode.push(CaptureMode::Copy)
         self._calls = true
         if body != &null {
             self.dispatch_stmt(body)
@@ -608,7 +608,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         }
 
         if x != &null && isa<NamedIdentExpr>(x) {
-            self._reads.push_back(x)
+            self._reads.push(x)
         }
     }
 
@@ -825,12 +825,12 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
 /// `try`, a jump to a label outside the body. A closure in the body is not
 /// entered: its statements are its own.
 pub class PushBodyScan derives RecursiveASTVisitor<PushBodyScan> {
-    pub var  has_return: bool                     = false
-    pub var  has_yield:  bool                     = false
-    pub var  blocked:    bool                     = false
+    pub var  has_return: bool        = false
+    pub var  has_yield:  bool        = false
+    pub var  blocked:    bool        = false
     priv var _ctx:       *ASTContext
-    priv var _labels:    cxx::std::vector<string>
-    priv var _jumps:     cxx::std::vector<string>
+    priv var _labels:    [string]
+    priv var _jumps:     [string]
 
     fn PushBodyScan(self, ctx: *ASTContext) {
         self._ctx = ctx
@@ -891,7 +891,7 @@ pub class PushBodyScan derives RecursiveASTVisitor<PushBodyScan> {
     }
 
     fn visit_label_intrinsic_stmt(self, n: *LabelIntrinsicStmt) -> bool {
-        self._labels.push_back(self._ctx->get_spelling(n->name))
+        self._labels.push(self._ctx->get_spelling(n->name))
         return true
     }
 
@@ -899,7 +899,7 @@ pub class PushBodyScan derives RecursiveASTVisitor<PushBodyScan> {
         if n->ef_leave {
             self.blocked = true
         } else {
-            self._jumps.push_back(self._ctx->get_spelling(n->target))
+            self._jumps.push(self._ctx->get_spelling(n->target))
         }
 
         return true

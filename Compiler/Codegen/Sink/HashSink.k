@@ -66,14 +66,14 @@ pub class HashSink derives EmitSink {
     priv var _tokens: usize  = 0
     /// -g only: per fid, the index into _starts (-1 unseen), and each
     /// seen file's line starts.
-    priv var _fid_ix: cxx::std::vector<i64>
-    priv var _starts: cxx::std::vector<cxx::std::vector<u32>>
+    priv var _fid_ix: [i64]
+    priv var _starts: [[u32]]
     /// Per seen file (as _starts): the line its last located token was on.
-    priv var _last: cxx::std::vector<u32>
+    priv var _last: [u32]
     /// Per fid: 1 once a token anchored in that file went into the stream
     /// (files()). Which modules (and headers) the stream draws on decides
     /// which header files the TU's key holds (ObjectCache::tu_headers).
-    priv var _seen: cxx::std::vector<u8>
+    priv var _seen: [u8]
 
     pub fn HashSink(self, sm: *SourceManager, tcm: *TokenCacheManager, with_locs: bool) {
         self._sm   = sm
@@ -186,7 +186,7 @@ pub class HashSink derives EmitSink {
             var res = self._sm->resolve(at.start)
             if res.fid != usize::MAX {
                 while self._seen.size() <= res.fid {
-                    self._seen.push_back(0 as u8)
+                    self._seen.push(0 as u8)
                 }
 
                 self._seen[res.fid] = (1 as u8)
@@ -230,13 +230,13 @@ pub class HashSink derives EmitSink {
         var fid   = res.fid
         var named = ""
         while self._fid_ix.size() <= fid {
-            self._fid_ix.push_back(-1 as i64)
+            self._fid_ix.push(-1 as i64)
         }
 
         if self._fid_ix[fid] < 0 {
             self._fid_ix[fid] = (self._starts.size() as i64)
-            self._starts.push_back(self._line_starts(fid as u32))
-            self._last.push_back(0 as u32)
+            self._starts.push(self._line_starts(fid as u32))
+            self._last.push(0 as u32)
             named = "=" + self._sm->get_filename(fid as u32)
         }
 
@@ -281,9 +281,9 @@ pub class HashSink derives EmitSink {
         self._buf.push(('0' as u8) + ((v % 10) as u8))
     }
 
-    priv fn _line_starts(self, fid: u32) -> cxx::std::vector<u32> {
-        var out = cxx::std::vector<u32>()
-        out.push_back(0 as u32)
+    priv fn _line_starts(self, fid: u32) -> [u32] {
+        var out: [u32]
+        out.push(0 as u32)
         var buf? = self._sm->get_buffer(fid)
         if buf == null || !buf.is_valid() {
             return out
@@ -301,7 +301,7 @@ pub class HashSink derives EmitSink {
             }
 
             cur = unsafe (hit as unsafe *const u8) + 1
-            out.push_back((cur - p) as u32)
+            out.push((cur - p) as u32)
         }
 
         return out

@@ -16,6 +16,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
@@ -324,9 +325,9 @@ extend Speller {
     }
 
     /// The arguments of interface instance `iface`, in parameter order.
-    fn iface_args(self, iface: unsafe *Type) -> cxx::std::vector<unsafe *Type> {
-        var        v  = cxx::std::vector<unsafe *Type>()
-        var unsafe *c = canon_unqual(iface)
+    fn iface_args(self, iface: unsafe *Type) -> [unsafe *Type] {
+        var        v: [unsafe *Type]
+        var unsafe *c                = canon_unqual(iface)
         if c == &null || !isa<RecordType>(c) {
             return v
         }
@@ -343,14 +344,14 @@ extend Speller {
             }
 
             for var i: usize = 0; i < unwrap!(e)->args.size(); ++i {
-                v.push_back(unwrap!(e)->args[i])
+                v.push(unwrap!(e)->args[i])
             }
 
             return v
         }
 
         for var i: usize = 0; i < r->args.size(); ++i {
-            v.push_back(r->args[i])
+            v.push(r->args[i])
         }
 
         return v
@@ -487,7 +488,7 @@ extend Speller {
         // one redefined. A record's stay off its head (mixin_bound_asserts).
         var unsafe *fd = dyn_cast<Declarations::FunctionDecl>(d)
         if fd != &null {
-            var ds = cxx::std::vector<unsafe *ConstraintExpr>()
+            var ds: [unsafe *ConstraintExpr]
             Speller::derives_bounds(fd->requires_clause, unsafe &ds)
             for var i: usize = 0; i < ds.size(); ++i {
                 var unsafe *gp  = Speller::_bound_param(ds[i])
@@ -630,7 +631,7 @@ extend Speller {
             return &null
         }
 
-        var todo = cxx::std::vector<unsafe *Expr>()
+        var todo = llvm::SmallVector<unsafe *Expr, 8>()
         todo.push_back(DeclFacts::decl_requires_clause(Speller::rep(g->owner)))
         for var i: usize = 0; i < todo.size(); ++i {
             var unsafe *x = todo[i]
@@ -725,8 +726,8 @@ extend Speller {
     /// arguments are complete, so a C++ disagreement with Kairo's check is
     /// still an error there. A pack parameter's bound is not pinned (no one
     /// argument to spell).
-    fn bound_asserts(self, d0: unsafe *Decl, ie: *InstanceEntry?) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    fn bound_asserts(self, d0: unsafe *Decl, ie: *InstanceEntry?) -> [string] {
+        var out: [string]
         if ie == &null || !Speller::defers_bounds(d0) {
             return out
         }
@@ -766,7 +767,7 @@ extend Speller {
             }
 
             var subj = self._type(ie->args[at], &null)
-            out.push_back(
+            out.push(
                 "static_assert(" + self.concept_name(idecl) + self.witness_args(
                     subj,
                     rhs,
@@ -803,7 +804,7 @@ extend Speller {
 
             var at = (g->param_index as usize)
             if at < gps.size() && gps[at] != &null {
-                var bs = cxx::std::vector<unsafe *Type>()
+                var bs: [unsafe *Type]
                 Speller::derives_bounds_of(d, gps[at], unsafe &bs)
                 if bs.size() > 0 {
                     return bs[0]
@@ -819,8 +820,8 @@ extend Speller {
     /// there), in clause order.
     static fn derives_bounds_of(d:   unsafe *Decl,
                                 gp:  unsafe *Declarations::GenericParamDecl,
-                                out: unsafe *cxx::std::vector<unsafe *Type>) {
-        var cs = cxx::std::vector<unsafe *Expr>()
+                                out: unsafe *[unsafe *Type]) {
+        var cs: [unsafe *Expr]
         Speller::_conjuncts(DeclFacts::decl_requires_clause(d), unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var unsafe *c = dyn_cast<ConstraintExpr>(cs[i])
@@ -829,13 +830,13 @@ extend Speller {
             }
 
             if Speller::_bound_param(c) == gp {
-                out->push_back(c->rhs)
+                out->push(c->rhs)
             }
         }
     }
 
     /// The `&&` / `and` conjuncts of `e`, in order.
-    priv static fn _conjuncts(e: unsafe *Expr, out: unsafe *cxx::std::vector<unsafe *Expr>) {
+    priv static fn _conjuncts(e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
         if e == &null {
             return
         }
@@ -848,18 +849,16 @@ extend Speller {
             return
         }
 
-        out->push_back(e)
+        out->push(e)
     }
 
     /// `static_assert(__is_base_of(B, A), "...");` for an instance `ie` of
     /// a class that derives its own type parameter `A` (`class <A derives
     /// B> Hooked derives A`), once per `derives` bound of `A`: the body was
     /// checked against B, so the C++ instance must derive it too.
-    fn mixin_bound_asserts(self,
-                           d0: unsafe *Decl,
-                           ie: *InstanceEntry?) -> cxx::std::vector<string> {
-        var        out = cxx::std::vector<string>()
-        var unsafe *d  = Speller::rep(d0)
+    fn mixin_bound_asserts(self, d0: unsafe *Decl, ie: *InstanceEntry?) -> [string] {
+        var        out: [string]
+        var unsafe *d            = Speller::rep(d0)
         if ie == &null || d == &null || !isa<Declarations::ClassDecl>(d) {
             return out
         }
@@ -883,12 +882,12 @@ extend Speller {
                 continue
             }
 
-            var arg = self._type(ie->args[at], &null)
-            var bs  = cxx::std::vector<unsafe *Type>()
+            var arg                = self._type(ie->args[at], &null)
+            var bs: [unsafe *Type]
             Speller::derives_bounds_of(d, gps[at], unsafe &bs)
             for var k: usize = 0; k < bs.size(); ++k {
                 var bt = self._type(bs[k], &null)
-                out.push_back(
+                out.push(
                     "static_assert(__is_base_of(" + bt + ", " + arg + "), \"Kairo checked this class against the bound '" + bt + "' its argument derives; C++ disagrees\");",
                 )
             }
@@ -907,8 +906,8 @@ extend Speller {
     /// the argument is complete, so a C++ user making `Holder<Bad>` is told
     /// which bound failed instead of failing inside a witness call.
     /// Empty for anything else, and for a pack's bound (no one argument).
-    fn ctor_bound_asserts(self, f: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    fn ctor_bound_asserts(self, f: unsafe *Declarations::FunctionDecl) -> [string] {
+        var out: [string]
         if f == &null || f->semantic_dc == &null || !unwrap!(f->semantic_dc)->is_type_scope() {
             return out
         }
@@ -954,7 +953,7 @@ extend Speller {
             ) + "\x27 requires \x27" + tn + "\x27 to implement \x27" + self.leaf(
                 idecl,
             ) + "\x27"
-            out.push_back(
+            out.push(
                 "static_assert(" + self.concept_name(idecl) + self.witness_args(
                     tn,
                     rhs,
@@ -996,8 +995,8 @@ extend Speller {
     /// instance once the items are defined (EmitPlan::_decl_type_items puts
     /// them ahead of the record). Not on a specialization: its clause
     /// selects, and an assert would turn a non-match into an error.
-    fn body_predicates(self, d: unsafe *Decl) -> cxx::std::vector<unsafe *Expr> {
-        var out = cxx::std::vector<unsafe *Expr>()
+    fn body_predicates(self, d: unsafe *Decl) -> [unsafe *Expr] {
+        var out: [unsafe *Expr]
         if !(isa<Declarations::ClassDecl>(d)
             || isa<Declarations::StructDecl>(d)
             || isa<Declarations::UnionDecl>(d)
@@ -1017,7 +1016,7 @@ extend Speller {
 
         for var i: usize = 0; i < vps.size(); ++i {
             if self._pred_text(vps[i]).size() == 0 {
-                out.push_back(vps[i])
+                out.push(vps[i])
             }
         }
 
@@ -1543,8 +1542,7 @@ extend Speller {
     }
 
     /// The `derives` conjuncts of requires clause `e`, in clause order.
-    static fn derives_bounds(e:   unsafe *Expr,
-                             out: unsafe *cxx::std::vector<unsafe *ConstraintExpr>) {
+    static fn derives_bounds(e: unsafe *Expr, out: unsafe *[unsafe *ConstraintExpr]) {
         if e == &null {
             return
         }
@@ -1559,7 +1557,7 @@ extend Speller {
 
         var unsafe *c = dyn_cast<ConstraintExpr>(e)
         if c != &null && c->is_derives() {
-            out->push_back(c)
+            out->push(c)
         }
     }
 

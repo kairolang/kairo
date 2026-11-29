@@ -17,6 +17,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::DeclFacts
 import AST::Kind::DeclKind::DeclKind
@@ -60,14 +61,14 @@ extend EmitPlan {
         self._early()
         // Tier 0: forward declarations. Namespace-scope types only; a nested
         // type cannot be forward-declared outside its owner.
-        var t0: cxx::std::vector<PlanEntry>
+        var t0: [PlanEntry]
         for var i: usize = 0; i < self._set.size(); ++i {
             var unsafe *d = self._set[i]
             if !self._is_type_decl(d) {
                 continue
             }
 
-            t0.push_back(self._entry(d, PlanNeed::Fwd, PlanTier::FwdDecls))
+            t0.push(self._entry(d, PlanNeed::Fwd, PlanTier::FwdDecls))
         }
 
         // The closure is done, so _scopes is fixed and entries may point in.
@@ -79,7 +80,7 @@ extend EmitPlan {
             )
 
             e.scope = unsafe &self._scopes[i]
-            t0.push_back(e)
+            t0.push(e)
         }
 
         // A witness primary is declared up front, so a specialization or a
@@ -97,7 +98,7 @@ extend EmitPlan {
 
             e.witness = unsafe &self._witnesses[i]
             e.own     = true // written wherever it is needed; one text everywhere (§7b.6).
-            t0.push_back(e)
+            t0.push(e)
         }
 
         self._sort(&t0)
@@ -106,7 +107,7 @@ extend EmitPlan {
         // then the concepts (a requires-parameter needs its type declared, not
         // complete; a base's concept first), then the bounded records' forward
         // declarations, whose heads name them (Compiler/Spec/Witnesses.md#the-concept).
-        var bounded = cxx::std::vector<PlanEntry>()
+        var bounded = llvm::SmallVector<PlanEntry, 2>()
         for var i: usize = 0; i < t0.size(); ++i {
             var *e = &t0[i]
             if e->witness == &null
@@ -119,7 +120,7 @@ extend EmitPlan {
             self.entries.push_back(t0[i])
         }
 
-        var cs = cxx::std::vector<PlanEntry>()
+        var cs: [PlanEntry]
         for var i: usize = 0; i < self._witnesses.size(); ++i {
             if self._witnesses[i].row != &null {
                 continue
@@ -134,7 +135,7 @@ extend EmitPlan {
             e.witness    = unsafe &self._witnesses[i]
             e.is_concept = true
             e.own        = true
-            cs.push_back(e)
+            cs.push(e)
         }
 
         self._sort(&cs)
@@ -167,7 +168,7 @@ extend EmitPlan {
         }
 
         // Tier 1: definitions, toposorted on Complete edges.
-        var t1: cxx::std::vector<PlanEntry>
+        var t1: [PlanEntry]
         for var i: usize = 0; i < self._set.size(); ++i {
             var unsafe *d = self._set[i]
             if !self._is_type_decl(d) {
@@ -178,9 +179,7 @@ extend EmitPlan {
                 continue
             }
 
-            t1.push_back(
-                self._entry(d, PlanNeed::Complete, PlanTier::Definitions),
-            )
+            t1.push(self._entry(d, PlanNeed::Complete, PlanTier::Definitions))
         }
 
         // Every scope a preamble touches is defined (its members' out-of-line
@@ -198,7 +197,7 @@ extend EmitPlan {
             )
 
             e.scope = unsafe &self._scopes[i]
-            t1.push_back(e)
+            t1.push(e)
         }
 
         for var i: usize = 0; i < self._witnesses.size(); ++i {
@@ -210,7 +209,7 @@ extend EmitPlan {
 
             e.witness = unsafe &self._witnesses[i]
             e.own     = true
-            t1.push_back(e)
+            t1.push(e)
         }
 
         // The early items (Compiler/Spec/Eval.md#value-nodes), each where its edges put it: after the
@@ -224,7 +223,7 @@ extend EmitPlan {
             )
 
             e.eval_item = self.early[i]
-            t1.push_back(e)
+            t1.push(e)
         }
 
         self._sort(&t1)
@@ -235,14 +234,14 @@ extend EmitPlan {
 
         // Tier 2: functions and globals. Extension members are declared by
         // their scope's definition and never listed here.
-        var t2: cxx::std::vector<PlanEntry>
+        var t2: [PlanEntry]
         for var i: usize = 0; i < self._set.size(); ++i {
             var unsafe *d = self._set[i]
             if d->kind != DeclKind::FunctionDecl && d->kind != DeclKind::VariableDecl {
                 continue
             }
 
-            t2.push_back(self._entry(d, PlanNeed::Fwd, PlanTier::Functions))
+            t2.push(self._entry(d, PlanNeed::Fwd, PlanTier::Functions))
         }
 
         self._sort(&t2)
@@ -254,7 +253,7 @@ extend EmitPlan {
         // Tier 3: instantiations. Home = the entry's home_fid; in header mode
         // only instances homed inside this file's own root are listed, as
         // `extern`, because the header ships with that root's objects.
-        var t3: cxx::std::vector<PlanEntry>
+        var t3: [PlanEntry]
         for var i: usize = 0; i < self._insts.size(); ++i {
             var        *ie   = self._insts[i]
             var unsafe *prim = Speller::rep(ie->primary)
@@ -293,7 +292,7 @@ extend EmitPlan {
             // instance in the same relative order.
             e.fid = hf
             e.own = e.fid == self._home // own was computed from the primary's fid, before the override.
-            t3.push_back(e)
+            t3.push(e)
         }
 
         self._sort(&t3)
@@ -306,9 +305,9 @@ extend EmitPlan {
         // (Speller::size_fold), and list one per key: the home
         // one when either is, since a definition after an `extern template`
         // is fine and the reverse is not.
-        var keys   = cxx::std::vector<string>()
-        var folded = cxx::std::vector<u8>()
-        var drop   = cxx::std::vector<u8>()
+        var keys:   [string]
+        var folded: [u8]
+        var drop:   [u8]
         for var i: usize = 0; i < t3.size(); ++i {
             // An instance over a value C++ computes writes no line at all
             // (InterfaceEmitter::_instantiation); nothing to collide.
@@ -323,18 +322,18 @@ extend EmitPlan {
             }
 
             if computed {
-                keys.push_back("")
-                folded.push_back(0)
-                drop.push_back(0)
+                keys.push("")
+                folded.push(0)
+                drop.push(0)
                 continue
             }
 
             self._spell.fold_sizes   = true
             self._spell.sizes_folded = 0
-            keys.push_back(self._spell.args_str(unwrap!(t3[i].inst)->args))
-            folded.push_back((self._spell.sizes_folded > 0) as u8)
+            keys.push(self._spell.args_str(unwrap!(t3[i].inst)->args))
+            folded.push((self._spell.sizes_folded > 0) as u8)
             self._spell.fold_sizes = false
-            drop.push_back(0)
+            drop.push(0)
         }
 
         // A pair with a folded side is checked as above. Two instances one
@@ -429,7 +428,7 @@ extend EmitPlan {
     }
 
     /// (file rank, offset) ascending. Insertion sort: tens of entries, stable.
-    priv fn _sort(self, @inout v: cxx::std::vector<PlanEntry>) {
+    priv fn _sort(self, @inout v: [PlanEntry]) {
         for var i: usize = 1; i < v.size(); ++i {
             var j = i
             while j > 0 {
@@ -467,21 +466,21 @@ extend EmitPlan {
     /// untaken needs replaces the rescan: asking them per round was n^3 calls,
     /// the single biggest cost of codegen's serial pre-pass on a large graph.
     /// Same picks in the same order as the rescanning form.
-    priv fn _toposort(self, @inout v: cxx::std::vector<PlanEntry>) {
+    priv fn _toposort(self, @inout v: [PlanEntry]) {
         var n = v.size()
         if n < 2 {
             return
         }
 
-        var out:   cxx::std::vector<PlanEntry>
-        var taken: cxx::std::vector<u8>
+        var out:   [PlanEntry]
+        var taken: [u8]
         // needs[i * n + j]: entry i must follow entry j. pending[i]: how many
         // untaken j entry i still needs.
-        var needs:   cxx::std::vector<u8>
-        var pending: cxx::std::vector<usize>
+        var needs:   [u8]
+        var pending: [usize]
         needs.resize(n * n, 0 as u8)
         for var i: usize = 0; i < n; ++i {
-            taken.push_back(0)
+            taken.push(0)
             var c: usize = 0
             for var j: usize = 0; j < n; ++j {
                 if j == i {
@@ -494,7 +493,7 @@ extend EmitPlan {
                 }
             }
 
-            pending.push_back(c)
+            pending.push(c)
         }
 
         for var round: usize = 0; round < n; ++round {
@@ -528,7 +527,7 @@ extend EmitPlan {
             }
 
             taken[picked] = 1
-            out.push_back((v)[picked])
+            out.push((v)[picked])
             for var i: usize = 0; i < n; ++i {
                 if taken[i] == 0 && needs[i * n + picked] != (0 as u8) {
                     pending[i] -= 1
@@ -706,7 +705,7 @@ extend EmitPlan {
     /// the primary's declaration: C++ rejects a specialization of an
     /// undeclared template. Each such entry moves to just after its primary;
     /// everything else keeps its place.
-    priv fn _specs_after_primary(self, @inout v: cxx::std::vector<PlanEntry>) {
+    priv fn _specs_after_primary(self, @inout v: [PlanEntry]) {
         var moved        = true
         var guard: usize = 0
         while moved && guard < v.size() + 1 {
@@ -876,7 +875,7 @@ extend EmitPlan {
         }
 
         var at = self._need_rows.size()
-        self._need_rows.push_back(row)
+        self._need_rows.push(row)
         self._need_memo.try_emplace(key, at as u64)
         return at
     }

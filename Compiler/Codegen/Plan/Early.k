@@ -211,7 +211,7 @@ extend EmitPlan {
             }
         }
 
-        self._en_done.push_back(x)
+        self._en_done.push(x)
         var        n  = EarlyNeeds()
         var unsafe *f = dyn_cast<Declarations::FunctionDecl>(x)
         if f != &null {
@@ -254,7 +254,7 @@ extend EmitPlan {
         r.item = item
         r.kind = kind
         r.val  = val
-        self._en.push_back(r)
+        self._en.push(r)
     }
 
     /// `seeds` and every item they read (kind 0), transitively, into `out`.
@@ -437,8 +437,8 @@ extend EmitPlan {
             return
         }
 
-        self._eo_who.push_back(who)
-        self._eo_dep.push_back(dep)
+        self._eo_who.push(who)
+        self._eo_dep.push(dep)
     }
 
     fn _eo_has(self, who: unsafe *Decl, dep: unsafe *Decl) -> bool {
@@ -815,7 +815,7 @@ extend EmitPlan {
         b.len    = n
         b.hash   = h
         b.header = header
-        self.big_strs.push_back(b)
+        self.big_strs.push(b)
     }
 
     /// A use site. A member of a type (method, field, static, nested type)
@@ -980,7 +980,7 @@ extend EmitPlan {
             }
         }
 
-        self._duck_seen.push_back(d)
+        self._duck_seen.push(d)
         self._admit_type(c, PlanNeed::Complete)
         for var i: usize = 0; i < r->args.size(); ++i {
             self._duck_reach(*r->args.get(i), depth + 1)

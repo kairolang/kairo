@@ -17,6 +17,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::InstantiationRegistry::InstanceEntry
 import Codegen::Plan::EmitPlan::{
@@ -72,7 +73,7 @@ extend EmitPlan {
             }
 
             while _FILE_RANK.size() <= (f as usize) {
-                _FILE_RANK.push_back(u32::MAX)
+                _FILE_RANK.push(u32::MAX)
             }
 
             _FILE_RANK[f as usize] = (r as u32)
@@ -93,7 +94,7 @@ extend EmitPlan {
             var f = (mods[i] as usize)
             while _G_EDGES.size() <= f {
                 _G_EDGES.push_back(cxx::std::vector<u32>())
-                _G_IS_MOD.push_back(0 as u8)
+                _G_IS_MOD.push(0 as u8)
             }
 
             _G_EDGES[f]  = edges[i]
@@ -105,37 +106,35 @@ extend EmitPlan {
 
     /// Whether module `from` imports `to`, transitively (set_graph's
     /// edges); `memo` holds each asked module's marks.
-    priv static fn _reaches(memo: *cxx::std::vector<cxx::std::vector<u8>>,
-                            from: u32,
-                            to:   u32) -> bool {
+    priv static fn _reaches(memo: *[[u8]], from: u32, to: u32) -> bool {
         while memo->size() <= (from as usize) {
-            memo->push_back(cxx::std::vector<u8>())
+            memo->push(Vector<u8>())
         }
 
-        if (*memo)[from as usize].empty() {
-            var marks = cxx::std::vector<u8>()
+        if (*memo)[from as usize].is_empty() {
+            var marks: [u8]
             marks.resize(_G_EDGES.size() + 1, 0 as u8)
-            var stack = cxx::std::vector<u32>()
+            var stack: [u32]
             if EmitPlan::_is_mod(from) {
                 for var t: u32 in _G_EDGES[from as usize] {
-                    stack.push_back(t)
+                    stack.push(t)
                 }
             }
 
-            while !stack.empty() {
+            while !stack.is_empty() {
                 var f = stack[stack.size() - 1]
-                stack.pop_back()
+                stack.pop()
                 if !EmitPlan::_is_mod(f) || marks[f as usize] != (0 as u8) {
                     continue
                 }
 
                 marks[f as usize] = (1 as u8)
                 for var t: u32 in _G_EDGES[f as usize] {
-                    stack.push_back(t)
+                    stack.push(t)
                 }
             }
 
-            (*memo)[from as usize] = marks
+            (*memo)[from as usize] = marks.copy()
         }
 
         var *mk = &(*memo)[from as usize]
@@ -183,7 +182,7 @@ extend EmitPlan {
     priv fn _rank_walk(self) {
         self._ranked = true
         var next: u32 = 0
-        var roots     = cxx::std::vector<u32>()
+        var roots     = llvm::SmallVector<u32, 2>()
         roots.push_back(self._home)
         if _G_PRELUDE != 0 {
             roots.push_back(_G_PRELUDE)
@@ -194,13 +193,13 @@ extend EmitPlan {
                 continue
             }
 
-            var stack = cxx::std::vector<u32>()
-            stack.push_back(r)
-            while !stack.empty() {
+            var stack: [u32]
+            stack.push(r)
+            while !stack.is_empty() {
                 var f = stack[stack.size() - 1]
-                stack.pop_back()
+                stack.pop()
                 while self._rank.size() <= (f as usize) {
-                    self._rank.push_back(u32::MAX)
+                    self._rank.push(u32::MAX)
                 }
 
                 if self._rank[f as usize] != u32::MAX {
@@ -218,7 +217,7 @@ extend EmitPlan {
                     if EmitPlan::_is_mod(t)
                         && ((t as usize) >= self._rank.size()
                             || self._rank[t as usize] == u32::MAX) {
-                        stack.push_back(t)
+                        stack.push(t)
                     }
                 }
             }
@@ -297,9 +296,9 @@ extend EmitPlan {
         }
 
         // Instance -> its users, in plan order; and the instances in first-seen order.
-        var users = llvm::DenseMap<u64, usize>()
-        var lists = cxx::std::vector<cxx::std::vector<usize>>()
-        var order = cxx::std::vector<*InstanceEntry>()
+        var users                   = llvm::DenseMap<u64, usize>()
+        var lists: [[usize]]
+        var order: [*InstanceEntry]
         for var i: usize = 0; i < plans.size(); ++i {
             var unsafe *v = plans[i]->instances()
             for var k: usize = 0; k < v->size(); ++k {
@@ -308,11 +307,11 @@ extend EmitPlan {
                 var it  = users.find(key)
                 if it == users.end() {
                     users.try_emplace(key, lists.size())
-                    lists.push_back(cxx::std::vector<usize>())
-                    order.push_back(ie)
-                    lists[lists.size() - 1].push_back(i)
+                    lists.push(Vector<usize>())
+                    order.push(ie)
+                    lists[lists.size() - 1].push(i)
                 } else {
-                    lists[it->second as usize].push_back(i)
+                    lists[it->second as usize].push(i)
                 }
             }
         }
@@ -327,11 +326,11 @@ extend EmitPlan {
         // declaration, never its place in its file: every declaration one
         // macro invocation makes is at that invocation, and two generics
         // homed as one leave the second defined by a TU that does not hold it.
-        var gname    = cxx::std::vector<string>()
-        var gcand    = cxx::std::vector<cxx::std::vector<usize>>()
-        var gmembers = cxx::std::vector<cxx::std::vector<*InstanceEntry>>()
-        var prims    = llvm::DenseMap<u64, u32>()
-        var by_name  = llvm::StringMap<u32>()
+        var gname: [string]
+        var gcand = cxx::std::vector<cxx::std::vector<usize>>()
+        var gmembers: [[*InstanceEntry]]
+        var prims                        = llvm::DenseMap<u64, u32>()
+        var by_name                      = llvm::StringMap<u32>()
         for var n: usize = 0; n < order.size(); ++n {
             var *ie = order[n]
             var hit = at.find(ie->home_fid as u64)
@@ -339,17 +338,17 @@ extend EmitPlan {
                 continue
             }
 
-            var unsafe *sema_home = plans[hit->second as usize]
-            var unsafe *list      = unsafe &lists[n]
-            var        cand       = cxx::std::vector<usize>()
+            var unsafe *sema_home         = plans[hit->second as usize]
+            var unsafe *list              = unsafe &lists[n]
+            var        cand:      [usize]
             for var k: usize = 0; k < list->size(); ++k {
                 var u = (*list)[k]
                 if sema_home->_same_root(plans[u]->_home, ie->home_fid) {
-                    cand.push_back(u)
+                    cand.push(u)
                 }
             }
 
-            if cand.empty() {
+            if cand.is_empty() {
                 continue
             }
 
@@ -380,9 +379,9 @@ extend EmitPlan {
             if git == by_name.end() {
                 g = gname.size()
                 by_name.try_emplace(kairo::sref(name), g as u32)
-                gname.push_back(name)
+                gname.push(name)
                 gcand.push_back(cxx::std::vector<usize>())
-                gmembers.push_back(cxx::std::vector<*InstanceEntry>())
+                gmembers.push(Vector<*InstanceEntry>())
             } else {
                 g = (git->second as usize)
             }
@@ -401,11 +400,11 @@ extend EmitPlan {
                 }
             }
 
-            gmembers[g].push_back(ie)
+            gmembers[g].push(ie)
         }
 
         // Each user's transitive imports, on demand (fid -> marks by fid).
-        var reach = cxx::std::vector<cxx::std::vector<u8>>()
+        var reach: [[u8]]
         for var g: usize = 0; g < gname.size(); ++g {
             var unsafe *cand = unsafe &gcand[g]
             // In module-path order: the first user no other user lies below.

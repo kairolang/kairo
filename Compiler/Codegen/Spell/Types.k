@@ -1352,8 +1352,8 @@ extend Speller {
 
     /// `d`'s C++ template parameters: an extension member's extension's,
     /// then its own. One list; a non-member function takes one.
-    static fn template_params(d: unsafe *Decl) -> cxx::std::vector<unsafe *Declarations::GenericParamDecl> {
-        var out = cxx::std::vector<unsafe *Declarations::GenericParamDecl>()
+    static fn template_params(d: unsafe *Decl) -> [unsafe *Declarations::GenericParamDecl] {
+        var out: [unsafe *Declarations::GenericParamDecl]
         var unsafe *ext = DeclFacts::decl_extension_of(d)
         if ext != &null {
             var eps = DeclFacts::decl_generic_params(
@@ -1361,13 +1361,13 @@ extend Speller {
             )
 
             for var i: usize = 0; i < eps.size(); ++i {
-                out.push_back(eps[i])
+                out.push(eps[i])
             }
         }
 
         var gps = DeclFacts::decl_generic_params(d)
         for var i: usize = 0; i < gps.size(); ++i {
-            out.push_back(gps[i])
+            out.push(gps[i])
         }
 
         return out
