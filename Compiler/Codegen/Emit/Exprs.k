@@ -934,9 +934,12 @@ extend EmitIR {
     }
 
     priv fn _subscript(self, n: unsafe *SubscriptExpr) {
-        // `self.v[i]` on a `vector<T>`: the operator was left to each
+        // `self.v[i]` on a `vector<T>`, or `v[at]` on a concrete vector
+        // with an index of a dependent type: the operator was left to each
         // instance, so clang resolves `operator[]` as written.
-        if self._record_operand(n->base) && !self._dependent_foreign_type(n->base->type_) {
+        if self._record_operand(n->base)
+            && !self._dependent_foreign_type(n->base->type_)
+            && !self._deferred_record_op(n->resolved_op, n->base, n->index) {
             self._ice(
                 n->range,
                 "EmitIR: `[]` on a record; OperatorLowering owns it",
