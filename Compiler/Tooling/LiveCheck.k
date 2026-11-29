@@ -35,11 +35,11 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "signal.h"
+ffi "c" import "stdio.h"
+ffi "c" import "stdlib.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
-ffi "c++" import "cstdio"
-ffi "c++" import "cstdlib"
-ffi "c++" import "csignal"
 ffi "c++" import "chrono"
 ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "llvm/ADT/STLExtras.h"
@@ -727,7 +727,7 @@ pub class LiveCheck {
     /// KAIRO_LIVE_DEBUG: every file of the re-check is done, so nothing
     /// kept may name a replaced tree any more. Says so, or what does.
     priv fn _self_check(self) {
-        if cxx::std::getenv(r"KAIRO_LIVE_DEBUG") == &null {
+        if getenv(r"KAIRO_LIVE_DEBUG") == &null {
             return
         }
 
@@ -750,12 +750,12 @@ pub class LiveCheck {
     /// one: the use-after-free check, which the oracle runs under
     /// (a stale read then reads 0xDD.., not a new tree's node).
     priv fn _release_retired(self) {
-        if self._ci->retired.empty() || cxx::std::getenv(r"KAIRO_LIVE_KEEP_RETIRED") != &null {
+        if self._ci->retired.empty() || getenv(r"KAIRO_LIVE_KEEP_RETIRED") != &null {
             return
         }
 
-        var dbg    = cxx::std::getenv(r"KAIRO_LIVE_DEBUG") != &null
-        var poison = cxx::std::getenv(r"KAIRO_LIVE_POISON") != &null
+        var dbg    = getenv(r"KAIRO_LIVE_DEBUG") != &null
+        var poison = getenv(r"KAIRO_LIVE_POISON") != &null
         var dead   = kairo::AddrRanges()
         var own    = kairo::AddrRanges()
         own.label(kairo::std::to_std_string("a replaced tree's own"))
@@ -862,9 +862,9 @@ pub class LiveCheck {
         io::eprint(f"[live] heap scan: {rep}")
 
         // For a debugger: stop where the holders can still be read.
-        if total > 0 && cxx::std::getenv(r"KAIRO_LIVE_SCAN_TRAP") != &null {
-            cxx::std::fflush(kairo::std_err())
-            cxx::std::raise(5) // SIGTRAP: a debugger stops here and goes on
+        if total > 0 && getenv(r"KAIRO_LIVE_SCAN_TRAP") != &null {
+            fflush(kairo::std_err())
+            raise(5) // SIGTRAP: a debugger stops here and goes on
         }
     }
 
@@ -974,7 +974,7 @@ pub class LiveCheck {
         // KAIRO_LIVE_DEBUG: a step of more than one file is an import
         // cycle (or an edited file with queued imports), which is what
         // cannot be pre-empted and what a first tier costs.
-        if group.size() > 1 && cxx::std::getenv(r"KAIRO_LIVE_DEBUG") != &null {
+        if group.size() > 1 && getenv(r"KAIRO_LIVE_DEBUG") != &null {
             var all = ""
             for var n in names {
                 all += " " + Path(n).filename()
@@ -1020,7 +1020,7 @@ pub class LiveCheck {
         var fid:   u32      = u32::MAX
         var set             = cxx::std::vector<u32>()
         var names: [string]
-        var dbg             = cxx::std::getenv(r"KAIRO_LIVE_DEBUG") != &null
+        var dbg             = getenv(r"KAIRO_LIVE_DEBUG") != &null
         var t0              = _live_us()
         var no              = self._plan(path, &fid, &set, &names)
         if !no.is_empty() {
@@ -1128,7 +1128,7 @@ pub class LiveCheck {
                     }
 
                     var ok = true
-                    while ok && cxx::std::getenv(r"KAIRO_LIVE_PREFER_UNORDERED") == &null {
+                    while ok && getenv(r"KAIRO_LIVE_PREFER_UNORDERED") == &null {
                         var first = cxx::std::vector<u32>()
                         ok = self._action->prefer_first_users(
                             want,
@@ -1150,7 +1150,7 @@ pub class LiveCheck {
                         }
                     }
 
-                    if cxx::std::getenv(r"KAIRO_LIVE_DEBUG") != &null {
+                    if getenv(r"KAIRO_LIVE_DEBUG") != &null {
                         var how = if (ok) => (f"{want.size()} queued files are its")
                                   else => "an instance it names has no first user yet, the queue's order stands"
                         io::eprintln(
@@ -1410,7 +1410,7 @@ pub class LiveCheck {
             }
         }
 
-        cxx::std::fflush(kairo::std_err())
+        fflush(kairo::std_err())
     }
 
     priv fn _drop(self) {
@@ -1453,8 +1453,8 @@ pub class LiveCheck {
     }
 
     priv fn _full(self, const why: string) -> bool {
-        var dbg = cxx::std::getenv(r"KAIRO_LIVE_DEBUG") != &null
-        if cxx::std::getenv(r"KAIRO_LIVE_POISON") != &null {
+        var dbg = getenv(r"KAIRO_LIVE_DEBUG") != &null
+        if getenv(r"KAIRO_LIVE_POISON") != &null {
             // Before the first arena: see GlobalRecycler::scrub.
             GlobalRecycler::scrub.store(true)
         }

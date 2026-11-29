@@ -35,10 +35,10 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "stdlib.h"
+ffi "c" import "string.h"
 ffi "c++" import "llvm/Support/TargetSelect.h"
-ffi "c++" import "cstdlib"
 ffi "c++" import "Native/Log.hh"
-ffi "c++" import "cstring"
 
 import AST::Printer::PrintCore::PrintOptions
 import AST::Printer::Printers::ASTPrinter
@@ -70,7 +70,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     // handed to the compiler, which would parse it as its own command line.
     var target = string(
         unsafe ((argv[1] as unsafe *const u8) as *const u8),
-        cxx::std::strlen(argv[1]),
+        strlen(argv[1]),
     )
 
     var inv = CompilerInvocation()
@@ -78,7 +78,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         inv.include_dirs.push_back(
             string(
                 unsafe ((argv[i] as unsafe *const u8) as *const u8),
-                cxx::std::strlen(argv[i]),
+                strlen(argv[i]),
             ),
         )
     }
@@ -89,7 +89,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     // $KPARSE_VIA_ARGV exercises the delegating overload instead: it hands our
     // own argv straight to CompilerInvocation::from_args. Same result, and it
     // proves the two entry points agree.
-    var via_argv: bool = cxx::std::getenv(r"KPARSE_VIA_ARGV") != &null
+    var via_argv: bool = getenv(r"KPARSE_VIA_ARGV") != &null
 
     var owned = OwnedUnit()
     if via_argv {
