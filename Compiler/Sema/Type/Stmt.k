@@ -1657,6 +1657,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 n->poison()
                 ok = false
             } else {
+                // `var *d = x` states a pointer, not a nullable: a proven `x:
+                // *T?` is read as its value, as `var d: *T = x` reads it.
+                // Unproven, `x` stays `*T?` and the shorthand check reports it.
+                if n->pointer_depth > 0 && !n->nullable_shorthand {
+                    t = self.dyn()->value_if_proven(n->init, t)
+                }
+
                 n->type_ = self._shorthand_type( // inferred slot := the value's type (a copy has no cv), `?` applied.
                     n,
                     self._fn_value_decay(n->init, t),
