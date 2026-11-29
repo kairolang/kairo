@@ -94,16 +94,16 @@ in spaces mode (default 4, Kairo's tab size), N tabs in tabs mode (default 1).
 Today the level is fixed at 4 spaces (`indent_width()` in Renderer.k).
 
 **2.5 `--normalize-parens`.** (flag name proposed) [spec-only] Default
-off. Turns on rule 9.5's parenthesis normalization. The compiler tree's
-format pass turns it on.
+off. Turns on rule 9.5's parenthesis normalization. The pre-commit hook
+(`Scripts/git-hooks/pre-commit`) runs kfmt with no flags, so the tree is
+formatted with it off.
 
 **2.6 Blank-line cap: 4, fixed.** [impl] Not a knob; see rule 14.1.
 
 **2.8 `--call-width=N`.** [impl] Where a call's one-line
 form must end (rule 4.1). Default 80; N from 40 to the line width (100).
-The compiler tree's format pass (Compiler/, Linker/, Extras/Formatter/) uses
-`--call-width=100`: calls there get the full line width like every other
-list.
+The pre-commit hook passes no `--call-width`, so the tree is formatted at
+80.
 
 **2.7 Modes.** (proposed) [impl] Not formatting knobs: `--check` (default:
 list files that would change, exit 1 if any), `--write` (rewrite in place),
@@ -152,8 +152,8 @@ The limit: 100 columns, except a call, whose one-line form must end
 by column **80**; a call that would cross column 80 is split. "Call" means any
 call expression: free function, method, constructor, `Type::f(...)`
 . Tuple and list literals, named initializers, parameter lists
-and imports use 100. The call limit is `--call-width=N` (2.8); the compiler
-tree's format pass sets it to 100, other code keeps 80.
+and imports use 100. The call limit is `--call-width=N` (2.8); the
+pre-commit hook keeps the default 80.
 
 The two broken forms follow LLVM / Google clang-format:
 - **Aligned form.** The first item stays on the opener's line, right after
@@ -228,24 +228,17 @@ call, arguments one level in, `))` on its own line) and in `main`
 When a split call's argument is itself a call that is still too long, that
 inner call splits the same way, one level deeper. (proposed)
 
-Today kfmt prints only the block form (`_seq` in kfmt.k), against the single
-100-column limit; the aligned form and the 80-column call limit are
-[spec-only].
-
 The first draft's text ("aligned to the column just after the opening
 paren") is this rule's aligned form; its example (items indented 4, `)` at
 3 spaces) is withdrawn.
 
-**4.2 Trailing comma: by form.** (following the grid example)
-[spec-only] A list in block or grid form ends with a trailing `,`; a list on
-one line has none. kfmt adds or removes it to match. The aligned form
-(parameters) has none: its `)` follows the last item. Enum bodies keep their
-commas as written (they are member lists, not rule-4.1 lists). Today kfmt
-keeps trailing commas exactly as written [impl].
-> Never where the comma changes meaning (proposed): a one-element tuple
-> `(x,)` keeps its comma on one line, and no comma is added that would turn
-> a parenthesized expression into a tuple. Both are token changes, so the
-> round-trip check must allow them (16.4).
+**4.2 Trailing comma: by form.** [impl] A list in block or grid form ends
+with a trailing `,`; a list on one line has none. kfmt adds or removes it to
+match. The aligned form (parameters) has none: its `)` follows the last
+item. Enum bodies keep their commas as written (they are member lists, not
+rule-4.1 lists). A parenthesized expression never gains a comma, and there
+is no one-element tuple `(x,)` to keep one (the parser rejects it). The round-trip
+check ignores a `,` before a closer (16.4).
 
 **4.3 Empty list: `()`, `[]`, `{ }`.** (proposed) [impl] Empty parens and
 brackets have no space inside; an empty block is `{ }` with one space.
@@ -762,8 +755,8 @@ var u = !(a == b)
 ```
 This is meaning-preserving only under Stage 1 precedence. Stage 0 parses
 `!a && b` as `!(a && b)` and `*p += x` as `*(p += x)`, so a file that Stage 0
-still has to compile must not be formatted with the flag on. The compiler
-tree's format pass turns it on (the tree is Stage 1 source).
+still has to compile must not be formatted with the flag on. The
+pre-commit hook leaves it off (2.5).
 
 Details (proposed):
 - Only parens whose content is a binary or unary operator expression (or
@@ -1094,14 +1087,12 @@ a line break that changes parsing (4.5) and a paren removal that changes the
 operator tree (9.5), neither of which today's token-only check (1.5) can see.
 Every `--normalize-parens` test runs it with the flag on.
 
-**16.4 Relaxing the write-back check.** (proposed) [spec-only] The 1.5 check
-must ignore `;` tokens that 13.1 removed, trailing commas 4.2 adds or drops, and
-(under `--normalize-parens`) removed parens, and compare imports as a set
-(plus the brace rewrites of 5.1-5.2). Until it does, those rules cannot ship:
-today any output that differs by a `;`, a `,`, a paren or an import's
-position is refused. Paren removal additionally needs the 16.3 tree check at
-write time, since a token comparison cannot tell a redundant pair from a
-needed one.
+**16.4 Relaxing the write-back check.** [impl] The 1.5 check ignores `;`
+tokens (13.1), a `,` right before a `)`, `]` or `}` (4.2), and, under
+`--normalize-parens`, parens; it compares imports as a multiset, with the
+brace rewrites of 5.1-5.2. Paren removal also needs the 16.3 tree check,
+since a token comparison cannot tell a redundant pair from a needed one:
+kfmt runs it on every output.
 
 **16.5 Refusal is not failure.** (proposed) [impl] A file kfmt cannot format
 safely is left untouched and reported as "refused" (exit 1); the others
