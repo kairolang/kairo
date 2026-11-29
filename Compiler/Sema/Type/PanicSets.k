@@ -36,6 +36,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::TranslationUnit::PanicSiteRec
 import AST::DeclFacts::{
@@ -447,7 +448,7 @@ pub class PanicTypeIds derives PackSetOrder {
             return
         }
 
-        var els        = cxx::std::vector<unsafe *Type>()
+        var els        = llvm::SmallVector<unsafe *Type, 8>()
         var ids: [u32]
         var kys: [u64]
         var tis: [u32]

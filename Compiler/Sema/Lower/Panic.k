@@ -97,6 +97,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::{
     FrozenList,
@@ -969,7 +970,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         var stmts = cxx::std::vector<*Stmt>()
-        var bound = cxx::std::vector<unsafe *Expr>()
+        var bound = llvm::SmallVector<unsafe *Expr, 8>()
         bound.resize(n->fields.size(), &null)
         var order = self.synth.written_order(n)
         for var k: usize = 0; k < order.size(); ++k {
@@ -986,7 +987,11 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             lb.push(stmts[i])
         }
 
-        return self.synth.variant_over(n, bound, &lb)
+        return self.synth.variant_over(
+            n,
+            Slice<const unsafe *Expr>(bound.data(), bound.size()),
+            &lb,
+        )
     }
 
     /// `e` can leave the function or jump: it holds a call that may panic,

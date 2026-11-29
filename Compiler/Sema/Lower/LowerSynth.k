@@ -473,13 +473,13 @@ pub class LowerSynth {
     }
 
     /// `n`'s field indices in the order the fields were written.
-    fn written_order(self, n: unsafe *VariantInitExpr) -> cxx::std::vector<usize> {
-        var out   = cxx::std::vector<usize>()
-        var count = n->fields.size()
+    fn written_order(self, n: unsafe *VariantInitExpr) -> [usize] {
+        var out:  [usize]
+        var count         = n->fields.size()
         for var k: usize = 0; k < count; ++k {
             for var i: usize = 0; i < count; ++i {
                 if (n->source_order[i] as usize) == k {
-                    out.push_back(i)
+                    out.push(i)
                 }
             }
         }
@@ -492,7 +492,7 @@ pub class LowerSynth {
     /// so the written order of `n` is declaration order from here on.
     fn variant_over(self,
                     n:            unsafe *VariantInitExpr,
-                    const bound:  cxx::std::vector<unsafe *Expr>,
+                    bound:        [const unsafe *Expr;],
                     @inout stmts: ListBuilder<*Stmt>) -> unsafe *Expr {
         var fields = ListBuilder<unsafe *Expr>(self.sc->ctx)
         var order  = ListBuilder<u32>(self.sc->ctx)

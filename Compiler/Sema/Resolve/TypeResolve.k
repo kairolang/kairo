@@ -57,6 +57,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::{
@@ -226,8 +227,8 @@ pub class GenericFrame {
 pub class SavedDeclScope {
     pub var cur_dc: *DeclContext?                  = null
     pub var frames: cxx::std::vector<GenericFrame>
-    pub var selfs:  cxx::std::vector<unsafe *Type>
-    pub var ltypes: cxx::std::vector<LocalScope>
+    pub var selfs:  [unsafe *Type]
+    pub var ltypes: [LocalScope]
     fn SavedDeclScope(self) { }
 }
 
@@ -277,11 +278,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// NameResolution::_ool_lexical; handed to NameLookup::unqualified_in_body.
     priv var _ool_lexical: *DeclContext?                  = null
     var      frames:       cxx::std::vector<GenericFrame>
-    priv var _selfs:       cxx::std::vector<unsafe *Type>
+    priv var _selfs:       [unsafe *Type]
     /// The local-type stack: one frame per brace scope, holding the type
     /// decls written at statement scope. They sit in no table and are not
     /// generic params, so no other lookup source finds them.
-    var ltypes: cxx::std::vector<LocalScope>
+    var ltypes: [LocalScope]
 
     /// How many alias-through-alias expansions are in flight right now. The
     /// resolution stack cannot answer this: it counts EVERY decl T descends
@@ -1962,7 +1963,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     priv fn _current_self(self) -> unsafe *Type {
-        if self._selfs.empty() {
+        if self._selfs.is_empty() {
             return &null
         }
 
@@ -4781,7 +4782,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var ded    = Deduction(self.sc, &null)
-        var owners = cxx::std::vector<unsafe *Decl>()
+        var owners = llvm::SmallVector<unsafe *Decl, 2>()
         owners.push_back(td)
         var unsafe *rep = NameLookup::representative(
             unsafe (td as unsafe *Decl),
@@ -5413,7 +5414,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 )
 
                 if hs != &null {
-                    self._selfs.push_back(hs)
+                    self._selfs.push(hs)
                     pushed_self = true
                 }
             }
@@ -5455,7 +5456,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         self._pop_frame()
         if pushed_self {
-            self._selfs.pop_back()
+            self._selfs.pop()
         }
 
         self.cur_dc       = saved_dc
@@ -5492,7 +5493,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                           args: FrozenList<unsafe *Type>) -> *DeclContext? {
         var *saved? = self.cur_dc
         self.cur_dc = dc
-        self._selfs.push_back(self._self_record(NameLookup::representative(n)))
+        self._selfs.push(self._self_record(NameLookup::representative(n)))
         self._push_frame(NameLookup::representative(n), gps)
         self._premark_primary_spec_args(kind, gps, args)
         return saved
@@ -5517,7 +5518,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         self._pop_frame()
-        self._selfs.pop_back()
+        self._selfs.pop()
         self.cur_dc = saved
     }
 
@@ -5598,7 +5599,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var *saved? = self.cur_dc
         self.cur_dc = unsafe (n as *Declarations::InterfaceDecl)
-        self._selfs.push_back(self._self_record(NameLookup::representative(n)))
+        self._selfs.push(self._self_record(NameLookup::representative(n)))
         self._push_frame(NameLookup::representative(n), n->generic_params)
         var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_interface_decl(
             self,
@@ -5606,7 +5607,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         )
 
         self._pop_frame()
-        self._selfs.pop_back()
+        self._selfs.pop()
         self.cur_dc = saved
         return out
     }
@@ -5619,7 +5620,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var *saved? = self.cur_dc
         self.cur_dc = unsafe (n as *Declarations::EnumDecl)
-        self._selfs.push_back(self._self_record(NameLookup::representative(n)))
+        self._selfs.push(self._self_record(NameLookup::representative(n)))
         self._push_frame(NameLookup::representative(n), n->generic_params)
         var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_enum_decl(
             self,
@@ -5629,7 +5630,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         self._check_enum_underlying(n)
         self._merge_enum_open(n)
         self._pop_frame()
-        self._selfs.pop_back()
+        self._selfs.pop()
         self.cur_dc = saved
         return out
     }
@@ -5659,7 +5660,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var unsafe *self_ty = self._self_of_scope(n)
         var        pushed   = false
         if self_ty != &null {
-            self._selfs.push_back(self_ty)
+            self._selfs.push(self_ty)
             pushed = true
         }
 
@@ -5670,7 +5671,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         )
 
         if pushed {
-            self._selfs.pop_back()
+            self._selfs.pop()
         }
 
         self._pop_frame()
@@ -6006,8 +6007,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var saved = SavedDeclScope()
         saved.cur_dc = self.cur_dc
         saved.frames = self.frames
-        saved.selfs  = self._selfs
-        saved.ltypes = self.ltypes
+        saved.selfs  = self._selfs.copy()
+        saved.ltypes = self.ltypes.copy()
 
         var *home? = d->semantic_dc
         if home == &null {
@@ -6065,7 +6066,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             if !isa<Declarations::FunctionDecl>(o) {
                 var unsafe *st = self._self_of_scope(rep)
                 if st != &null {
-                    self._selfs.push_back(st)
+                    self._selfs.push(st)
                 }
             }
         }
@@ -6081,8 +6082,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _leave_decl_scope(self, saved: *SavedDeclScope) {
         self.cur_dc = saved->cur_dc
         self.frames = saved->frames
-        self._selfs = saved->selfs
-        self.ltypes = saved->ltypes
+        self._selfs = saved->selfs.copy()
+        self.ltypes = saved->ltypes.copy()
     }
 
     /// # Receiver synthesis
@@ -6428,7 +6429,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var imm = self._local_type_imm(n->decl)
-        if imm != u32::MAX && !self.ltypes.empty() {
+        if imm != u32::MAX && !self.ltypes.is_empty() {
             self.ltypes[self.ltypes.size() - 1].declare(imm, n->decl)
         }
 
@@ -6444,13 +6445,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return n
         }
 
-        self.ltypes.push_back(LocalScope())
+        self.ltypes.push(LocalScope())
         var *out = RecursiveASTVisitor<TypeResolution>::traverse_compound_stmt(
             self,
             n,
         )
 
-        self.ltypes.pop_back()
+        self.ltypes.pop()
         return out
     }
 

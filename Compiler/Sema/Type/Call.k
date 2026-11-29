@@ -1370,9 +1370,8 @@ pub class <T: type> CallTyping {
     /// when it has none). The bound table holds only this module's
     /// declarations, so an imported callee's bounds (a library function's,
     /// a library type's constructor's) are read from the clause itself.
-    priv fn _impl_bounds_of(self,
-                            f: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *ConstraintExpr> {
-        var out = cxx::std::vector<unsafe *ConstraintExpr>()
+    priv fn _impl_bounds_of(self, f: unsafe *FunctionDecl) -> [unsafe *ConstraintExpr] {
+        var out: [unsafe *ConstraintExpr]
         if f == &null {
             return out
         }
@@ -1388,7 +1387,7 @@ pub class <T: type> CallTyping {
         constraint_conjuncts(req, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if !cs[i]->is_derives() {
-                out.push_back(cs[i])
+                out.push(cs[i])
             }
         }
 
@@ -1536,7 +1535,7 @@ pub class <T: type> CallTyping {
                 }
 
                 if at != &null {
-                    var none = cxx::std::vector<unsafe *ConstraintExpr>()
+                    var none = llvm::SmallVector<unsafe *ConstraintExpr, 8>()
                     self._report_forwarded(
                         at,
                         owner,
@@ -1544,7 +1543,10 @@ pub class <T: type> CallTyping {
                         cgp,
                         x,
                         iface,
-                        none,
+                        Slice<const unsafe *ConstraintExpr>(
+                            none.data(),
+                            none.size(),
+                        ),
                         true,
                     )
                 }
@@ -1769,9 +1771,9 @@ pub class <T: type> CallTyping {
         }
 
         // A forward declaration and its definition are one candidate.
-        var seen  = cxx::std::vector<unsafe *Decl>()
-        var fs    = cxx::std::vector<unsafe *FunctionDecl>()
-        var unmet = cxx::std::vector<unsafe *ConstraintExpr>()
+        var seen  = llvm::SmallVector<unsafe *Decl, 2>()
+        var fs    = llvm::SmallVector<unsafe *FunctionDecl, 2>()
+        var unmet = llvm::SmallVector<unsafe *ConstraintExpr, 2>()
         for var i: usize = 0; i < all.size(); ++i {
             var unsafe *rep = NameLookup::representative((all)[i])
             var        dup  = false
@@ -1801,7 +1803,7 @@ pub class <T: type> CallTyping {
         }
 
         var iface = canon_unqual(unmet[0]->rhs->canonical)
-        var more  = cxx::std::vector<unsafe *ConstraintExpr>()
+        var more  = llvm::SmallVector<unsafe *ConstraintExpr, 8>()
         var same  = true
         for var i: usize = 1; i < unmet.size(); ++i {
             more.push_back(unmet[i])
@@ -1817,7 +1819,7 @@ pub class <T: type> CallTyping {
             cgp,
             x,
             iface,
-            more,
+            Slice<const unsafe *ConstraintExpr>(more.data(), more.size()),
             same,
         )
     }
@@ -1917,14 +1919,14 @@ pub class <T: type> CallTyping {
     /// `more` are the unmet bounds of the set's other candidates, one note
     /// each.
     priv fn _report_forwarded(self,
-                              at:         unsafe *Expr,
-                              owner:      unsafe *Decl,
-                              k:          unsafe *ConstraintExpr,
-                              cgp:        unsafe *GenericParamDecl,
-                              xt:         unsafe *Type,
-                              iface:      unsafe *Type,
-                              const more: cxx::std::vector<unsafe *ConstraintExpr>,
-                              fixit:      bool) {
+                              at:    unsafe *Expr,
+                              owner: unsafe *Decl,
+                              k:     unsafe *ConstraintExpr,
+                              cgp:   unsafe *GenericParamDecl,
+                              xt:    unsafe *Type,
+                              iface: unsafe *Type,
+                              more:  [const unsafe *ConstraintExpr;],
+                              fixit: bool) {
         var pname   = self.dyn()->tu.decl_name(cgp)
         var fname   = self.dyn()->tu.decl_name(owner)
         var is      = self.dyn()->tu.str(iface)
@@ -2591,7 +2593,7 @@ pub class <T: type> CallTyping {
             extra.push(x)
         }
 
-        var all = cxx::std::vector<unsafe *Expr>()
+        var all = llvm::SmallVector<unsafe *Expr, 4>()
         for var i: usize = 0; i < have; ++i {
             all.push_back(n->args[i])
         }
@@ -2728,7 +2730,7 @@ pub class <T: type> CallTyping {
     /// resolve leaves the list empty: the call deduces as it did before.
     priv fn _set_explicit(self, gargs: *FrozenList<ChainType::GenericArg>) {
         self.dyn()->ovl.explicit_args.clear()
-        var tmp = cxx::std::vector<unsafe *Type>()
+        var tmp = llvm::SmallVector<unsafe *Type, 2>()
         for var i: usize = 0; i < gargs->size(); ++i {
             var unsafe *a = gargs->get(i)
             if a->name != &null || a->ty == &null || a->ty->canonical == &null {

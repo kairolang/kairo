@@ -44,8 +44,8 @@ pub fn plan_list_sep() -> string {
 }
 
 pub fn plan_split(const s: string, sep: u8) -> [string] {
-    var out: [string]
-    var start: usize = 0
+    var out:   [string]
+    var start: usize    = 0
     for var i: usize = 0; i < s.size(); ++i {
         if s.data()[i] == sep {
             out.push(s.subslice(start, i - start))
@@ -508,7 +508,7 @@ class PlanDiff {
 
         while !work.is_empty() {
             var cur = work.remove(work.size() - 1)
-            var at = rev.at(cur)
+            var at  = rev.at(cur)
             if at == usize::MAX {
                 continue
             }
@@ -590,8 +590,8 @@ class PlanDiff {
 /// The modules to re-check, in the order the rules found them, each
 /// with the first rule that names it.
 pub class IncrPlan {
-    pub var  mods: cxx::std::vector<string>
-    pub var  why:  cxx::std::vector<string>
+    pub var  mods: [string]
+    pub var  why:  [string]
     priv var _in:  llvm::StringSet<llvm::MallocAllocator>
 
     pub fn IncrPlan(self) = default
@@ -606,8 +606,8 @@ pub class IncrPlan {
         }
 
         self._in.insert(kairo::sref(m))
-        self.mods.push_back(m.copy())
-        self.why.push_back(reason.copy())
+        self.mods.push(m.copy())
+        self.why.push(reason.copy())
     }
 }
 
@@ -635,7 +635,7 @@ pub fn incr_plan_same_graph(a: *cxx::std::vector<PlanModule>,
 /// The union of a module's surface in both versions.
 fn plan_surface(a: *PlanIndex, b: *PlanIndex, const m: string) -> [string] {
     var out: [string]
-    var ia  = a->surf.at(m)
+    var ia            = a->surf.at(m)
     if ia != usize::MAX {
         out = a->surf.vals[ia].copy()
     }

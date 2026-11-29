@@ -956,9 +956,9 @@ pub class TypeUtil {
     /// bound_bases reads: that one holds the declarations of the file being
     /// checked, and a class deriving its parameter is asked about from every
     /// file that uses it.
-    fn bound_classes(self, t: unsafe *Type) -> cxx::std::vector<unsafe *Type> {
-        var        out = cxx::std::vector<unsafe *Type>()
-        var unsafe *c  = canon_unqual(t)
+    fn bound_classes(self, t: unsafe *Type) -> [unsafe *Type] {
+        var        out: [unsafe *Type]
+        var unsafe *c                  = canon_unqual(t)
         if c == &null || !isa<Types::GenericParamType>(c) {
             return out
         }
@@ -1006,7 +1006,7 @@ pub class TypeUtil {
                 && isa<Declarations::ClassDecl>(
                     NameLookup::representative(self.pattern_of(d)),
                 ) {
-                out.push_back(b)
+                out.push(b)
             }
         }
 
@@ -1021,9 +1021,9 @@ pub class TypeUtil {
     fn param_edge_bases(self,
                         of:            unsafe *Type,
                         e:             unsafe *Declarations::InheritEdge,
-                        argument_only: bool = false) -> cxx::std::vector<unsafe *Type> {
-        var        out = cxx::std::vector<unsafe *Type>()
-        var unsafe *g  = self.param_edge(e)
+                        argument_only: bool = false) -> [unsafe *Type] {
+        var        out: [unsafe *Type]
+        var unsafe *g                  = self.param_edge(e)
         if g == &null {
             return out
         }
@@ -1040,7 +1040,7 @@ pub class TypeUtil {
         if own && (g->param_index as usize) < args.size() && !g->is_pack {
             var unsafe *a = canon_unqual(args[g->param_index as usize])
             if a != &null && isa<RecordType>(a) {
-                out.push_back(a)
+                out.push(a)
                 return out
             }
 
@@ -1062,18 +1062,18 @@ pub class TypeUtil {
     /// the class whose edge `e` is, an instance of it, or null.
     fn param_edge_decls(self,
                         holder: unsafe *Decl,
-                        e:      unsafe *Declarations::InheritEdge) -> cxx::std::vector<unsafe *Decl> {
-        var        out = cxx::std::vector<unsafe *Decl>()
-        var unsafe *g  = self.param_edge(e)
+                        e:      unsafe *Declarations::InheritEdge) -> [unsafe *Decl] {
+        var        out: [unsafe *Decl]
+        var unsafe *g                  = self.param_edge(e)
         if g == &null {
             return out
         }
 
         // An implicit instance's arguments are its registry entry's (its
         // own `spec_args` are the written list of an explicit one).
-        var bases              = cxx::std::vector<unsafe *Type>()
-        var a:    unsafe *Type = &null
-        var idx                = g->param_index as usize
+        var bases: [unsafe *Type]
+        var a:     unsafe *Type   = &null
+        var idx                   = g->param_index as usize
         var inst = holder != &null
             && decl_is_instance(holder)
             && !g->is_pack
@@ -1089,7 +1089,7 @@ pub class TypeUtil {
         }
 
         if a != &null && isa<RecordType>(a) {
-            bases.push_back(a)
+            bases.push(a)
         } else if a != &null && isa<Types::GenericParamType>(a) {
             bases = self.bound_classes(a)
         } else if a == &null {
@@ -1099,7 +1099,7 @@ pub class TypeUtil {
         for var i: usize = 0; i < bases.size(); ++i {
             var unsafe *d = self.record_decl(bases[i])
             if d != &null {
-                out.push_back(d)
+                out.push(d)
             }
         }
 

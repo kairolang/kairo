@@ -1490,7 +1490,7 @@ pub class OverloadResolution {
 
     /// The parameter types `c`'s arguments landed on, in argument order;
     /// empty if one landed on a pack or C `...` tail, or a type is missing.
-    priv fn _ordering_params(self, c: *Candidate) -> cxx::std::vector<unsafe *Type> {
+    priv fn _ordering_params(self, c: *Candidate) -> [unsafe *Type] {
         var params: [unsafe *ParamDecl]
         for var i: usize = 0; i < c->f->params.size(); ++i {
             var unsafe *p = c->f->params[i]
@@ -1505,19 +1505,19 @@ pub class OverloadResolution {
             params.push(p)
         }
 
-        var out = cxx::std::vector<unsafe *Type>()
+        var out: [unsafe *Type]
         for var i: usize = 0; i < c->arg_to_param.size(); ++i {
             var k = c->arg_to_param[i]
             if k >= params.size() {
-                return cxx::std::vector<unsafe *Type>()
+                return Vector<unsafe *Type>()
             }
 
             var unsafe *p = params[(k)]
             if p->type_ == &null || p->type_->canonical == &null {
-                return cxx::std::vector<unsafe *Type>()
+                return Vector<unsafe *Type>()
             }
 
-            out.push_back(p->type_->canonical)
+            out.push(p->type_->canonical)
         }
 
         return out
@@ -2180,7 +2180,7 @@ pub class OverloadResolution {
                     continue
                 }
 
-                var seen = cxx::std::vector<unsafe *Decl>()
+                var seen: [unsafe *Decl]
                 if !self._class_derives(ox, oy, unsafe &seen, 0) {
                     continue
                 }
@@ -2352,7 +2352,7 @@ pub class OverloadResolution {
     priv fn _class_derives(self,
                            d:     unsafe *Decl,
                            base:  unsafe *Decl,
-                           seen:  unsafe *cxx::std::vector<unsafe *Decl>,
+                           seen:  unsafe *[unsafe *Decl],
                            depth: u32) -> bool {
         if d == &null || depth > DERIVES_WALK_DEPTH_MAX || !isa<ClassDecl>(d) {
             return false
@@ -2364,7 +2364,7 @@ pub class OverloadResolution {
             }
         }
 
-        seen->push_back(d)
+        seen->push(d)
         var unsafe *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var unsafe *e = cd->derives_list.get(i)
@@ -2386,7 +2386,7 @@ pub class OverloadResolution {
                 }
 
                 if r != &null && r->decl != &null {
-                    var s2 = cxx::std::vector<unsafe *Decl>()
+                    var s2: [unsafe *Decl]
                     if self._class_derives(
                         base,
                         NameLookup::representative(self.tu.pattern_of(r->decl)),

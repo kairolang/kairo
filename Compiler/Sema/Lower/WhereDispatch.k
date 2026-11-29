@@ -461,7 +461,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     priv fn _forward(self,
                      lead: unsafe *FunctionDecl,
                      c:    unsafe *FunctionDecl,
-                     at:   SourceRange) -> cxx::std::vector<*Stmt> {
+                     at:   SourceRange) -> [*Stmt] {
         var args               = self.list_builder<unsafe *Expr>()
         var recv: unsafe *Expr = &null
         for var i: usize = 0; i < lead->params.size(); ++i {
@@ -502,12 +502,12 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             self._write_args(lead, call)
         }
 
-        var out = cxx::std::vector<*Stmt>()
+        var out: [*Stmt]
         if self.tu.is_void(rt) || self.tu.is_never(rt) {
-            out.push_back(ExpressionStmt::create(self.ctx, at, call))
-            out.push_back(ReturnStmt::create(self.ctx, at, &null))
+            out.push(ExpressionStmt::create(self.ctx, at, call))
+            out.push(ReturnStmt::create(self.ctx, at, &null))
         } else {
-            out.push_back(ReturnStmt::create(self.ctx, at, call))
+            out.push(ReturnStmt::create(self.ctx, at, call))
         }
 
         return out
