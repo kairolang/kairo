@@ -3455,6 +3455,12 @@ pub class Formatter {
                 return self._v(st, en)
             }
 
+            // an initializer the parser holds no expression for (a macro use
+            // whose macro is not defined here) is still code after the type
+            if init == &null && self._has_sig(te, en) {
+                return self._v(st, en)
+            }
+
             var tyd = self._span(self.toks[k].end, te)
             var ini = Doc::nothing()
             if init != &null {
@@ -3530,8 +3536,10 @@ pub class Formatter {
             be = f->body_block->range.start.raw()
         }
 
+        // `= (a) < b`: the body's range starts inside its first operand's
+        // parens, which belong to the body, not the head
         if f->body_kind == FnBodyKind::Expr && f->body_expr != &null {
-            be = f->body_expr->range.start.raw()
+            be = self._lead_start(f->body_expr->range.start.raw())
         }
 
         var hd = self._fn_head(f, st, be)
