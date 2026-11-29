@@ -17,7 +17,6 @@ ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "vector"
 ffi "c++" import "thread"
 ffi "c++" import "chrono"
-ffi "c++" import "bit"
 
 import Location::FullSourceLocation::FullSourceLocation
 import Memory::MemoryBuffer::MemoryBuffer
@@ -610,14 +609,14 @@ pub class SourceLineTable {
                 var m1: __mmask64 = _mm512_testn_epi8_mask(x1, x1)
 
                 while m0 != 0 {
-                    var offset = cxx::std::countr_zero(m0) as usize
+                    var offset = __builtin_ctz(m0) as usize
                     lines->push((i + offset + 1) as u32)
                     ++count
                     m0 &= m0 - 1
                 }
 
                 while m1 != 0 {
-                    var offset = cxx::std::countr_zero(m1) as usize
+                    var offset = __builtin_ctz(m1) as usize
                     lines->push((i + STRIDE + offset + 1) as u32)
                     ++count
                     m1 &= m1 - 1
@@ -655,7 +654,7 @@ pub class SourceLineTable {
 
                 var emit = fn (mask: u32, base: u32) {
                     while mask {
-                        var offset: u32 = cxx::std::countr_zero(mask)
+                        var offset: u32 = __builtin_ctz(mask)
 
                         lines->push(base + offset + 1)
                         ++count
@@ -703,7 +702,7 @@ pub class SourceLineTable {
                 // increments land on it rather than on a copy.
                 var emit = fn (mask: u32, base: u32) |lines, *count| {
                     while mask != 0 {
-                        var offset: u32 = ((cxx::std::countr_zero(mask)) as u32)
+                        var offset: u32 = __builtin_ctz(mask)
                         lines->push(base + offset + 1)
                         ++(*count)
                         mask &= mask - 1

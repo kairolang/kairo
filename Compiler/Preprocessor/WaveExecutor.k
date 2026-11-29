@@ -11,7 +11,6 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "functional"
 ffi "c++" import "Native/SmallFunction.hh"
 
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
@@ -86,7 +85,7 @@ pub class WaveExecutor {
                     kairo::SmallFunction<64>(
                         fn () |fid, mod_path, *task_fn, sink| {
                             if sink == &null {
-                                cxx::std::invoke(*task_fn, fid, mod_path)
+                                (*task_fn)(fid, mod_path)
                                 return
                             }
 
@@ -94,7 +93,7 @@ pub class WaveExecutor {
                                 unsafe (sink as unsafe *DiagEngineVBase),
                             )
 
-                            cxx::std::invoke(*task_fn, fid, mod_path)
+                            (*task_fn)(fid, mod_path)
                         },
                     ),
                     1,
