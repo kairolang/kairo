@@ -87,6 +87,7 @@ import Interop::Clang::CodegenPCH::CodegenPCH
 import Location::SourceManager::FileID
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::TimeReport::TimeRegion
+import std
 
 /// Writes InterfacePCH's bytes: a prefix parse of the injected
 /// stream (InterfacePCH::inject), as CodegenPCHAction is of the
@@ -425,7 +426,7 @@ pub class InterfacePCH {
             arr[i] = toks[i]
         }
 
-        pp->EnterTokenStream(cxx::std::move(arr), n as u32, true, true)
+        pp->EnterTokenStream(std::move(arr), n as u32, true, true)
         return true
     }
 }

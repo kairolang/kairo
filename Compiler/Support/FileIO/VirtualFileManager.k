@@ -23,6 +23,7 @@ import Location::SourceRange::SourceRange
 import Memory::MappedFileBuffer::MappedFileBuffer
 import Support::FileIO::Path::Path
 import Support::Limits::U32_MAX
+import std
 
 /// abstraction layer for managing mapped files and memory segments.
 ///
@@ -265,16 +266,16 @@ pub class VirtualFileManager {
     // Move-only: the destructor destroys every segment, so a copy would destroy
     // them twice. The source is left with none.
     @move fn VirtualFileManager(self, other: Self) {
-        self._segments      = cxx::std::move(other._segments)
+        self._segments      = std::move(other._segments)
         self._page_table    = other._page_table
-        self._by_path       = cxx::std::move(other._by_path)
-        self._staged        = cxx::std::move(other._staged)
+        self._by_path       = std::move(other._by_path)
+        self._staged        = std::move(other._staged)
         self._staged_data   = other._staged_data
         self._staged_size   = other._staged_size
         self._diag          = other._diag
         self._global_offset = other._global_offset
         self._next_fid      = other._next_fid
-        other._segments.clear()
+        other._segments     = cxx::std::vector<unsafe *Self::Segment>()
     }
 
     /// destructor; releases all mapped segments and parent buffers.

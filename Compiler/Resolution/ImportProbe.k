@@ -57,6 +57,7 @@ import Support::Ascii::{
 import Support::FileIO::FileSystem::FileType
 import Support::FileIO::Path::Path
 import Threading::ThreadPool::ThreadPool
+import std
 
 /// which candidate set produced a module resolution.
 pub enum ModuleOrigin derives u8 {
@@ -1260,7 +1261,7 @@ pub class ImportResolver {
     /// inputs.
     pub fn take_late_collisions(self) -> cxx::std::vector<string> {
         var lock = kairo::std::LockGuard(self._mu)
-        var out  = cxx::std::move(self._late_collisions)
+        var out  = std::move(self._late_collisions)
         self._late_collisions = cxx::std::vector<string>()
         return out
     }
@@ -1372,7 +1373,7 @@ pub class ImportResolver {
     /// matter how many imports pass through it.
     pub fn take_collisions(self) -> cxx::std::vector<ModuleNameCollision> {
         var lock = kairo::std::LockGuard(self._mu)
-        var out  = cxx::std::move(self._collisions)
+        var out  = std::move(self._collisions)
         self._collisions = cxx::std::vector<ModuleNameCollision>()
         return out
     }
@@ -1405,7 +1406,7 @@ pub class ImportResolver {
     /// under a duplicated root name means two different files.
     pub fn take_root_collisions(self) -> cxx::std::vector<RootNameCollision> {
         var lock = kairo::std::LockGuard(self._mu)
-        var out  = cxx::std::move(self._root_collisions)
+        var out  = std::move(self._root_collisions)
         self._root_collisions = cxx::std::vector<RootNameCollision>()
         return out
     }

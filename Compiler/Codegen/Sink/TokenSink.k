@@ -33,6 +33,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "string.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "clang/Basic/SourceManager.h"
@@ -43,11 +44,8 @@ ffi "c++" import "clang/Lex/Token.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/TokenArray.hh"
-ffi "c++" import "string"
 ffi "c++" import "vector"
-ffi "c++" import "cstring"
 ffi "c++" import "memory"
-ffi "c++" import "utility"
 
 import Codegen::Sink::EmitSink::EmitSink
 import Interop::Clang::ClangLocMap::ClangLocMap
@@ -67,6 +65,7 @@ import Token::TokenKind::{
     is_operator,
     is_punctuator,
 }
+import std
 
 /// Where a stream is between its fill and clang. Literals go to the arena
 /// while Filling; the arena becomes a clang buffer once (Sealed), the
@@ -138,7 +137,7 @@ pub class TokenSink derives EmitSink {
     priv var _tokens:  ArenaList<clang::Token>
     priv var _pending: ArenaList<PendingArenaTok>
 
-    priv var _arena_text: cxx::std::string
+    priv var _arena_text: string
     priv var _dedup:      llvm::StringMap<u32> ///< probed with the spelling's own bytes: a hit allocates nothing.
     /// EmitSink::unanchored: every token goes to the arena.
     priv var _unanchored: bool = false
@@ -475,7 +474,7 @@ pub class TokenSink derives EmitSink {
         }
 
         return self._ident_lit(
-            llvm::StringRef(kws, cxx::std::strlen(kws)),
+            llvm::StringRef(kws, strlen(kws)),
             at.start,
             at.size(),
         )
@@ -995,7 +994,7 @@ pub class TokenSink derives EmitSink {
 
             ns = string(
                 unsafe ((ps as unsafe *const u8) as *const u8),
-                cxx::std::strlen(ps),
+                strlen(ps),
             )
         }
 
@@ -1056,7 +1055,7 @@ pub class TokenSink derives EmitSink {
 
             var ns = string(
                 unsafe ((p as unsafe *const u8) as *const u8),
-                cxx::std::strlen(p),
+                strlen(p),
             )
 
             self._arena_tok(k, SourceRange::from_bounds(loc, len), &ns)
@@ -1173,16 +1172,11 @@ pub class TokenSink derives EmitSink {
             self._tokens.get(first)->getKind(),
         )
 
-        var unsafe *b = clang::tok::getPunctuatorSpelling(k)
-        var alen                     = (cxx::std::strlen(a) as u32)
-        var blen                     = (cxx::std::strlen(b) as u32)
-        var joined: cxx::std::string
-        joined.append(a)
-        joined.append(b)
-        var ns = string(
-            unsafe ((joined.data() as unsafe *const u8) as *const u8),
-            joined.size(),
-        )
+        var unsafe *b   = clang::tok::getPunctuatorSpelling(k)
+        var        alen = (strlen(a) as u32)
+        var        blen = (strlen(b) as u32)
+        var        ns   = string(a)
+        ns.push_str(string(b))
 
         var off = self._intern(&ns)
 
@@ -1272,13 +1266,13 @@ pub class TokenSink derives EmitSink {
         }
 
         var off = (self._arena_text.size() as u32)
-        self._arena_text.append(s.c_str(), s.size())
+        self._arena_text.push_str(s)
         // A separator no pp-number can continue through. NumericLiteralParser
         // reads ONE byte past the token (Sema::ActOnNumericConstant: "wants to
         // overread by one character") and trusts it to end the number; packed
         // back to back, `256` followed by `512` would fail to lex. Offsets and
         // lengths are unaffected: the byte is never part of a token.
-        self._arena_text.push_back(10)
+        self._arena_text.push('\n')
         self._dedup.try_emplace(kairo::sref(s), off)
         return off
     }
@@ -1321,7 +1315,7 @@ pub class TokenSink derives EmitSink {
         }
 
         self._stage = SinkStage::Sealed
-        return llvm::StringRef(self._arena_text.data(), self._arena_text.size())
+        return kairo::sref(self._arena_text)
     }
 
     /// The arena as a clang buffer and every pending token patched into it:
@@ -1339,7 +1333,7 @@ pub class TokenSink derives EmitSink {
         )
 
         var afid = self._csm->createFileID(
-            cxx::std::move(buf),
+            std::move(buf),
             clang::SrcMgr::C_User,
         )
 
@@ -1438,7 +1432,7 @@ pub class TokenSink derives EmitSink {
             arr[i] = *self._tokens.get(i)
         }
 
-        self._pp->EnterTokenStream(cxx::std::move(arr), n as u32, true, true)
+        self._pp->EnterTokenStream(std::move(arr), n as u32, true, true)
     }
 
     /// # Introspection (TokenStreamPrinter)

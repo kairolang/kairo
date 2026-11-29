@@ -38,8 +38,8 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "string.h"
 ffi "c++" import "clang/Basic/TokenKinds.h"
-ffi "c++" import "cstring"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
@@ -295,7 +295,7 @@ pub class HashSink derives EmitSink {
         var unsafe *end = p + buf.size()
         var unsafe *cur = p
         while cur < end {
-            const hit = cxx::std::memchr(cur, '\n' as i32, (end - cur) as usize)
+            const unsafe *hit = memchr(cur, '\n' as i32, (end - cur) as usize)
             if hit == &null {
                 break
             }

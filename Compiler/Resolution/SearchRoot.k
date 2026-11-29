@@ -24,6 +24,7 @@ import Support::Ascii::{
     is_ident_start,
 }
 import Support::FileIO::Path::Path
+import std
 
 pub class SearchRoot {
     pub var base_path: Path
@@ -93,10 +94,10 @@ pub class SearchRoot {
         self.ext_cfg    = other.ext_cfg
         self.root       = other.root
         self.priority   = other.priority
-        self.name       = cxx::std::move(other.name)
-        self.spelling   = cxx::std::move(other.spelling)
+        self.name       = std::move(other.name)
+        self.spelling   = std::move(other.spelling)
         self.discovered = other.discovered
-        self.real_dir   = cxx::std::move(other.real_dir)
+        self.real_dir   = std::move(other.real_dir)
         other.root      = &null
     }
 
