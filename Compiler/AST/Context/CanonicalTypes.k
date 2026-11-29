@@ -69,6 +69,7 @@ ffi "c++" import "Native/AddrRanges.hh"
 ffi "c++" import "Native/Placement.hh" // construct_at
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::DeclFacts::{
     PackSetOrder,
@@ -1760,11 +1761,11 @@ pub class CanonicalTypeStore {
     /// buckets holding a pending `T?`, ordered by address (DenseMap iterates
     /// its bucket array in address order), each read front to back. That
     /// visits a few buckets instead of every canonical per TU.
-    pub fn nullables(self) -> cxx::std::vector<unsafe *NullableType> {
-        var out     = cxx::std::vector<unsafe *NullableType>()
-        var lock    = kairo::std::LockGuard(self._mu)
+    pub fn nullables(self) -> [unsafe *NullableType] {
+        var out: [unsafe *NullableType]
+        var lock                        = kairo::std::LockGuard(self._mu)
         var keep    = cxx::std::vector<unsafe *NullableType>()
-        var buckets = cxx::std::vector<usize>()
+        var buckets = llvm::SmallVector<usize, 64>()
         for var i: usize = 0; i < self._pending_nullables.size(); ++i {
             var unsafe *n = self._pending_nullables[i]
             if n->lowered != &null {
@@ -1792,7 +1793,7 @@ pub class CanonicalTypeStore {
             for var j: usize = 0; j < b->size(); ++j {
                 var unsafe *c = (*b)[j]
                 if c->kind == TypeKind::NullableType {
-                    out.push_back(cast<NullableType>(c))
+                    out.push(cast<NullableType>(c))
                 }
             }
         }
@@ -1870,65 +1871,65 @@ pub class CanonicalTypeStore {
     }
 
     /// The canonical nodes `c` is built from.
-    priv fn _parts(self, c: unsafe *Type, out: unsafe *cxx::std::vector<unsafe *Type>) {
+    priv fn _parts(self, c: unsafe *Type, out: unsafe *[unsafe *Type]) {
         match c->kind {
             case TypeKind::RecordType {
                 var unsafe *r = cast<RecordType>(c)
                 for var i: usize = 0; i < r->args.size(); ++i {
-                    out->push_back(r->args[i])
+                    out->push(r->args[i])
                 }
 
-                out->push_back(r->outer)
+                out->push(r->outer)
             } case TypeKind::QualifiedType {
-                out->push_back(cast<QualifiedType>(c)->inner)
+                out->push(cast<QualifiedType>(c)->inner)
             } case TypeKind::PointerType {
-                out->push_back(cast<PointerType>(c)->pointee)
+                out->push(cast<PointerType>(c)->pointee)
             } case TypeKind::NullableType {
-                out->push_back(cast<NullableType>(c)->inner)
+                out->push(cast<NullableType>(c)->inner)
             } case TypeKind::FixedArrayType {
                 var unsafe *f = cast<FixedArrayType>(c)
-                out->push_back(f->element)
-                out->push_back(f->extent_param)
+                out->push(f->element)
+                out->push(f->extent_param)
             } case TypeKind::VectorType {
-                out->push_back(cast<VectorType>(c)->element)
+                out->push(cast<VectorType>(c)->element)
             } case TypeKind::SetType {
-                out->push_back(cast<SetType>(c)->element)
+                out->push(cast<SetType>(c)->element)
             } case TypeKind::MapType {
                 var unsafe *m = cast<MapType>(c)
-                out->push_back(m->key)
-                out->push_back(m->value)
+                out->push(m->key)
+                out->push(m->value)
             } case TypeKind::CXXLValueRefType {
-                out->push_back(cast<CXXLValueRefType>(c)->referee)
+                out->push(cast<CXXLValueRefType>(c)->referee)
             } case TypeKind::CXXRValueRefType {
-                out->push_back(cast<CXXRValueRefType>(c)->referee)
+                out->push(cast<CXXRValueRefType>(c)->referee)
             } case TypeKind::FunctionPointerType {
                 var unsafe *f = cast<FunctionPointerType>(c)
                 for var i: usize = 0; i < f->params.size(); ++i {
-                    out->push_back(f->params[i])
+                    out->push(f->params[i])
                 }
 
                 for var i: usize = 0; i < f->panic_set.size(); ++i {
-                    out->push_back(f->panic_set[i])
+                    out->push(f->panic_set[i])
                 }
 
-                out->push_back(f->return_type)
-                out->push_back(f->panic_result)
+                out->push(f->return_type)
+                out->push(f->panic_result)
             } case TypeKind::AssocType {
                 var unsafe *a = cast<AssocType>(c)
-                out->push_back(a->base)
-                out->push_back(a->iface)
+                out->push(a->base)
+                out->push(a->iface)
                 for var i: usize = 0; i < a->args.size(); ++i {
-                    out->push_back(a->args[i])
+                    out->push(a->args[i])
                 }
 
                 for var i: usize = 0; i < a->bounds.size(); ++i {
-                    out->push_back(a->bounds[i])
+                    out->push(a->bounds[i])
                 }
             } case TypeKind::TypeExpr {
                 var unsafe *t = cast<TypeExpr>(c)
-                out->push_back(t->vty)
+                out->push(t->vty)
                 for var i: usize = 0; i < t->vops.size(); ++i {
-                    out->push_back(t->vops[i])
+                    out->push(t->vops[i])
                 }
             } default {
                 return
@@ -1960,7 +1961,7 @@ pub class CanonicalTypeStore {
                  gone:      unsafe *llvm::DenseSet<u64>,
                  mark_only: bool) -> usize {
         var lock = kairo::std::LockGuard(self._mu)
-        var all  = cxx::std::vector<unsafe *Type>()
+        var all  = llvm::SmallVector<unsafe *Type, 8>()
         for var it = self._table.begin(); it != self._table.end(); ++it {
             for var k: usize = 0; k < it->second.size(); ++k {
                 all.push_back(it->second[k])
@@ -1985,7 +1986,7 @@ pub class CanonicalTypeStore {
                     continue
                 }
 
-                var parts = cxx::std::vector<unsafe *Type>()
+                var parts: [unsafe *Type]
                 self._parts(all[i], unsafe &parts)
                 for var k: usize = 0; k < parts.size(); ++k {
                     if parts[k] != &null && gone->contains(parts[k] as usize as u64) {

@@ -661,7 +661,7 @@ pub class LangBuiltins {
 /// CodegenContext. A missing entry is an error only at USE, diagnosed
 /// by the pass that needs it.
 pub class WellKnownDecls {
-    priv var _decls: cxx::std::vector<unsafe *Decl> ///< indexed by WellKnownType; COUNT slots.
+    priv var _decls: [unsafe *Decl] ///< indexed by WellKnownType; COUNT slots.
     /// The builtin root declares LangModules::library_edition: its string,
     /// Vector, HashMap and HashSet are move-only two-word records with the
     /// member names and literal entry points that go with them. Written
@@ -670,15 +670,15 @@ pub class WellKnownDecls {
     priv var _two_word: bool = false
     /// AllocFn -> its overloads, ALLOC_FN_OVERLOADS slots each, null past
     /// the last. Written by alloc.k's own TU.
-    priv var _alloc: cxx::std::vector<unsafe *Decl>
+    priv var _alloc: [unsafe *Decl]
 
     fn WellKnownDecls(self) {
         for var i: usize = 0; i < (WellKnownType::COUNT as u8 as usize); ++i {
-            self._decls.push_back(&null)
+            self._decls.push(&null)
         }
 
         for var i: usize = 0; i < (AllocFn::COUNT as u8 as usize) * ALLOC_FN_OVERLOADS; ++i {
-            self._alloc.push_back(&null)
+            self._alloc.push(&null)
         }
     }
 

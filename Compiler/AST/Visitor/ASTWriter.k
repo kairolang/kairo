@@ -48,6 +48,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
@@ -243,10 +244,10 @@ pub class <T> ListRewriter {
         // decides[i]: the op that decides slot i. head[i] / next[j]: the
         // inserts before slot i as a chain through the ops, in record
         // order; slot n collects every insert at or past the end.
-        var decides: cxx::std::vector<usize>
-        var head:    cxx::std::vector<usize>
-        var tail:    cxx::std::vector<usize>
-        var next:    cxx::std::vector<usize>
+        var decides: [usize]
+        var head:    [usize]
+        var tail:    [usize]
+        var next:    llvm::SmallVector<usize, 2>
         decides.resize(n, none)
         head.resize(n + 1, none)
         tail.resize(n + 1, none)

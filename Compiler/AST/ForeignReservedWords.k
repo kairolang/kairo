@@ -48,6 +48,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "string"
 ffi "c++" import "cstring"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import Lexer::Immediate::ImmediateTable
 import Support::EvalHash::compute_hash
@@ -68,7 +69,7 @@ class CxxKeywordSpellings {
     pub var any_lang: llvm::StringMap<u8>
     /// Those that are keywords under the newest GNU C++ mode, in token
     /// kind order: what CxxKeywordSet::build probes a file's table for.
-    pub var gnucxx: cxx::std::vector<llvm::StringRef>
+    pub var gnucxx: llvm::SmallVector<llvm::StringRef, 8>
 
     fn CxxKeywordSpellings(self) {
         var lo:   clang::LangOptions
