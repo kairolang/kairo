@@ -44,7 +44,7 @@ import Support::FileIO::Path::Path
 /// share is scanned once.
 pub class KairoIncludeScan {
     /// The .k files found, absolute, in first-seen order, each once.
-    pub var found: cxx::std::vector<string>
+    pub var found: [string]
     /// Every file scanned, absolute: the include graph may have cycles
     /// (`#pragma once` headers including each other).
     priv var _seen: [string]
@@ -129,7 +129,7 @@ pub class KairoIncludeScan {
                 }
 
                 if !dup {
-                    self.found.push_back(hit)
+                    self.found.push(hit)
                 }
 
                 continue

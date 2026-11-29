@@ -58,10 +58,10 @@ pub struct IncludeSite {
 /// where an include root the user named was meant to supply it
 /// (HostIncludeCheck::judge), reported as P012W.
 pub struct HostHeaderHit {
-    pub var spelled: string ///< as written in the include: "llvm/ADT/StringRef.h".
-    pub var dir:     string ///< the host directory clang found it in.
-    pub var missing: cxx::std::vector<string> ///< named roots that are not directories.
-    pub var holding: cxx::std::vector<string> ///< named roots that hold the first path component.
+    pub var spelled: string      ///< as written in the include: "llvm/ADT/StringRef.h".
+    pub var dir:     string      ///< the host directory clang found it in.
+    pub var missing: [string]    ///< named roots that are not directories.
+    pub var holding: [string]    ///< named roots that hold the first path component.
     pub var site:    IncludeSite
 }
 
@@ -71,7 +71,7 @@ pub struct HostHeaderHit {
 pub class HostIncludeCheck {
     pub var host_dirs:   cxx::std::vector<string>
     pub var named_roots: cxx::std::vector<string>
-    pub var hits:        cxx::std::vector<HostHeaderHit>
+    pub var hits:        [HostHeaderHit]
 
     fn HostIncludeCheck(self) = default
 
@@ -136,7 +136,7 @@ pub class HostIncludeCheck {
             }
 
             if !llvm::sys::fs::is_directory(llvm::Twine(kairo::sref(*r))) {
-                hit.missing.push_back(r->copy())
+                hit.missing.push(r->copy())
             } else if claims
                 && !llvm::sys::fs::exists(
                     llvm::Twine(kairo::sref(r->copy() + "/" + spelled)),
@@ -144,11 +144,11 @@ pub class HostIncludeCheck {
                 && llvm::sys::fs::exists(
                     llvm::Twine(kairo::sref(r->copy() + "/" + first)),
                 ) {
-                hit.holding.push_back(r->copy())
+                hit.holding.push(r->copy())
             }
         }
 
-        if hit.missing.empty() && hit.holding.empty() {
+        if hit.missing.is_empty() && hit.holding.is_empty() {
             return false
         }
 
@@ -167,7 +167,7 @@ pub class HostIncludeCheck {
             }
         }
 
-        self.hits.push_back(hit)
+        self.hits.push(hit)
     }
 
     /// P012W for each hit, then the hits emptied. Driver thread.

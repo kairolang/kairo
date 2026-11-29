@@ -54,6 +54,7 @@ ffi "c++" import "system_error"
 ffi "c++" import "set"
 ffi "c++" import "atomic"
 ffi "c++" import "thread"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
@@ -723,7 +724,7 @@ pub class FrontendAction {
         // --syntax-only: the closure is indexed (the parser's disambiguation
         // reads imported names), but only the input is parsed in full, so only
         // its errors are reported.
-        var parse_fids  = cxx::std::vector<u32>()
+        var parse_fids  = llvm::SmallVector<u32, 64>()
         var syntax_only = self._syntax_only()
         for var f: u32 in fids {
             if syntax_only && f != self._file_id {
@@ -866,7 +867,9 @@ pub class FrontendAction {
 
         // Before any dump: under --ast-roundtrip the tree the dumps and Sema
         // see is the reloaded one.
-        if !self._ast_serialize(parse_fids) {
+        if !self._ast_serialize(
+            Slice<const u32>(parse_fids.data(), parse_fids.size()),
+        ) {
             return false
         }
 
@@ -969,7 +972,7 @@ pub class FrontendAction {
     /// On this thread, one file at a time: a reader appends to its file's
     /// immediate table and, for a macro another file defines, to that
     /// file's, and nothing else is running to race it here.
-    priv fn _ast_serialize(self, const fids: cxx::std::vector<u32>) -> bool {
+    priv fn _ast_serialize(self, fids: [const u32;]) -> bool {
         var *fe = &self._ci->invocation()->frontend
         if fe->emit_ast_bin.is_empty() && (!fe->ast_roundtrip) && (!fe->verify_ast_roundtrip) {
             return true
@@ -1293,7 +1296,7 @@ pub class FrontendAction {
         // action gets its own injection. load_file is a cache hit here (the PP
         // loaded the same paths), so this re-derives the fids without PP state.
         {
-            var xfids = cxx::std::vector<u32>()
+            var xfids = llvm::SmallVector<u32, 2>()
             if !self._ci->invocation()->pp.no_prelude
                 && self._ci->invocation()->pp.prelude_path.size() > 0 {
                 xfids.push_back(
@@ -1423,9 +1426,9 @@ pub class FrontendAction {
             )
         } else {
             for var g: usize = 0; g + 1 < groups.starts.size(); ++g {
-                var members = cxx::std::vector<u32>()
+                var members: [u32]
                 for var k: usize = (groups.starts[g]); k < (groups.starts[g + 1]); ++k {
-                    members.push_back(groups.fids[k])
+                    members.push(groups.fids[k])
                 }
 
                 // The same mint ranks as the parallel driver, so the registry
@@ -1567,7 +1570,7 @@ pub class FrontendAction {
                 }
 
                 if !have {
-                    hg->push_back(f)
+                    hg->push(f)
                 }
             }
         }
@@ -1840,9 +1843,9 @@ pub class FrontendAction {
         reg->relive_log = unsafe &relive
         reg->relive_at  = unsafe &relive_at
         for var g: usize = 0; g + 1 < groups.starts.size(); ++g {
-            var members = cxx::std::vector<u32>()
+            var members: [u32]
             for var k: usize = (groups.starts[g]); k < (groups.starts[g + 1]); ++k {
-                members.push_back(groups.fids[k])
+                members.push(groups.fids[k])
             }
 
             var slot = SemaSlot()
@@ -2256,7 +2259,7 @@ pub class FrontendAction {
             var *tu? = ctx->tu
             // The registry's specialization tables match every use in the
             // build, and hold the declaration.
-            var exts = cxx::std::vector<unsafe *Decl>()
+            var exts: [unsafe *Decl]
             if _refresh_specs(unwrap!(tu), unsafe &exts) {
                 return "a file that declares a specialization: " + Path(
                     ctx->sm->get_filename(fid),
@@ -2412,7 +2415,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var exts = cxx::std::vector<unsafe *Decl>()
+            var exts: [unsafe *Decl]
             _refresh_specs(
                 unwrap!(ctx->tu),
                 unsafe &exts,
@@ -2715,7 +2718,7 @@ pub class FrontendAction {
     /// break both. The arena runs their destructors when the group ends, which
     /// for a group of one is where the loop's `sem` would otherwise die.
     priv fn _sema_group(self,
-                        fids:          unsafe *cxx::std::vector<u32>,
+                        fids:          unsafe *[u32],
                         effects:       unsafe *EffectTable,
                         print_sema:    bool,
                         print_lowered: bool,
@@ -2734,8 +2737,8 @@ pub class FrontendAction {
     /// context keeps `&self.lifecycle`, from its constructor on) and the
     /// parallel driver can hold a group's Semas from its typed checks on a
     /// worker until its late checks on this thread. The caller destroys them.
-    priv fn _sema_make(self, const fids: cxx::std::vector<u32>) -> cxx::std::vector<unsafe *Sema> {
-        var sems = cxx::std::vector<unsafe *Sema>()
+    priv fn _sema_make(self, const fids: [u32]) -> [unsafe *Sema] {
+        var sems: [unsafe *Sema]
         for var i: usize = 0; i < fids.size(); ++i {
             var fid   = (fids)[i]
             var *ctx? = self._global_scope->get_context(fid)
@@ -2761,7 +2764,7 @@ pub class FrontendAction {
             // top-level statement nothing would run. The same answer for kcc and
             // every --emit mode: it depends on the command line, not the output.
             sem->sc.script_root = fid == self._file_id && !self.discovered
-            sems.push_back(sem)
+            sems.push(sem)
         }
 
         return sems
@@ -2773,12 +2776,12 @@ pub class FrontendAction {
     /// checks, the lowerings, mono, and the diagnostics drained into the
     /// driver's sink. Driver thread, groups in import order.
     priv fn _sema_finish(self,
-                         const sems_in: cxx::std::vector<unsafe *Sema>,
+                         const sems_in: [unsafe *Sema],
                          effects:       unsafe *EffectTable,
                          print_sema:    bool,
                          print_lowered: bool,
                          sema_opts:     PrintOptions) {
-        var sems = sems_in
+        var sems = sems_in.copy()
         for var i: usize = 0; i < sems.size(); ++i {
             sems[i]->sc.effects = unsafe (effects as unsafe *void)
         }
@@ -3149,7 +3152,7 @@ pub class FrontendAction {
             var unsafe *slot = unsafe (@create SemaSlot() as unsafe *SemaSlot)
             slot->rank = group_rank(rank_base, g as u64)
             for var k: usize = (groups->starts[g]); k < (groups->starts[g + 1]); ++k {
-                slot->members.push_back(groups->fids[k])
+                slot->members.push(groups->fids[k])
             }
 
             var dep:       usize = 0
@@ -3361,7 +3364,7 @@ pub class FrontendAction {
     }
 
     priv fn _release_group_sets(self,
-                                const members: cxx::std::vector<u32>,
+                                const members: [u32],
                                 set_owners:    unsafe *llvm::DenseMap<u64, u64>) {
         for var fid: u32 in members {
             var *mctx? = self._global_scope->get_context(fid)
@@ -5822,7 +5825,7 @@ fn sema_sub(code: u64, member: usize) {
 /// at Conformance, and the run stops, returning false, before a phase that
 /// would read another group's late Sema (see SemaSlot::run_front); the
 /// driver then continues the group in order.
-fn sema_lockstep(sems: unsafe *cxx::std::vector<unsafe *Sema>, front: bool) -> bool {
+fn sema_lockstep(sems: unsafe *[unsafe *Sema], front: bool) -> bool {
     var n                   = sems->size()
     var phases: [SemaPhase]
     phases.push(SemaPhase::ImportsResolved)
@@ -5954,8 +5957,8 @@ const SEMA_GROUP: u8 = 15
 /// pool worker or the driver, and the rest of its Sema on the driver
 /// thread in import order.
 pub class SemaSlot {
-    pub var sems:    cxx::std::vector<unsafe *Sema>
-    pub var members: cxx::std::vector<u32>
+    pub var sems:    [unsafe *Sema]
+    pub var members: [u32]
     /// The group's place in the order a one-thread run uses, and its
     /// InstantiationRegistry request counter (sema_mint_rank /
     /// sema_mint_counter): what keeps the registry's worklist and homes in the
@@ -6201,8 +6204,7 @@ pub class ImportGroups {
 
 /// `tu` defines, out of line, a member of a type declared in a file
 /// outside its import group (N attached it there: `semantic_dc`).
-priv fn _defines_foreign_members(tu:          *TranslationUnit?,
-                                 const group: cxx::std::vector<unsafe *Sema>) -> bool {
+priv fn _defines_foreign_members(tu: *TranslationUnit?, const group: [unsafe *Sema]) -> bool {
     if tu == &null {
         return false
     }
@@ -6239,7 +6241,7 @@ priv fn _defines_foreign_members(tu:          *TranslationUnit?,
 /// build and hold the declaration), while an extension is not a reason to
 /// refuse: it is collected into `exts`, and the file of the record it
 /// extends joins the set (FrontendAction::refresh_extends).
-priv fn _refresh_specs(dc: *DeclContext?, exts: unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
+priv fn _refresh_specs(dc: *DeclContext?, exts: unsafe *[unsafe *Decl]) -> bool {
     if dc == &null {
         return false
     }
@@ -6255,7 +6257,7 @@ priv fn _refresh_specs(dc: *DeclContext?, exts: unsafe *cxx::std::vector<unsafe 
     return found
 }
 
-priv fn _decl_refresh_specs(d: unsafe *Decl, exts: unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
+priv fn _decl_refresh_specs(d: unsafe *Decl, exts: unsafe *[unsafe *Decl]) -> bool {
     if isa<Declarations::VisibilityGroupDecl>(d) {
         var unsafe *g    = cast<Declarations::VisibilityGroupDecl>(d)
         var        found = false
@@ -6285,7 +6287,7 @@ priv fn _decl_refresh_specs(d: unsafe *Decl, exts: unsafe *cxx::std::vector<unsa
     }
 
     if isa<Declarations::ExtensionDecl>(d) {
-        exts->push_back(d)
+        exts->push(d)
         return false
     }
 

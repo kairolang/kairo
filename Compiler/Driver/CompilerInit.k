@@ -26,6 +26,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import API::FS::LinkFS
 import API::SysrootManifest::{
@@ -74,7 +75,7 @@ fn init_fill(const text: string, const name: string, const ident: string) -> str
     return text.replace("{{ident}}", ident).replace("{{name}}", name)
 }
 
-fn init_has(const list: cxx::std::vector<string>, const s: string) -> bool {
+fn init_has(list: [const string;], const s: string) -> bool {
     for var i: usize = 0; i < list.size(); ++i {
         if list[i] == s {
             return true
@@ -87,7 +88,7 @@ fn init_has(const list: cxx::std::vector<string>, const s: string) -> bool {
 /// Removes the files a failed `--init` wrote, then the directories it made.
 /// A directory is removed only once it is empty, and each pass empties the
 /// parents of the ones it removed, so `dirs.size()` passes clear any nesting.
-fn init_undo(const files: cxx::std::vector<string>, const dirs: cxx::std::vector<string>) {
+fn init_undo(files: [const string;], dirs: [const string;]) {
     for var i: usize = 0; i < files.size(); ++i {
         LinkFS::remove(files[i])
     }
@@ -147,8 +148,8 @@ extend CompilerInstance {
             )
         }
 
-        var srcs  = cxx::std::vector<string>()
-        var dests = cxx::std::vector<string>()
+        var srcs  = llvm::SmallVector<string, 8>()
+        var dests = llvm::SmallVector<string, 8>()
         var next  = cxx::std::vector<string>()
         var toml  = TomlLite(text)
         var key   = ""
@@ -176,7 +177,7 @@ extend CompilerInstance {
             }
         }
 
-        var bodies = cxx::std::vector<string>()
+        var bodies = llvm::SmallVector<string, 8>()
         for var i: usize = 0; i < srcs.size(); ++i {
             var src  = Path::join_str(tdir, srcs[i].copy())
             var body = ""
@@ -190,10 +191,12 @@ extend CompilerInstance {
         }
 
         // The directories this run creates, so a failed write can remove them.
-        var made = cxx::std::vector<string>()
+        var made = llvm::SmallVector<string, 8>()
         for var i: usize = 0; i < dests.size(); ++i {
             var p = Path::parent_of(Path::join_str(dir, dests[i].copy()))
-            while !p.is_empty() && !LinkFS::exists(p) && !init_has(made, p) {
+            while !p.is_empty()
+                && !LinkFS::exists(p)
+                && !init_has(Slice<const string>(made.data(), made.size()), p) {
                 made.push_back(p.copy())
                 p = Path::parent_of(p)
             }
@@ -201,13 +204,17 @@ extend CompilerInstance {
 
         // All or nothing here too: a write that fails removes every file and
         // directory written before it. None of them existed (checked above).
-        var written = cxx::std::vector<string>()
+        var written = llvm::SmallVector<string, 8>()
         for var i: usize = 0; i < dests.size(); ++i {
             var out = Path::join_str(dir, dests[i].copy())
             if !LinkFS::make_dirs(Path::parent_of(out)) || !LinkFS::write(out, bodies[i]) {
                 // A write can fail after creating the file (a full disk).
                 LinkFS::remove(out)
-                init_undo(written, made)
+                init_undo(
+                    Slice<const string>(written.data(), written.size()),
+                    Slice<const string>(made.data(), made.size()),
+                )
+
                 return self._init_fail(
                     f"--init: cannot write '{out}'; nothing was written",
                 )
