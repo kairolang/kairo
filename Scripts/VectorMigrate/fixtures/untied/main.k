@@ -12,9 +12,11 @@
 // self.dyn() whose result initialises a local (`twice`: its first call is
 // a statement, its second is not, and every call counts; in a generic
 // body C++ resolves what is done with `kept`, and a Kairo vector has no
-// `size` there); a member read through self.dyn() (`seen`); a function used as a value; an operator; a
-// constructor, which @create also reaches; a closure's parameter; a field
-// whose type is resolved only by another file.
+// `size` there); a member read through self.dyn() (`seen`); a function
+// used as a value; an operator; a closure's parameter; a field whose type
+// is resolved only by another file. A constructor reached through
+// `@create Owner(given)` is tied by that text (fixture creates), and
+// `Owner` converts.
 
 ffi "c++" import "vector"
 

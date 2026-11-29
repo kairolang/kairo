@@ -434,6 +434,8 @@ class Model:
         self.tie_asks()
         self.sorts = defaultdict(list)
         self.plain_sorts()
+        self.created = set()
+        self.follow_creates()
 
     def source(self, file: str) -> bytes:
         p = Path(file) if os.path.isabs(file) else Path(self.tree) / file
@@ -441,9 +443,83 @@ class Model:
             self._texts[file] = p.read_bytes() if p.is_file() else b""
         return self._texts[file]
 
+    def natural_order(self, name: str) -> bool:
+        """True when 'name' is the one function of that name in the walked files and it
+        is '<' on two strings or two numbers: 'fn f(const a: string, const b: string) ->
+        bool { return a < b }'. A sort by it is a sort by the elements' own order, and
+        elements that compare equal are the same value, so a stable sort and an unstable
+        one give the same vector."""
+        last = name.split("::")[-1]
+        found = [(f, s, e) for f, spans in self.fns.items() for s, e, _k, kind, n in set(spans)
+                 if kind != "closure" and n == last]
+        if len(found) != 1:
+            return False
+        f, s, e = found[0]
+        text = b" ".join(self.source(f)[s:e].split())
+        ty = rb"(?:string|[iu](?:8|16|32|64|size)|f32|f64|char)"
+        return re.fullmatch(rb"(?:pub\s+|priv\s+|inline\s+|static\s+)*fn " + re.escape(last.encode())
+                            + rb"\s*\(\s*(?:const )?(\w+): (" + ty + rb"), (?:const )?(\w+): \2\s*\) -> bool"
+                            rb" \{ return \1 < \3 \}", text) is not None
+
+    def follow_creates(self):
+        """'@create T(args)' builds a T: an argument that is a vector is passed to the
+        parameter of T's constructor, as in 'T(args)'. The walk reaches the constructor
+        there only through a generic function, so it pins the argument ('passed to
+        create through a parameter that does not name the vector') and holds every
+        constructor that takes a vector. Where the text names T and exactly one
+        constructor of T takes that many arguments with a vector at that place, the
+        argument is tied to its parameter and the pin goes; a record whose every vector
+        handed to an '@create' in the walked files is read this way no longer holds its
+        constructors (created)."""
+        ctors = defaultdict(list)
+        for file, spans in self.fns.items():
+            for s, e, key, kind, name in set(spans):
+                own = self.fn_owner.get(key)
+                if kind != "closure" and name and own and self.record_name(own) == name:
+                    ctors[name].append(self.fn_shape(file, s, e, key, name))
+        sites, unread = defaultdict(list), set()
+        for file in self.files:
+            text = self.source(file)
+            for hit in re.finditer(rb"@create\s+([\w:]+)\s*(<[^()\n]*>)?\s*\(", text):
+                name = hit.group(1).decode().split("::")[-1]
+                got = split_list(text, hit.end() - 1)
+                if hit.group(2) or got is None or any(not c["known"] for c in ctors.get(name, [])):
+                    unread.add(name)   # a generic record, or an argument list the text does not show
+                    continue
+                items = [it for it in got[0] if text[it[0]:it[1]].strip()]
+                fits = [c for c in ctors.get(name, []) if c["need"] <= len(items) <= c["total"]]
+                sites[file].append((items, fits, name))
+        for key in list(self.pins):
+            kept = []
+            for pin in self.pins[key]:
+                kind, file, line, col, why = pin
+                tied = False
+                if kind == "manual" and why == CREATE_ARG:
+                    for at, k, w in self.pin_offs.get(file, []):
+                        if k != key or w != why or self.line_of(file, at) != line:
+                            continue
+                        for items, fits, name in sites.get(file, []):
+                            for i, (a, b) in enumerate(items):
+                                if not (a <= at < b):
+                                    continue
+                                takes = [c for c in fits if i in c["vectors"]]
+                                if len(takes) == 1 and name not in unread:
+                                    self.edges.append((takes[0]["vectors"][i], key, file, line, f"passed to '{name}'", a, b))
+                                    self.call_of[(file, a)] = items[0][0]
+                                    tied = True
+                                else:
+                                    unread.add(name)   # two constructors could take it, or none
+                if not tied:
+                    kept.append(pin)
+            self.pins[key] = kept
+        for name, cands in ctors.items():
+            if name not in unread:
+                self.created |= {c["key"] for c in cands}
+
     def plain_sorts(self):
-        """'sort(v.begin(), v.end())' with no comparator, from llvm or std, is 'v.sort()' on
-        a Kairo vector (a stable sort: the same order wherever the elements have one).
+        """'sort(v.begin(), v.end())' with no comparator, or with one that is the elements'
+        own order (natural_order), from llvm or std, is 'v.sort()' on a Kairo vector (a
+        stable sort: the same order wherever the elements have one).
         Such a call no longer holds its vector as C++ storage: its two pins go, and
         sorts[key] = [(file, start, end, text)] is the edit, written when the class
         becomes a Kairo vector. A sort with a comparator keeps its pins: a Kairo sort_by
@@ -458,32 +534,41 @@ class Model:
                 for at, k, w in self.pin_offs.get(file, []):
                     if k != key or w != why or self.line_of(file, at) != line:
                         continue
-                    head = re.search(rb"((?:llvm|cxx::std|std)::sort)\s*\(\s*$", text[max(0, at - 200):at])
-                    open_at = text.rfind(b"(", 0, at)
+                    # The call the argument belongs to: the '(' still open before it.
+                    open_at, depth = -1, 0
+                    for i in range(at - 1, max(0, at - 2000), -1):
+                        ch = text[i:i + 1]
+                        if ch == b")":
+                            depth += 1
+                        elif ch == b"(":
+                            if depth == 0:
+                                open_at = i
+                                break
+                            depth -= 1
+                    head = re.search(rb"((?:llvm|cxx::std|std)::sort)\s*$", text[max(0, open_at - 40):open_at]) \
+                        if open_at >= 0 else None
                     if head is None:
-                        # The second argument: its call opens before the first.
-                        open_at = text.rfind(b"(", 0, text.rfind(b",", 0, at))
-                        head = re.search(rb"((?:llvm|cxx::std|std)::sort)\s*$", text[max(0, open_at - 40):open_at])
-                        if head is None:
-                            continue
-                        start = open_at - (len(text[max(0, open_at - 40):open_at]) - head.start(1))
-                    else:
-                        start = at - (len(text[max(0, at - 200):at]) - head.start(1))
-                    got = split_list(text, open_at)
-                    if got is None or len(got[0]) != 2:
                         continue
-                    (a0, a1), (b0, b1) = got[0]
+                    start = open_at - (len(text[max(0, open_at - 40):open_at]) - head.start(1))
+                    got = split_list(text, open_at)
+                    # A list written one argument a line ends with a comma.
+                    items = [it for it in got[0] if text[it[0]:it[1]].strip()] if got else []
+                    if len(items) not in (2, 3):
+                        continue
+                    if len(items) == 3 and not self.natural_order(text[items[2][0]:items[2][1]].strip().decode()):
+                        continue
+                    (a0, a1), (b0, b1) = items[:2]
                     first, second = text[a0:a1].strip(), text[b0:b1].strip()
                     one = re.fullmatch(rb"(.+?)\s*(\.|->)\s*begin\(\)", first, re.S)
                     two = re.fullmatch(rb"(.+?)\s*(\.|->)\s*end\(\)", second, re.S)
                     if one and two and one.group(1) == two.group(1) and one.group(2) == two.group(2) \
                             and re.fullmatch(rb"[\w.>\-]+", one.group(1)):
                         calls[(file, start, got[1] + 1)] = f"{one.group(1).decode()}{one.group(2).decode()}sort()"
-                        calls.setdefault(("pins", file, start), []).append(pin)
+                        calls.setdefault(("pins", file, start), set()).add(pin)
             done = []
             for where, new in calls.items():
                 if where[0] == "pins":
-                    done += new if len(new) == 2 else []
+                    done += sorted(new) if len(new) == 2 else []
             for where, new in calls.items():
                 if where[0] != "pins" and len(calls.get(("pins", where[0], where[1]), [])) == 2:
                     self.sorts[key].append((where[0], where[1], where[2], new))
@@ -849,6 +934,8 @@ PER_INSTANCE = "resolves per instance"
 VIRTUAL = "virtual or an interface's requirement"
 UNFOLLOWED_RETURN = "takes a value the walk cannot follow (returned)"
 UNFOLLOWED_INIT = "takes a value the walk cannot follow (initialised)"
+CREATE_ARG = "passed to 'create' through a parameter that does not name the vector"
+CREATE_CTOR = "a constructor is also reached through @create"
 NO_VECTOR_INIT = "takes a value that is no vector the walk can see (initialised)"   # '&' of a per-instance path
 SAME_SIGNATURE = "one signature with"   # an edge between a virtual method's vector and an overrider's
 # What can be called on a std::vector, or read of one: a member that follows a name and is
@@ -1336,6 +1423,8 @@ class Decider:
                 file, where = mv["file"], f"{mv['file']}:{mv['line']}:{mv['col']}"
                 if not self.in_scope(file):
                     bad.append((where, self.out_of_scope_why(file)))
+                elif squeeze(self.text(file)[mv["cs"]:mv["as_"]].decode(errors="replace")) == "std::move(":
+                    pass   # Kairo's own move: it moves a Kairo vector as it is written
                 elif check(file, mv["cs"], mv["as_"], ("cxx::std::move(",), where) and \
                         check(file, mv["ae"], mv["ce"], (")", ",)"), where):
                     edits[file] += [(mv["cs"], mv["as_"], ""), (mv["ae"], mv["ce"], "")]
@@ -1533,7 +1622,7 @@ class Decider:
             fn_key, fn_name = key[:-len("#ret")], n.name
         elif key in m.fn_of:
             fn_key, fn_name = m.fn_of[key]
-        if fn_key in m.asked_fns:
+        if fn_key in m.asked_fns and not (fn_key in m.created and CREATE_CTOR in m.asked_fns[fn_key][1]):
             out.append(m.asked_fns[fn_key])
 
         def asked(name, tied, joined):
@@ -1598,7 +1687,9 @@ class Decider:
                 for mv in m.moves.get(k, []):
                     if mv["why"]:
                         at = f" (line {self.line_col(mv['file'], mv['used'])[0]})" if mv["used"] else ""
-                        manual.append((f"{mv['file']}:{mv['line']}:{mv['col']}", f"cxx::std::move: {mv['why']}{at}"))
+                        manual.append((f"{mv['file']}:{mv['line']}:{mv['col']}", f"a move: {mv['why']}{at}"
+                                       if self.text(mv["file"])[mv["cs"]:mv["cs"] + 5] == b"std::" else
+                                       f"cxx::std::move: {mv['why']}{at}"))
                 if not self.in_scope(n.file):
                     keep.append((n.where(), self.out_of_scope_why(n.file)))
                 if "fixed" in n.flags:

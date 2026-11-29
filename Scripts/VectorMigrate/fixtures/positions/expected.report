@@ -1,14 +1,17 @@
-CONVERT main.k:12:4 c0000 return 'build': cxx::std::vector<u32>
-CONVERT main.k:13:9 c0000 local 'v': (inferred)
-CONVERT main.k:38:9 c0000 local 'v': (inferred)
-KEEP main.k:29:4 c0001 return 'down': cxx::std::vector<u32>
-KEEP main.k:30:9 c0001 local 'd': (inferred)
-KEEP main.k:39:9 c0001 local 'd': (inferred)
-KEEP main.k:33:20 c0001 because its iterators or storage are handed to C++ 'sort'
-KEEP main.k:33:31 c0001 because its iterators or storage are handed to C++ 'sort'
+CONVERT main.k:31:4 c0000 return 'natural': cxx::std::vector<u32>
+CONVERT main.k:32:9 c0000 local 'numbers_in_the_order_they_were_given': (inferred)
+CONVERT main.k:59:9 c0000 local 'n': (inferred)
+KEEP main.k:48:4 c0001 return 'down': cxx::std::vector<u32>
+KEEP main.k:49:9 c0001 local 'd': (inferred)
+KEEP main.k:58:9 c0001 local 'd': (inferred)
+KEEP main.k:52:20 c0001 because its iterators or storage are handed to C++ 'sort'
+KEEP main.k:52:31 c0001 because its iterators or storage are handed to C++ 'sort'
+CONVERT main.k:14:4 c0002 return 'build': cxx::std::vector<u32>
+CONVERT main.k:15:9 c0002 local 'v': (inferred)
+CONVERT main.k:57:9 c0002 local 'v': (inferred)
 
 TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
 directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
-main.k                                     3         0         3         0         0         0        12
-TOTAL                                      3         0         3         0         0         0        12
-classes: 1 CONVERT, 0 LLVM, 1 KEEP, 0 MANUAL
+main.k                                     6         0         3         0         0         0        19
+TOTAL                                      6         0         3         0         0         0        19
+classes: 2 CONVERT, 0 LLVM, 1 KEEP, 0 MANUAL

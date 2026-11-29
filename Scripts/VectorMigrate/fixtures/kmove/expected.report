@@ -1,0 +1,9 @@
+CONVERT main.k:14:13 c0000 field 'name': cxx::std::vector<u32>
+CONVERT main.k:30:9 c0001 local 'v': (inferred)
+CONVERT main.k:32:9 c0001 local 'w': (inferred)
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     3         0         0         0         0         0         7
+TOTAL                                      3         0         0         0         0         0         7
+classes: 2 CONVERT, 0 LLVM, 0 KEEP, 0 MANUAL
