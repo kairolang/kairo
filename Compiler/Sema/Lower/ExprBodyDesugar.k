@@ -103,17 +103,17 @@ pub class ExprBodyDesugar derives ASTWriter<ExprBodyDesugar> {
             return out
         }
 
-        var unsafe *e              = n->body_expr
-        var        s: unsafe *Stmt = &null
+        var unsafe *e        = n->body_expr
+        var        s: *Stmt? = null
         if n->is_noreturn || n->return_type == &null {
             s = ExpressionStmt::create(self.ctx, e->range, e)
         } else {
             s = ReturnStmt::create(self.ctx, e->range, e)
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         stmts.push(s)
-        var unsafe *body = CompoundStmt::create(self.ctx, e->range)
+        var *body = CompoundStmt::create(self.ctx, e->range)
         stmts.freeze_into(&body->body)
 
         n->body_block = body
@@ -132,17 +132,17 @@ pub class ExprBodyDesugar derives ASTWriter<ExprBodyDesugar> {
             return out
         }
 
-        var unsafe *e              = n->body_expr
-        var        s: unsafe *Stmt = &null
+        var unsafe *e        = n->body_expr
+        var        s: *Stmt? = null
         if n->is_noreturn || self._is_void(n->return_type) {
             s = ExpressionStmt::create(self.ctx, e->range, e)
         } else {
             s = ReturnStmt::create(self.ctx, e->range, e)
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         stmts.push(s)
-        var unsafe *body = CompoundStmt::create(self.ctx, e->range)
+        var *body = CompoundStmt::create(self.ctx, e->range)
         stmts.freeze_into(&body->body)
 
         n->body_block = body

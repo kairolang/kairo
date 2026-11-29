@@ -153,7 +153,7 @@ pub class ParentRef {
         return unsafe (self.ptr as unsafe *Expr)
     }
 
-    fn as_stmt(self) -> unsafe *Stmt {
+    fn as_stmt(self) -> *Stmt {
         eval if defined!(DEBUG) {
             if !(self.kind == ParentKind::Stmt) {
                 kairo::std::ice_fail(
@@ -162,7 +162,7 @@ pub class ParentRef {
             }
         }
 
-        return unsafe (self.ptr as unsafe *Stmt)
+        return unsafe (self.ptr as unsafe *Stmt as *Stmt)
     }
 
     fn as_decl(self) -> unsafe *Decl {

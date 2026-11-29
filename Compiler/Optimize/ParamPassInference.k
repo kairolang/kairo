@@ -262,7 +262,7 @@ pub struct PointeePath {
 
 /// The pass. Writes ParamDecl::inferred_const; warns SC224W.
 pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     /// Candidates of every function being walked (a local `fn` nests one
     /// walk inside another), innermost function's last.
@@ -303,7 +303,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     priv var _pl_fns:    [u8]
     pub var  n_pointee:  usize                    = 0
 
-    fn ParamPassInference(self, sc: unsafe *SemaContext) {
+    fn ParamPassInference(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }

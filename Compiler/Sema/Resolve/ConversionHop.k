@@ -100,7 +100,7 @@ pub class ConversionHop {
     /// Searches the conversions of `ty`, a record's canonical with no cv,
     /// for one whose result has a member `name`. `recv_const` is the
     /// constness of the object the member is read from.
-    pub static fn find(sc:         unsafe *SemaContext,
+    pub static fn find(sc:         *SemaContext,
                        ml:         *MemberLookup,
                        ty:         unsafe *Type,
                        recv_const: bool,
@@ -182,7 +182,7 @@ pub class ConversionHop {
     /// What `f` yields for a source of type `ty`, cv dropped: a member's
     /// result read through the instance's arguments (`-> View<T>` on a
     /// `Buf<i32>` is `View<i32>`). Null when the result is not known here.
-    priv static fn _result(sc: unsafe *SemaContext,
+    priv static fn _result(sc: *SemaContext,
                            f:  unsafe *FunctionDecl,
                            ty: unsafe *Type) -> unsafe *Type {
         if f->return_type == &null || f->return_type->canonical == &null {

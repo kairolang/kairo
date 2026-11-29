@@ -179,7 +179,7 @@ extend PatRow impl Copyable {
 }
 
 pub class PatternSpace {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
     pub var tu: TypeUtil
     pub var ce: ConstEval
     /// domain_of by type address. The domain walks the enum's variant list
@@ -188,11 +188,9 @@ pub class PatternSpace {
     /// do not change under it, and the key is an address, never reserved.
     priv var _domains: llvm::DenseMap<u64, Domain>
 
-    fn PatternSpace(self) {
-        self.sc = &null
-    }
+    fn PatternSpace(self) { }
 
-    pub fn PatternSpace(self, sc: unsafe *SemaContext) {
+    pub fn PatternSpace(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
         self.ce = ConstEval(sc)

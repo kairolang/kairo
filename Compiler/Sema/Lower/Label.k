@@ -91,11 +91,11 @@ pub struct LoopLabel {
 }
 
 pub class LabelLowering derives ASTWriter<LabelLowering> {
-    pub var  sc:     unsafe *SemaContext
+    pub var  sc:     *SemaContext
     priv var synth:  LowerSynth
-    priv var _loops: [LoopLabel]     ///< innermost last.
-    priv var _depth: usize                       = 0 ///< _loops in use; entries past it are stale.
-    priv var _count: usize                       = 0 ///< labeled loops lowered in this function.
+    priv var _loops: [LoopLabel]      ///< innermost last.
+    priv var _depth: usize        = 0 ///< _loops in use; entries past it are stale.
+    priv var _count: usize        = 0 ///< labeled loops lowered in this function.
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -103,7 +103,7 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
     @copy fn LabelLowering(self, const other: Self) = delete
     @move fn LabelLowering(self, other: Self) = delete
 
-    fn LabelLowering(self, sc: unsafe *SemaContext) {
+    fn LabelLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.synth = LowerSynth(sc)
@@ -127,7 +127,7 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
         return out
     }
 
-    fn transform_labeled_stmt(self, n: unsafe *LabeledStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_labeled_stmt(self, n: *LabeledStmt) -> cxx::std::vector<*Stmt> {
         var name = self.sc->ctx->get_spelling(n->label)
         var e    = LoopLabel{}
         e.name = name.copy()
@@ -144,16 +144,16 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
         self._count += 1
         self._push(e)
 
-        var unsafe *inner = self.transform_stmt_scalar(n->inner)
-        var        *top   = &self._loops[self._depth - 1]
+        var *inner? = self.transform_stmt_scalar(n->inner)
+        var *top    = &self._loops[self._depth - 1]
         self._depth -= 1
 
         if top->cont_used {
-            self._end_body(inner, top->cont)
+            self._end_body(unwrap!(inner), top->cont)
         }
 
-        var out = cxx::std::vector<unsafe *Stmt>()
-        out.push_back(inner)
+        var out = cxx::std::vector<*Stmt>()
+        out.push_back(unwrap!(inner))
         if top->brk_used {
             out.push_back(
                 LabelIntrinsicStmt::create(self.ctx, n->range, top->brk),
@@ -163,7 +163,7 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
         return out
     }
 
-    fn transform_break_stmt(self, n: unsafe *BreakStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_break_stmt(self, n: *BreakStmt) -> cxx::std::vector<*Stmt> {
         if !n->has_label {
             return self._one_stmt(n)
         }
@@ -175,7 +175,7 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
         )
     }
 
-    fn transform_continue_stmt(self, n: unsafe *ContinueStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_continue_stmt(self, n: *ContinueStmt) -> cxx::std::vector<*Stmt> {
         if !n->has_label {
             return self._one_stmt(n)
         }
@@ -216,8 +216,8 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
     }
 
     /// `body` becomes `{ { body } cont:; }`.
-    priv fn _end_body(self, #loop: unsafe *Stmt, cont: Token) {
-        var body: unsafe *CompoundStmt = &null
+    priv fn _end_body(self, #loop: *Stmt, cont: Token) {
+        var body: *CompoundStmt? = null
         if isa<WhileLoopStmt>(#loop) {
             body = cast<WhileLoopStmt>(#loop)->body
         } else if isa<LoopStmt>(#loop) {
@@ -232,10 +232,10 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
             )
         }
 
-        var lb = self.list_builder<unsafe *Stmt>()
+        var lb = self.list_builder<*Stmt>()
         lb.push(body)
         lb.push(LabelIntrinsicStmt::create(self.ctx, body->range, cont))
-        var unsafe *outer = CompoundStmt::create(self.ctx, body->range)
+        var *outer = CompoundStmt::create(self.ctx, body->range)
         lb.freeze_into(&outer->body)
 
         if isa<WhileLoopStmt>(#loop) {

@@ -128,7 +128,7 @@ extend Speller {
     /// assoc_self_qual (a concept).
     fn assoc_spelling(self,
                       a:     unsafe *AssocType,
-                      subst: unsafe *InstanceEntry = &null,
+                      subst: *InstanceEntry? = null,
                       scope: unsafe *Decl = &null) -> string {
         var leaf = self.leaf(a->assoc)
         // A generic associated type is the witness's member alias template
@@ -312,7 +312,7 @@ extend Speller {
     fn witness_args(self,
                     const self_s: string,
                     iface:        unsafe *Type,
-                    subst:        unsafe *InstanceEntry = &null) -> string {
+                    subst:        *InstanceEntry? = null) -> string {
         var s = "<" + self_s
         var v = self.iface_args(iface)
         for var i: usize = 0; i < v.size(); ++i {
@@ -334,7 +334,7 @@ extend Speller {
         var unsafe *r = cast<RecordType>(c)
         var unsafe *d = r->decl
         if DeclFacts::decl_is_instance(d) {
-            var unsafe *e = self._cg->instances->entry_of(d)
+            var *e? = self._cg->instances->entry_of(d)
             if e == &null {
                 self._ice(
                     d->range,
@@ -342,8 +342,8 @@ extend Speller {
                 )
             }
 
-            for var i: usize = 0; i < e->args.size(); ++i {
-                v.push_back(e->args[i])
+            for var i: usize = 0; i < unwrap!(e)->args.size(); ++i {
+                v.push_back(unwrap!(e)->args[i])
             }
 
             return v
@@ -725,9 +725,7 @@ extend Speller {
     /// arguments are complete, so a C++ disagreement with Kairo's check is
     /// still an error there. A pack parameter's bound is not pinned (no one
     /// argument to spell).
-    fn bound_asserts(self,
-                     d0: unsafe *Decl,
-                     ie: unsafe *InstanceEntry) -> cxx::std::vector<string> {
+    fn bound_asserts(self, d0: unsafe *Decl, ie: *InstanceEntry?) -> cxx::std::vector<string> {
         var out = cxx::std::vector<string>()
         if ie == &null || !Speller::defers_bounds(d0) {
             return out
@@ -859,7 +857,7 @@ extend Speller {
     /// checked against B, so the C++ instance must derive it too.
     fn mixin_bound_asserts(self,
                            d0: unsafe *Decl,
-                           ie: unsafe *InstanceEntry) -> cxx::std::vector<string> {
+                           ie: *InstanceEntry?) -> cxx::std::vector<string> {
         var        out = cxx::std::vector<string>()
         var unsafe *d  = Speller::rep(d0)
         if ie == &null || d == &null || !isa<Declarations::ClassDecl>(d) {
@@ -1164,12 +1162,12 @@ extend Speller {
             return ""
         }
 
-        var unsafe *b = f->body_block
+        var *b? = f->body_block
         if b == &null || b->body.size() != 1 {
             return ""
         }
 
-        var unsafe *rs = dyn_cast<ReturnStmt>(b->body[0])
+        var *rs? = dyn_cast<ReturnStmt>(b->body[0])
         if rs == &null || rs->value == &null {
             return ""
         }

@@ -101,14 +101,14 @@ struct ScriptJumpAt {
 }
 
 pub class JumpLabelCheck derives RecursiveASTVisitor<JumpLabelCheck> {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
 
     var labels:      [Token]                  ///< label! decls, frame-stacked.
     var jumps:       [*JumpIntrinsicStmt]     ///< jump! uses, frame-stacked.
-    var label_floor: usize                                = 0 ///< current frame start in labels.
-    var jump_floor:  usize                                = 0 ///< current frame start in jumps.
+    var label_floor: usize                = 0 ///< current frame start in labels.
+    var jump_floor:  usize                = 0 ///< current frame start in jumps.
 
-    fn JumpLabelCheck(self, sc: unsafe *SemaContext) {
+    fn JumpLabelCheck(self, sc: *SemaContext) {
         self.sc = sc
     }
 

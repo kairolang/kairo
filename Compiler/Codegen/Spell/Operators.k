@@ -366,7 +366,7 @@ extend Speller {
     /// canonical, so _type already spells the const and `&` goes on the end.
     fn return_spelling(self,
                        f:     unsafe *Declarations::FunctionDecl,
-                       subst: unsafe *InstanceEntry,
+                       subst: *InstanceEntry?,
                        scope: unsafe *Decl = &null) -> string {
         // A panicking function returns its Panic result (Compiler/Spec/Panic.md#paniclowering);
         // return_type stays the value type an importer's typing reads.

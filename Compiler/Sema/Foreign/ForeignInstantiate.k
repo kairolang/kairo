@@ -305,7 +305,7 @@ pub class ForeignInstantiate {
         self._active.push(shell)
         // Every registry request the fill makes is recorded on the shell's
         // entry, for a TU earlier in import order that comes later.
-        var unsafe *fe = self._instances->entry_of(shell)
+        var *fe? = self._instances->entry_of(shell)
         var unsafe *prev = self._instances->begin_fill(
             fe,
             fid,
@@ -366,7 +366,7 @@ pub class ForeignInstantiate {
             return
         }
 
-        var unsafe *e = self._instances->entry_of(shell)
+        var *e? = self._instances->entry_of(shell)
         if e == &null {
             return
         }
@@ -426,7 +426,7 @@ pub class ForeignInstantiate {
 
         // The shell's own spec_args are empty by design; its args are the
         // registry entry's (canonical, parameter order, defaults filled).
-        var unsafe *e = self._instances->entry_of(shell)
+        var *e? = self._instances->entry_of(shell)
         if e == &null {
             (*why) = "not a registry instance"
             return FillResult::Failed
@@ -491,7 +491,7 @@ pub class ForeignInstantiate {
                      hs:    unsafe *HeaderSet,
                      ct:    unsafe *clang::ClassTemplateDecl,
                      t:     unsafe *HeaderTarget,
-                     e:     unsafe *InstanceEntry,
+                     e:     *InstanceEntry,
                      why:   unsafe *string) -> FillResult {
         var unsafe *cctx  = hs->ast()
         var unsafe *csema = hs->sema()

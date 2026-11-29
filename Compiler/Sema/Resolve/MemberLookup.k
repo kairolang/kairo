@@ -122,7 +122,7 @@ import Token::TokenKind::TokenKind
 /// after the file rule and whichever arm of it held, the builtin subtree
 /// included: this TU declares the paths its clause asks about
 /// (extension_gate_holds).
-pub fn extension_visible(sc:   unsafe *SemaContext,
+pub fn extension_visible(sc:   *SemaContext,
                          e:    unsafe *Declarations::ExtensionDecl,
                          efid: u32) -> bool {
     return extension_file_visible(sc, e, efid) && extension_gate_holds(sc, e)
@@ -130,8 +130,7 @@ pub fn extension_visible(sc:   unsafe *SemaContext,
 
 /// A conditional extension exists in TU `sc`: DeclaredQuery::gate_holds,
 /// asked once per TU and extension. True for an extension with no gate.
-pub fn extension_gate_holds(sc: unsafe *SemaContext,
-                            e:  unsafe *Declarations::ExtensionDecl) -> bool {
+pub fn extension_gate_holds(sc: *SemaContext?, e: unsafe *Declarations::ExtensionDecl) -> bool {
     if e == &null || e->gate == &null || sc == &null {
         return true
     }
@@ -148,7 +147,7 @@ pub fn extension_gate_holds(sc: unsafe *SemaContext,
 }
 
 /// extension_visible's file rule alone.
-pub fn extension_file_visible(sc:   unsafe *SemaContext,
+pub fn extension_file_visible(sc:   *SemaContext?,
                               e:    unsafe *Declarations::ExtensionDecl,
                               efid: u32) -> bool {
     if sc == &null || sc->sees_extension_file(efid) {
@@ -196,7 +195,7 @@ pub fn extension_target_leaf(e: unsafe *Declarations::ExtensionDecl) -> string {
 }
 
 pub class MemberLookup {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
 
     /// record decl (canonical link) -> extensions targeting it.
     // extensions_of_* hand out a pointer INTO these maps' values. Safe under
@@ -224,11 +223,9 @@ pub class MemberLookup {
     // record(Vector, [T]) and keys on the Vector primary through
     // _ext_by_decl like any other generic extension on a record.
 
-    fn MemberLookup(self) {
-        self.sc = &null
-    }
+    fn MemberLookup(self) { }
 
-    pub fn MemberLookup(self, sc: unsafe *SemaContext) {
+    pub fn MemberLookup(self, sc: *SemaContext) {
         self.sc = sc
     }
 
@@ -890,7 +887,7 @@ pub class MemberLookup {
     /// sticky (one no set tried could spell is retried for another TU's
     /// set) and leaves `d` unfilled; callers fall back exactly as they did
     /// before fills existed. True when `d`'s own table is readable.
-    static fn ensure_filled(sc: unsafe *SemaContext, d: unsafe *Decl) -> bool {
+    static fn ensure_filled(sc: *SemaContext, d: unsafe *Decl) -> bool {
         if !MemberLookup::unfilled(d) {
             return true
         }
@@ -923,7 +920,7 @@ pub class MemberLookup {
     /// every name the file takes from it is undeclared: two headers that
     /// define one `struct Base` left only "unknown type name 'Base'" under
     /// clang's redefinition error. The unresolved-name errors say why.
-    static fn headers_failed(sc: unsafe *SemaContext) -> bool {
+    static fn headers_failed(sc: *SemaContext) -> bool {
         if sc == &null || sc->tu == &null || sc->tu->header_set == &null {
             return false
         }
@@ -933,7 +930,7 @@ pub class MemberLookup {
     }
 
     /// The note headers_failed() asks for, on an unresolved-name error at `at`.
-    static fn note_failed_headers(sc: unsafe *SemaContext, b: *DiagBuilder, at: SourceRange) {
+    static fn note_failed_headers(sc: *SemaContext, b: *DiagBuilder, at: SourceRange) {
         if !MemberLookup::headers_failed(sc) {
             return
         }
@@ -1411,7 +1408,7 @@ pub class MemberLookup {
 
     /// SC001W at `at`, the bare spelling of member type `d` of `owner`:
     /// a note at its name, and the fix-it that writes `Self::`.
-    static fn warn_unqualified_member_type(sc:    unsafe *SemaContext,
+    static fn warn_unqualified_member_type(sc:    *SemaContext,
                                            at:    SourceRange,
                                            d:     unsafe *Decl,
                                            owner: unsafe *Decl) {
@@ -1473,7 +1470,7 @@ pub class MemberLookup {
     /// reported at a Kairo import returns true without a second report (the
     /// caller poisons the use); false, silently, for every other entry. N
     /// calls it for expression heads, T for type names.
-    static fn report_lazy_ambiguity(sc:       unsafe *SemaContext,
+    static fn report_lazy_ambiguity(sc:       *SemaContext,
                                     found_in: unsafe *DeclContext,
                                     imm:      u32,
                                     const nm: string,

@@ -224,7 +224,7 @@ extend EmitPlan {
                 continue
             }
 
-            var unsafe *ds = dyn_cast<DeclStmt>(item.as_stmt())
+            var *ds? = dyn_cast<DeclStmt>(item.as_stmt())
             if ds == &null || ds->decl == &null {
                 continue
             }

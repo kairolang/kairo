@@ -123,9 +123,9 @@ import Token::TokenText::TokenText
 
 /// the walk over one TU.
 pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
-    pub var sc:  unsafe *SemaContext
+    pub var sc:  *SemaContext?
     pub var sm:  *SourceManager
-    pub var fid: u32                 = u32::MAX
+    pub var fid: u32            = u32::MAX
 
     pub var toks:   [SemTok]
     pub var refs:   [RefRow]
@@ -250,7 +250,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     var tu_: TypeUtil
 
-    pub fn IndexWalker(self, sc: unsafe *SemaContext) {
+    pub fn IndexWalker(self, sc: *SemaContext) {
         self.sc  = sc
         self.tu_ = TypeUtil(sc)
         self.ctx = sc->ctx
@@ -268,12 +268,12 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     pub fn run(self, fid: u32) {
         self.fid = fid
-        var unsafe *tu = self.sc->tu
+        var unsafe *tu = unwrap!(self.sc)->tu
         if tu == &null || tu->program == &null {
             return
         }
 
-        var ml = MemberLookup(self.sc)
+        var ml = MemberLookup(unwrap!(self.sc))
         self.xb_ml_ = &ml
         finally {
             self.xb_ml_ = null

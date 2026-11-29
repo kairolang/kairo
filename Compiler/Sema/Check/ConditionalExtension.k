@@ -63,11 +63,11 @@ import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 
 pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExtensionCheck> {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
     /// The gates of the conditional blocks enclosing the walk, innermost last.
     priv var _in: [unsafe *Declarations::ExtensionGate]
 
-    fn ConditionalExtensionCheck(self, sc: unsafe *SemaContext) {
+    fn ConditionalExtensionCheck(self, sc: *SemaContext) {
         self.sc = sc
     }
 

@@ -136,7 +136,7 @@ pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
 
     pub fn scan(self, m: unsafe *FunctionDecl) {
         if m->body_block != &null {
-            self.dyn()->traverse_block(m->body_block)
+            self.dyn()->traverse_block(unwrap!(m->body_block))
         } else if m->body_expr != &null {
             self.dyn()->dispatch_expr(m->body_expr)
         }
@@ -187,7 +187,7 @@ pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
 }
 
 pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     /// Per class pattern, the call shapes of its bodies: a pattern is the
     /// base of many classes in one TU (every visitor derives the RAV), and
@@ -195,7 +195,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     priv var _scanned: [unsafe *ClassDecl]
     priv var _calls:   [[CRTPCall]]
 
-    fn CRTPHookCheck(self, sc: unsafe *SemaContext) {
+    fn CRTPHookCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }

@@ -316,9 +316,9 @@ pub class UncheckedAssumption {
 }
 
 pub struct OnceMention {
-    pub var sc:    unsafe *SemaContext   = &null ///< the TU whose T met it; the report goes in its sink.
-    pub var entry: unsafe *InstanceEntry = &null
-    pub var at:    SourceRange           = SourceRange::invalid()
+    pub var sc:    *SemaContext?   = null ///< the TU whose T met it; the report goes in its sink.
+    pub var entry: *InstanceEntry? = null
+    pub var at:    SourceRange     = SourceRange::invalid()
 }
 
 /// The calls a vector, set or map literal of the two-word library is built
@@ -327,10 +327,10 @@ pub struct OnceMention {
 /// overload resolution, so a member of a generic `extend` block carries the
 /// instance ExtensionLowering's form of the call needs.
 pub struct LiteralCalls {
-    var reserve:      unsafe *Decl          = &null
-    var reserve_inst: unsafe *InstanceEntry = &null
-    var add:          unsafe *Decl          = &null
-    var add_inst:     unsafe *InstanceEntry = &null
+    var reserve:      unsafe *Decl    = &null
+    var reserve_inst: *InstanceEntry? = null
+    var add:          unsafe *Decl    = &null
+    var add_inst:     *InstanceEntry? = null
 }
 
 pub class SemaContext {
@@ -438,7 +438,7 @@ pub class SemaContext {
     pub var implicit_conv_targets: llvm::DenseMap<u64, unsafe *Type>
     /// The registered instance of a generic extension's operator among the
     /// implicit_conv_targets entries, under the same key.
-    pub var implicit_conv_instances: llvm::DenseMap<u64, unsafe *InstanceEntry>
+    pub var implicit_conv_instances: llvm::DenseMap<u64, *InstanceEntry>
 
     /// The extension's `@implicit op as` a loop binder's written type is
     /// reached through (`for p: Path in names`), keyed by the binder's
@@ -446,7 +446,7 @@ pub class SemaContext {
     /// generic. Written by StmtTyping; IterLowering writes the call into
     /// the binder's initializer, which does not exist before it runs.
     pub var binder_convs:          llvm::DenseMap<u64, unsafe *FunctionDecl>
-    pub var binder_conv_instances: llvm::DenseMap<u64, unsafe *InstanceEntry>
+    pub var binder_conv_instances: llvm::DenseMap<u64, *InstanceEntry>
 
     /// The `==` a literal or constant pattern on a record column (struct,
     /// class, enum) tests with, keyed by the Pattern as
@@ -993,7 +993,7 @@ pub class SemaContext {
 
         var unsafe *inst = rep
         if !dep && gps.size() > 0 && self.instances != &null && self.ctx != &null {
-            var unsafe *e = self.instances->instance_for(
+            var *e? = self.instances->instance_for(
                 rep,
                 unsafe &trimmed,
                 self.ctx->fid,
@@ -1115,7 +1115,7 @@ pub class SemaContext {
 
         var unsafe *inst = rep
         if !dep && self.instances != &null && self.ctx != &null {
-            var unsafe *e = self.instances->instance_for(
+            var *e? = self.instances->instance_for(
                 rep,
                 unsafe &trimmed,
                 self.ctx->fid,
@@ -1151,7 +1151,7 @@ pub class SemaContext {
         }
 
         if self.instances != &null {
-            var unsafe *e = self.instances->entry_of(d)
+            var *e? = self.instances->entry_of(d)
             if e != &null && e->pattern != &null {
                 return e->pattern
             }
@@ -1204,7 +1204,7 @@ pub class SemaContext {
         }
 
         if decl_is_instance(d) {
-            var unsafe *e = self.instances->entry_of(d)
+            var *e? = self.instances->entry_of(d)
             if e == &null || e->pattern == &null {
                 return &null
             }

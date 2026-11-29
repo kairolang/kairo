@@ -99,16 +99,14 @@ import Token::TokenKind::TokenKind
 
 /// The form and the lookup of one `__builtin_is_declared<P>()`.
 pub class DeclaredQuery {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
     /// The last resolve() missed only because every declaration a step
     /// found sits in a branch of an `eval if` that is not decided yet.
     pub var pending: bool = false
 
-    fn DeclaredQuery(self) {
-        self.sc = &null
-    }
+    fn DeclaredQuery(self) { }
 
-    fn DeclaredQuery(self, sc: unsafe *SemaContext) {
+    fn DeclaredQuery(self, sc: *SemaContext) {
         self.sc = sc
     }
 
@@ -636,7 +634,7 @@ pub class DeclaredQuery {
 /// Phase E, after EvalIfFolding: each `__builtin_is_declared<P>()`
 /// becomes its answer.
 pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
-    pub var  sc: unsafe *SemaContext
+    pub var  sc: *SemaContext
     priv var _q: DeclaredQuery
     /// The declaration scopes enclosing the walk, innermost last.
     priv var _dcs: [unsafe *DeclContext]
@@ -651,7 +649,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     @copy fn DeclaredQueryFolding(self, const other: Self) = delete
     @move fn DeclaredQueryFolding(self, other: Self) = delete
 
-    fn DeclaredQueryFolding(self, sc: unsafe *SemaContext) {
+    fn DeclaredQueryFolding(self, sc: *SemaContext) {
         self.sc  = sc
         self.ctx = sc->ctx
         self._q  = DeclaredQuery(sc)

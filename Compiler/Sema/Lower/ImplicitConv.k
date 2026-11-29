@@ -84,7 +84,7 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
     fn ImplicitConvLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
-        self.synth = LowerSynth(unsafe (sc as unsafe *SemaContext))
+        self.synth = LowerSynth(sc)
     }
 
     fn run(self) {
@@ -206,7 +206,7 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
     /// is a C++ constant expression.
     pub fn transform_call_expr(self, n: unsafe *CallExpr) -> unsafe *Expr {
         var extent: u64 = 0
-        var which = ConstEval(unsafe (self.sc as unsafe *SemaContext)).array_extent_call(
+        var which = ConstEval(self.sc).array_extent_call(
             unsafe (n as unsafe *Expr),
             &extent,
         )

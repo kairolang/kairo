@@ -158,13 +158,13 @@ import Token::TokenKind::TokenKind
 /// binding, so a chain's steps pass through untouched and only its base
 /// (and bare uses) are rewritten.
 pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
-    pub var  sc:         unsafe *SemaContext
+    pub var  sc:         *SemaContext
     priv var synth:      LowerSynth
     pub var  decls:      [unsafe *Decl] ///< captured bindings, the enclosing `self` among them.
     pub var  fields:     [unsafe *FieldDecl] ///< parallel: the guard field holding its address.
     pub var  pointees:   [unsafe *Type] ///< parallel: the field's pointee, cv kept.
-    pub var  guard_self: unsafe *ParamDecl                   = &null
-    pub var  guard_ty:   unsafe *Type                        = &null
+    pub var  guard_self: unsafe *ParamDecl   = &null
+    pub var  guard_ty:   unsafe *Type        = &null
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -172,7 +172,7 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
     @copy fn CaptureRewrite(self, const other: Self) = delete
     @move fn CaptureRewrite(self, other: Self) = delete
 
-    fn CaptureRewrite(self, sc: unsafe *SemaContext) {
+    fn CaptureRewrite(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.synth = LowerSynth(sc)
@@ -231,12 +231,12 @@ pub struct FinallyFrame {
 }
 
 pub class FinallyLowering derives ASTWriter<FinallyLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
     /// Enclosing functions and closures, innermost last.
     priv var _frames: [FinallyFrame]
-    priv var _count:  u32                            = 0
+    priv var _count:  u32            = 0
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -244,7 +244,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
     @copy fn FinallyLowering(self, const other: Self) = delete
     @move fn FinallyLowering(self, other: Self) = delete
 
-    fn FinallyLowering(self, sc: unsafe *SemaContext) {
+    fn FinallyLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
@@ -360,7 +360,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
     /// # the rewrite
 
-    fn transform_finally_stmt(self, n: unsafe *FinallyStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_finally_stmt(self, n: *FinallyStmt) -> cxx::std::vector<*Stmt> {
         // Children first: an inner `finally` is a record and a local before
         // this body is scanned (file header, Nested).
         var out = ASTWriter<FinallyLowering>::transform_finally_stmt(self, n)
@@ -410,7 +410,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
         // Captures.
         var scan = FreeVarScan()
-        scan.run(unsafe (n->body as unsafe *Stmt))
+        scan.run(n->body)
         var rw         = CaptureRewrite(self.sc)
         var fields     = self.list_builder<unsafe *FieldDecl>()
         var inits      = self.list_builder<InitField>()
@@ -510,7 +510,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         rw.guard_ty     = rec_ty
         dtor->body_kind = FnBodyKind::Block
         dtor->body_block = cast<CompoundStmt>(
-            rw.transform_stmt_scalar(unsafe (n->body as unsafe *Stmt)),
+            unwrap!(rw.transform_stmt_scalar(n->body)),
         )
 
         var ms = self.list_builder<unsafe *FunctionDecl>()
@@ -535,13 +535,13 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         g->init  = unsafe (init as unsafe *Expr)
         self._home(unsafe (g as unsafe *Decl), fdc)
 
-        var stmts = cxx::std::vector<unsafe *Stmt>()
+        var stmts = cxx::std::vector<*Stmt>()
         stmts.push_back(
-            unsafe (DeclStmt::create(self.ctx, at, unsafe (rec as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, at, unsafe (rec as unsafe *Decl)),
         )
 
         stmts.push_back(
-            unsafe (DeclStmt::create(self.ctx, at, unsafe (g as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, at, unsafe (g as unsafe *Decl)),
         )
 
         return stmts

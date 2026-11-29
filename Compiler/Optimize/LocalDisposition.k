@@ -107,7 +107,7 @@ import Token::TokenKind::TokenKind
 /// (MoveKind::Transfer: a Kairo move construction, move assignment or
 /// return of its value). MoveCheck records it as it marks the move, for a
 /// provider to ask after the walk (is_real_transfer).
-pub fn record_real_transfer(sc: unsafe *SemaContext, site: unsafe *Expr, d: unsafe *Decl) {
+pub fn record_real_transfer(sc: *SemaContext, site: unsafe *Expr, d: unsafe *Decl) {
     var unsafe *v = dyn_cast<VariableDecl>(d)
     if v == &null || v->is_static() {
         return
@@ -119,9 +119,7 @@ pub fn record_real_transfer(sc: unsafe *SemaContext, site: unsafe *Expr, d: unsa
 /// The query a provider asks before it disarms: the move at `site` is a
 /// real transfer of the WHOLE local `v`. Every other move MoveCheck
 /// counts (MoveKind) may leave the object owning its resource.
-pub fn is_real_transfer(sc:   unsafe *SemaContext,
-                        site: unsafe *Expr,
-                        v:    unsafe *VariableDecl) -> bool {
+pub fn is_real_transfer(sc: *SemaContext, site: unsafe *Expr, v: unsafe *VariableDecl) -> bool {
     var it = sc->real_moves.find(site as usize as u64)
     return it != sc->real_moves.end() && it->second == (v as usize as u64)
 }
@@ -142,7 +140,7 @@ pub fn is_real_transfer(sc:   unsafe *SemaContext,
 /// destructor call: flagged, it clears `live` with the move; elided,
 /// nothing runs at the scope's end. A site on a local whose mode does
 /// not end it, or an ending mode with no site, is an ICE there.
-pub fn disarm_local_at(sc:   unsafe *SemaContext,
+pub fn disarm_local_at(sc:   *SemaContext,
                        site: unsafe *Expr,
                        v:    unsafe *VariableDecl,
                        mode: LocalDtor) {
@@ -183,7 +181,7 @@ pub fn join_local_dtor(a: LocalDtor, b: LocalDtor) -> LocalDtor {
 
 /// Whether `v`'s destructor is non-trivial: Yes / No / Unknown (a type
 /// that depends on a generic parameter, or none known yet).
-pub fn local_has_dtor(sc: unsafe *SemaContext, v: unsafe *VariableDecl) -> LifecycleTri {
+pub fn local_has_dtor(sc: *SemaContext, v: unsafe *VariableDecl) -> LifecycleTri {
     if v->type_ == &null || v->type_->canonical == &null || v->type_->canonical->is_dependent() {
         return LifecycleTri::Unknown
     }
@@ -205,7 +203,7 @@ pub fn local_has_dtor(sc: unsafe *SemaContext, v: unsafe *VariableDecl) -> Lifec
 /// on a generic parameter, or none known yet). The one predicate every
 /// provider of a disarmed move asks: skipping the destructor of a
 /// moved-from object of any other type leaks what its move left behind.
-pub fn destructive_type(sc: unsafe *SemaContext, t: unsafe *Type) -> LifecycleTri {
+pub fn destructive_type(sc: *SemaContext, t: unsafe *Type) -> LifecycleTri {
     if t == &null || t->canonical == &null || t->canonical->is_dependent() {
         return LifecycleTri::Unknown
     }
@@ -300,7 +298,7 @@ priv fn _in_type_scope(d: unsafe *Decl) -> bool {
 /// `T x` for a declaration it cannot wrap and ICEs on an ending mode
 /// there, so every such case is refused here first: an attribute covers
 /// `@align`.
-pub fn disarm_refusal(sc: unsafe *SemaContext, v: unsafe *VariableDecl) -> string {
+pub fn disarm_refusal(sc: *SemaContext, v: unsafe *VariableDecl) -> string {
     var u = disarm_storage_refusal(v)
     if u.size() > 0 {
         return u
@@ -351,7 +349,7 @@ pub fn disarm_storage_refusal(v: unsafe *VariableDecl) -> string {
 /// no destructor (destructive_type), and every transfer of it must be a
 /// move (a type that copies has its moves decided later, per use), and it
 /// must be a record, not an array, tuple, nullable or enum.
-pub fn part_moved_refusal(sc: unsafe *SemaContext, t: unsafe *Type) -> string {
+pub fn part_moved_refusal(sc: *SemaContext, t: unsafe *Type) -> string {
     if t == &null || t->canonical == &null || t->canonical->is_dependent() {
         return "its type is not known"
     }
@@ -382,9 +380,7 @@ pub fn part_moved_refusal(sc: unsafe *SemaContext, t: unsafe *Type) -> string {
 /// allows only to the functions the record befriends; a free function of
 /// the record's own file and namespace is one (EmitPlan::file_friends),
 /// and anything else is refused.
-pub fn part_record_refusal(sc: unsafe *SemaContext,
-                           t:  unsafe *Type,
-                           f:  unsafe *FunctionDecl) -> string {
+pub fn part_record_refusal(sc: *SemaContext, t: unsafe *Type, f: unsafe *FunctionDecl) -> string {
     if t == &null || t->canonical == &null || t->canonical->is_dependent() {
         return "its type is not known"
     }
@@ -889,7 +885,7 @@ pub class LocalEnds {
     /// maybe-dead construction. Each `return x` of a disarmed local is a
     /// move site of its own, so CopyMoveLowering casts it and EmitIR
     /// clears the flag there.
-    pub fn settle(self, sc: unsafe *SemaContext, may_unwind: bool) {
+    pub fn settle(self, sc: *SemaContext, may_unwind: bool) {
         for var i: usize = 0; i < self.rows.size(); ++i {
             var *r = &self.rows[i]
             if r->p != &null {
@@ -963,7 +959,7 @@ pub class LocalEnds {
 ///
 /// A `return p` of such a parameter is a move site either way: the C++
 /// parameter is a reference, which no copy elision applies to.
-priv fn _settle_param(sc: unsafe *SemaContext, const r: LocalEndRow, may_unwind: bool) {
+priv fn _settle_param(sc: *SemaContext, const r: LocalEndRow, may_unwind: bool) {
     r.p->owner = ParamOwner::Caller
     for var k: usize = 0; k < r.mremakes.size(); ++k {
         var unsafe *asn = r.mremakes[k]
@@ -1011,8 +1007,7 @@ priv fn _settle_param(sc: unsafe *SemaContext, const r: LocalEndRow, may_unwind:
 
 /// The fields of each path in `r.pset`, every path's ended by a null
 /// (VariableDecl::moved_parts).
-priv fn _moved_parts(sc:      unsafe *SemaContext,
-                     const r: LocalEndRow) -> FrozenList<unsafe *FieldDecl> {
+priv fn _moved_parts(sc: *SemaContext, const r: LocalEndRow) -> FrozenList<unsafe *FieldDecl> {
     var v = cxx::std::vector<unsafe *FieldDecl>()
     for var k: usize = 0; k < r.pset.size(); ++k {
         var at: usize = 0

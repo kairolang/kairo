@@ -222,7 +222,7 @@ import Token::TokenKind::{
 
 /// `path:line:col` for an ICE message. The I011W reported just before an
 /// ICE is buffered and dies with the abort; this is what reaches the user.
-pub fn ice_source_loc(sc: unsafe *SemaContext, loc: SourceLocation) -> string {
+pub fn ice_source_loc(sc: *SemaContext?, loc: SourceLocation) -> string {
     if sc == &null || sc->ctx == &null || sc->ctx->sm == &null {
         return "<unknown location>"
     }
@@ -238,7 +238,7 @@ pub fn ice_source_loc(sc: unsafe *SemaContext, loc: SourceLocation) -> string {
 /// bug is found; a release build reports it as an internal error at
 /// `e`, poisons it and goes on, so the file stops before its lowerings
 /// and the language server keeps running.
-pub fn typer_hole(sc: unsafe *SemaContext, e: unsafe *Expr, const msg: string) {
+pub fn typer_hole(sc: *SemaContext, e: unsafe *Expr, const msg: string) {
     eval if defined!(DEBUG) {
         kairo::std::ice_fail(msg)
     }
@@ -265,10 +265,10 @@ pub fn typer_hole(sc: unsafe *SemaContext, e: unsafe *Expr, const msg: string) {
 ///        Runs in every build: the walk is one visit per function, and
 ///        release builds pass -DNDEBUG (see NameBindingVerifier).
 pub class ExprBodyVerifier derives RecursiveASTVisitor<ExprBodyVerifier> {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
     pub var tu: *TypeUtil
 
-    fn ExprBodyVerifier(self, sc: unsafe *SemaContext, tu: *TypeUtil) {
+    fn ExprBodyVerifier(self, sc: *SemaContext, tu: *TypeUtil) {
         self.sc = sc
         self.tu = tu
     }
@@ -360,7 +360,7 @@ pub class ExprTyper
           PatternTyping<ExprTyper> {
     /// ## context + components
 
-    pub var sc:   unsafe *SemaContext
+    pub var sc:   *SemaContext
     pub var tu:   TypeUtil
     pub var conv: Conversion
     pub var ovl:  OverloadResolution
@@ -424,7 +424,7 @@ pub class ExprTyper
     pub var n_unknown: usize = 0
     pub var n_errored: usize = 0
 
-    fn ExprTyper(self, sc: unsafe *SemaContext) {
+    fn ExprTyper(self, sc: *SemaContext) {
         self.sc            = sc
         self.tu            = TypeUtil(sc)
         self.conv          = Conversion(sc)
@@ -1540,7 +1540,7 @@ pub class ExprTyper
             return self.sc->types->record(rep, unsafe &args)
         }
 
-        var unsafe *e = GenericArgs::instance(self.sc, rep, unsafe &args)
+        var *e? = GenericArgs::instance(self.sc, rep, unsafe &args)
 
         var unsafe *inst = if (e != &null) => (e->decl) else => rep
         return self.sc->types->record(inst, unsafe &args)
@@ -2136,7 +2136,7 @@ pub class ExprTyper
         // one applied; the lowering writes a call only for the user rung.
         if self.conv.implicit_builtin(fu, tv) == ImplicitRank::None {
             self.sc->implicit_conv_targets[e as usize as u64] = canon_unqual(tv)
-            var unsafe *inst = self.conversion_instance(all[0], fu)
+            var *inst? = self.conversion_instance(all[0], fu)
             if inst != &null {
                 self.sc->implicit_conv_instances[e as usize as u64] = inst
             }
@@ -2153,9 +2153,7 @@ pub class ExprTyper
     /// result of one that names a C++ template with a defaulted argument
     /// left out (`-> cxx::std::vector<T>`) is not a type Sema can form, and
     /// a call typed that way registers nothing.
-    fn conversion_instance(self,
-                           f:    unsafe *FunctionDecl,
-                           from: unsafe *Type) -> unsafe *InstanceEntry {
+    fn conversion_instance(self, f: unsafe *FunctionDecl, from: unsafe *Type) -> *InstanceEntry? {
         var unsafe *ext = decl_extension_of(f)
         if ext == &null || ext->generic_params.size() == 0 || f->generic_params.size() > 0 {
             return &null

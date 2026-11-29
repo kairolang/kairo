@@ -228,14 +228,14 @@ pub class SeqAddrScan derives RecursiveASTVisitor<SeqAddrScan> {
 }
 
 pub class SequenceLowering derives ASTWriter<SequenceLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
 
     @copy fn SequenceLowering(self, const other: Self) = delete
     @move fn SequenceLowering(self, other: Self) = delete
 
-    fn SequenceLowering(self, sc: unsafe *SemaContext) {
+    fn SequenceLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
@@ -283,8 +283,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return out
     }
 
-    fn transform_expression_stmt(self,
-                                 n: unsafe *ExpressionStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_expression_stmt(self, n: *ExpressionStmt) -> cxx::std::vector<*Stmt> {
         var unsafe *saved = self._stmt_top
         self._stmt_top = n->expr
         var out = ASTWriter<SequenceLowering>::transform_expression_stmt(
@@ -303,20 +302,20 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// to a `const` or reference parameter, and every local this pass bound
     /// inside a block of its own, which would end at that block's `}`. A
     /// generator handed any of them by reference reads it on every step.
-    fn transform_decl_stmt(self, n: unsafe *DeclStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_decl_stmt(self, n: *DeclStmt) -> cxx::std::vector<*Stmt> {
         var out = ASTWriter<SequenceLowering>::transform_decl_stmt(self, n)
         var unsafe *vd = dyn_cast<VariableDecl>(n->decl)
         if out.size() != 1 || vd == &null || !vd->header_scope || vd->init == &null {
             return out
         }
 
-        var lifted = cxx::std::vector<unsafe *Stmt>()
+        var lifted = cxx::std::vector<*Stmt>()
         vd->init = self._lift_header(vd->init, unsafe &lifted)
         if lifted.size() == 0 {
             return out
         }
 
-        lifted.push_back(unsafe (n as unsafe *Stmt))
+        lifted.push_back(n)
         return lifted
     }
 
@@ -326,17 +325,17 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     priv fn _bind_header(self,
                          e:        unsafe *Expr,
                          consumed: bool,
-                         out:      unsafe *cxx::std::vector<unsafe *Stmt>) -> unsafe *Expr {
+                         out:      unsafe *cxx::std::vector<*Stmt>) -> unsafe *Expr {
         if self._hdr_arm > 0 {
             return self._bind_arm(e, out)
         }
 
-        var        stmts  = self.list_builder<unsafe *Stmt>()
+        var        stmts  = self.list_builder<*Stmt>()
         var unsafe *use   = self._hoist(e, unsafe &stmts, consumed, false)
-        var        frozen = FrozenList<unsafe *Stmt>()
+        var        frozen = FrozenList<*Stmt>()
         stmts.freeze_into(&frozen)
         for var i: usize = 0; i < frozen.size(); ++i {
-            var unsafe *ds = dyn_cast<DeclStmt>(frozen[i])
+            var *ds? = dyn_cast<DeclStmt>(frozen[i])
             if ds != &null && ds->decl != &null && isa<VariableDecl>(ds->decl) {
                 cast<VariableDecl>(ds->decl)->header_scope = true
             }
@@ -358,9 +357,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// parameter, a C++ `const T&` a generator keeps) has no destructor:
     /// its storage is a plain local the arm assigns. Only a record or
     /// scalar prvalue of a concrete type; anything else is left as it is.
-    priv fn _bind_arm(self,
-                      e:   unsafe *Expr,
-                      out: unsafe *cxx::std::vector<unsafe *Stmt>) -> unsafe *Expr {
+    priv fn _bind_arm(self, e: unsafe *Expr, out: unsafe *cxx::std::vector<*Stmt>) -> unsafe *Expr {
         if e == &null || e->type_ == &null {
             return e
         }
@@ -383,7 +380,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         vd->header_scope = true
         out->push_back(
-            unsafe (DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)),
         )
 
         var unsafe *asg = Expressions::AssignOperatorExpr::create(
@@ -400,18 +397,20 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             asg->remake = Expressions::REMAKE_DEAD
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         stmts.push(
-            unsafe (ExpressionStmt::create(self.ctx, e->range, unsafe (asg as unsafe *Expr)) as unsafe *Stmt),
+            ExpressionStmt::create(
+                self.ctx,
+                e->range,
+                unsafe (asg as unsafe *Expr),
+            ),
         )
 
         var unsafe *addr = self.synth.addr_of(
             self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue),
         )
 
-        stmts.push(
-            unsafe (ExpressionStmt::create(self.ctx, e->range, addr) as unsafe *Stmt),
-        )
+        stmts.push(ExpressionStmt::create(self.ctx, e->range, addr))
 
         var unsafe *se = self.synth.stmt_expr(e, &stmts, addr->type_)
         return self.synth.deref(e->range, se, t)
@@ -419,9 +418,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
     /// `e` under an arm of an `if`, `&&` or `||`: _lift_header with its
     /// temporaries bound by _bind_arm.
-    priv fn _lift_arm(self,
-                      e:   unsafe *Expr,
-                      out: unsafe *cxx::std::vector<unsafe *Stmt>) -> unsafe *Expr {
+    priv fn _lift_arm(self, e: unsafe *Expr, out: unsafe *cxx::std::vector<*Stmt>) -> unsafe *Expr {
         self._hdr_arm += 1
         var unsafe *r = self._lift_header(e, out)
         self._hdr_arm -= 1
@@ -439,7 +436,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// `if` is not reached: it may not run.
     priv fn _lift_header(self,
                          e:   unsafe *Expr,
-                         out: unsafe *cxx::std::vector<unsafe *Stmt>) -> unsafe *Expr {
+                         out: unsafe *cxx::std::vector<*Stmt>) -> unsafe *Expr {
         if e == &null {
             return e
         }
@@ -481,17 +478,15 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                     return e
                 }
 
-                var nb = se->body->body.size()
-                var unsafe *last = dyn_cast<ExpressionStmt>(
-                    se->body->body[nb - 1],
-                )
+                var nb     = se->body->body.size()
+                var *last? = dyn_cast<ExpressionStmt>(se->body->body[nb - 1])
 
                 if last == &null || last->expr == &null {
                     return e
                 }
 
                 for var i: usize = 0; i + 1 < nb; ++i {
-                    var unsafe *ds = dyn_cast<DeclStmt>(se->body->body[i])
+                    var *ds? = dyn_cast<DeclStmt>(se->body->body[i])
                     if ds == &null || ds->decl == &null || !isa<VariableDecl>(ds->decl) {
                         return e
                     }
@@ -634,7 +629,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return r
         }
 
-        var unsafe *last = cast<ExpressionStmt>(
+        var *last = cast<ExpressionStmt>(
             host->body->body[host->body->body.size() - 1],
         )
 
@@ -682,7 +677,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return &null
         }
 
-        var unsafe *last = dyn_cast<ExpressionStmt>(se->body->body[nb - 1])
+        var *last? = dyn_cast<ExpressionStmt>(se->body->body[nb - 1])
         if last == &null || last->expr == &null {
             return &null
         }
@@ -750,7 +745,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return out
         }
 
-        var stmts             = self.list_builder<unsafe *Stmt>()
+        var stmts             = self.list_builder<*Stmt>()
         var k:          usize = 0
         var saved_bound       = self._bound_temp
         self._bound_temp = false
@@ -797,10 +792,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         args.freeze_into(&n->args) // arg_map is empty after CallLowering.
 
         stmts.push(
-            unsafe (ExpressionStmt::create(self.ctx, n->range, unsafe (n as unsafe *Expr)) as unsafe *Stmt),
+            ExpressionStmt::create(
+                self.ctx,
+                n->range,
+                unsafe (n as unsafe *Expr),
+            ),
         )
 
-        var unsafe *body = CompoundStmt::create(self.ctx, n->range)
+        var *body = CompoundStmt::create(self.ctx, n->range)
         stmts.freeze_into(&body->body)
 
         var unsafe *se = Expressions::StmtExpr::create(self.ctx, n->range, body)
@@ -874,10 +873,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return out
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         n->lhs = self._hoist(n->lhs, unsafe &stmts, false, false)
         stmts.push(
-            unsafe (ExpressionStmt::create(self.ctx, n->range, unsafe (n as unsafe *Expr)) as unsafe *Stmt),
+            ExpressionStmt::create(
+                self.ctx,
+                n->range,
+                unsafe (n as unsafe *Expr),
+            ),
         )
 
         return self.synth.stmt_expr(
@@ -950,7 +953,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return out
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         n->lhs = self._hoist(n->lhs, unsafe &stmts, false, true)
         return self._close_lvalue(n, unsafe &stmts, self._stmt_top == n)
     }
@@ -1043,11 +1046,15 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return out
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         n->base = self._hoist(n->base, unsafe &stmts, false, places[0] != 0)
         if !n->is_lvalue() {
             stmts.push(
-                unsafe (ExpressionStmt::create(self.ctx, n->range, unsafe (n as unsafe *Expr)) as unsafe *Stmt),
+                ExpressionStmt::create(
+                    self.ctx,
+                    n->range,
+                    unsafe (n as unsafe *Expr),
+                ),
             )
 
             return self.synth.stmt_expr(
@@ -1107,7 +1114,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return out
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         for var i: usize = 0; i < n->fields.size(); ++i {
             var unsafe *f = n->fields.get(i)
             if f->value == &null {
@@ -1122,7 +1129,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         stmts.push(
-            unsafe (ExpressionStmt::create(self.ctx, n->range, unsafe (n as unsafe *Expr)) as unsafe *Stmt),
+            ExpressionStmt::create(
+                self.ctx,
+                n->range,
+                unsafe (n as unsafe *Expr),
+            ),
         )
 
         return self.synth.stmt_expr(
@@ -1470,7 +1481,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// value bound for an argument or a field (`consumed`) is moved into it.
     priv fn _hoist(self,
                    e:        unsafe *Expr,
-                   stmts:    unsafe *ListBuilder<unsafe *Stmt>,
+                   stmts:    unsafe *ListBuilder<*Stmt>,
                    consumed: bool,
                    place:    bool) -> unsafe *Expr {
         // `&x` for an `inout` parameter: the marker stays, its place is bound.
@@ -1517,7 +1528,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             }
 
             stmts->push(
-                unsafe (DeclStmt::create(self.ctx, e->range, unsafe (nv as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    e->range,
+                    unsafe (nv as unsafe *Decl),
+                ),
             )
 
             return self.synth.use_of(nv, e->range, Expr::ValueCategory::LValue)
@@ -1538,7 +1553,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             var unsafe *sv = self.synth.local(e->range, "ord", e->type_, e)
             sv->snap_inst = true
             stmts->push(
-                unsafe (DeclStmt::create(self.ctx, e->range, unsafe (sv as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    e->range,
+                    unsafe (sv as unsafe *Decl),
+                ),
             )
 
             return self.synth.use_of(sv, e->range, Expr::ValueCategory::LValue)
@@ -1569,7 +1588,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             var unsafe *vd = self.synth.local(e->range, "ord", e->type_, e)
             vd->place_ref = true
             stmts->push(
-                unsafe (DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    e->range,
+                    unsafe (vd as unsafe *Decl),
+                ),
             )
 
             return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
@@ -1590,7 +1613,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             var unsafe *dv = self.synth.local(e->range, "ord", e->type_, e)
             dv->auto_copy = true
             stmts->push(
-                unsafe (DeclStmt::create(self.ctx, e->range, unsafe (dv as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    e->range,
+                    unsafe (dv as unsafe *Decl),
+                ),
             )
 
             var unsafe *du = self.synth.use_of(
@@ -1636,7 +1663,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// `e` is `R().m(..)` (or `R().m(..).n(..)`, any depth) whose innermost
     /// receiver is a record prvalue: that prvalue is bound into its own local
     /// in `stmts` and the chain's base rewritten to read it.
-    priv fn _extend_receiver_temp(self, e: unsafe *Expr, stmts: unsafe *ListBuilder<unsafe *Stmt>) {
+    priv fn _extend_receiver_temp(self, e: unsafe *Expr, stmts: unsafe *ListBuilder<*Stmt>) {
         var unsafe *x                      = self.tu.strip_parens(e)
         var unsafe *call                   = dyn_cast<Expressions::CallExpr>(x)
         var        ch:   unsafe *ChainExpr = &null
@@ -1663,7 +1690,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         var unsafe *vd = self.synth.local(b->range, "ord", b->type_, b)
         stmts->push(
-            unsafe (DeclStmt::create(self.ctx, b->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, b->range, unsafe (vd as unsafe *Decl)),
         )
 
         ch->base = self.synth.use_of(vd, b->range, Expr::ValueCategory::LValue)
@@ -1750,7 +1777,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// yields its address and is dereferenced, so it stays an lvalue.
     priv fn _close_lvalue(self,
                           n:       unsafe *Expr,
-                          stmts:   unsafe *ListBuilder<unsafe *Stmt>,
+                          stmts:   unsafe *ListBuilder<*Stmt>,
                           as_stmt: bool) -> unsafe *Expr {
         var unsafe *vt = canon_unqual(n->type_)
         if as_stmt && self.tu.record_decl(vt) == &null && (vt == &null || !vt->is_dependent()) {
@@ -1767,11 +1794,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         // that depends on a parameter is a record at some instance, so it
         // takes the same form.
         if as_stmt {
-            var unsafe *inner = CompoundStmt::create(self.ctx, n->range)
-            var        one    = self.list_builder<unsafe *Stmt>()
+            var *inner = CompoundStmt::create(self.ctx, n->range)
+            var one    = self.list_builder<*Stmt>()
             one.push(ExpressionStmt::create(self.ctx, n->range, n))
             one.freeze_into(&inner->body)
-            stmts->push(unsafe (inner as unsafe *Stmt))
+            stmts->push(inner)
             return self.synth.stmt_expr(
                 n,
                 &*stmts,
@@ -1791,7 +1818,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         addr->type_          = pt
         addr->value_category = Expr::ValueCategory::RValue
         stmts->push(
-            unsafe (ExpressionStmt::create(self.ctx, n->range, unsafe (addr as unsafe *Expr)) as unsafe *Stmt),
+            ExpressionStmt::create(
+                self.ctx,
+                n->range,
+                unsafe (addr as unsafe *Expr),
+            ),
         )
 
         var unsafe *blk = self.synth.stmt_expr(n, &*stmts, pt)
@@ -1845,7 +1876,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             }
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         var bound = cxx::std::vector<unsafe *Expr>()
         bound.resize(count, &null)
         var order = self.synth.written_order(n)
@@ -1919,7 +1950,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     }
 
     /// `T __kairo_ordK = e;` into `stmts`; returns the name that reads it.
-    priv fn _bind(self, e: unsafe *Expr, @inout stmts: ListBuilder<unsafe *Stmt>) -> unsafe *Expr {
+    priv fn _bind(self, e: unsafe *Expr, @inout stmts: ListBuilder<*Stmt>) -> unsafe *Expr {
         // `__kairo_tmp(p)` / `*__kairo_tmp(p)`: an extension call's prvalue
         // receiver. A pointer local would end the temporary at its own `;`, so
         // the PRVALUE is bound (elided: no copy or move asked of the type) and
@@ -1955,7 +1986,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
             self.synth.mark_extended(u->operand)
             stmts.push(
-                unsafe (DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    e->range,
+                    unsafe (vd as unsafe *Decl),
+                ),
             )
 
             var unsafe *use = self.synth.use_of(
@@ -1985,7 +2020,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var unsafe *vd = self.synth.local(e->range, "ord", t, e)
         self.synth.mark_extended(e) // a slice literal's backing lives in this block.
         stmts.push(
-            unsafe (DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)),
         )
 
         return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
@@ -2029,11 +2064,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 /// (SequenceLowering::ref_result) and a generic call whose result C++
 /// decides per instance (dependent_result).
 pub class SequenceCheck derives RecursiveASTVisitor<SequenceCheck> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
 
-    fn SequenceCheck(self, sc: unsafe *SemaContext) {
+    fn SequenceCheck(self, sc: *SemaContext) {
         self.sc    = sc
         self.tu    = TypeUtil(sc)
         self.synth = LowerSynth(sc)

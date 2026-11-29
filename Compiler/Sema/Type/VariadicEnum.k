@@ -56,14 +56,12 @@ import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::TypeUtil::TypeUtil
 
 pub class VariadicEnum {
-    pub var  sc: unsafe *SemaContext
+    pub var  sc: *SemaContext
     priv var tu: TypeUtil
 
-    fn VariadicEnum(self) {
-        self.sc = &null
-    }
+    fn VariadicEnum(self) { }
 
-    pub fn VariadicEnum(self, sc: unsafe *SemaContext) {
+    pub fn VariadicEnum(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
     }

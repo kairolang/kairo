@@ -777,7 +777,7 @@ pub class <T: type> ControlTyping {
 
                 ok = self._join_into(&acc, t, mc->expression, "this 'case' value") && ok
             } else if mc->body != &null {
-                self.dyn()->dispatch_stmt(mc->body)
+                self.dyn()->dispatch_stmt(unwrap!(mc->body))
             }
         }
 
@@ -1257,7 +1257,7 @@ pub class <T: type> ControlTyping {
                 inferred = bt
             }
         } else if n->body_block != &null {
-            self.dyn()->dispatch_stmt(n->body_block)
+            self.dyn()->dispatch_stmt(unwrap!(n->body_block))
             inferred = self.dyn()->frame_inferred_return()
         }
 
@@ -2275,8 +2275,8 @@ pub class <T: type> ControlTyping {
     fn type_stmt_expr(self,
                       n:        unsafe *Expressions::StmtExpr,
                       expected: unsafe *Type) -> unsafe *Type {
-        var unsafe *body = n->body
-        var        count = if (body != &null) => (body->body.size()) else => 0
+        var *body = n->body
+        var count = if (body != &null) => (body->body.size()) else => 0
         // A `try` arm that leaves (`=> return v`, Compiler/Spec/Panic.md#try-and-arms): the jump is
         // typed as the statement it is, and the arm is `!`, so it fits beside
         // arms of any type and the flow after it is dead.
@@ -2291,7 +2291,7 @@ pub class <T: type> ControlTyping {
 
         // The parser guarantees a trailing ExpressionStmt for source forms and
         // SequenceLowering builds one; anything else is a malformed tree.
-        var last_stmt: unsafe *Stmt = if (count > 0) => (body->body[count - 1]) else => &null
+        var last_stmt: *Stmt? = if (count > 0) => (body->body[count - 1]) else => &null
         if last_stmt == &null || !isa<ExpressionStmt>(last_stmt) {
             self.dyn()->fail(
                 n,

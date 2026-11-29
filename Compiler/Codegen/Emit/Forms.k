@@ -293,7 +293,7 @@ extend EmitIR {
     /// scope needs one. Inside the lambda is a function body again.
     prot fn _ns_stmt_expr(self, se: unsafe *StmtExpr) {
         var unsafe *e = unsafe (se as unsafe *Expr)
-        var unsafe *b = se->body
+        var        *b = se->body
         if b == &null {
             self._ice(e->range, "EmitIR: statement expression with no block")
         }
@@ -303,7 +303,7 @@ extend EmitIR {
         self._ns_init = false
         var n = b->body.size()
         for var i: usize = 0; i < n; ++i {
-            var unsafe *s = b->body[i]
+            var *s = b->body[i]
             if i + 1 == n && s != &null && s->kind == StmtKind::ExpressionStmt {
                 self._cg->sink->spell(s->range, "return ")
                 self.emit(cast<ExpressionStmt>(s)->expr)

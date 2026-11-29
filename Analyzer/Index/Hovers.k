@@ -816,9 +816,9 @@ extend IndexWalker {
 
             // What `extend` blocks add, from every file of the build: an
             // extension is found by the type it targets, not by an import.
-            var fids = self.sc->g->all_fids()
+            var fids = unwrap!(self.sc)->g->all_fids()
             for var fi: usize = 0; (fi < fids.size()) && (lines.size() < 60); ++fi {
-                var *octx? = self.sc->g->get_context(fids[fi])
+                var *octx? = unwrap!(self.sc)->g->get_context(fids[fi])
                 if (octx == &null) || (octx->tu == &null) {
                     continue
                 }
@@ -1098,7 +1098,7 @@ extend IndexWalker {
             return false
         }
 
-        var q = EnumLayoutQuery(self.sc)
+        var q = EnumLayoutQuery(unwrap!(self.sc))
         q.foreign = true
         var big: u64 = 0
         var al:  u64 = 1

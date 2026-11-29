@@ -262,12 +262,12 @@ pub class OuterGenericScan derives RecursiveASTVisitor<OuterGenericScan> {
 }
 
 pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
     /// Inside an interface's own declaration: its requirements' signatures
     /// name the interface as `Self`, the conformer.
     priv var _in_iface: u32 = 0
 
-    fn FeatureGateCheck(self, sc: unsafe *SemaContext) {
+    fn FeatureGateCheck(self, sc: *SemaContext) {
         self.sc = sc
     }
 
@@ -471,7 +471,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         }
 
         var what = "an 'eval for'"
-        if isa<ConditionalStmt>(n->stmt) {
+        if isa<ConditionalStmt>(unwrap!(n->stmt)) {
             what = "an 'eval if'"
         }
 
@@ -834,7 +834,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// A local declaration that needs a generic parameter of a declaration
     /// around it: the first one it names is reported, at the local's name,
     /// with a note at that parameter.
-    fn visit_decl_stmt(self, n: unsafe *DeclStmt) -> bool {
+    fn visit_decl_stmt(self, n: *DeclStmt) -> bool {
         if n == &null || n->decl == &null || n->decl->is_poisoned() || n->decl->is_implicit {
             return true
         }

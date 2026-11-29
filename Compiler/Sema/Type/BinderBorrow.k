@@ -100,7 +100,7 @@ pub fn borrowed_binder_of(e: unsafe *Expr) -> unsafe *VariableDecl {
 
 /// The notes for a change to `vd`, a borrowing binder: where it is bound,
 /// why it is read-only, and the two ways to a value that can be changed.
-pub fn note_borrowed_binder(sc: unsafe *SemaContext, b: *DiagBuilder, vd: unsafe *VariableDecl) {
+pub fn note_borrowed_binder(sc: *SemaContext, b: *DiagBuilder, vd: unsafe *VariableDecl) {
     var        tu  = TypeUtil(sc)
     var        nm  = sc->ctx->get_spelling(vd->name)
     var unsafe *c  = tu.as_value(vd->type_)

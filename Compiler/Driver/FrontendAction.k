@@ -265,7 +265,7 @@ pub class FrontendAction {
     priv var _incr: cxx::std::vector<FileFacts>
     /// Registry entries the last retract() re-armed (refresh() checks that
     /// its Sema made each live again).
-    priv var _rearmed:     cxx::std::vector<unsafe *InstanceEntry>
+    priv var _rearmed:     cxx::std::vector<*InstanceEntry>
     priv var _rearmed_was: [string] ///< parallel: what each was, for the reason
     /// More about the last refresh()'s refusal (which instance), for a log.
     pub var refresh_detail: string = ""
@@ -291,7 +291,7 @@ pub class FrontendAction {
     /// RetractStats::first_* of every retraction since the last tier_finish.
     priv var _tt_first_prim:  [u64]
     priv var _tt_first_fid:   [u32]
-    priv var _tt_first_entry: [unsafe *InstanceEntry]
+    priv var _tt_first_entry: [*InstanceEntry?]
     priv var _graph:          cxx::std::vector<u32> ///< every fid of the graph, an earlier input's too
     pub var  result:          TUResult
     priv var _stage:          TUStage
@@ -513,11 +513,11 @@ pub class FrontendAction {
             return
         }
 
-        var all = cxx::std::vector<unsafe *InstanceEntry>()
+        var all = cxx::std::vector<*InstanceEntry>()
         self._global_scope->instances()->collect(&all)
         var rows: [string]
         for var i: usize = 0; i < all.size(); ++i {
-            var unsafe *e = all[i]
+            var *e = all[i]
             if !ids->is_panic(e->primary) || e->type_ids.size() == 0 {
                 continue
             }
@@ -1835,8 +1835,8 @@ pub class FrontendAction {
         var        ngroups               = ((groups.starts.size() - 1) as u64)
         var unsafe *reg                  = self._global_scope->instances()
         var        rank_base             = reg->reserve_ranks(ngroups)
-        var relive    = cxx::std::vector<unsafe *InstanceEntry>()
-        var relive_at = cxx::std::vector<SourceRange>()
+        var        relive                = cxx::std::vector<*InstanceEntry>()
+        var        relive_at             = cxx::std::vector<SourceRange>()
         reg->relive_log = unsafe &relive
         reg->relive_at  = unsafe &relive_at
         for var g: usize = 0; g + 1 < groups.starts.size(); ++g {
@@ -1881,8 +1881,8 @@ pub class FrontendAction {
                     continue
                 }
 
-                var unsafe *re   = self._rearmed[i]
-                var        *rset = &self._tt_sets[self._rearm_set[i] as usize]
+                var *re   = self._rearmed[i]
+                var *rset = &self._tt_sets[self._rearm_set[i] as usize]
                 if re->depth != 0
                     && re->use_at.is_valid()
                     && _fid_in(
@@ -1908,7 +1908,7 @@ pub class FrontendAction {
         } else {
             for var i: usize = 0; i < self._rearmed.size(); ++i {
                 if self._rearmed[i]->depth == 0 {
-                    var unsafe *re = self._rearmed[i]
+                    var *re = self._rearmed[i]
                     var what = if (re->primary != &null) => (incr_decl_id(
                                    re->primary,
                                    self._ci->pp()->get_symbol_table(),
@@ -2006,7 +2006,7 @@ pub class FrontendAction {
         var why = ""
         for var i: usize = 0; i < self._rearmed.size() && why.is_empty(); ++i {
             if self._rearm_ok[i] == 0 {
-                var unsafe *re = self._rearmed[i]
+                var *re = self._rearmed[i]
                 var what = if (re->primary != &null) => (incr_decl_id(
                                re->primary,
                                self._ci->pp()->get_symbol_table(),
@@ -2104,7 +2104,7 @@ pub class FrontendAction {
 
             // Its first user is re-checked. Re-armed: it is live again, or
             // nobody has named it since.
-            var unsafe *e = self._tt_first_entry[i]
+            var *e? = self._tt_first_entry[i]
             if e != &null {
                 if e->depth == 0 {
                     return false
@@ -2827,7 +2827,7 @@ pub class FrontendAction {
             effects->reset()
             for var i: usize = 0; i < sems.size(); ++i {
                 if (sems[i]->sc.phase as u8) >= (SemaPhase::Typed as u8) {
-                    effects->add_tu(unsafe &sems[i]->sc)
+                    effects->add_tu(&sems[i]->sc)
                 }
             }
 
@@ -2885,11 +2885,11 @@ pub class FrontendAction {
             }
 
             if print_sema {
-                SemaDump(unsafe &sem->sc, sema_opts).run()
+                SemaDump(&sem->sc, sema_opts).run()
             }
 
             if self._ci->invocation()->frontend.print_unchecked_assumptions {
-                self._print_unchecked(unsafe &sem->sc)
+                self._print_unchecked(&sem->sc)
             }
 
             // The same pin, for incremental Sema's facts: an interface is
@@ -2899,7 +2899,7 @@ pub class FrontendAction {
             if sem->sc.opts.log_deps && sem->sc.tu != &null {
                 var _ti   = TimeRegion("IncrFacts")
                 var facts = FileFacts{}
-                IncrFacts(unsafe &sem->sc, self._ci->pp()->get_symbol_table()).run(
+                IncrFacts(&sem->sc, self._ci->pp()->get_symbol_table()).run(
                     unsafe &facts,
                 )
 
@@ -2914,9 +2914,7 @@ pub class FrontendAction {
             var unsafe *observer = self._ci->invocation()->frontend.sema_observer
             if observer != &null {
                 unsafe {
-                    (observer as unsafe *SemaObserver)->on_checked(
-                        unsafe &sem->sc,
-                    )
+                    (observer as unsafe *SemaObserver)->on_checked(&sem->sc)
                 }
             }
 
@@ -2946,9 +2944,7 @@ pub class FrontendAction {
                 }
 
                 unsafe {
-                    (observer as unsafe *SemaObserver)->on_lowered(
-                        unsafe &sem->sc,
-                    )
+                    (observer as unsafe *SemaObserver)->on_lowered(&sem->sc)
                 }
             }
 
@@ -3069,7 +3065,7 @@ pub class FrontendAction {
             // live on this fid's SemaContext and die with the arena.
             if print_lowered {
                 io::println(f"-- lowered: {self.path.full_path()} --")
-                SemaDump(unsafe &sem->sc, sema_opts).run()
+                SemaDump(&sem->sc, sema_opts).run()
             }
         }
     }
@@ -3331,7 +3327,7 @@ pub class FrontendAction {
 
         for var i: usize = 0; i < slot->once.size(); ++i {
             var *m = &slot->once[i]
-            TypeResolution(m->sc).report_selection(m->entry, m->at)
+            TypeResolution(m->sc).report_selection(unwrap!(m->entry), m->at)
         }
 
         if slot->once.size() == 0 {
@@ -3348,7 +3344,7 @@ pub class FrontendAction {
     /// owner's release frees a set that contributed nothing (see _sema).
     /// --print-unchecked-assumptions: one line per assumption of `sc`'s TU,
     /// `file:line:col: unchecked assumption: text`, at the call it is about.
-    priv fn _print_unchecked(self, sc: unsafe *SemaContext) {
+    priv fn _print_unchecked(self, sc: *SemaContext) {
         var *sm = self._ci->sm()
         for var i: usize = 0; i < sc->unchecked.size(); ++i {
             var *u = &sc->unchecked[i]

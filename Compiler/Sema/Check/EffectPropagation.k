@@ -650,8 +650,8 @@ pub fn panic_bind_args(tu: unsafe *TypeUtil,
         return
     }
 
-    var        args = cxx::std::vector<unsafe *Type>()
-    var unsafe *ie  = c->instance
+    var args = cxx::std::vector<unsafe *Type>()
+    var *ie? = c->instance
     if ie != &null {
         for var i: usize = 0; i < ie->args.size(); ++i {
             args.push_back(ie->args[i])
@@ -1250,7 +1250,7 @@ pub fn panic_set_of_fn_type(tu:         *TypeUtil,
 pub class PanicSite {
     pub var range:  SourceRange
     pub var callee: unsafe *Decl                   = &null ///< the FunctionDecl called; null for a `panic`.
-    pub var raise:  unsafe *PanicStmt              = &null ///< the `panic` statement; null for a call.
+    pub var raise:  *PanicStmt?                    = null ///< the `panic` statement; null for a call.
     pub var all:    cxx::std::vector<unsafe *Type> ///< everything it may panic with.
     pub var left:   cxx::std::vector<unsafe *Type> ///< what no enclosing `try` discharges.
     /// The operator node the call is written as (`a + b`, `-a`, `a[i]`,
@@ -1265,7 +1265,7 @@ pub class PanicSite {
 /// One `try`, as the walk saw it: what reached it from its body, and the
 /// arms. `node` is the TryCatchStmt or TryCatchExpr.
 pub class PanicTry {
-    pub var stmt:  unsafe *TryCatchStmt           = &null
+    pub var stmt:  *TryCatchStmt?                 = null
     pub var expr:  unsafe *TryCatchExpr           = &null
     pub var reach: cxx::std::vector<unsafe *Type> ///< the body's set (§3.1).
     pub var types: cxx::std::vector<unsafe *Type> ///< each typed arm's filter, canonical; null for an unresolved or bare one.
@@ -1276,7 +1276,7 @@ pub class PanicTry {
 /// The walk over ONE body (a function's, a closure's, an initializer's):
 /// nested functions and closures are their own bodies and are not entered.
 pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
     pub var tu: TypeUtil
 
     /// Every site, in walk order. Only kept when `keep_sites`.
@@ -1305,7 +1305,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     priv var _op_node: unsafe *Expr = &null
     priv var _via_for: bool         = false
 
-    fn PanicWalk(self, sc: unsafe *SemaContext) {
+    fn PanicWalk(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
     }
@@ -1346,13 +1346,13 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         }
     }
 
-    fn walk_stmt(self, s: unsafe *Stmt) {
+    fn walk_stmt(self, s: *Stmt?) {
         if s != &null {
             self._root_stmt(s)
         }
     }
 
-    priv fn _root_stmt(self, s: unsafe *Stmt) {
+    priv fn _root_stmt(self, s: *Stmt?) {
         self._depth += 1
         self.dyn()->dispatch_stmt(s)
         self._depth -= 1
@@ -1402,7 +1402,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
     /// ## sites
 
-    fn visit_panic_stmt(self, n: unsafe *PanicStmt) -> bool {
+    fn visit_panic_stmt(self, n: *PanicStmt) -> bool {
         if n->payload == &null {
             return true
         }
@@ -1597,7 +1597,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     priv fn _site(self,
                   at:     SourceRange,
                   callee: unsafe *Decl,
-                  raise:  unsafe *PanicStmt,
+                  raise:  *PanicStmt?,
                   s:      unsafe *cxx::std::vector<unsafe *Type>) {
         if s->size() == 0 {
             return
@@ -1681,7 +1681,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
     /// The body under the `try`; each arm with the `try` closed, so a panic
     /// in an arm goes to the enclosing one, never to a sibling arm.
-    fn traverse_try_catch_stmt(self, n: unsafe *TryCatchStmt) -> unsafe *TryCatchStmt {
+    fn traverse_try_catch_stmt(self, n: *TryCatchStmt) -> *TryCatchStmt {
         if n == &null {
             return n
         }
@@ -1785,7 +1785,7 @@ const PANIC_SET_DEPTH_MAX: u32 = 48
 pub class EffectEntry {
     pub var fd: unsafe *Declarations::FunctionDecl = &null
     pub var ce: unsafe *ClosureExpr                = &null
-    pub var sc: unsafe *SemaContext                = &null
+    pub var sc: *SemaContext
     fn EffectEntry(self) { }
 }
 
@@ -1838,11 +1838,11 @@ pub fn panic_inferable_closure(c: unsafe *ClosureExpr) -> bool {
 
 /// Finds every inferable body in one TU.
 pub class EffectCollect derives RecursiveASTVisitor<EffectCollect> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     pub var  out:   unsafe *[EffectEntry]
     priv var _seen: llvm::DenseSet<u64>
 
-    fn EffectCollect(self, sc: unsafe *SemaContext, out: unsafe *[EffectEntry]) {
+    fn EffectCollect(self, sc: *SemaContext, out: unsafe *[EffectEntry]) {
         self.sc  = sc
         self.out = out
     }
@@ -1911,7 +1911,7 @@ pub class EffectTable {
 
     /// Register `sc`'s TU. Its bodies start from the empty set, Final, so a
     /// query during the solve reads the set as it grows.
-    pub fn add_tu(self, sc: unsafe *SemaContext) {
+    pub fn add_tu(self, sc: *SemaContext?) {
         if sc == &null || sc->tu == &null {
             return
         }
@@ -2018,7 +2018,7 @@ pub class EffectTable {
 }
 
 /// The table `sc`'s driver solved, or null.
-pub fn effects_of(sc: unsafe *SemaContext) -> unsafe *EffectTable {
+pub fn effects_of(sc: *SemaContext?) -> unsafe *EffectTable {
     if sc == &null {
         return &null
     }

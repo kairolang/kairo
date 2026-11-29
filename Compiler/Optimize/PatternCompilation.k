@@ -227,7 +227,7 @@ pub class DecisionTree {
 
 /// A string head's bytes: a literal's decoded text, or a constant's literal
 /// initializer's. False when the head is neither.
-pub fn pattern_string_bytes(sc:  unsafe *SemaContext,
+pub fn pattern_string_bytes(sc:  *SemaContext,
                             p:   unsafe *AstPattern,
                             out: unsafe *cxx::std::vector<u8>) -> bool {
     if p == &null {
@@ -322,7 +322,7 @@ extend FlatRow {
 }
 
 pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     priv var _ps: PatternSpace
 
@@ -341,7 +341,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     /// half of a split, the root of the lower half. Saved and restored.
     priv var _fallback: i32 = -1
 
-    fn PatternCompilation(self, sc: unsafe *SemaContext) {
+    fn PatternCompilation(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
         self._ps = PatternSpace(sc)
@@ -355,7 +355,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
 
     /// ## entry points
 
-    fn visit_match_stmt(self, n: unsafe *MatchStmt) -> bool {
+    fn visit_match_stmt(self, n: *MatchStmt) -> bool {
         if n == &null || !n->is_exhaustive {
             return true
         }
@@ -1921,7 +1921,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
 
 /// # --print-sema
 
-pub fn decision_occ(sc: unsafe *SemaContext, t: unsafe *DecisionTree, o: u32) -> string {
+pub fn decision_occ(sc: *SemaContext, t: unsafe *DecisionTree, o: u32) -> string {
     var tu = TypeUtil(sc)
     var d  = t->occs[o as usize]
     match d.kind {
@@ -1958,7 +1958,7 @@ pub fn decision_occ(sc: unsafe *SemaContext, t: unsafe *DecisionTree, o: u32) ->
     }
 }
 
-pub fn decision_ctor(sc: unsafe *SemaContext, t: unsafe *DecisionTree, o: u32, e: DEdge) -> string {
+pub fn decision_ctor(sc: *SemaContext, t: unsafe *DecisionTree, o: u32, e: DEdge) -> string {
     var ps = PatternSpace(sc)
     var d  = ps.domain_of(t->occs[o as usize].type_)
     match e.kind {
@@ -1982,7 +1982,7 @@ pub fn decision_ctor(sc: unsafe *SemaContext, t: unsafe *DecisionTree, o: u32, e
     }
 }
 
-pub fn decision_binds(sc: unsafe *SemaContext, t: unsafe *DecisionTree, n: DNode) -> string {
+pub fn decision_binds(sc: *SemaContext, t: unsafe *DecisionTree, n: DNode) -> string {
     if n.nbind == 0 {
         return ""
     }
@@ -2004,7 +2004,7 @@ pub fn decision_binds(sc: unsafe *SemaContext, t: unsafe *DecisionTree, n: DNode
     return s + "]"
 }
 
-pub fn decision_row(sc: unsafe *SemaContext, t: unsafe *DecisionTree, i: u32) -> string {
+pub fn decision_row(sc: *SemaContext, t: unsafe *DecisionTree, i: u32) -> string {
     var n    = t->nodes[i as usize]
     var head = f"n{i}: "
     match n.kind {
@@ -2062,7 +2062,7 @@ pub fn decision_row(sc: unsafe *SemaContext, t: unsafe *DecisionTree, i: u32) ->
 /// discriminant takes UnmatchedPolicy.
 ///
 /// Root first, then every other node in index order.
-pub fn decision_rows(sc: unsafe *SemaContext, t: unsafe *DecisionTree) -> [string] {
+pub fn decision_rows(sc: *SemaContext, t: unsafe *DecisionTree) -> [string] {
     var out: [string]
     if t == &null {
         return out

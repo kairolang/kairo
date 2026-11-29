@@ -429,7 +429,7 @@ pub class <T: type> LiteralTyping {
         }
 
         var kids: [ListShape]
-        var form: u32 = 0
+        var form: u32         = 0
         var ends: [*Expr]
         ends.push(n->begin)
         ends.push(n->end)
@@ -1497,10 +1497,10 @@ pub class <T: type> LiteralTyping {
             return true
         }
 
-        var        lc    = LiteralCalls{}
+        var lc = LiteralCalls{}
         var unsafe *recv = canon_unqual(self.dyn()->tu.strip_nullable(ct))
         var cap: [ArgInfo]
-        var        ci    = ArgInfo()
+        var ci             = ArgInfo()
         ci.ty    = self.dyn()->tu.builtin(BuiltinKind::USize)
         ci.range = n->range
         cap.push(ci)
@@ -1514,7 +1514,7 @@ pub class <T: type> LiteralTyping {
         )
 
         var elems: [ArgInfo]
-        var ea    = ArgInfo()
+        var ea               = ArgInfo()
         ea.ty    = canon_unqual(a)
         ea.range = n->range
         elems.push(ea)
@@ -1548,7 +1548,7 @@ pub class <T: type> LiteralTyping {
                          const name: string,
                          args:       *[ArgInfo],
                          out:        unsafe *(unsafe *Decl),
-                         inst:       unsafe *(unsafe *InstanceEntry)) -> bool {
+                         inst:       *(*InstanceEntry?)) -> bool {
         var cands = cxx::std::vector<unsafe *Decl>()
         var imm   = self.dyn()->sc->imm_table()->intern_ident_copy(name.copy())
         self.dyn()->ml.lookup(recv, DeclName::ident(imm), &cands)

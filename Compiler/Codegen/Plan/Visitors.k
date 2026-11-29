@@ -119,7 +119,7 @@ pub class HoistedLocals derives RecursiveASTVisitor<HoistedLocals> {
 
     fn HoistedLocals(self) { }
 
-    fn visit_decl_stmt(self, n: unsafe *DeclStmt) -> bool {
+    fn visit_decl_stmt(self, n: *DeclStmt) -> bool {
         if n == &null || n->decl == &null || n->decl->is_poisoned() {
             return true
         }
@@ -574,7 +574,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         }
 
         if c->body_block != &null {
-            self.dispatch_stmt(unsafe (c->body_block as unsafe *Stmt))
+            self.dispatch_stmt(c->body_block)
         }
     }
 
@@ -582,7 +582,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
     /// that can name it: whether anything there can change `d` itself. A
     /// call THROUGH `d` (a `fn` value) reads it. EmitIR asks this of a
     /// local bound to a small closure (EmitIR::_direct_closure).
-    fn run_var(self, d: unsafe *Decl, body: unsafe *Stmt) {
+    fn run_var(self, d: unsafe *Decl, body: *Stmt?) {
         self._held.push_back(d)
         self._mode.push_back(CaptureMode::Copy)
         self._calls = true
@@ -779,17 +779,17 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return true
     }
 
-    fn visit_return_stmt(self, n: unsafe *ReturnStmt) -> bool {
+    fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
         self._read(n->value)
         return true
     }
 
-    fn visit_conditional_stmt(self, n: unsafe *ConditionalStmt) -> bool {
+    fn visit_conditional_stmt(self, n: *ConditionalStmt) -> bool {
         self._read(n->cond)
         return true
     }
 
-    fn visit_while_loop_stmt(self, n: unsafe *WhileLoopStmt) -> bool {
+    fn visit_while_loop_stmt(self, n: *WhileLoopStmt) -> bool {
         self._read(n->cond)
         return true
     }
@@ -836,7 +836,7 @@ pub class PushBodyScan derives RecursiveASTVisitor<PushBodyScan> {
         self._ctx = ctx
     }
 
-    fn run(self, s: unsafe *Stmt) {
+    fn run(self, s: *Stmt?) {
         if s != &null {
             self.dispatch_stmt(s)
         }
@@ -865,12 +865,12 @@ pub class PushBodyScan derives RecursiveASTVisitor<PushBodyScan> {
         return false
     }
 
-    fn visit_return_stmt(self, n: unsafe *ReturnStmt) -> bool {
+    fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
         self.has_return = true
         return true
     }
 
-    fn visit_yield_stmt(self, n: unsafe *YieldStmt) -> bool {
+    fn visit_yield_stmt(self, n: *YieldStmt) -> bool {
         self.has_yield = true
         return true
     }
@@ -880,22 +880,22 @@ pub class PushBodyScan derives RecursiveASTVisitor<PushBodyScan> {
         return true
     }
 
-    fn visit_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> bool {
+    fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
         self.blocked = true
         return true
     }
 
-    fn visit_try_catch_stmt(self, n: unsafe *TryCatchStmt) -> bool {
+    fn visit_try_catch_stmt(self, n: *TryCatchStmt) -> bool {
         self.blocked = true
         return true
     }
 
-    fn visit_label_intrinsic_stmt(self, n: unsafe *LabelIntrinsicStmt) -> bool {
+    fn visit_label_intrinsic_stmt(self, n: *LabelIntrinsicStmt) -> bool {
         self._labels.push_back(self._ctx->get_spelling(n->name))
         return true
     }
 
-    fn visit_jump_intrinsic_stmt(self, n: unsafe *JumpIntrinsicStmt) -> bool {
+    fn visit_jump_intrinsic_stmt(self, n: *JumpIntrinsicStmt) -> bool {
         if n->ef_leave {
             self.blocked = true
         } else {
@@ -920,7 +920,7 @@ pub class GenBodyScan derives RecursiveASTVisitor<GenBodyScan> {
         return false
     }
 
-    fn visit_decl_stmt(self, n: unsafe *DeclStmt) -> bool {
+    fn visit_decl_stmt(self, n: *DeclStmt) -> bool {
         if n == &null || n->decl == &null {
             return true
         }
@@ -940,7 +940,7 @@ pub class GenBodyScan derives RecursiveASTVisitor<GenBodyScan> {
 
     // Only the loops and the `try` that reach EmitIR as they are, so the
     // answer is the same before and after the body is lowered.
-    fn visit_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> bool {
+    fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
         if n->is_eval || n->iter_kind == IterKind::Pack || n->cxx_dependent || n->inst_range {
             self.blocked = true
         }
@@ -948,7 +948,7 @@ pub class GenBodyScan derives RecursiveASTVisitor<GenBodyScan> {
         return true
     }
 
-    fn visit_try_catch_stmt(self, n: unsafe *TryCatchStmt) -> bool {
+    fn visit_try_catch_stmt(self, n: *TryCatchStmt) -> bool {
         if n->cxx {
             self.blocked = true
         }
@@ -1090,6 +1090,6 @@ pub fn generator_push_form(f0: unsafe *FunctionDecl, reg: unsafe *InstantiationR
     }
 
     var scan = GenBodyScan()
-    scan.dispatch_stmt(unsafe (f->body_block as unsafe *Stmt))
+    scan.dispatch_stmt(f->body_block)
     return !scan.blocked
 }

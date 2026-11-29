@@ -347,7 +347,7 @@ extend EmitIR {
             f = dyn_cast<FunctionDecl>(n->ctor_decl)
         }
 
-        var unsafe *inst = n->instance
+        var *inst? = n->instance
         self._cc_mark(f)
         // `__builtin_expect(c, e)` (the Expect lang item) is clang's builtin
         // here, at the call: through the library function the hint
@@ -1198,7 +1198,7 @@ extend EmitIR {
                   n:           unsafe *CallExpr,
                   f:           unsafe *FunctionDecl,
                   bound:       bool,
-                  inst:        unsafe *InstanceEntry,
+                  inst:        *InstanceEntry?,
                   skip_object: bool = false) {
         var params = self._call_params(f, bound)
         // A type pack's run (CallLowering leaves it one argument per
@@ -1413,7 +1413,7 @@ extend EmitIR {
     priv fn _pack_arg(self,
                       a:    unsafe *Expr,
                       p:    unsafe *ParamDecl,
-                      inst: unsafe *InstanceEntry,
+                      inst: *InstanceEntry?,
                       k:    usize) {
         if !Speller::forwarding_pack(p) || !a->is_lvalue() || isa<PackExpansionExpr>(a) {
             self.emit(a)
@@ -1450,7 +1450,7 @@ extend EmitIR {
     priv fn _arg(self,
                  a:    unsafe *Expr,
                  p:    unsafe *ParamDecl,
-                 inst: unsafe *InstanceEntry,
+                 inst: *InstanceEntry?,
                  f:    unsafe *FunctionDecl = &null) {
         // `&x` bound to an @inout parameter is the mode marker, not address-of.
         var unsafe *u = dyn_cast<UnaryOperatorExpr>(a)
@@ -1563,7 +1563,7 @@ extend EmitIR {
                        p:    unsafe *ParamDecl,
                        f:    unsafe *FunctionDecl,
                        pt:   unsafe *Type,
-                       inst: unsafe *InstanceEntry) -> bool {
+                       inst: *InstanceEntry?) -> bool {
         var unsafe *tc = dyn_cast<TypeCastExpr>(a)
         var plain = tc == &null
             || tc->operand == &null
@@ -1687,7 +1687,7 @@ extend EmitIR {
                             p:    unsafe *ParamDecl,
                             f:    unsafe *FunctionDecl,
                             pt:   unsafe *Type,
-                            inst: unsafe *InstanceEntry) {
+                            inst: *InstanceEntry?) {
         if !self._value_arg(e, p, f, pt, inst) {
             self._plain_value(e, pt, inst)
         }
@@ -1702,7 +1702,7 @@ extend EmitIR {
 
     /// `e` as an argument of type `pt` with nothing added (`pt` null: as
     /// written).
-    priv fn _plain_value(self, e: unsafe *Expr, pt: unsafe *Type, inst: unsafe *InstanceEntry) {
+    priv fn _plain_value(self, e: unsafe *Expr, pt: unsafe *Type, inst: *InstanceEntry?) {
         if pt == &null {
             self.emit(e)
             return

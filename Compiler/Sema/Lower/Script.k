@@ -169,15 +169,15 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
     pub var  reads:    [ScriptUse]
     pub var  calls:    [ScriptUse]
     priv var _tu:      TypeUtil
-    priv var _cond:    u32                         = 0 ///< branches, loops and short-circuits above the cursor.
-    priv var _closure: u32                         = 0 ///< closure bodies above the cursor: they run later, if at all.
-    priv var _exited:  bool                        = false ///< a return / panic / jump came before the cursor.
+    priv var _cond:    u32         = 0 ///< branches, loops and short-circuits above the cursor.
+    priv var _closure: u32         = 0 ///< closure bodies above the cursor: they run later, if at all.
+    priv var _exited:  bool        = false ///< a return / panic / jump came before the cursor.
     /// The child of the construct just entered that runs whenever the
     /// construct does; null once it has been visited.
     priv var _lead:      unsafe *Expr = &null
-    priv var _lead_stmt: unsafe *Stmt = &null
+    priv var _lead_stmt: *Stmt?       = null
 
-    fn ScriptUseScan(self, sc: unsafe *SemaContext) {
+    fn ScriptUseScan(self, sc: *SemaContext) {
         self._tu = TypeUtil(sc)
     }
 
@@ -265,14 +265,14 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
         return out
     }
 
-    fn dispatch_stmt(self, s: unsafe *Stmt) -> unsafe *Stmt {
+    fn dispatch_stmt(self, s: *Stmt?) -> *Stmt? {
         if s == &null || s != self._lead_stmt {
             return RecursiveASTVisitor<ScriptUseScan>::dispatch_stmt(self, s)
         }
 
         self._lead_stmt = &null
         self._cond -= 1
-        var unsafe *out = RecursiveASTVisitor<ScriptUseScan>::dispatch_stmt(
+        var out: *Stmt? = RecursiveASTVisitor<ScriptUseScan>::dispatch_stmt(
             self,
             s,
         )
@@ -282,9 +282,9 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
     }
 
     fn traverse_conditional_stmt(self,
-                                 n: unsafe *Statements::ConditionalStmt) -> unsafe *Statements::ConditionalStmt {
+                                 n: *Statements::ConditionalStmt) -> *Statements::ConditionalStmt {
         self._enter(n->cond)
-        var unsafe *out = RecursiveASTVisitor<ScriptUseScan>::traverse_conditional_stmt(
+        var *out = RecursiveASTVisitor<ScriptUseScan>::traverse_conditional_stmt(
             self,
             n,
         )
@@ -315,10 +315,9 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
         return out
     }
 
-    fn traverse_ranged_for_stmt(self,
-                                n: unsafe *Statements::RangedForStmt) -> unsafe *Statements::RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> *Statements::RangedForStmt {
         self._enter(n->iterable)
-        var unsafe *out = RecursiveASTVisitor<ScriptUseScan>::traverse_ranged_for_stmt(
+        var *out = RecursiveASTVisitor<ScriptUseScan>::traverse_ranged_for_stmt(
             self,
             n,
         )
@@ -453,7 +452,7 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
 }
 
 pub class ScriptLowering derives ASTWriter<ScriptLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var synth: LowerSynth
     priv var tu:    TypeUtil
     /// Which file is a script and which bindings defer: shared with
@@ -483,7 +482,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     @copy fn ScriptLowering(self, const other: Self) = delete
     @move fn ScriptLowering(self, other: Self) = delete
 
-    fn ScriptLowering(self, sc: unsafe *SemaContext, root: bool) {
+    fn ScriptLowering(self, sc: *SemaContext, root: bool) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.synth = LowerSynth(sc)
@@ -628,7 +627,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
             if item.kind == TopLevelKind::Stmt
                 && isa<Statements::DestructuringDeclStmt>(item.as_stmt()) {
-                var unsafe *s = item.as_stmt()
+                var *s = item.as_stmt()
                 var b = self.sc->diag->report(
                     DiagID::SC235E,
                     s->range.start,
@@ -768,7 +767,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
         var at   = SourceRange::invalid()
         var kept = ArenaList<TopLevelItem>()
         kept.set_allocator(unsafe &self.ctx->ast_alloc)
-        var body = self.list_builder<unsafe *Stmt>()
+        var body = self.list_builder<*Stmt>()
         if self._deferred.size() > 0 {
             body.push(self._teardown(self._deferred[0]->range))
         }
@@ -813,7 +812,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
                 continue
             }
 
-            var s: unsafe *Stmt = &null
+            var s: *Stmt? = null
             if item.kind == TopLevelKind::Stmt {
                 s = item.as_stmt()
             } else {
@@ -854,7 +853,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// later global is the before-init error. The node is the initializer
     /// itself, moved: one node, one parent, and CopyMoveLowering's `T&&`
     /// cast on it comes along.
-    priv fn _initialize(self, v: unsafe *VariableDecl, g: usize, ord: usize) -> unsafe *Stmt {
+    priv fn _initialize(self, v: unsafe *VariableDecl, g: usize, ord: usize) -> *Stmt {
         var at = v->range
         self._in_main = true
         self._pos     = ord
@@ -870,7 +869,11 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
         asg->type_          = self._storage[g]
         asg->value_category = Expr::ValueCategory::LValue
-        return unsafe (Statements::ExpressionStmt::create(self.ctx, at, unsafe (asg as unsafe *Expr)) as unsafe *Stmt)
+        return Statements::ExpressionStmt::create(
+            self.ctx,
+            at,
+            unsafe (asg as unsafe *Expr),
+        )
     }
 
     /// The global itself becomes its storage: `T?`, starting null. A
@@ -893,10 +896,10 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// order: the last value made is the first destroyed, as C++ destroys
     /// statics. A global whose line never ran is null already; the
     /// assignment is a no-op.
-    priv fn _teardown(self, at: SourceRange) -> unsafe *Stmt {
-        var unsafe *blk = Statements::CompoundStmt::create(self.ctx, at)
-        var        b    = self.list_builder<unsafe *Stmt>()
-        var        i    = self._deferred.size()
+    priv fn _teardown(self, at: SourceRange) -> *Stmt {
+        var *blk = Statements::CompoundStmt::create(self.ctx, at)
+        var b    = self.list_builder<*Stmt>()
+        var i    = self._deferred.size()
         while i > 0 {
             i -= 1
             var r = self._deferred[i]->range
@@ -911,7 +914,11 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
             asg->type_          = self._storage[i]
             asg->value_category = Expr::ValueCategory::LValue
             b.push(
-                unsafe (Statements::ExpressionStmt::create(self.ctx, r, unsafe (asg as unsafe *Expr)) as unsafe *Stmt),
+                Statements::ExpressionStmt::create(
+                    self.ctx,
+                    r,
+                    unsafe (asg as unsafe *Expr),
+                ),
             )
         }
 
@@ -921,7 +928,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
     /// `fn main() -> i32 { body }` at file scope; Speller::is_main makes it
     /// the C++ `int main`.
-    priv fn _main(self, at: SourceRange, body: *ListBuilder<unsafe *Stmt>) -> unsafe *FunctionDecl {
+    priv fn _main(self, at: SourceRange, body: *ListBuilder<*Stmt>) -> unsafe *FunctionDecl {
         var unsafe *dc = self._tu_dc(self.sc->tu)
         var unsafe *n = FunctionDecl::create_synth(
             self.ctx,
@@ -938,7 +945,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
         // TODO(panic): Compiler/Spec/Panic.md#where-nothing-may-leave -- top-level code handles every panic.
         // The synthesized main is the place that catches what escapes the
         // script's statements; nothing to catch until PanicLowering lands.
-        var unsafe *blk = Statements::CompoundStmt::create(self.ctx, at)
+        var *blk = Statements::CompoundStmt::create(self.ctx, at)
         body->freeze_into(&blk->body)
         n->body_block = blk
         return n
@@ -1021,8 +1028,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// `g = e` as a statement writes the storage whole: `T -> T?` converts,
     /// and no value is read, so it needs no guard and is no early read.
     /// The left side is retyped to the storage it now names.
-    fn transform_expression_stmt(self,
-                                 n: unsafe *Statements::ExpressionStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> cxx::std::vector<*Stmt> {
         var unsafe *a = dyn_cast<AssignOperatorExpr>(n->expr)
         if a != &null && a->op_token.kind == TokenKind::OpEqual && a->resolved_op == &null {
             var unsafe *l      = self.tu.strip_parens(a->lhs)
@@ -1037,7 +1043,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
                 a->rhs   = self.dyn()->transform_expr(a->rhs)
                 l->type_ = self._storage[g]
                 a->type_ = self._storage[g]
-                return self._one_stmt(unsafe (n as unsafe *Stmt))
+                return self._one_stmt(n)
             }
         }
 
@@ -1046,8 +1052,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
     /// A top-level `return` returns from main: bare, it is `return 0`; with
     /// a value, that value is the exit status and must be an integer.
-    fn transform_return_stmt(self,
-                             n: unsafe *Statements::ReturnStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_return_stmt(self, n: *Statements::ReturnStmt) -> cxx::std::vector<*Stmt> {
         var out = ASTWriter<ScriptLowering>::transform_return_stmt(self, n)
         if !self._in_main || self._closure > 0 {
             return out
@@ -1111,7 +1116,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// lvalue of the global's value, so `g.v = 4` from a function writes it.
     priv fn _guarded(self, n: unsafe *NamedIdentExpr, g: usize) -> unsafe *Expr {
         var at    = n->range
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         stmts.push(self._abort_unless(at, g, self._storage_use(g, at)))
         var unsafe *addr = self._addr(self._marked(n, g))
         stmts.push(Statements::ExpressionStmt::create(self.ctx, at, addr))
@@ -1141,7 +1146,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// name read inside is the `T` the pointer points at.
     priv fn _guarded_addr(self, n: unsafe *NamedIdentExpr, g: usize) -> unsafe *Expr {
         var at    = n->range
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         stmts.push(self._abort_unless(at, g, self._storage_use(g, at)))
         var unsafe *m = self._marked(n, g)
         m->type_ = self.tu.pointee(n->type_)
@@ -1178,7 +1183,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// `if !test? { unwrap_failed("<message>", <len>) }`. The message names
     /// the global and its line; the UnwrapFailed lang item writes it to fd 2
     /// and aborts (Lib/rt/crash.c), in every build mode.
-    priv fn _abort_unless(self, at: SourceRange, g: usize, #test: unsafe *Expr) -> unsafe *Stmt {
+    priv fn _abort_unless(self, at: SourceRange, g: usize, #test: unsafe *Expr) -> *Stmt {
         var unsafe *v    = self._deferred[g]
         var        name  = self.tu.decl_name(unsafe (v as unsafe *Decl))
         var        full  = self.ctx->sm->get_line_col(v->range.start)

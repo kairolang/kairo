@@ -123,11 +123,11 @@ pub struct CoalesceOperand {
 }
 
 pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var synth: LowerSynth
     priv var tu:    TypeUtil
 
-    fn CoalesceLowering(self, sc: unsafe *SemaContext) {
+    fn CoalesceLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.synth = LowerSynth(sc)
@@ -198,7 +198,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return out
         }
 
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         var opd   = self._operand(n->lhs, unsafe &stmts, "coal")
         var unsafe *ie = self._select(
             n->range,
@@ -233,7 +233,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         var deref                 = self.tu.identity_derefs(lt, rt)
-        var stmts                 = self.list_builder<unsafe *Stmt>()
+        var stmts                 = self.list_builder<*Stmt>()
         var tests: [unsafe *Expr]
         var bound                 = false
         var unsafe *lv = self._identity_side(
@@ -292,7 +292,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     priv fn _identity_side(self,
                            e:            unsafe *Expr,
                            deref:        bool,
-                           stmts:        unsafe *ListBuilder<unsafe *Stmt>,
+                           stmts:        unsafe *ListBuilder<*Stmt>,
                            @inout tests: [unsafe *Expr],
                            bound:        unsafe *bool) -> unsafe *Expr {
         var unsafe *v = e
@@ -360,7 +360,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// bound once and its value moved into the match. A scrutinee proven
     /// non-null is already the marked read of the value: arm 0 is emptied
     /// and no test is made.
-    fn transform_match_stmt(self, n: unsafe *MatchStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_match_stmt(self, n: *MatchStmt) -> cxx::std::vector<*Stmt> {
         var out = ASTWriter<CoalesceLowering>::transform_match_stmt(self, n)
         if !n->null_arm
             || n->scrutinee == &null
@@ -374,24 +374,29 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return out
         }
 
-        var        stmts = self.list_builder<unsafe *Stmt>()
+        var        stmts = self.list_builder<*Stmt>()
         var        opd   = self._operand(n->scrutinee, unsafe &stmts, "coal")
         var unsafe *arm0 = n->cases.get(0)
-        var unsafe *none = self._take_null_arm(arm0, n->range)
+        var        *none = self._take_null_arm(arm0, n->range)
         n->scrutinee = opd.value
 
-        var unsafe *some = CompoundStmt::create(self.ctx, n->range)
-        var        sb    = self.list_builder<unsafe *Stmt>()
-        sb.push(unsafe (n as unsafe *Stmt))
+        var *some = CompoundStmt::create(self.ctx, n->range)
+        var sb    = self.list_builder<*Stmt>()
+        sb.push(n)
         sb.freeze_into(&some->body)
         stmts.push(
-            (unsafe ((ConditionalStmt::create(self.ctx, n->range, self._absent(n->range, opd.#test), none,
-                                                                    unsafe (some as unsafe *Stmt))) as unsafe *Stmt)),
+            ((ConditionalStmt::create(
+                self.ctx,
+                n->range,
+                self._absent(n->range, opd.#test),
+                none,
+                unsafe (some as *Stmt),
+            ))),
         )
 
-        var unsafe *blk = CompoundStmt::create(self.ctx, n->range)
+        var *blk = CompoundStmt::create(self.ctx, n->range)
         stmts.freeze_into(&blk->body)
-        return self._one_stmt(unsafe (blk as unsafe *Stmt))
+        return self._one_stmt(blk)
     }
 
     /// The value form: `if x? => match <x> { arms } else A` (a value arm is
@@ -420,7 +425,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return out
         }
 
-        var        stmts = self.list_builder<unsafe *Stmt>()
+        var        stmts = self.list_builder<*Stmt>()
         var        opd   = self._operand(n->scrutinee, unsafe &stmts, "coal")
         var unsafe *a0   = arm0->expression
         arm0->expression = &null
@@ -439,12 +444,12 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// Arm 0's code as a block of its own, the arm left empty: one node is
     /// never reachable from two places, or every later pass would rewrite
     /// it twice.
-    priv fn _take_null_arm(self, arm0: unsafe *MatchCase, at: SourceRange) -> unsafe *CompoundStmt {
-        var unsafe *blk = arm0->body
+    priv fn _take_null_arm(self, arm0: unsafe *MatchCase, at: SourceRange) -> *CompoundStmt {
+        var *blk? = arm0->body
         if blk == &null {
             blk = CompoundStmt::create(self.ctx, arm0->range)
             if arm0->expression != &null {
-                var b = self.list_builder<unsafe *Stmt>()
+                var b = self.list_builder<*Stmt>()
                 b.push(
                     ExpressionStmt::create(
                         self.ctx,
@@ -532,7 +537,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     priv fn _safe(self, c: unsafe *ChainExpr, call: unsafe *CallExpr) -> unsafe *Expr {
         var orig: unsafe *Expr = if (call != &null) => (unsafe (call as unsafe *Expr))
                                  else => unsafe (c as unsafe *Expr)
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
 
         // The base, readable once per test and once in the then-arm.
         var        bvd: unsafe *VariableDecl = &null
@@ -615,8 +620,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         if self.tu.is_builtin(ty, BuiltinKind::Void) {
             // A statement: `if c { call }`. The call keeps its own type.
             then->type_ = then_ty
-            var unsafe *blk = CompoundStmt::create(self.ctx, orig->range)
-            var        body = self.list_builder<unsafe *Stmt>()
+            var *blk = CompoundStmt::create(self.ctx, orig->range)
+            var body = self.list_builder<*Stmt>()
             body.push(ExpressionStmt::create(self.ctx, orig->range, then))
             body.freeze_into(&blk->body)
             stmts.push(
@@ -739,7 +744,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         n->null_lift = false
-        var stmts = self.list_builder<unsafe *Stmt>()
+        var stmts = self.list_builder<*Stmt>()
         var opd   = self._operand(n->operand, unsafe &stmts, "cast")
         n->operand = opd.value
         var unsafe *none = NullLiteralExpr::create(self.ctx, n->range, false)
@@ -776,7 +781,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         var unsafe *inner = self._inner(self.tu.as_value(n->operand->type_))
-        var        stmts  = self.list_builder<unsafe *Stmt>()
+        var        stmts  = self.list_builder<*Stmt>()
         var        opd    = self._operand(n->operand, unsafe &stmts, "unwrap")
         stmts.push(self._abort_unless(n, opd.#test))
 
@@ -812,7 +817,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     }
 
     /// `if !test? { unwrap_failed("<message>", <len>) }` for `n`.
-    priv fn _abort_unless(self, n: unsafe *UnwrapExpr, #test: unsafe *Expr) -> unsafe *Stmt {
+    priv fn _abort_unless(self, n: unsafe *UnwrapExpr, #test: unsafe *Expr) -> *Stmt {
         // The message, whole: the expression as written and where it is.
         var at   = n->range
         var full = self.ctx->sm->get_line_col(at.start)
@@ -828,7 +833,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// local first and its value moved out.
     priv fn _operand(self,
                      e:          unsafe *Expr,
-                     stmts:      unsafe *ListBuilder<unsafe *Stmt>,
+                     stmts:      unsafe *ListBuilder<*Stmt>,
                      const hint: string) -> CoalesceOperand {
         var        out    = CoalesceOperand{}
         var unsafe *nt    = self.tu.as_value(e->type_)
@@ -966,7 +971,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     priv fn _wrap(self,
                   orig:  unsafe *Expr,
                   opd:   CoalesceOperand,
-                  stmts: unsafe *ListBuilder<unsafe *Stmt>,
+                  stmts: unsafe *ListBuilder<*Stmt>,
                   e:     unsafe *Expr) -> unsafe *Expr {
         if opd.decl == &null {
             e->expr_flags = orig->expr_flags

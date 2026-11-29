@@ -162,7 +162,7 @@ pub class WhereGuardRemap derives ASTWriter<WhereGuardRemap> {
 }
 
 pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
 
@@ -171,7 +171,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     // in a visibility group is in two), and each reach answers the same.
     priv var _cand: llvm::DenseMap<unsafe *FunctionDecl, unsafe *FunctionDecl> ///< member -> its candidate.
 
-    fn WhereDispatchLowering(self, sc: unsafe *SemaContext) {
+    fn WhereDispatchLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
@@ -293,9 +293,9 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
 
         fresh.freeze_into(&lead->params)
 
-        var        at    = lead->range
-        var unsafe *body = CompoundStmt::create(self.ctx, at)
-        var        stmts = self.list_builder<unsafe *Stmt>()
+        var at    = lead->range
+        var *body = CompoundStmt::create(self.ctx, at)
+        var stmts = self.list_builder<*Stmt>()
         for var i: usize = 0; i < order.size(); ++i {
             var unsafe *m = order[i]
             var unsafe *c = self._cand_of(m)
@@ -312,15 +312,15 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             }
 
             var unsafe *g     = self._retarget(guards[i], olds[i], lead->params)
-            var unsafe *then_ = CompoundStmt::create(self.ctx, g->range)
-            var        tb     = self.list_builder<unsafe *Stmt>()
+            var        *then_ = CompoundStmt::create(self.ctx, g->range)
+            var        tb     = self.list_builder<*Stmt>()
             for var s: usize = 0; s < fwd.size(); ++s {
                 tb.push(fwd[s])
             }
 
             tb.freeze_into(&then_->body)
             stmts.push(
-                unsafe (ConditionalStmt::create(self.ctx, g->range, g, then_, &null) as unsafe *Stmt),
+                ConditionalStmt::create(self.ctx, g->range, g, then_, &null),
             )
         }
 
@@ -460,7 +460,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     priv fn _forward(self,
                      lead: unsafe *FunctionDecl,
                      c:    unsafe *FunctionDecl,
-                     at:   SourceRange) -> cxx::std::vector<unsafe *Stmt> {
+                     at:   SourceRange) -> cxx::std::vector<*Stmt> {
         var args               = self.list_builder<unsafe *Expr>()
         var recv: unsafe *Expr = &null
         for var i: usize = 0; i < lead->params.size(); ++i {
@@ -501,7 +501,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             self._write_args(lead, call)
         }
 
-        var out = cxx::std::vector<unsafe *Stmt>()
+        var out = cxx::std::vector<*Stmt>()
         if self.tu.is_void(rt) || self.tu.is_never(rt) {
             out.push_back(ExpressionStmt::create(self.ctx, at, call))
             out.push_back(ReturnStmt::create(self.ctx, at, &null))

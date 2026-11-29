@@ -1428,7 +1428,7 @@ pub fn null_scan_inout_at(d: unsafe *Decl, i: usize, recv: bool) -> bool {
 /// does not look into closures: their bodies do not run where they are
 /// written, and a by-pointer capture is followed elsewhere.
 pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
-    pub var sc:    unsafe *SemaContext = &null
+    pub var sc:    *SemaContext
     pub var cands: [[unsafe *Decl]]
     pub var st:    NullScanState
     pub var loops: [NullScanLoop]
@@ -1469,7 +1469,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     /// What a `catch` arm may start with after `body` (or `value`) ran
     /// any part of the way: every effect anywhere in it, unordered.
-    fn run_unordered(self, body: unsafe *Stmt, value: unsafe *Expr) -> NullScanState {
+    fn run_unordered(self, body: *Stmt?, value: unsafe *Expr) -> NullScanState {
         self._init()
         self.collect = true
         var l = NullScanLoop{}
@@ -1495,7 +1495,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return self.all.copy()
     }
 
-    fn run(self, body: unsafe *Stmt, update: unsafe *Expr, const label: string) -> NullScanState {
+    fn run(self, body: *Stmt?, update: unsafe *Expr, const label: string) -> NullScanState {
         self._init()
         var l = NullScanLoop{}
         l.label = label.copy()
@@ -2120,11 +2120,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     /// pass is enough: an effect is a constant or nothing, so a second pass
     /// adds no path), the state after it the head (`may_skip`: the
     /// condition, or an exhausted range) joined with every `break`.
-    priv fn _nested(self,
-                    cond:     unsafe *Expr,
-                    body:     unsafe *Stmt,
-                    update:   unsafe *Expr,
-                    may_skip: bool) {
+    priv fn _nested(self, cond: unsafe *Expr, body: *Stmt?, update: unsafe *Expr, may_skip: bool) {
         var l = NullScanLoop{}
         l.label = self._take_label()
         self.loops.push(l)
@@ -2172,14 +2168,14 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         self.st = after
     }
 
-    fn scan_stmt(self, s: unsafe *Stmt) {
+    fn scan_stmt(self, s: *Stmt?) {
         if s == &null {
             return
         }
 
         match s->kind {
             case StmtKind::CompoundStmt {
-                var unsafe *c = cast<Statements::CompoundStmt>(s)
+                var *c = cast<Statements::CompoundStmt>(s)
                 for var i: usize = 0; i < c->body.size(); ++i {
                     self.scan_stmt(c->body[i])
                 }
@@ -2201,23 +2197,23 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 self.scan_expr(cast<Statements::PanicStmt>(s)->payload)
                 self.st.dead = true
             } case StmtKind::BreakStmt {
-                var unsafe *b = cast<Statements::BreakStmt>(s)
-                var        t  = self._target(b->has_label, b->label)
+                var *b = cast<Statements::BreakStmt>(s)
+                var t  = self._target(b->has_label, b->label)
                 if t >= 0 && !self.st.dead {
                     self.loops[t as usize].breaks.push(self.st.copy())
                 }
 
                 self.st.dead = true
             } case StmtKind::ContinueStmt {
-                var unsafe *c = cast<Statements::ContinueStmt>(s)
-                var        t  = self._target(c->has_label, c->label)
+                var *c = cast<Statements::ContinueStmt>(s)
+                var t  = self._target(c->has_label, c->label)
                 if t >= 0 && !self.st.dead {
                     self.loops[t as usize].conts.push(self.st.copy())
                 }
 
                 self.st.dead = true
             } case StmtKind::ConditionalStmt {
-                var unsafe *c = cast<Statements::ConditionalStmt>(s)
+                var *c = cast<Statements::ConditionalStmt>(s)
                 self.scan_expr(c->cond)
                 var s0 = self.st.copy()
                 if c->then_ != &null {
@@ -2232,23 +2228,18 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
                 self.st = null_scan_join(&s1, &self.st)
             } case StmtKind::WhileLoopStmt {
-                var unsafe *w = cast<Statements::WhileLoopStmt>(s)
-                self._nested(
-                    w->cond,
-                    unsafe (w->body as unsafe *Stmt),
-                    &null,
-                    true,
-                )
+                var *w = cast<Statements::WhileLoopStmt>(s)
+                self._nested(w->cond, w->body, &null, true)
             } case StmtKind::LoopStmt {
                 self._nested(
                     &null,
-                    unsafe (cast<Statements::LoopStmt>(s)->body as unsafe *Stmt),
+                    cast<Statements::LoopStmt>(s)->body,
                     &null,
                     false,
                 )
             } case StmtKind::IndexedForStmt {
-                var unsafe *f  = cast<Statements::IndexedForStmt>(s)
-                var        lbl = self._take_label()
+                var *f  = cast<Statements::IndexedForStmt>(s)
+                var lbl = self._take_label()
                 if f->init != &null {
                     self.scan_stmt(f->init)
                 }
@@ -2256,13 +2247,13 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 self.pending = lbl.copy()
                 self._nested(f->cond, f->body, f->update, true)
             } case StmtKind::RangedForStmt {
-                var unsafe *f  = cast<Statements::RangedForStmt>(s)
-                var        lbl = self._take_label()
+                var *f  = cast<Statements::RangedForStmt>(s)
+                var lbl = self._take_label()
                 self.scan_expr(f->iterable)
                 self.pending = lbl.copy()
                 self._nested(&null, f->body, &null, true)
             } case StmtKind::MatchStmt {
-                var unsafe *m = cast<Statements::MatchStmt>(s)
+                var *m = cast<Statements::MatchStmt>(s)
                 self.scan_expr(m->scrutinee)
                 var s0  = self.st.copy()
                 var acc = s0.copy()
@@ -2280,15 +2271,15 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
                 self.st = acc
             } case StmtKind::LabeledStmt {
-                var unsafe *l = cast<Statements::LabeledStmt>(s)
+                var *l = cast<Statements::LabeledStmt>(s)
                 self.pending = self.sc->ctx->get_spelling(l->label)
                 self.scan_stmt(l->inner)
                 self.pending = ""
             } case StmtKind::TryCatchStmt {
                 // A catch arm may start after any part of the body ran: from
                 // everything the body may have done along the way.
-                var unsafe *t = cast<Statements::TryCatchStmt>(s)
-                var        s0 = self.st.copy()
+                var *t = cast<Statements::TryCatchStmt>(s)
+                var s0 = self.st.copy()
                 if t->try_body != &null {
                     self.scan_stmt(t->try_body)
                 }
@@ -2316,9 +2307,9 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
                 self.st = acc
             } case StmtKind::UnsafeBlockStmt {
-                var unsafe *u = cast<Statements::UnsafeBlockStmt>(s)
+                var *u = cast<Statements::UnsafeBlockStmt>(s)
                 if u->body != &null {
-                    self.scan_stmt(unsafe (u->body as unsafe *Stmt))
+                    self.scan_stmt(u->body)
                 }
             } default {
                 // Anything else (`finally`, `with`, a destructuring, `yield`,
@@ -2344,8 +2335,8 @@ pub
 const NULL_READ_REFUSED: u8 = 2
 
 pub class NullnessFlow {
-    pub var sc: unsafe *SemaContext = &null
-    pub var tu: unsafe *TypeUtil    = &null
+    pub var sc: *SemaContext
+    pub var tu: unsafe *TypeUtil = &null
     /// The state here. Mixins read and replace it around branches.
     pub var env: NullEnv
 
@@ -2370,7 +2361,7 @@ pub class NullnessFlow {
 
     fn NullnessFlow(self) { }
 
-    fn NullnessFlow(self, sc: unsafe *SemaContext, tu: unsafe *TypeUtil) {
+    fn NullnessFlow(self, sc: *SemaContext, tu: unsafe *TypeUtil) {
         self.sc = sc
         self.tu = tu
     }
@@ -2456,7 +2447,7 @@ pub class NullnessFlow {
             return out
         }
 
-        var body: unsafe *Stmt = &null
+        var body: *Stmt? = null
         if c->body_block != &null {
             body = c->body_block
         }
@@ -3377,7 +3368,7 @@ pub class NullnessFlow {
     /// global or an escaped place never does, since any call may write it.
     /// The condition is typed after this, at the head, so `while x?`
     /// proves `x` at the top of the body whatever the body does to it.
-    fn loop_enter(self, body: unsafe *Stmt, update: unsafe *Expr) {
+    fn loop_enter(self, body: *Stmt, update: unsafe *Expr) {
         var l = NullLoop{}
         l.label     = self._label.copy()
         self._label = ""
@@ -3492,7 +3483,7 @@ pub class NullnessFlow {
     /// value) ran, so a place the body may change anywhere in it (in any
     /// order, NullLoopScan::run_unordered) is Maybe, and so is every global
     /// and escaped place, since any call in it may write one.
-    fn try_entry(self, entry: *NullEnv, body: unsafe *Stmt, value: unsafe *Expr) -> NullEnv {
+    fn try_entry(self, entry: *NullEnv, body: *Stmt, value: unsafe *Expr) -> NullEnv {
         var out = (*entry).copy()
         if out.dead {
             return out

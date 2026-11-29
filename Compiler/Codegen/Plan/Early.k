@@ -460,7 +460,7 @@ extend EmitPlan {
         }
 
         if DeclFacts::decl_is_instance(c) {
-            var unsafe *e = self._cg->instances->entry_of(c)
+            var *e? = self._cg->instances->entry_of(c)
             if e == &null {
                 return &null
             }

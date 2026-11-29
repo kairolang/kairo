@@ -2527,7 +2527,7 @@ pub class TypeExport {
             }
 
             var hf = if (self.home_fid >= 0) => (self.home_fid as u32) else => Speller::fid_of(prim)
-            var unsafe *e = self.instances->instance_for(
+            var *e? = self.instances->instance_for(
                 prim,
                 unsafe &kargs,
                 hf,

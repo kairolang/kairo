@@ -542,8 +542,8 @@ extend IndexWalker {
 
     /// Builds `table`: this file's declarations (Snapshot.k, DC_* / TB_*).
     fn build_table_(self) {
-        var unsafe *tu = self.sc->tu
-        var        ac  = AccessCheck(self.sc)
+        var unsafe *tu = unwrap!(self.sc)->tu
+        var        ac  = AccessCheck(unwrap!(self.sc))
         self.t_ac_ = &ac
         finally {
             self.t_ac_ = null
@@ -555,7 +555,7 @@ extend IndexWalker {
         w.field(SK_MOD, tu_module_dir(tu))
         w.field_bool(
             SK_BUILTIN,
-            (self.sc->g != &null) && self.sc->g->is_builtin_fid(self.fid),
+            (unwrap!(self.sc)->g != &null) && unwrap!(self.sc)->g->is_builtin_fid(self.fid),
         )
 
         w.key(SK_DECLS)
@@ -616,12 +616,12 @@ extend IndexWalker {
     /// receivers and its names the candidates.
     pub fn run_table(self, fid: u32) {
         self.fid = fid
-        var unsafe *tu = self.sc->tu
+        var unsafe *tu = unwrap!(self.sc)->tu
         if (tu == &null) || tu->is_foreign {
             return
         }
 
-        var ml = MemberLookup(self.sc)
+        var ml = MemberLookup(unwrap!(self.sc))
         self.xb_ml_ = &ml
         finally {
             self.xb_ml_ = null
@@ -738,7 +738,7 @@ extend IndexWalker {
         }
 
         var unsafe *e = cast<Declarations::ExtensionDecl>(d)
-        if (e->gate == &null) || (!extension_visible(self.sc, e, fid)) {
+        if (e->gate == &null) || (!extension_visible(unwrap!(self.sc), e, fid)) {
             return
         }
 
@@ -862,12 +862,12 @@ extend IndexWalker {
 
     /// Builds `scope_rows` and `sees`: what depends on the file that asks.
     fn build_scope_(self) {
-        var unsafe *tu = self.sc->tu
+        var unsafe *tu = unwrap!(self.sc)->tu
         if tu->import_overlay != &null {
             self.overlay_rows_(tu, false)
         }
 
-        if self.sc->g == &null {
+        if unwrap!(self.sc)->g == &null {
             return
         }
 
@@ -877,19 +877,19 @@ extend IndexWalker {
         // order of the paths' hashes, which no load order changes.
         var paths: [string]
         var keys:  [u64]
-        var fids            = self.sc->g->all_fids()
+        var fids            = unwrap!(self.sc)->g->all_fids()
         for var i: usize = 0; i < fids.size(); ++i {
             var f = fids[i]
-            if (f == self.fid) || self.sc->g->is_builtin_fid(f) {
+            if (f == self.fid) || unwrap!(self.sc)->g->is_builtin_fid(f) {
                 continue // every file sees its own and the builtin library's
             }
 
-            var *ctx? = self.sc->g->get_context(f)
+            var *ctx? = unwrap!(self.sc)->g->get_context(f)
             if (ctx == &null) || (ctx->tu == &null) || ctx->tu->is_foreign {
                 continue
             }
 
-            if self.sc->sees_extension_file(f) {
+            if unwrap!(self.sc)->sees_extension_file(f) {
                 var path = self.sm->get_filename(f)
                 keys.push(
                     (fnv1a(path) << 16) | ((paths.size() as u64) & 0xFFFF),
@@ -907,7 +907,7 @@ extend IndexWalker {
         // The conditional blocks that exist here, in the order of the
         // files above (all_fids), each file's in declaration order.
         for var i: usize = 0; i < fids.size(); ++i {
-            var *ctx? = self.sc->g->get_context(fids[i])
+            var *ctx? = unwrap!(self.sc)->g->get_context(fids[i])
             if (ctx == &null)
                 || (ctx->tu == &null)
                 || ctx->tu->is_foreign

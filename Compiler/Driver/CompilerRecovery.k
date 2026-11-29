@@ -238,8 +238,8 @@ extend CompilerInstance {
             // healthy code.
             if getenv(r"KAIRO_DEBUG_SYNTAX_RECOVERY") != &null && fd->body_block != &null {
                 var *sm = self.sm()
-                var a   = sm->get_line_col(fd->body_block->range.start)
-                var b   = sm->get_line_col(fd->body_block->range.end)
+                var a   = sm->get_line_col(unwrap!(fd->body_block)->range.start)
+                var b   = sm->get_line_col(unwrap!(fd->body_block)->range.end)
                 io::eprintln(
                     f"syntax-recovery: dropped body {sm->get_filename(f)}:{a.line}-{b.line}",
                 )

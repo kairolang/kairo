@@ -148,7 +148,7 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
 
     fn FreeVarScan(self) { }
 
-    fn run(self, s: unsafe *Stmt) {
+    fn run(self, s: *Stmt?) {
         if s == &null {
             return
         }

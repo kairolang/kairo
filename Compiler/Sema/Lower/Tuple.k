@@ -101,7 +101,7 @@ import Sema::SemaContext::{
 import Sema::Type::TypeUtil::TypeUtil
 
 pub class TupleLowering derives ASTWriter<TupleLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
 
@@ -109,7 +109,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
     /// A tuple literal there is MatchLowering's (file header).
     priv var _scrutinee: unsafe *Expr = &null
 
-    fn TupleLowering(self, sc: unsafe *SemaContext) {
+    fn TupleLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
@@ -264,7 +264,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
     /// # destructuring
 
     fn transform_destructuring_decl_stmt(self,
-                                         n: unsafe *DestructuringDeclStmt) -> cxx::std::vector<unsafe *Stmt> {
+                                         n: *DestructuringDeclStmt) -> cxx::std::vector<*Stmt> {
         var out = ASTWriter<TupleLowering>::transform_destructuring_decl_stmt(
             self,
             n,
@@ -292,7 +292,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             )
         }
 
-        var stmts = cxx::std::vector<unsafe *Stmt>()
+        var stmts = cxx::std::vector<*Stmt>()
 
         // The value, once. An lvalue is read in place through a reference
         // of its own constness (a `*x` binder takes a field's address, and
@@ -311,7 +311,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
         var unsafe *tmp = self.synth.local(n->range, "tup", lt, n->value)
         stmts.push_back(
-            unsafe (DeclStmt::create(self.ctx, n->range, unsafe (tmp as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, n->range, unsafe (tmp as unsafe *Decl)),
         )
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
@@ -359,7 +359,11 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             bd->init = self.synth.binder_converted(bd, bd->init)
 
             stmts.push_back(
-                unsafe (DeclStmt::create(self.ctx, b->range, unsafe (bd as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    b->range,
+                    unsafe (bd as unsafe *Decl),
+                ),
             )
         }
 
@@ -379,7 +383,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
     /// # match scrutinees
 
-    fn transform_match_stmt(self, n: unsafe *MatchStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_match_stmt(self, n: *MatchStmt) -> cxx::std::vector<*Stmt> {
         var unsafe *saved = self._scrutinee
         self._scrutinee = self.tu.strip_parens(n->scrutinee)
         var out = ASTWriter<TupleLowering>::transform_match_stmt(self, n)

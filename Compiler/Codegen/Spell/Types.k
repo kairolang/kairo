@@ -88,7 +88,7 @@ extend Speller {
     /// function of that decl (InterfaceEmitter's ODR argument).
     fn _type(self,
              t:     unsafe *Type,
-             subst: unsafe *InstanceEntry = &null,
+             subst: *InstanceEntry? = null,
              scope: unsafe *Decl = &null) -> string {
         return self.decl(t, "", subst, scope)
     }
@@ -101,7 +101,7 @@ extend Speller {
     /// witness's Self, a generic parameter an instance binds to an array.
     fn type_specifier(self,
                       t:     unsafe *Type,
-                      subst: unsafe *InstanceEntry = &null,
+                      subst: *InstanceEntry? = null,
                       scope: unsafe *Decl = &null) -> string {
         var        s  = self._type(t, subst, scope)
         var unsafe *c = if (t != &null && t->canonical != &null) => (t->canonical) else => t
@@ -193,7 +193,7 @@ extend Speller {
     fn decl(self,
             t_in:       unsafe *Type,
             const name: string,
-            subst:      unsafe *InstanceEntry = &null,
+            subst:      *InstanceEntry? = null,
             scope:      unsafe *Decl = &null) -> string {
         if t_in == &null {
             return self._join("void", name)
@@ -506,7 +506,7 @@ extend Speller {
     /// close the list.
     fn value(self,
              v:     unsafe *TypeExpr,
-             subst: unsafe *InstanceEntry = &null,
+             subst: *InstanceEntry? = null,
              scope: unsafe *Decl = &null) -> string {
         if v->is_exact() {
             return if (v->vneg) => (f"-{v->vmag}") else => f"{v->vmag}"
@@ -630,7 +630,7 @@ extend Speller {
     /// parameter in its mode's abstract spelling, `!` as `void`.
     fn fn_signature(self,
                     f:     unsafe *FunctionPointerType,
-                    subst: unsafe *InstanceEntry = &null,
+                    subst: *InstanceEntry? = null,
                     scope: unsafe *Decl = &null) -> string {
         var ps = ""
         for var i: usize = 0; i < f->params.size(); ++i {
@@ -673,7 +673,7 @@ extend Speller {
     /// with none it stays by value.
     fn param_type(self,
                   p:     unsafe *Declarations::ParamDecl,
-                  subst: unsafe *InstanceEntry = &null,
+                  subst: *InstanceEntry? = null,
                   scope: unsafe *Decl = &null,
                   of:    unsafe *Declarations::FunctionDecl = &null) -> string {
         // A type pack is `T...` (the C++ parameter pack); under an instance it
@@ -837,7 +837,7 @@ extend Speller {
     fn param_decl(self,
                   p:          unsafe *Declarations::ParamDecl,
                   const name: string,
-                  subst:      unsafe *InstanceEntry = &null,
+                  subst:      *InstanceEntry? = null,
                   scope:      unsafe *Decl = &null,
                   of:         unsafe *Declarations::FunctionDecl = &null) -> string {
         var unsafe *c = if (p->type_ != &null) => (p->type_->canonical) else => &null
@@ -928,7 +928,7 @@ extend Speller {
                         mode:       ParamMode,
                         is_const:   bool,
                         const name: string,
-                        subst:      unsafe *InstanceEntry,
+                        subst:      *InstanceEntry?,
                         scope:      unsafe *Decl,
                         fn_param:   bool = false,
                         rref:       u8 = 0) -> string {
@@ -1039,7 +1039,7 @@ extend Speller {
     fn const_decl(self,
                   t:          unsafe *Type,
                   const name: string,
-                  subst:      unsafe *InstanceEntry = &null,
+                  subst:      *InstanceEntry? = null,
                   scope:      unsafe *Decl = &null) -> string {
         if Speller::is_pointer(t) {
             return self.decl(
@@ -1075,7 +1075,7 @@ extend Speller {
     priv fn _const_array_ref(self,
                              a:          unsafe *Type,
                              const name: string,
-                             subst:      unsafe *InstanceEntry,
+                             subst:      *InstanceEntry?,
                              scope:      unsafe *Decl) -> string {
         if Speller::is_pointer(a) {
             return self.decl(a, "const (&" + name + ")", subst, scope)
@@ -1088,7 +1088,7 @@ extend Speller {
     /// (and that tests match); bare `&` for the abstract form.
     /// `t` is a type parameter that `subst` binds to a const type, so a
     /// `const` written on it in the pattern is already in its spelling.
-    priv fn _subst_is_const(self, t: unsafe *Type, subst: unsafe *InstanceEntry) -> bool {
+    priv fn _subst_is_const(self, t: unsafe *Type, subst: *InstanceEntry?) -> bool {
         if t == &null || subst == &null || t->canonical == &null {
             return false
         }
@@ -1154,7 +1154,7 @@ extend Speller {
 
     fn args_str(self,
                 const args: cxx::std::vector<unsafe *Type>,
-                subst:      unsafe *InstanceEntry = &null,
+                subst:      *InstanceEntry? = null,
                 scope:      unsafe *Decl = &null) -> string {
         var s = "<"
         for var i: usize = 0; i < args.size(); ++i {
@@ -1190,7 +1190,7 @@ extend Speller {
                              record:     unsafe *Type,
                              const leaf: string,
                              args:       unsafe *cxx::std::vector<unsafe *Type> = &null,
-                             subst:      unsafe *InstanceEntry = &null,
+                             subst:      *InstanceEntry? = null,
                              scope:      unsafe *Decl = &null) -> string {
         if record == &null || record->canonical == &null {
             kairo::std::ice_fail(
@@ -1383,7 +1383,7 @@ extend Speller {
     /// not bind `g`.
     fn subst_pack(self,
                   g:          unsafe *GenericParamType,
-                  subst:      unsafe *InstanceEntry,
+                  subst:      *InstanceEntry?,
                   @inout out: cxx::std::vector<unsafe *Type>) -> bool {
         if g == &null || g->owner == &null || subst == &null || !g->is_pack {
             return false
@@ -1412,7 +1412,7 @@ extend Speller {
         return false
     }
 
-    fn subst_for(self, g: unsafe *GenericParamType, subst: unsafe *InstanceEntry) -> unsafe *Type {
+    fn subst_for(self, g: unsafe *GenericParamType, subst: *InstanceEntry?) -> unsafe *Type {
         if g == &null || g->owner == &null || subst == &null {
             return &null
         }
@@ -1447,7 +1447,7 @@ extend Speller {
     fn ext_receiver(self,
                     f:     unsafe *Declarations::FunctionDecl,
                     x:     unsafe *Declarations::ExtensionDecl,
-                    subst: unsafe *InstanceEntry = &null) -> string {
+                    subst: *InstanceEntry? = null) -> string {
         var s = ""
         if f->is_const() {
             s += "const "

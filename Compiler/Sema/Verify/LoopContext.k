@@ -67,11 +67,11 @@ import Token::Token::Token
 pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
     pub var sc: *SemaContext
 
-    var loop_depth:    u32                     = 0 ///< enclosing loops this side of the barrier.
+    var loop_depth:    u32     = 0 ///< enclosing loops this side of the barrier.
     var labels:        [Token]     ///< enclosing loop labels, stack order.
-    var label_floor:   usize                   = 0 ///< labels below this index are behind a fn/closure barrier.
-    var finally_depth: u32                     = 0 ///< enclosing finally bodies this side of the barrier.
-    var body_depth:    u32                     = 0 ///< enclosing function or closure bodies; 0 is file scope.
+    var label_floor:   usize   = 0 ///< labels below this index are behind a fn/closure barrier.
+    var finally_depth: u32     = 0 ///< enclosing finally bodies this side of the barrier.
+    var body_depth:    u32     = 0 ///< enclosing function or closure bodies; 0 is file scope.
 
     fn LoopContextCheck(self, sc: *SemaContext) {
         self.sc = sc
@@ -270,7 +270,7 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
         return n
     }
 
-    fn traverse_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> unsafe *RangedForStmt {
+    fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
         if self.dyn()->walkup_ranged_for_stmt(n) == false {
             return n
         }
@@ -286,7 +286,7 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
         return n
     }
 
-    fn traverse_indexed_for_stmt(self, n: unsafe *IndexedForStmt) -> unsafe *IndexedForStmt {
+    fn traverse_indexed_for_stmt(self, n: *IndexedForStmt) -> *IndexedForStmt {
         if self.dyn()->walkup_indexed_for_stmt(n) == false {
             return n
         }
@@ -326,7 +326,7 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
 
         self.labels.push(n->label)
         if n->inner != &null {
-            n->inner = self.dyn()->dispatch_stmt(n->inner)
+            n->inner = unwrap!(self.dyn()->dispatch_stmt(n->inner))
         }
 
         self.labels.pop()

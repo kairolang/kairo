@@ -116,7 +116,7 @@ pub struct Binding {
 pub struct CatchArm {
     pub var filter:  unsafe *Type           ///< panic-type filter; null for bare catch-all.
     pub var binding: unsafe *NamedIdentExpr ///< bound error name; null if unbound.
-    pub var body:    unsafe *CompoundStmt
+    pub var body:    *CompoundStmt?
     pub var range:   SourceRange
     /// Declaration introduced by `binding`; see Binding::decl. Null when the
     /// arm binds no name.
@@ -270,8 +270,8 @@ pub class ExpressionStmt derives Stmt {
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         expr:  unsafe *Expr) -> unsafe *ExpressionStmt {
-        var unsafe *node = ctx->alloc<ExpressionStmt>()
+                         expr:  unsafe *Expr) -> *ExpressionStmt {
+        var *node = unsafe (ctx->alloc<ExpressionStmt>() as *ExpressionStmt)
         node->kind  = StmtKind::ExpressionStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -279,8 +279,8 @@ pub class ExpressionStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ExpressionStmt {
-        var unsafe *node = ctx->alloc<ExpressionStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ExpressionStmt {
+        var *node = unsafe (ctx->alloc<ExpressionStmt>() as *ExpressionStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::ExpressionStmt
         node->range         = range
@@ -308,10 +308,8 @@ pub class ExpressionStmt derives Stmt {
 pub class DeclStmt derives Stmt {
     pub var decl: unsafe *Decl
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         decl:  unsafe *Decl) -> unsafe *DeclStmt {
-        var unsafe *node = ctx->alloc<DeclStmt>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, decl: unsafe *Decl) -> *DeclStmt {
+        var *node = unsafe (ctx->alloc<DeclStmt>() as *DeclStmt)
         node->kind  = StmtKind::DeclStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -319,8 +317,8 @@ pub class DeclStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *DeclStmt {
-        var unsafe *node = ctx->alloc<DeclStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *DeclStmt {
+        var *node = unsafe (ctx->alloc<DeclStmt>() as *DeclStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::DeclStmt
         node->range         = range
@@ -346,10 +344,8 @@ pub class DeclStmt derives Stmt {
 pub class ReturnStmt derives Stmt {
     pub var value: unsafe *Expr ///< null for a bare `return`.
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         value: unsafe *Expr) -> unsafe *ReturnStmt {
-        var unsafe *node = ctx->alloc<ReturnStmt>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, value: unsafe *Expr) -> *ReturnStmt {
+        var *node = unsafe (ctx->alloc<ReturnStmt>() as *ReturnStmt)
         node->kind  = StmtKind::ReturnStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -357,8 +353,8 @@ pub class ReturnStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ReturnStmt {
-        var unsafe *node = ctx->alloc<ReturnStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ReturnStmt {
+        var *node = unsafe (ctx->alloc<ReturnStmt>() as *ReturnStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::ReturnStmt
         node->range         = range
@@ -388,8 +384,8 @@ pub class BreakStmt derives Stmt {
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
                          has_label: bool,
-                         label:     Token) -> unsafe *BreakStmt {
-        var unsafe *node = ctx->alloc<BreakStmt>()
+                         label:     Token) -> *BreakStmt {
+        var *node = unsafe (ctx->alloc<BreakStmt>() as *BreakStmt)
         node->kind  = StmtKind::BreakStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -398,8 +394,8 @@ pub class BreakStmt derives Stmt {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *BreakStmt {
-        var unsafe *node = ctx->alloc<BreakStmt>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *BreakStmt {
+        var *node = unsafe (ctx->alloc<BreakStmt>() as *BreakStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::BreakStmt
         node->range         = range
@@ -429,8 +425,8 @@ pub class ContinueStmt derives Stmt {
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
                          has_label: bool,
-                         label:     Token) -> unsafe *ContinueStmt {
-        var unsafe *node = ctx->alloc<ContinueStmt>()
+                         label:     Token) -> *ContinueStmt {
+        var *node = unsafe (ctx->alloc<ContinueStmt>() as *ContinueStmt)
         node->kind  = StmtKind::ContinueStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -439,8 +435,8 @@ pub class ContinueStmt derives Stmt {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ContinueStmt {
-        var unsafe *node = ctx->alloc<ContinueStmt>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ContinueStmt {
+        var *node = unsafe (ctx->alloc<ContinueStmt>() as *ContinueStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::ContinueStmt
         node->range         = range
@@ -476,8 +472,8 @@ pub class PanicStmt derives Stmt {
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
-                         payload: unsafe *Expr) -> unsafe *PanicStmt {
-        var unsafe *node = ctx->alloc<PanicStmt>()
+                         payload: unsafe *Expr) -> *PanicStmt {
+        var *node = unsafe (ctx->alloc<PanicStmt>() as *PanicStmt)
         node->kind  = StmtKind::PanicStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -485,8 +481,8 @@ pub class PanicStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *PanicStmt {
-        var unsafe *node = ctx->alloc<PanicStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *PanicStmt {
+        var *node = unsafe (ctx->alloc<PanicStmt>() as *PanicStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::PanicStmt
         node->range         = range
@@ -514,10 +510,8 @@ pub class PanicStmt derives Stmt {
 pub class YieldStmt derives Stmt {
     pub var value: unsafe *Expr
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         value: unsafe *Expr) -> unsafe *YieldStmt {
-        var unsafe *node = ctx->alloc<YieldStmt>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, value: unsafe *Expr) -> *YieldStmt {
+        var *node = unsafe (ctx->alloc<YieldStmt>() as *YieldStmt)
         node->kind  = StmtKind::YieldStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -525,8 +519,8 @@ pub class YieldStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *YieldStmt {
-        var unsafe *node = ctx->alloc<YieldStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *YieldStmt {
+        var *node = unsafe (ctx->alloc<YieldStmt>() as *YieldStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::YieldStmt
         node->range         = range
@@ -560,8 +554,8 @@ pub class RuntimeAssertStmt derives Stmt {
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
                          condition: unsafe *Expr,
-                         message:   unsafe *Expr) -> unsafe *RuntimeAssertStmt {
-        var unsafe *node = ctx->alloc<RuntimeAssertStmt>()
+                         message:   unsafe *Expr) -> *RuntimeAssertStmt {
+        var *node = unsafe (ctx->alloc<RuntimeAssertStmt>() as *RuntimeAssertStmt)
         node->kind  = StmtKind::RuntimeAssertStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -570,8 +564,8 @@ pub class RuntimeAssertStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *RuntimeAssertStmt {
-        var unsafe *node = ctx->alloc<RuntimeAssertStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *RuntimeAssertStmt {
+        var *node = unsafe (ctx->alloc<RuntimeAssertStmt>() as *RuntimeAssertStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::RuntimeAssertStmt
         node->range         = range
@@ -604,8 +598,8 @@ pub class StaticAssertStmt derives Stmt {
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
                          condition: unsafe *Expr,
-                         message:   unsafe *Expr) -> unsafe *StaticAssertStmt {
-        var unsafe *node = ctx->alloc<StaticAssertStmt>()
+                         message:   unsafe *Expr) -> *StaticAssertStmt {
+        var *node = unsafe (ctx->alloc<StaticAssertStmt>() as *StaticAssertStmt)
         node->kind  = StmtKind::StaticAssertStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -614,8 +608,8 @@ pub class StaticAssertStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *StaticAssertStmt {
-        var unsafe *node = ctx->alloc<StaticAssertStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *StaticAssertStmt {
+        var *node = unsafe (ctx->alloc<StaticAssertStmt>() as *StaticAssertStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::StaticAssertStmt
         node->range         = range
@@ -647,10 +641,8 @@ pub class StaticAssertStmt derives Stmt {
 pub class LabelIntrinsicStmt derives Stmt {
     pub var name: Token
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         name:  Token) -> unsafe *LabelIntrinsicStmt {
-        var unsafe *node = ctx->alloc<LabelIntrinsicStmt>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, name: Token) -> *LabelIntrinsicStmt {
+        var *node = unsafe (ctx->alloc<LabelIntrinsicStmt>() as *LabelIntrinsicStmt)
         node->kind  = StmtKind::LabelIntrinsicStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -658,8 +650,8 @@ pub class LabelIntrinsicStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *LabelIntrinsicStmt {
-        var unsafe *node = ctx->alloc<LabelIntrinsicStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *LabelIntrinsicStmt {
+        var *node = unsafe (ctx->alloc<LabelIntrinsicStmt>() as *LabelIntrinsicStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::LabelIntrinsicStmt
         node->range         = range
@@ -699,8 +691,8 @@ pub class JumpIntrinsicStmt derives Stmt {
 
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
-                         target: Token) -> unsafe *JumpIntrinsicStmt {
-        var unsafe *node = ctx->alloc<JumpIntrinsicStmt>()
+                         target: Token) -> *JumpIntrinsicStmt {
+        var *node = unsafe (ctx->alloc<JumpIntrinsicStmt>() as *JumpIntrinsicStmt)
         node->kind  = StmtKind::JumpIntrinsicStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -709,8 +701,8 @@ pub class JumpIntrinsicStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *JumpIntrinsicStmt {
-        var unsafe *node = ctx->alloc<JumpIntrinsicStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *JumpIntrinsicStmt {
+        var *node = unsafe (ctx->alloc<JumpIntrinsicStmt>() as *JumpIntrinsicStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::JumpIntrinsicStmt
         node->range         = range
@@ -748,12 +740,12 @@ pub class SwitchDispatchStmt derives Stmt {
     pub var value:          unsafe *Expr
     pub var cases:          FrozenList<DispatchCase> ///< filled by the lowering that mints it.
     pub var default_target: Token ///< meaningful when default_stmt is null.
-    pub var default_stmt:   unsafe *Stmt             = &null ///< emitted in place of `goto default_target`.
+    pub var default_stmt:   *Stmt?                   = null ///< emitted in place of `goto default_target`.
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         value: unsafe *Expr) -> unsafe *SwitchDispatchStmt {
-        var unsafe *node = ctx->alloc<SwitchDispatchStmt>()
+                         value: unsafe *Expr) -> *SwitchDispatchStmt {
+        var *node = unsafe (ctx->alloc<SwitchDispatchStmt>() as *SwitchDispatchStmt)
         node->kind  = StmtKind::SwitchDispatchStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -763,8 +755,8 @@ pub class SwitchDispatchStmt derives Stmt {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *SwitchDispatchStmt {
-        var unsafe *node = ctx->alloc<SwitchDispatchStmt>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *SwitchDispatchStmt {
+        var *node = unsafe (ctx->alloc<SwitchDispatchStmt>() as *SwitchDispatchStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::SwitchDispatchStmt
         node->range         = range
@@ -813,8 +805,8 @@ pub enum BranchHint derives u8 {
 ///
 pub class ConditionalStmt derives Stmt {
     pub var cond:  unsafe *Expr
-    pub var then_: unsafe *CompoundStmt
-    pub var else_: unsafe *Stmt         ///< null, a ConditionalStmt (else-if), or a CompoundStmt.
+    pub var then_: *CompoundStmt
+    pub var else_: *Stmt?        ///< null, a ConditionalStmt (else-if), or a CompoundStmt.
     /// `eval if`, and every `else if` of its chain: folded by EvalIfFolding
     /// where its condition folds, else C++ `if constexpr` (Compiler/Spec/Eval.md#folding-eval-if).
     pub var is_eval: bool
@@ -838,9 +830,9 @@ pub class ConditionalStmt derives Stmt {
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          cond:  unsafe *Expr,
-                         then_: unsafe *CompoundStmt,
-                         else_: unsafe *Stmt) -> unsafe *ConditionalStmt {
-        var unsafe *node = ctx->alloc<ConditionalStmt>()
+                         then_: *CompoundStmt,
+                         else_: *Stmt?) -> *ConditionalStmt {
+        var *node = unsafe (ctx->alloc<ConditionalStmt>() as *ConditionalStmt)
         node->kind  = StmtKind::ConditionalStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -854,8 +846,8 @@ pub class ConditionalStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ConditionalStmt {
-        var unsafe *node = ctx->alloc<ConditionalStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ConditionalStmt {
+        var *node = unsafe (ctx->alloc<ConditionalStmt>() as *ConditionalStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::ConditionalStmt
         node->is_eval       = false
@@ -884,7 +876,7 @@ pub class ConditionalStmt derives Stmt {
 ///
 pub class WhileLoopStmt derives Stmt {
     pub var cond: unsafe *Expr
-    pub var body: unsafe *CompoundStmt
+    pub var body: *CompoundStmt
     /// The loop runs a bounded number of times whatever its body does: a
     /// `for` over a range, a fixed array or a slice, whose counter and end
     /// are hidden locals the body cannot name (IterLowering). Read by
@@ -894,8 +886,8 @@ pub class WhileLoopStmt derives Stmt {
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          cond:  unsafe *Expr,
-                         body:  unsafe *CompoundStmt) -> unsafe *WhileLoopStmt {
-        var unsafe *node = ctx->alloc<WhileLoopStmt>()
+                         body:  *CompoundStmt) -> *WhileLoopStmt {
+        var *node = unsafe (ctx->alloc<WhileLoopStmt>() as *WhileLoopStmt)
         node->kind  = StmtKind::WhileLoopStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -905,8 +897,8 @@ pub class WhileLoopStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *WhileLoopStmt {
-        var unsafe *node = ctx->alloc<WhileLoopStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *WhileLoopStmt {
+        var *node = unsafe (ctx->alloc<WhileLoopStmt>() as *WhileLoopStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::WhileLoopStmt
         node->range         = range
@@ -933,12 +925,10 @@ pub class WhileLoopStmt derives Stmt {
 ///  Unconditional infinite loop. Runs until `break` or `return`.
 ///
 pub class LoopStmt derives Stmt {
-    pub var body: unsafe *CompoundStmt
+    pub var body: *CompoundStmt
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         body:  unsafe *CompoundStmt) -> unsafe *LoopStmt {
-        var unsafe *node = ctx->alloc<LoopStmt>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, body: *CompoundStmt) -> *LoopStmt {
+        var *node = unsafe (ctx->alloc<LoopStmt>() as *LoopStmt)
         node->kind  = StmtKind::LoopStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -946,8 +936,8 @@ pub class LoopStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *LoopStmt {
-        var unsafe *node = ctx->alloc<LoopStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *LoopStmt {
+        var *node = unsafe (ctx->alloc<LoopStmt>() as *LoopStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::LoopStmt
         node->range         = range
@@ -1034,7 +1024,7 @@ pub enum IterYield derives u8 {
 pub class RangedForStmt derives Stmt {
     pub var bindings: FrozenList<Binding>
     pub var iterable: unsafe *Expr
-    pub var body:     unsafe *CompoundStmt
+    pub var body:     *CompoundStmt
     pub var is_eval:  bool
     /// An `eval for` over `lo..hi` / `lo..=hi`: the bounds, moved here by
     /// IterLowering (the RangeExpr would otherwise become a Range record),
@@ -1042,10 +1032,10 @@ pub class RangedForStmt derives Stmt {
     pub var ev_lo:     unsafe *Expr
     pub var ev_hi:     unsafe *Expr
     pub var ev_incl:   bool
-    pub var iter_kind: IterKind              = IterKind::None
-    pub var iter_op:   unsafe *Decl          = &null ///< User: the selected `op in (self)`; null when the iterable is a Yield<T> itself.
-    pub var iter_elem: unsafe *Type          = &null ///< the element type, canonical and unqualified.
-    pub var iter_inst: unsafe *InstanceEntry = &null ///< User: a generic `op in`'s instance (an extension's on `[T]`), as CallExpr::instance.
+    pub var iter_kind: IterKind        = IterKind::None
+    pub var iter_op:   unsafe *Decl    = &null ///< User: the selected `op in (self)`; null when the iterable is a Yield<T> itself.
+    pub var iter_elem: unsafe *Type    = &null ///< the element type, canonical and unqualified.
+    pub var iter_inst: *InstanceEntry? = null ///< User: a generic `op in`'s instance (an extension's on `[T]`), as CallExpr::instance.
     /// User: the binder rule of the selected `op in`. Pointer and
     /// UnsafePointer leave iter_elem the yielded pointer type; the binders
     /// are typed over its pointee, and IterLowering dereferences once more.
@@ -1055,16 +1045,16 @@ pub class RangedForStmt derives Stmt {
     /// StmtTyping), not the address of its slot.
     pub var binds_yielded_ptr: bool = false
     // Cxx only.
-    pub var cxx_begin_fn:   unsafe *Decl          = &null ///< `begin`, a member or (cxx_free) a free function.
-    pub var cxx_end_fn:     unsafe *Decl          = &null
-    pub var cxx_free:       bool                  = false ///< begin/end are free functions found by ADL: `begin(r)`.
-    pub var cxx_begin_inst: unsafe *InstanceEntry = &null ///< a generic free begin's instance, as CallExpr::instance.
-    pub var cxx_end_inst:   unsafe *InstanceEntry = &null
-    pub var cxx_it:         unsafe *VariableDecl  = &null ///< `__it`, of begin's type; init left to IterLowering.
-    pub var cxx_end:        unsafe *VariableDecl  = &null ///< `__end`, of end's type (a sentinel may differ).
-    pub var cxx_cond:       unsafe *Expr          = &null ///< `__it != __end`, typed.
-    pub var cxx_deref:      unsafe *Expr          = &null ///< `*__it`, typed: the element place.
-    pub var cxx_next:       unsafe *Expr          = &null ///< `++__it`, typed.
+    pub var cxx_begin_fn:   unsafe *Decl         = &null ///< `begin`, a member or (cxx_free) a free function.
+    pub var cxx_end_fn:     unsafe *Decl         = &null
+    pub var cxx_free:       bool                 = false ///< begin/end are free functions found by ADL: `begin(r)`.
+    pub var cxx_begin_inst: *InstanceEntry?      = null ///< a generic free begin's instance, as CallExpr::instance.
+    pub var cxx_end_inst:   *InstanceEntry?      = null
+    pub var cxx_it:         unsafe *VariableDecl = &null ///< `__it`, of begin's type; init left to IterLowering.
+    pub var cxx_end:        unsafe *VariableDecl = &null ///< `__end`, of end's type (a sentinel may differ).
+    pub var cxx_cond:       unsafe *Expr         = &null ///< `__it != __end`, typed.
+    pub var cxx_deref:      unsafe *Expr         = &null ///< `*__it`, typed: the element place.
+    pub var cxx_next:       unsafe *Expr         = &null ///< `++__it`, typed.
     /// The iterable is an imported C++ template instance over the generic's
     /// own parameter (`cxx::std::vector<T>`): its begin()/end() are C++'s to
     /// pick per instance, as any member call on it is, so EmitIR spells a C++
@@ -1082,9 +1072,9 @@ pub class RangedForStmt derives Stmt {
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
                          iterable: unsafe *Expr,
-                         body:     unsafe *CompoundStmt,
-                         is_eval:  bool) -> unsafe *RangedForStmt {
-        var unsafe *node = ctx->alloc<RangedForStmt>()
+                         body:     *CompoundStmt,
+                         is_eval:  bool) -> *RangedForStmt {
+        var *node = unsafe (ctx->alloc<RangedForStmt>() as *RangedForStmt)
         node->kind  = StmtKind::RangedForStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1105,8 +1095,8 @@ pub class RangedForStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *RangedForStmt {
-        var unsafe *node = ctx->alloc<RangedForStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *RangedForStmt {
+        var *node = unsafe (ctx->alloc<RangedForStmt>() as *RangedForStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::RangedForStmt
         node->range         = range
@@ -1140,20 +1130,20 @@ pub class RangedForStmt derives Stmt {
 ///  compile-time unroll form.
 ///
 pub class IndexedForStmt derives Stmt {
-    pub var init:    unsafe *Stmt         ///< the loop-variable declaration (DeclStmt).
+    pub var init:    *Stmt?        ///< the loop-variable declaration (DeclStmt).
     pub var cond:    unsafe *Expr
     pub var update:  unsafe *Expr
-    pub var body:    unsafe *CompoundStmt
+    pub var body:    *CompoundStmt
     pub var is_eval: bool
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
-                         init:    unsafe *Stmt,
+                         init:    *Stmt?,
                          cond:    unsafe *Expr,
                          update:  unsafe *Expr,
-                         body:    unsafe *CompoundStmt,
-                         is_eval: bool) -> unsafe *IndexedForStmt {
-        var unsafe *node = ctx->alloc<IndexedForStmt>()
+                         body:    *CompoundStmt,
+                         is_eval: bool) -> *IndexedForStmt {
+        var *node = unsafe (ctx->alloc<IndexedForStmt>() as *IndexedForStmt)
         node->kind  = StmtKind::IndexedForStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1165,8 +1155,8 @@ pub class IndexedForStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *IndexedForStmt {
-        var unsafe *node = ctx->alloc<IndexedForStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *IndexedForStmt {
+        var *node = unsafe (ctx->alloc<IndexedForStmt>() as *IndexedForStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::IndexedForStmt
         node->range         = range
@@ -1218,8 +1208,8 @@ pub class MatchStmt derives Stmt {
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
-                         scrutinee: unsafe *Expr) -> unsafe *MatchStmt {
-        var unsafe *node = ctx->alloc<MatchStmt>()
+                         scrutinee: unsafe *Expr) -> *MatchStmt {
+        var *node = unsafe (ctx->alloc<MatchStmt>() as *MatchStmt)
         node->kind  = StmtKind::MatchStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1231,8 +1221,8 @@ pub class MatchStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *MatchStmt {
-        var unsafe *node = ctx->alloc<MatchStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *MatchStmt {
+        var *node = unsafe (ctx->alloc<MatchStmt>() as *MatchStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::MatchStmt
         node->range         = range
@@ -1264,13 +1254,13 @@ pub class MatchStmt derives Stmt {
 ///
 pub class LabeledStmt derives Stmt {
     pub var label: Token
-    pub var inner: unsafe *Stmt ///< the labeled loop statement.
+    pub var inner: *Stmt ///< the labeled loop statement.
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          label: Token,
-                         inner: unsafe *Stmt) -> unsafe *LabeledStmt {
-        var unsafe *node = ctx->alloc<LabeledStmt>()
+                         inner: *Stmt) -> *LabeledStmt {
+        var *node = unsafe (ctx->alloc<LabeledStmt>() as *LabeledStmt)
         node->kind  = StmtKind::LabeledStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1279,8 +1269,8 @@ pub class LabeledStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *LabeledStmt {
-        var unsafe *node = ctx->alloc<LabeledStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *LabeledStmt {
+        var *node = unsafe (ctx->alloc<LabeledStmt>() as *LabeledStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::LabeledStmt
         node->range         = range
@@ -1309,7 +1299,7 @@ pub class LabeledStmt derives Stmt {
 ///  arms; a bare `catch { }` arm has both filter and binding null.
 ///
 pub class TryCatchStmt derives Stmt {
-    pub var try_body: unsafe *CompoundStmt
+    pub var try_body: *CompoundStmt
     pub var arms:     FrozenList<CatchArm>
     /// The body's panic set (Compiler/Spec/Panic.md#try-and-arms): everything that reaches this
     /// `try` from its body, canonical. The arms discharge it; PanicLowering
@@ -1322,8 +1312,8 @@ pub class TryCatchStmt derives Stmt {
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
-                         try_body: unsafe *CompoundStmt) -> unsafe *TryCatchStmt {
-        var unsafe *node = ctx->alloc<TryCatchStmt>()
+                         try_body: *CompoundStmt) -> *TryCatchStmt {
+        var *node = unsafe (ctx->alloc<TryCatchStmt>() as *TryCatchStmt)
         node->kind  = StmtKind::TryCatchStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1331,8 +1321,8 @@ pub class TryCatchStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *TryCatchStmt {
-        var unsafe *node = ctx->alloc<TryCatchStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *TryCatchStmt {
+        var *node = unsafe (ctx->alloc<TryCatchStmt>() as *TryCatchStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::TryCatchStmt
         node->range         = range
@@ -1359,12 +1349,12 @@ pub class TryCatchStmt derives Stmt {
 ///  order (LIFO).
 ///
 pub class FinallyStmt derives Stmt {
-    pub var body: unsafe *CompoundStmt
+    pub var body: *CompoundStmt
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         body:  unsafe *CompoundStmt) -> unsafe *FinallyStmt {
-        var unsafe *node = ctx->alloc<FinallyStmt>()
+                         body:  *CompoundStmt) -> *FinallyStmt {
+        var *node = unsafe (ctx->alloc<FinallyStmt>() as *FinallyStmt)
         node->kind  = StmtKind::FinallyStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1372,8 +1362,8 @@ pub class FinallyStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *FinallyStmt {
-        var unsafe *node = ctx->alloc<FinallyStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *FinallyStmt {
+        var *node = unsafe (ctx->alloc<FinallyStmt>() as *FinallyStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::FinallyStmt
         node->range         = range
@@ -1399,12 +1389,12 @@ pub class FinallyStmt derives Stmt {
 ///  Introduces an UnsafeContext. Suspends AMT tracking for the body.
 ///
 pub class UnsafeBlockStmt derives Stmt {
-    pub var body: unsafe *CompoundStmt
+    pub var body: *CompoundStmt
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         body:  unsafe *CompoundStmt) -> unsafe *UnsafeBlockStmt {
-        var unsafe *node = ctx->alloc<UnsafeBlockStmt>()
+                         body:  *CompoundStmt) -> *UnsafeBlockStmt {
+        var *node = unsafe (ctx->alloc<UnsafeBlockStmt>() as *UnsafeBlockStmt)
         node->kind  = StmtKind::UnsafeBlockStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1412,8 +1402,8 @@ pub class UnsafeBlockStmt derives Stmt {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *UnsafeBlockStmt {
-        var unsafe *node = ctx->alloc<UnsafeBlockStmt>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *UnsafeBlockStmt {
+        var *node = unsafe (ctx->alloc<UnsafeBlockStmt>() as *UnsafeBlockStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::UnsafeBlockStmt
         node->range         = range
@@ -1449,13 +1439,13 @@ pub class UnsafeBlockStmt derives Stmt {
 pub class ContextBindingStmt derives Stmt {
     pub var value:    unsafe *Expr
     pub var bindings: FrozenList<Binding>
-    pub var body:     unsafe *CompoundStmt
+    pub var body:     *CompoundStmt
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          value: unsafe *Expr,
-                         body:  unsafe *CompoundStmt) -> unsafe *ContextBindingStmt {
-        var unsafe *node = ctx->alloc<ContextBindingStmt>()
+                         body:  *CompoundStmt) -> *ContextBindingStmt {
+        var *node = unsafe (ctx->alloc<ContextBindingStmt>() as *ContextBindingStmt)
         node->kind  = StmtKind::ContextBindingStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1464,8 +1454,8 @@ pub class ContextBindingStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ContextBindingStmt {
-        var unsafe *node = ctx->alloc<ContextBindingStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ContextBindingStmt {
+        var *node = unsafe (ctx->alloc<ContextBindingStmt>() as *ContextBindingStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::ContextBindingStmt
         node->range         = range
@@ -1504,8 +1494,8 @@ pub class DestructuringDeclStmt derives Stmt {
                          range:            SourceRange,
                          destructure_kind: DestructureKind,
                          value:            unsafe *Expr,
-                         leading_is_const: bool) -> unsafe *DestructuringDeclStmt {
-        var unsafe *node = ctx->alloc<DestructuringDeclStmt>()
+                         leading_is_const: bool) -> *DestructuringDeclStmt {
+        var *node = unsafe (ctx->alloc<DestructuringDeclStmt>() as *DestructuringDeclStmt)
         node->kind  = StmtKind::DestructuringDeclStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1515,9 +1505,8 @@ pub class DestructuringDeclStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx:   *ASTContext,
-                               range: SourceRange) -> unsafe *DestructuringDeclStmt {
-        var unsafe *node = ctx->alloc<DestructuringDeclStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *DestructuringDeclStmt {
+        var *node = unsafe (ctx->alloc<DestructuringDeclStmt>() as *DestructuringDeclStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::DestructuringDeclStmt
         node->range         = range
@@ -1550,8 +1539,8 @@ pub class InlineBlockStmt derives Stmt {
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
                          lang:      FFILang,
-                         body_span: SourceRange) -> unsafe *InlineBlockStmt {
-        var unsafe *node = ctx->alloc<InlineBlockStmt>()
+                         body_span: SourceRange) -> *InlineBlockStmt {
+        var *node = unsafe (ctx->alloc<InlineBlockStmt>() as *InlineBlockStmt)
         node->kind  = StmtKind::InlineBlockStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1560,8 +1549,8 @@ pub class InlineBlockStmt derives Stmt {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *InlineBlockStmt {
-        var unsafe *node = ctx->alloc<InlineBlockStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *InlineBlockStmt {
+        var *node = unsafe (ctx->alloc<InlineBlockStmt>() as *InlineBlockStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::InlineBlockStmt
         node->range         = range
@@ -1591,16 +1580,16 @@ pub class InlineBlockStmt derives Stmt {
 pub class EvalBlockStmt derives Stmt {
     pub var body: FrozenList<unsafe *Decl>
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *EvalBlockStmt {
-        var unsafe *node = ctx->alloc<EvalBlockStmt>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *EvalBlockStmt {
+        var *node = unsafe (ctx->alloc<EvalBlockStmt>() as *EvalBlockStmt)
         node->kind  = StmtKind::EvalBlockStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *EvalBlockStmt {
-        var unsafe *node = ctx->alloc<EvalBlockStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *EvalBlockStmt {
+        var *node = unsafe (ctx->alloc<EvalBlockStmt>() as *EvalBlockStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::EvalBlockStmt
         node->range         = range
@@ -1627,18 +1616,18 @@ pub class EvalBlockStmt derives Stmt {
 ///  reverse declaration order. `body` is populated by the parser.
 ///
 pub class CompoundStmt derives Stmt {
-    pub var body: FrozenList<unsafe *Stmt>
+    pub var body: FrozenList<*Stmt>
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *CompoundStmt {
-        var unsafe *node = ctx->alloc<CompoundStmt>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *CompoundStmt {
+        var *node = unsafe (ctx->alloc<CompoundStmt>() as *CompoundStmt)
         node->kind  = StmtKind::CompoundStmt
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *CompoundStmt {
-        var unsafe *node = ctx->alloc<CompoundStmt>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *CompoundStmt {
+        var *node = unsafe (ctx->alloc<CompoundStmt>() as *CompoundStmt)
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::CompoundStmt
         node->range         = range
@@ -1671,7 +1660,7 @@ pub class CompoundStmt derives Stmt {
 pub struct MatchCase {
     pub var patterns:   FrozenList<unsafe *AstPattern> ///< empty when is_default.
     pub var guard:      unsafe *Expr                   ///< optional `where` guard; null if none.
-    pub var body:       unsafe *CompoundStmt
+    pub var body:       *CompoundStmt?
     pub var expression: unsafe *Expr                   ///< expr only path invalidates the body.
     pub var range:      SourceRange
     pub var is_default: bool

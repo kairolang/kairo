@@ -170,7 +170,7 @@ pub class IncludedDecls {
             return self._scopes.find(kairo::sref(k)) != self._scopes.end()
         }
 
-        var node = if (e->tier == PlanTier::Instantiations) => (e->inst as usize as u64)
+        var node = if (e->tier == PlanTier::Instantiations) => (unwrap!(e->inst) as usize as u64)
                    else => (e->decl as usize as u64)
         return self._keys.contains(node | (e->tier as u8 as u64))
     }
@@ -228,7 +228,7 @@ pub class IncludedDecls {
             return self._scopes.try_emplace(kairo::sref(k), 1 as u8).second
         }
 
-        var node = if (e->tier == PlanTier::Instantiations) => (e->inst as usize as u64)
+        var node = if (e->tier == PlanTier::Instantiations) => (unwrap!(e->inst) as usize as u64)
                    else => (e->decl as usize as u64)
         var key = node | (e->tier as u8 as u64)
         if self._keys.contains(key) {
@@ -426,11 +426,11 @@ pub class IncludeEmitter {
         // the homes' explicit definitions are weak_odr, and the linker keeps
         // one.
         var fresh  = cxx::std::vector<PlanEntry>()
-        var pruned = cxx::std::vector<unsafe *InstanceEntry>()
+        var pruned = cxx::std::vector<*InstanceEntry>()
         for var i: usize = 0; i < plan->entries.size(); ++i {
             if plan->entries[i].tier == PlanTier::Instantiations {
                 if plan->entries[i].inst != &null {
-                    pruned.push_back(plan->entries[i].inst)
+                    pruned.push_back(unwrap!(plan->entries[i].inst))
                 }
 
                 continue

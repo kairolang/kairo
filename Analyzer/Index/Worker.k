@@ -192,7 +192,7 @@ pub class IndexObserver derives SemaObserver {
     }
 
     /* OVERRIDE */
-    pub fn on_checked(self, sc: unsafe *SemaContext) {
+    pub fn on_checked(self, sc: *SemaContext) {
         self.count_()
         if (sc == &null) || (sc->ctx == &null) || (sc->tu == &null) {
             return
@@ -251,7 +251,7 @@ pub class IndexObserver derives SemaObserver {
     }
 
     /* OVERRIDE */
-    pub fn on_lowered(self, sc: unsafe *SemaContext) {
+    pub fn on_lowered(self, sc: *SemaContext) {
         var walker: *IndexWalker? = null
         {
             var lock = kairo::std::LockGuard(self.mu_)

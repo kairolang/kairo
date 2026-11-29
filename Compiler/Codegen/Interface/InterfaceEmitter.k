@@ -243,7 +243,7 @@ pub class InterfaceEmitter {
     /// The instances a kcc include's plan named but does not instantiate
     /// (IncludeEmitter prunes tier 3): their type-id specializations are
     /// still the host's to see.
-    pub var pruned_insts: cxx::std::vector<unsafe *InstanceEntry>
+    pub var pruned_insts: cxx::std::vector<*InstanceEntry>
     /// This is the interface PCH's stream (IncludeEmitter in program
     /// mode): the static definitions clang would emit into every TU that
     /// loads the PCH are left out (_dynamic_static).
@@ -933,7 +933,7 @@ pub class InterfaceEmitter {
         // A kcc include writes no instantiation, but its host instantiates
         // every Panic it uses: IncludeEmitter hands over the ones it pruned.
         for var j: usize = 0; j < self.pruned_insts.size(); ++j {
-            var unsafe *pe = self.pruned_insts[j]
+            var *pe = self.pruned_insts[j]
             self._type_id_specs(pe->primary, pe)
         }
 

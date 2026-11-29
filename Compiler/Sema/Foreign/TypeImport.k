@@ -815,7 +815,7 @@ pub class TypeImport {
                 return self.store->record(rep, unsafe &args)
             }
 
-            var unsafe *e = self.instances->instance_for(
+            var *e? = self.instances->instance_for(
                 rep,
                 unsafe &args,
                 self.fid,

@@ -121,7 +121,7 @@ pub struct Elem {
     var start:   u32                     = 0
     var end:     u32                     = 0
     var decl:    unsafe *Decl            = &null
-    var stmt:    unsafe *Stmt            = &null
+    var stmt:    *Stmt?                  = null
     var expr:    unsafe *Expr            = &null
     var variant: unsafe *EnumVariantDecl = &null
     var mcase:   unsafe *MatchCase       = &null
@@ -1625,7 +1625,7 @@ pub class Formatter {
         )
     }
 
-    priv fn _push_stmt(self, s: unsafe *Stmt, els: *[Elem]) {
+    priv fn _push_stmt(self, s: *Stmt?, els: *[Elem]) {
         if s == &null || s->range.is_invalid() {
             return
         }
@@ -2544,7 +2544,7 @@ pub class Formatter {
 
     /// `{ ... }`. A block written on one line holding one simple statement
     /// stays on one line while it fits (rule 8.1).
-    priv fn _block(self, b: unsafe *CompoundStmt) -> Doc {
+    priv fn _block(self, b: *CompoundStmt) -> Doc {
         var ungroup = self._ungroup_next
         self._ungroup_next = false
         var a = b->range.start.raw()
@@ -2573,9 +2573,9 @@ pub class Formatter {
             && !self._comment_in(lo, hi)
             && !self._is_block_stmt(b->body[0])
             && !self._macro_in(lo, hi) {
-            var unsafe *s0 = b->body[0]
-            var        sa  = s0->range.start.raw()
-            var        se  = s0->range.end.raw()
+            var *s0 = b->body[0]
+            var sa  = s0->range.start.raw()
+            var se  = s0->range.end.raw()
             // the one statement's `;` is redundant before the `}` (13.1)
             var sd = self._stmt(s0, sa, self._core_end(sa, se), null)
             var one = Doc::concat3(
@@ -2654,7 +2654,7 @@ pub class Formatter {
     }
 
     /// Header as written, then a formatted block.
-    priv fn _hb(self, a: u32, blk: unsafe *CompoundStmt) -> Doc {
+    priv fn _hb(self, a: u32, blk: *CompoundStmt?) -> Doc {
         if blk == &null {
             return Doc::nothing()
         }
@@ -2675,7 +2675,7 @@ pub class Formatter {
                      a:        u32,
                      const kw: string,
                      cond:     unsafe *Expr,
-                     blk:      unsafe *CompoundStmt) -> Doc {
+                     blk:      *CompoundStmt?) -> Doc {
         if blk == &null {
             return Doc::nothing()
         }
@@ -2743,7 +2743,7 @@ pub class Formatter {
         return s == b
     }
 
-    priv fn _is_block_stmt(self, s: unsafe *Stmt) -> bool {
+    priv fn _is_block_stmt(self, s: *Stmt?) -> bool {
         if s == &null {
             return false
         }
@@ -2772,7 +2772,7 @@ pub class Formatter {
     // ----------------------------------------------------------------------
 
     /// `e`, when given, is filled for alignment (section 11).
-    priv fn _stmt(self, s: unsafe *Stmt, st: u32, en: u32, e: *Entry?) -> Doc {
+    priv fn _stmt(self, s: *Stmt, st: u32, en: u32, e: *Entry?) -> Doc {
         if isa<CompoundStmt>(s) {
             return self._block(cast<CompoundStmt>(s))
         }
@@ -2839,7 +2839,7 @@ pub class Formatter {
         }
 
         if isa<BreakStmt>(s) {
-            var unsafe *b = cast<BreakStmt>(s)
+            var *b = cast<BreakStmt>(s)
             if !b->has_label {
                 return Doc::text("break")
             }
@@ -2848,7 +2848,7 @@ pub class Formatter {
         }
 
         if isa<ContinueStmt>(s) {
-            var unsafe *c = cast<ContinueStmt>(s)
+            var *c = cast<ContinueStmt>(s)
             if !c->has_label {
                 return Doc::text("continue")
             }
@@ -2879,7 +2879,7 @@ pub class Formatter {
         }
 
         if isa<WhileLoopStmt>(s) {
-            var unsafe *w = cast<WhileLoopStmt>(s)
+            var *w = cast<WhileLoopStmt>(s)
             return self._cond_hb(st, "while", w->cond, w->body)
         }
 
@@ -2916,8 +2916,8 @@ pub class Formatter {
         }
 
         if isa<LabeledStmt>(s) {
-            var unsafe *l   = cast<LabeledStmt>(s)
-            var unsafe *_in = l->inner
+            var *l   = cast<LabeledStmt>(s)
+            var *_in = l->inner
             if _in == &null {
                 return self._v(st, en)
             }
@@ -2955,7 +2955,7 @@ pub class Formatter {
     /// when it is exactly `if cond` / `else if cond` (_cond_hb), else copied
     /// from the end of the previous block, so `eval` and attributes stay as
     /// written.
-    priv fn _if(self, s: unsafe *ConditionalStmt, st: u32, en: u32) -> Doc {
+    priv fn _if(self, s: *ConditionalStmt, st: u32, en: u32) -> Doc {
         if s->then_ == &null {
             return self._v(st, en)
         }
@@ -2967,13 +2967,13 @@ pub class Formatter {
         self._ungroup_next = chain
         var d = if s->is_eval => self._hb(st, s->then_)
                 else => self._cond_hb(st, "if", s->cond, s->then_)
-        var unsafe *cur = s
+        var *cur = s
         while cur->else_ != &null {
-            var        prev = cur->then_->range.end.raw()
-            var unsafe *el  = cur->else_
+            var prev = cur->then_->range.end.raw()
+            var *el? = cur->else_
 
-            if isa<ConditionalStmt>(el) {
-                var unsafe *ec = cast<ConditionalStmt>(el)
+            if isa<ConditionalStmt>(unwrap!(el)) {
+                var *ec = cast<ConditionalStmt>(unwrap!(el))
                 if ec->then_ == &null {
                     return self._v(st, en)
                 }
@@ -2992,12 +2992,12 @@ pub class Formatter {
                 continue
             }
 
-            if isa<CompoundStmt>(el) {
+            if isa<CompoundStmt>(unwrap!(el)) {
                 self._ungroup_next = chain
                 d = Doc::concat3(
                     d,
                     Doc::text(" "),
-                    self._hb(prev, cast<CompoundStmt>(el)),
+                    self._hb(prev, cast<CompoundStmt>(unwrap!(el))),
                 )
 
                 break
@@ -3015,7 +3015,7 @@ pub class Formatter {
         return d
     }
 
-    priv fn _try(self, s: unsafe *TryCatchStmt, st: u32, en: u32) -> Doc {
+    priv fn _try(self, s: *TryCatchStmt, st: u32, en: u32) -> Doc {
         if s->try_body == &null {
             return self._v(st, en)
         }
@@ -3029,14 +3029,14 @@ pub class Formatter {
                 return self._v(st, en)
             }
 
-            d    = Doc::concat3(d, Doc::text(" "), self._hb(prev, arm->body))
-            prev = arm->body->range.end.raw()
+            d = Doc::concat3(d, Doc::text(" "), self._hb(prev, arm->body))
+            prev = unwrap!(arm->body)->range.end.raw()
         }
 
         return d
     }
 
-    priv fn _match(self, s: unsafe *MatchStmt, st: u32, en: u32) -> Doc {
+    priv fn _match(self, s: *MatchStmt, st: u32, en: u32) -> Doc {
         if s->scrutinee == &null {
             return self._v(st, en)
         }
@@ -3100,9 +3100,9 @@ pub class Formatter {
         }
 
         if self._case_grid_applies(mc) {
-            var h = self._case_head(mc, st, mc->body->range.start.raw())
+            var h = self._case_head(mc, st, unwrap!(mc->body)->range.start.raw())
             if !h.is_empty() {
-                return Doc::concat3(h, Doc::text(" "), self._block(mc->body))
+                return Doc::concat3(h, Doc::text(" "), self._block(unwrap!(mc->body)))
             }
         }
 
@@ -3529,7 +3529,7 @@ pub class Formatter {
     priv fn _fn(self, f: unsafe *FunctionDecl, st: u32, en: u32) -> Doc {
         var be = en
         if f->body_kind == FnBodyKind::Block && f->body_block != &null {
-            be = f->body_block->range.start.raw()
+            be = unwrap!(f->body_block)->range.start.raw()
         }
 
         // `= (a) < b`: the body's range starts inside its first operand's
@@ -3541,7 +3541,7 @@ pub class Formatter {
         var hd = self._fn_head(f, st, be)
 
         if f->body_kind == FnBodyKind::Block && f->body_block != &null {
-            return Doc::concat3(hd, Doc::text(" "), self._block(f->body_block))
+            return Doc::concat3(hd, Doc::text(" "), self._block(unwrap!(f->body_block)))
         }
 
         if f->body_kind == FnBodyKind::Expr && f->body_expr != &null {
@@ -4835,7 +4835,7 @@ pub class Formatter {
     /// would be three lines per argument under 8.1); any other body is laid
     /// out by 8.1. Either way the body gets 13.1 and 9.5 like any block.
     priv fn _closure(self, c: unsafe *ClosureExpr) -> Doc {
-        var unsafe *b = c->body_block
+        var *b? = c->body_block
         if b == &null {
             if self._int_parens(c) {
                 return self._ev(c)
@@ -4870,10 +4870,10 @@ pub class Formatter {
             && !self._comment_in(lo, hi)
             && !self._is_block_stmt(b->body[0])
             && !self._macro_in(lo, hi) {
-            var unsafe *s0 = b->body[0]
-            var        sa  = s0->range.start.raw()
-            var        se  = s0->range.end.raw()
-            var        sd  = self._stmt(s0, sa, self._core_end(sa, se), null)
+            var *s0 = b->body[0]
+            var sa  = s0->range.start.raw()
+            var se  = s0->range.end.raw()
+            var sd  = self._stmt(s0, sa, self._core_end(sa, se), null)
             body = Doc::group(
                 Doc::concat3(
                     Doc::text("{"),

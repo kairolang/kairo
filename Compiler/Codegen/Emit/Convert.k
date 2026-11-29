@@ -86,10 +86,7 @@ extend EmitIR {
     /// Emit `e` where a value of `want` is required: the exactness cast
     /// if the canonicals differ. Initializers, returns and arguments all go
     /// through here.
-    prot fn _value(self,
-                   e:     unsafe *Expr,
-                   want:  unsafe *Type,
-                   subst: unsafe *InstanceEntry = &null) {
+    prot fn _value(self, e: unsafe *Expr, want: unsafe *Type, subst: *InstanceEntry? = null) {
         if self._array_view(e, want, subst) || self._const_slice_view(e, want, subst) {
             return
         }
@@ -133,7 +130,7 @@ extend EmitIR {
     priv fn _nullable_convert(self,
                               e:     unsafe *Expr,
                               want:  unsafe *Type,
-                              subst: unsafe *InstanceEntry) -> bool {
+                              subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -173,10 +170,7 @@ extend EmitIR {
     /// parameter that IS one of `subst`'s generic parameters is read as the
     /// instance's argument for it; any other dependent parameter is left to
     /// the instantiation.
-    prot fn _needs_cast(self,
-                        e:     unsafe *Expr,
-                        want:  unsafe *Type,
-                        subst: unsafe *InstanceEntry) -> bool {
+    prot fn _needs_cast(self, e: unsafe *Expr, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null {
             return false
         }
@@ -810,10 +804,7 @@ extend EmitIR {
     /// generic callee (`[const T;]` of an `extend <T> Slice<T>` member) is
     /// spelled through the call's instance `subst` (_slice_in): C++ deduces
     /// no template argument through the conversion. True when it emitted.
-    prot fn _array_view(self,
-                        e:     unsafe *Expr,
-                        want:  unsafe *Type,
-                        subst: unsafe *InstanceEntry) -> bool {
+    prot fn _array_view(self, e: unsafe *Expr, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -848,7 +839,7 @@ extend EmitIR {
 
     /// `w` is a Slice instance over a callee's parameters, spelled through
     /// the call's instance `subst`.
-    priv fn _slice_in(self, w: unsafe *Type, subst: unsafe *InstanceEntry) -> bool {
+    priv fn _slice_in(self, w: unsafe *Type, subst: *InstanceEntry?) -> bool {
         var unsafe *rt = dyn_cast<RecordType>(w)
         var        *gs = self._cg->tu->global_scope
         if subst == &null || rt == &null || gs == &null {
@@ -871,7 +862,7 @@ extend EmitIR {
     priv fn _const_slice_view(self,
                               e:     unsafe *Expr,
                               want:  unsafe *Type,
-                              subst: unsafe *InstanceEntry) -> bool {
+                              subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -942,7 +933,7 @@ extend EmitIR {
                      t:          unsafe *Type,
                      e:          unsafe *Expr,
                      const kind: string,
-                     subst:      unsafe *InstanceEntry = &null) {
+                     subst:      *InstanceEntry? = null) {
         // A target that names a C++ class's private/protected member type
         // (the iterator `find()` returns, compared through a free
         // `operator==`) cannot be spelled: clang refuses the name. Its cast

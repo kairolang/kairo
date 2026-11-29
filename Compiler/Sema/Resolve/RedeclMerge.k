@@ -281,7 +281,7 @@ pub class ParamBound {
 }
 
 pub class RedeclMerge {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
     /// _descend walks for _pair_specs_in instead of _merge_in.
     priv var _pairing:  bool         = false
     priv var _spec_sub: Substitution
@@ -290,7 +290,7 @@ pub class RedeclMerge {
     /// The TU's `extend` blocks in source order, for _merge_extensions.
     priv var _exts: [unsafe *Declarations::ExtensionDecl]
 
-    fn RedeclMerge(self, sc: unsafe *SemaContext) {
+    fn RedeclMerge(self, sc: *SemaContext) {
         self.sc = sc
     }
 

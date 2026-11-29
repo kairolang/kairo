@@ -69,14 +69,14 @@ import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 
 pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     /// Canonical target of every `extend` block seen so far in this file, in
     /// order: the Nth block on one type is the one that crosses
     /// --cmax-extend-chain, and a count is all that needs remembering.
     priv var _ext_seen: [unsafe *Type]
 
-    fn FlagGates(self, sc: unsafe *SemaContext) {
+    fn FlagGates(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }

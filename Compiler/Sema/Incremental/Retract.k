@@ -63,11 +63,11 @@ pub class RetractStats {
     pub var fills_owned: usize = 0
     /// The re-armed entries: a re-check that does not make one live again
     /// has lost its first use to a kept file.
-    pub var rearmed_list: cxx::std::vector<unsafe *InstanceEntry>
+    pub var rearmed_list: cxx::std::vector<*InstanceEntry>
     pub var rearmed_was:  cxx::std::vector<string> ///< parallel: depth, and whether it was reached
     /// The dropped entries (they stay allocated: a list of re-armed ones
     /// from an earlier retraction may hold one).
-    pub var dropped_list: cxx::std::vector<unsafe *InstanceEntry>
+    pub var dropped_list: cxx::std::vector<*InstanceEntry>
     /// Whose each retracted Kairo instance's first use was, before: the
     /// primary's address (what a file's dependency log names when it asks
     /// for any instance of it), the file of the use, and the entry when it
@@ -75,7 +75,7 @@ pub class RetractStats {
     /// (LiveCheck::drain's prefer) reads it to keep first uses first.
     pub var first_prim:  cxx::std::vector<u64>
     pub var first_fid:   cxx::std::vector<u32>
-    pub var first_entry: cxx::std::vector<unsafe *InstanceEntry>
+    pub var first_entry: cxx::std::vector<*InstanceEntry?>
 
     pub fn RetractStats(self) = default
 }
@@ -100,7 +100,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
     var        tdbg = getenv(r"KAIRO_LIVE_DEBUG") != &null
     var        tm0  = cxx::std::chrono::steady_clock::now()
     var unsafe *reg = gs->instances()
-    var        all  = cxx::std::vector<unsafe *InstanceEntry>()
+    var        all  = cxx::std::vector<*InstanceEntry>()
     reg->collect(&all)
     st.entries = all.size()
 
@@ -134,9 +134,9 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
                 continue
             }
 
-            var unsafe *e                  = all[i]
-            var        hit                 = false
-            var        own: [unsafe *Decl]
+            var *e                  = all[i]
+            var hit                 = false
+            var own: [unsafe *Decl]
             own.push(e->primary)
             own.push(e->pattern)
             if e->is_explicit {
@@ -180,15 +180,18 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
         }
     }
 
-    var drop = cxx::std::vector<unsafe *InstanceEntry>()
+    var drop = cxx::std::vector<*InstanceEntry>()
     for var i: usize = 0; i < all.size(); ++i {
-        var unsafe *e = all[i]
+        var *e = all[i]
         if e->use_at.is_valid() && e->primary != &null && !decl_is_imported(e->primary) {
             st.first_prim.push_back(e->primary as usize as u64)
             st.first_fid.push_back(sm->resolve(e->use_at.start).fid as u32)
-            st.first_entry.push_back(
-                if (dead[i] != 0) => (unsafe (&null as unsafe *InstanceEntry)) else => e,
-            )
+            var first: *InstanceEntry? = null
+            if dead[i] == 0 {
+                first = e
+            }
+
+            st.first_entry.push_back(first)
         }
 
         if dead[i] != 0 {
@@ -426,11 +429,11 @@ pub fn verify_retired(gs:            *GlobalDisambigTable,
         return 0
     }
 
-    var all = cxx::std::vector<unsafe *InstanceEntry>()
+    var all = cxx::std::vector<*InstanceEntry>()
     gs->instances()->collect(&all)
     for var i: usize = 0; i < all.size(); ++i {
-        var unsafe *e                  = all[i]
-        var        own: [unsafe *Decl]
+        var *e                  = all[i]
+        var own: [unsafe *Decl]
         own.push(e->primary)
         own.push(e->pattern)
         if e->is_explicit {

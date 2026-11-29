@@ -671,10 +671,10 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *body = if (self._closure != &null) => (self._closure->body_block)
-                           else => self._cur_fn->body_block
+        var *body? = if (self._closure != &null) => (self._closure->body_block)
+                     else => self._cur_fn->body_block
         var w = CaptureWrites()
-        w.run_var(unsafe (n as unsafe *Decl), unsafe (body as unsafe *Stmt))
+        w.run_var(unsafe (n as unsafe *Decl), body)
         if w.written {
             return false
         }

@@ -91,8 +91,8 @@ pub class MoveSourceScan derives RecursiveASTVisitor<MoveSourceScan> {
         self.target = d
     }
 
-    pub fn scan(self, body: unsafe *CompoundStmt) {
-        self.dyn()->traverse_block(body)
+    pub fn scan(self, body: *CompoundStmt?) {
+        self.dyn()->traverse_block(unwrap!(body))
     }
 
     /// True when the body may change the parameter.

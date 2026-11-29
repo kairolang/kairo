@@ -78,7 +78,7 @@ extend EmitIR {
     /// none), and builds each field from its slot. S_pre so sees the bases
     /// built, and a base's field is read and written in place there.
     prot fn _split_ctor(self, m: unsafe *FunctionDecl, owner: unsafe *Decl) {
-        var unsafe *b = m->body_block
+        var *b? = m->body_block
         if !m->ci_cut || b == &null || b->body.size() != 2 {
             self._ice(
                 m->range,
@@ -86,8 +86,8 @@ extend EmitIR {
             )
         }
 
-        var unsafe *pre  = dyn_cast<CompoundStmt>(b->body[0])
-        var unsafe *post = dyn_cast<CompoundStmt>(b->body[1])
+        var *pre?  = dyn_cast<CompoundStmt>(unwrap!(b)->body[0])
+        var *post? = dyn_cast<CompoundStmt>(unwrap!(b)->body[1])
         if pre == &null || post == &null {
             self._ice(
                 m->range,
@@ -152,23 +152,23 @@ extend EmitIR {
         )
 
         self._ci_pre = true
-        self._cg->sink->synth_at_start(pre->range, clang::tok::l_brace)
+        self._cg->sink->synth_at_start(unwrap!(pre)->range, clang::tok::l_brace)
         // The base initializers lead S_pre and belong to the slot
         // constructor's mem-initializers, below.
-        var lead = self._lead_base_inits(pre->body)
-        for var i: usize = lead; i < pre->body.size(); ++i {
-            self.emit(pre->body[i])
+        var lead = self._lead_base_inits(unwrap!(pre)->body)
+        for var i: usize = lead; i < unwrap!(pre)->body.size(); ++i {
+            self.emit(unwrap!(pre)->body[i])
         }
 
         // Cast, not `return __kairo_s;`: since C++23 a returned rvalue
         // reference parameter is an xvalue (P2266), which the `&` return
         // type cannot bind.
         self._cg->sink->spell(
-            pre->range,
+            unwrap!(pre)->range,
             "return static_cast<" + ci + "&>(" + sa + ");",
         )
 
-        self._cg->sink->synth_at_end(pre->range, clang::tok::r_brace)
+        self._cg->sink->synth_at_end(unwrap!(pre)->range, clang::tok::r_brace)
         self._ci_pre = false
         self._cg->sink->brk()
 
@@ -184,7 +184,7 @@ extend EmitIR {
             m->ci_index,
         ) + "(static_cast<" + ci + "&&>(" + sa + ")" + args + ")"
         var pre_run = false
-        var first   = !self._mem_inits(m, owner, unsafe &pre->body, false)
+        var first   = !self._mem_inits(m, owner, unsafe &unwrap!(pre)->body, false)
         for var i: usize = 0; i < m->ci_slots.size(); ++i {
             var unsafe *f = dyn_cast<FieldDecl>(m->ci_slots[i])
             if f == &null || !m->ci_dense[i] {
@@ -221,9 +221,9 @@ extend EmitIR {
             self._cg->sink->spell(at, h)
         }
 
-        self._cg->sink->synth_at_start(post->range, clang::tok::l_brace)
+        self._cg->sink->synth_at_start(unwrap!(post)->range, clang::tok::l_brace)
         if !pre_run {
-            self._cg->sink->spell(post->range, run_pre + ";")
+            self._cg->sink->spell(unwrap!(post)->range, run_pre + ";")
         }
 
         // A `var` field S_pre assigned on some paths only kept its default;
@@ -236,18 +236,18 @@ extend EmitIR {
 
             var nm = self._slot_name(i)
             self._cg->sink->spell(
-                post->range,
+                unwrap!(post)->range,
                 "if (" + sa + "." + nm + "." + LowerTargets::ctor_slot_set() + ") { this->" + self._spell.leaf(
                     unsafe (f as unsafe *Decl),
                 ) + " = " + sa + "." + nm + "." + LowerTargets::ctor_slot_take() + "(); }",
             )
         }
 
-        for var i: usize = 0; i < post->body.size(); ++i {
-            self.emit(post->body[i])
+        for var i: usize = 0; i < unwrap!(post)->body.size(); ++i {
+            self.emit(unwrap!(post)->body[i])
         }
 
-        self._cg->sink->synth_at_end(post->range, clang::tok::r_brace)
+        self._cg->sink->synth_at_end(unwrap!(post)->range, clang::tok::r_brace)
         self._cg->sink->brk()
 
         self._cur_fn   = saved_fn
@@ -278,7 +278,7 @@ extend EmitIR {
         self._cg->sink->spell(at, pub_h)
         var cba = self._spell.ctor_bound_asserts(m)
         for var i: usize = 0; i < cba.size(); ++i {
-            self._cg->sink->spell(b->range, cba[i])
+            self._cg->sink->spell(unwrap!(b)->range, cba[i])
         }
 
         self._cg->sink->spell(at, "}")
@@ -470,8 +470,8 @@ extend EmitIR {
     /// base (`Animal::Animal(self, 4);`) or null. BaseInitCheck admits
     /// such a call only as one of a constructor's leading statements, so
     /// the shape alone identifies it here.
-    priv fn _base_init_ctor(self, s: unsafe *Stmt) -> unsafe *FunctionDecl {
-        var unsafe *es = dyn_cast<ExpressionStmt>(s)
+    priv fn _base_init_ctor(self, s: *Stmt) -> unsafe *FunctionDecl {
+        var *es? = dyn_cast<ExpressionStmt>(s)
         if es == &null || es->expr == &null {
             return &null
         }
@@ -500,7 +500,7 @@ extend EmitIR {
     }
 
     /// How many of `stmts`, from the first, are base initializers.
-    prot fn _lead_base_inits(self, const stmts: FrozenList<unsafe *Stmt>) -> usize {
+    prot fn _lead_base_inits(self, const stmts: FrozenList<*Stmt>) -> usize {
         var k: usize = 0
         while k < stmts.size() && self._base_init_ctor((stmts)[k]) != &null {
             k += 1
@@ -518,7 +518,7 @@ extend EmitIR {
     prot fn _mem_inits(self,
                        m:     unsafe *FunctionDecl,
                        owner: unsafe *Decl,
-                       stmts: unsafe *FrozenList<unsafe *Stmt>,
+                       stmts: unsafe *FrozenList<*Stmt>,
                        colon: bool) -> bool {
         var k = self._lead_base_inits(*stmts)
         if k == 0 {

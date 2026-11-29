@@ -581,7 +581,7 @@ pub class FileFacts {
 /// reports it, and overload resolution ranks a `priv` candidate
 /// before access is checked, so both are facts an importer reads.
 pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
-    pub var  sc:   unsafe *SemaContext
+    pub var  sc:   *SemaContext
     pub var  ctx:  *ASTContext
     pub var  psym: *PreprocessorSymbolTable?
     priv var _tu:  TypeUtil
@@ -595,7 +595,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     priv var _rows:  llvm::StringMap<u8>
     priv var _lines: [string]            ///< `id\tI\tbody`, what I(m) hashes.
 
-    pub fn IncrFacts(self, sc: unsafe *SemaContext, psym: *PreprocessorSymbolTable?) {
+    pub fn IncrFacts(self, sc: *SemaContext, psym: *PreprocessorSymbolTable?) {
         self.sc   = sc
         self.ctx  = sc->ctx
         self.psym = psym
@@ -894,7 +894,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     /// Where a function's body starts, or its end when it has none.
     priv fn _body_start(self, f: unsafe *Declarations::FunctionDecl) -> SourceLocation {
         if f->body_kind == Declarations::FnBodyKind::Block && f->body_block != &null {
-            return f->body_block->range.start
+            return unwrap!(f->body_block)->range.start
         }
 
         if f->body_kind == Declarations::FnBodyKind::Expr && f->body_expr != &null {

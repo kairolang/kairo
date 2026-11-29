@@ -163,7 +163,7 @@ pub class EmitWitness {
     /// type each was made for, so one leaf's requirements share an entry.
     priv var _dep_arena: llvm::SpecificBumpPtrAllocator<InstanceEntry>
     priv var _dep_src:   cxx::std::vector<unsafe *Type>
-    priv var _dep_ent:   cxx::std::vector<unsafe *InstanceEntry>
+    priv var _dep_ent:   cxx::std::vector<*InstanceEntry>
 
     fn EmitWitness(self, cg: unsafe *CodegenContext, spell: unsafe *Speller) {
         self._cg    = cg
@@ -181,7 +181,7 @@ pub class EmitWitness {
     /// associated type, which has no member yet. An interface never composed
     /// (poisoned upstream) gives its own methods.
     fn members(self, idecl: unsafe *InterfaceDecl) -> cxx::std::vector<unsafe *FunctionDecl> {
-        var substs = cxx::std::vector<unsafe *InstanceEntry>()
+        var substs = cxx::std::vector<*InstanceEntry?>()
         return self.members_with(idecl, &substs)
     }
 
@@ -203,7 +203,7 @@ pub class EmitWitness {
     /// spelled through _dep_subst inside the partial specialization.
     fn members_with(self,
                     idecl:         unsafe *InterfaceDecl,
-                    @inout substs: cxx::std::vector<unsafe *InstanceEntry>,
+                    @inout substs: cxx::std::vector<*InstanceEntry?>,
                     row:           unsafe *ConformanceRow = &null) -> cxx::std::vector<unsafe *FunctionDecl> {
         var out = cxx::std::vector<unsafe *FunctionDecl>()
         if idecl->compose_state != (ComposeState::Done as u8) {
@@ -217,9 +217,9 @@ pub class EmitWitness {
 
         var unsafe *me = Speller::rep(idecl)
         for var i: usize = 0; i < idecl->requirements.size(); ++i {
-            var unsafe *r = idecl->requirements.get(i)
-            var unsafe *f = dyn_cast<FunctionDecl>(r->decl)
-            var sub: unsafe *InstanceEntry = &null
+            var unsafe *r                   = idecl->requirements.get(i)
+            var unsafe *f                   = dyn_cast<FunctionDecl>(r->decl)
+            var        sub: *InstanceEntry? = null
             if f != &null && r->source != &null && isa<RecordType>(canon_unqual(r->source)) {
                 var unsafe *src = cast<RecordType>(canon_unqual(r->source))
                 var unsafe *sd = Speller::rep(
@@ -290,10 +290,10 @@ pub class EmitWitness {
             return true
         }
 
-        var unsafe *idecl = cast<InterfaceDecl>(row->iface_decl)
-        var unsafe *subst = self._subst_of(row->iface)
-        var        subs   = cxx::std::vector<unsafe *InstanceEntry>()
-        var        ms     = self.members_with(idecl, &subs, row)
+        var unsafe *idecl  = cast<InterfaceDecl>(row->iface_decl)
+        var        *subst? = self._subst_of(row->iface)
+        var        subs    = cxx::std::vector<*InstanceEntry?>()
+        var        ms      = self.members_with(idecl, &subs, row)
         for var i: usize = 0; i < ms.size(); ++i {
             var unsafe *m = ms[i]
             if m == &null { // an associated type: no member yet.
@@ -332,7 +332,7 @@ pub class EmitWitness {
                 return true
             }
 
-            var unsafe *ms_sub = if (subs[i] != &null) => (subs[i]) else => subst
+            var *ms_sub? = if (subs[i] != &null) => (subs[i]) else => subst
             if self._member_sig(w, &null, "") != self._member_sig(
                 m,
                 ms_sub,
@@ -394,7 +394,7 @@ pub class EmitWitness {
     /// with `m`'s bare Self spelled `self_s` (empty: `m` has none).
     priv fn _member_sig(self,
                         m:            unsafe *FunctionDecl,
-                        subst:        unsafe *InstanceEntry,
+                        subst:        *InstanceEntry?,
                         const self_s: string) -> string {
         return self._member_ret(m, subst, self_s) + " " + self._member_params(
             m,
@@ -406,7 +406,7 @@ pub class EmitWitness {
     /// `m`'s return type as _member_sig spells it, Self read as `self_s`.
     priv fn _member_ret(self,
                         m:            unsafe *FunctionDecl,
-                        subst:        unsafe *InstanceEntry,
+                        subst:        *InstanceEntry?,
                         const self_s: string) -> string {
         var unsafe *saved_i = self._spell->self_iface
         var        saved_s  = self._spell->self_spelling.copy()
@@ -423,7 +423,7 @@ pub class EmitWitness {
     /// `(params) [const]`, the rest of _member_sig after the return type.
     priv fn _member_params(self,
                            m:            unsafe *FunctionDecl,
-                           subst:        unsafe *InstanceEntry,
+                           subst:        *InstanceEntry?,
                            const self_s: string) -> string {
         var unsafe *saved_i = self._spell->self_iface
         var        saved_s  = self._spell->self_spelling.copy()
@@ -548,7 +548,7 @@ pub class EmitWitness {
             self._head(p->iface) + " struct " + self._leaf_witness(p->iface) + " {",
         )
 
-        var subs = cxx::std::vector<unsafe *InstanceEntry>()
+        var subs = cxx::std::vector<*InstanceEntry?>()
         var ms   = self.members_with(idecl, &subs)
         for var i: usize = 0; i < ms.size(); ++i {
             var unsafe *m = ms[i]
@@ -643,7 +643,7 @@ pub class EmitWitness {
         var parms         = ""
         var body          = ""
         var k:      usize = 0
-        var subs          = cxx::std::vector<unsafe *InstanceEntry>()
+        var subs          = cxx::std::vector<*InstanceEntry?>()
         var ms            = self.members_with(idecl, &subs)
         var saved_q       = self._spell->assoc_self_qual.copy()
         self._spell->assoc_self_qual = self._spell->witness_name(p->iface) + self_args
@@ -781,11 +781,11 @@ pub class EmitWitness {
     }
 
     priv fn _specialization(self, p: unsafe *WitnessPiece) {
-        var unsafe *row   = p->row
-        var unsafe *idecl = cast<InterfaceDecl>(row->iface_decl)
-        var        at     = self._at(p)
-        var unsafe *subst = self._subst_of(row->iface)
-        var        x      = self._spell->_type(row->conformer)
+        var unsafe *row    = p->row
+        var unsafe *idecl  = cast<InterfaceDecl>(row->iface_decl)
+        var        at      = self._at(p)
+        var        *subst? = self._subst_of(row->iface)
+        var        x       = self._spell->_type(row->conformer)
         self._cg->sink->spell(
             at,
             self._spec_head(row) + "struct " + self._leaf_witness(
@@ -838,7 +838,7 @@ pub class EmitWitness {
             }
         }
 
-        var subs = cxx::std::vector<unsafe *InstanceEntry>()
+        var subs = cxx::std::vector<*InstanceEntry?>()
         var ms   = self.members_with(idecl, &subs, row)
         for var i: usize = 0; i < ms.size(); ++i {
             var unsafe *m = ms[i]
@@ -897,7 +897,7 @@ pub class EmitWitness {
             // interfaces, so the witness converts instead, as a widened `fn`
             // value does: `__kairo_pcall<R>` forwards a panic result whole
             // and makes a plain value (or nothing) Ok.
-            var unsafe *msub = if (subs[i] != &null) => (subs[i]) else => subst
+            var *msub? = if (subs[i] != &null) => (subs[i]) else => subst
             if m->panic_result != &null
                 && self._member_ret(w, &null, "") != self._member_ret(
                     m,
@@ -1215,7 +1215,7 @@ pub class EmitWitness {
     /// spelled `self_s`.
     priv fn _member_decl(self,
                          m:            unsafe *FunctionDecl,
-                         subst:        unsafe *InstanceEntry,
+                         subst:        *InstanceEntry?,
                          const self_s: string) -> string {
         var unsafe *saved_i = self._spell->self_iface
         var        saved_s  = self._spell->self_spelling.copy()
@@ -1246,7 +1246,7 @@ pub class EmitWitness {
         // the bound reaches the conformer with no extra hop of another one.
         // Its head is spelled over the row's interface arguments, as its
         // parameters and result are.
-        var unsafe *saved_p = self._spell->pred_subst
+        var *saved_p? = self._spell->pred_subst
         self._spell->pred_subst = subst
         var head = self._spell->template_head(unsafe (m as unsafe *Decl))
         self._spell->pred_subst = saved_p
@@ -1334,7 +1334,7 @@ pub class EmitWitness {
     /// static member).
     priv fn _pointer_to_member(self,
                                m:           unsafe *FunctionDecl,
-                               subst:       unsafe *InstanceEntry,
+                               subst:       *InstanceEntry?,
                                const me:    string,
                                const owner: string) -> string {
         // The return type goes TRAILING: spliced in front of the declarator,
@@ -1352,7 +1352,7 @@ pub class EmitWitness {
         ) + " -> " + self._member_ret(m, subst, me)
     }
 
-    priv fn _ret(self, m: unsafe *FunctionDecl, subst: unsafe *InstanceEntry) -> string {
+    priv fn _ret(self, m: unsafe *FunctionDecl, subst: *InstanceEntry?) -> string {
         // PanicLowering's result (Compiler/Spec/Panic.md#paniclowering), at a specialization's
         // arguments: a generic interface's set may name its parameters.
         if m->panic_result != &null {
@@ -1461,7 +1461,7 @@ pub class EmitWitness {
     /// _iface_subst, or for a DEPENDENT instance (a generic row's
     /// `Container<E>`, which has no registry entry) _dep_subst: its
     /// arguments are the row's own parameters, spelled by name.
-    priv fn _subst_of(self, iface: unsafe *Type) -> unsafe *InstanceEntry {
+    priv fn _subst_of(self, iface: unsafe *Type) -> *InstanceEntry? {
         if iface == &null || !isa<RecordType>(canon_unqual(iface)) {
             return &null
         }
@@ -1481,7 +1481,7 @@ pub class EmitWitness {
 
     /// The registry entry an interface instance's arguments come from, so a
     /// specialization of `Container<i32>` spells its `T` as `signed int`.
-    priv fn _iface_subst(self, iface: unsafe *Type) -> unsafe *InstanceEntry {
+    priv fn _iface_subst(self, iface: unsafe *Type) -> *InstanceEntry? {
         if iface == &null || !isa<RecordType>(iface) {
             return &null
         }
@@ -1499,7 +1499,7 @@ pub class EmitWitness {
     /// to src's arguments, which are written in the composing interface's
     /// parameters. Speller spells a substituted argument with no further
     /// substitution, so `T` comes out as the composing interface's own name.
-    priv fn _dep_subst(self, sd: unsafe *Decl, src: unsafe *RecordType) -> unsafe *InstanceEntry {
+    priv fn _dep_subst(self, sd: unsafe *Decl, src: unsafe *RecordType) -> *InstanceEntry {
         var unsafe *key = unsafe (src as unsafe *Type)
         for var i: usize = 0; i < self._dep_src.size(); ++i {
             if self._dep_src[i] == key {
@@ -1515,8 +1515,9 @@ pub class EmitWitness {
         }
 
         self._dep_src.push_back(key)
-        self._dep_ent.push_back(e)
-        return e
+        var *made = unsafe (e as *InstanceEntry)
+        self._dep_ent.push_back(made)
+        return made
     }
 
     priv fn _at(self, p: unsafe *WitnessPiece) -> SourceRange {

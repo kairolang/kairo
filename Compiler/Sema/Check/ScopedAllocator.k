@@ -64,7 +64,13 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
-    ClassDecl, EnumDecl, ExtensionDecl, FnBodyKind, FunctionDecl, StructDecl, UnionDecl,
+    ClassDecl,
+    EnumDecl,
+    ExtensionDecl,
+    FnBodyKind,
+    FunctionDecl,
+    StructDecl,
+    UnionDecl,
 }
 import AST::Node::Expressions::{
     ClosureExpr,
@@ -83,10 +89,10 @@ import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 
 pub class ScopedAllocatorCheck {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
 
-    fn ScopedAllocatorCheck(self, sc: unsafe *SemaContext) {
+    fn ScopedAllocatorCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }
@@ -134,12 +140,12 @@ pub class ScopedAllocatorCheck {
         }
 
         if args_ok && self._innermost(d, e) && fd->body_block != &null {
-            self._scan_yields(unsafe (fd->body_block as unsafe *Stmt), e)
+            self._scan_yields(fd->body_block, e)
         }
     }
 
     /// Attribute `e` on the block statement `s`.
-    pub fn check_block(self, s: unsafe *CompoundStmt, e: unsafe *AnnotationEntry) {
+    pub fn check_block(self, s: *CompoundStmt, e: unsafe *AnnotationEntry) {
         var args_ok = self._check_args(e)
         if !args_ok {
             return
@@ -155,7 +161,7 @@ pub class ScopedAllocatorCheck {
         }
 
         if last == e {
-            self._scan_yields(unsafe (s as unsafe *Stmt), e)
+            self._scan_yields(s, e)
         }
     }
 
@@ -338,8 +344,8 @@ pub class ScopedAllocatorCheck {
 
     /// # yield
 
-    priv fn _scan_yields(self, root: unsafe *Stmt, e: unsafe *AnnotationEntry) {
-        var scan = ScopedYieldScan(self.sc, root, e->range)
+    priv fn _scan_yields(self, root: *Stmt?, e: unsafe *AnnotationEntry) {
+        var scan = ScopedYieldScan(self.sc, unwrap!(root), e->range)
         scan.dispatch_stmt(root)
     }
 }
@@ -349,12 +355,12 @@ pub class ScopedAllocatorCheck {
 /// block that opens a scope of its own. Each is SC367E with a note at
 /// `attr`, the attribute that opens the scope; `found` counts them.
 pub class ScopedYieldScan derives RecursiveASTVisitor<ScopedYieldScan> {
-    pub var  sc:    unsafe *SemaContext
-    pub var  found: usize               = 0
-    priv var _root: unsafe *Stmt
+    pub var  sc:    *SemaContext
+    pub var  found: usize        = 0
+    priv var _root: *Stmt
     priv var _attr: SourceRange
 
-    fn ScopedYieldScan(self, sc: unsafe *SemaContext, root: unsafe *Stmt, attr: SourceRange) {
+    fn ScopedYieldScan(self, sc: *SemaContext, root: *Stmt, attr: SourceRange) {
         self.sc    = sc
         self._root = root
         self._attr = attr
@@ -369,7 +375,7 @@ pub class ScopedYieldScan derives RecursiveASTVisitor<ScopedYieldScan> {
     }
 
     fn visit_compound_stmt(self, n: *CompoundStmt) -> bool {
-        var unsafe *s = unsafe (n as unsafe *Stmt)
+        var *s = n
         return s == self._root || !ScopedAllocatorExpand::has_attr(self.sc, s)
     }
 

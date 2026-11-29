@@ -92,20 +92,20 @@ pub class CtorInitLowering derives ASTWriter<CtorInitLowering> {
             return
         }
 
-        var unsafe *body = n->body_block
-        var        k     = (n->ci_split as usize)
-        if k > body->body.size() {
+        var *body? = n->body_block
+        var k      = (n->ci_split as usize)
+        if k > unwrap!(body)->body.size() {
             return
         }
 
-        var        pre_at  = self._span(body, 0, k)
-        var        post_at = self._span(body, k, body->body.size())
-        var unsafe *pre    = CompoundStmt::create(self.ctx, pre_at)
-        var unsafe *post   = CompoundStmt::create(self.ctx, post_at)
-        var        pb      = self.list_builder<unsafe *Stmt>()
-        var        qb      = self.list_builder<unsafe *Stmt>()
+        var pre_at  = self._span(unwrap!(body), 0, k)
+        var post_at = self._span(body, k, unwrap!(body)->body.size())
+        var *pre    = CompoundStmt::create(self.ctx, pre_at)
+        var *post   = CompoundStmt::create(self.ctx, post_at)
+        var pb      = self.list_builder<*Stmt>()
+        var qb      = self.list_builder<*Stmt>()
         for var i: usize = 0; i < k; ++i {
-            var unsafe *st = body->body[i]
+            var *st = unwrap!(body)->body[i]
             if self.sc->scoped_lead.count(st as usize as u64) != 0 {
                 qb.push(st)
             } else {
@@ -114,22 +114,22 @@ pub class CtorInitLowering derives ASTWriter<CtorInitLowering> {
         }
 
         pb.freeze_into(&pre->body)
-        for var i: usize = k; i < body->body.size(); ++i {
-            qb.push(body->body[i])
+        for var i: usize = k; i < unwrap!(body)->body.size(); ++i {
+            qb.push(unwrap!(body)->body[i])
         }
 
         qb.freeze_into(&post->body)
 
-        var b = self.list_builder<unsafe *Stmt>()
+        var b = self.list_builder<*Stmt>()
         b.push(pre)
         b.push(post)
-        b.freeze_into(&body->body)
+        b.freeze_into(&unwrap!(body)->body)
         n->ci_cut = true
     }
 
     /// The source span of statements [from, to), or the body's own when
     /// that is empty (an S_post with nothing after the frontier).
-    priv fn _span(self, body: unsafe *CompoundStmt, from: usize, to: usize) -> SourceRange {
+    priv fn _span(self, body: *CompoundStmt, from: usize, to: usize) -> SourceRange {
         if from >= to {
             return SourceRange::from_bounds(
                 body->range.end.with_offset(-1),

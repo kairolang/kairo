@@ -629,7 +629,7 @@ pub class OvlResult {
     pub var user_convs:     [usize]
     /// The instance a GENERIC winner was registered as (call_result_type),
     /// null for a non-generic one or a dependent call.
-    pub var instance: unsafe *InstanceEntry = &null
+    pub var instance: *InstanceEntry? = null
     /// A generic winner's arguments when some are still DEPENDENT (a call
     /// from inside a generic body: `inner(Wrap<T>{...})` deduces
     /// [Wrap<T>]), in instance order; empty when `instance` is set.
@@ -688,8 +688,8 @@ pub class OverloadResolution {
     /// The callee of the call being resolved (`x.bump` of `x.bump()`), so a
     /// failure on a borrowing binder's constness can say why it is const
     /// (BinderBorrow). Set by CallTyping around its resolution only.
-    pub var call_callee: unsafe *Expr        = &null
-    pub var sc:          unsafe *SemaContext
+    pub var call_callee: unsafe *Expr       = &null
+    pub var sc:          *SemaContext
     pub var conv:        unsafe *Conversion
     pub var tu:          TypeUtil
 
@@ -710,11 +710,10 @@ pub class OverloadResolution {
     pub var recv_cat: Expr::ValueCategory = Expr::ValueCategory::LValue
 
     fn OverloadResolution(self) {
-        self.sc   = &null
         self.conv = &null
     }
 
-    fn OverloadResolution(self, sc: unsafe *SemaContext, conv: unsafe *Conversion) {
+    fn OverloadResolution(self, sc: *SemaContext, conv: unsafe *Conversion) {
         self.sc   = sc
         self.conv = conv
         self.tu   = TypeUtil(sc)

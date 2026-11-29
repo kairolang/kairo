@@ -163,7 +163,7 @@ import Sema::SemaContext::{
 }
 import Sema::Type::TypeUtil::TypeUtil
 pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
     priv var ce:    ConstEval
@@ -174,7 +174,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     @copy fn FieldInitLowering(self, const other: Self) = delete
     @move fn FieldInitLowering(self, other: Self) = delete
 
-    fn FieldInitLowering(self, sc: unsafe *SemaContext) {
+    fn FieldInitLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
@@ -360,9 +360,9 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
 
         ps.freeze_into(&th->params)
 
-        var unsafe *ret  = ReturnStmt::create(self.ctx, at, e)
-        var unsafe *body = CompoundStmt::create(self.ctx, at)
-        var        b     = self.list_builder<unsafe *Stmt>()
+        var *ret  = ReturnStmt::create(self.ctx, at, e)
+        var *body = CompoundStmt::create(self.ctx, at)
+        var b     = self.list_builder<*Stmt>()
         b.push(ret)
         b.freeze_into(&body->body)
         th->body_block = body

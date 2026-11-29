@@ -241,10 +241,10 @@ pub enum FoldMode derives u8 {
 /// two (candidate_cell, into the table the fold replaced), and a name only
 /// one branch declares was bound to it.
 pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
-    pub var  sc:       unsafe *SemaContext
+    pub var  sc:       *SemaContext
     priv var _dropped: unsafe *[unsafe *Decl] = &null
 
-    fn LateFoldRebind(self, sc: unsafe *SemaContext, dropped: unsafe *[unsafe *Decl]) {
+    fn LateFoldRebind(self, sc: *SemaContext, dropped: unsafe *[unsafe *Decl]) {
         self.sc       = sc
         self._dropped = dropped
     }
@@ -354,7 +354,7 @@ pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
 }
 
 pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _ce: ConstEval
     priv var _tu: TypeUtil
     priv var _dq: DeclaredQuery
@@ -376,7 +376,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// The declaration the reason is about (a non-eval name), for a note.
     priv var _why_decl: unsafe *Decl = &null
     /// The branch the last _choose took.
-    priv var _taken: unsafe *CompoundStmt = &null
+    priv var _taken: *CompoundStmt? = null
     /// Per folded `eval if`, two entries: its whole range, then the range
     /// of the branch it kept (invalid when it kept none).
     priv var _folded: [SourceRange]
@@ -414,7 +414,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     @copy fn EvalIfFolding(self, const other: Self) = delete
     @move fn EvalIfFolding(self, other: Self) = delete
 
-    fn EvalIfFolding(self, sc: unsafe *SemaContext) {
+    fn EvalIfFolding(self, sc: *SemaContext) {
         self.sc  = sc
         self.ctx = sc->ctx
         self._ce = ConstEval(sc)
@@ -614,8 +614,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// # the fold
 
     /// A file-scope or function-body `eval if`.
-    fn transform_conditional_stmt(self,
-                                  n: unsafe *ConditionalStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_conditional_stmt(self, n: *ConditionalStmt) -> cxx::std::vector<*Stmt> {
         if !n->is_eval {
             return ASTWriter<EvalIfFolding>::transform_conditional_stmt(self, n)
         }
@@ -645,7 +644,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._one_stmt(n)
         }
 
-        var unsafe *taken = self._taken
+        var *taken? = self._taken
         if self._body_depth == 0 {
             self._mark_dirty(self._dcs[self._dcs.size() - 1])
         } else {
@@ -656,7 +655,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._body_late_fold(n, taken)
         }
 
-        var out = cxx::std::vector<unsafe *Stmt>()
+        var out = cxx::std::vector<*Stmt>()
         if taken == &null {
             return out
         }
@@ -676,7 +675,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// fold, which sees resolved types; what the late fold cannot decide
     /// either stays C++ `if constexpr`, which clang decides with its own
     /// layouts.
-    priv fn _body_undecided(self, n: unsafe *ConditionalStmt, r: i32) {
+    priv fn _body_undecided(self, n: *ConditionalStmt, r: i32) {
         if !self._late() {
             if r == 2 && !n->eval_deferred {
                 n->eval_deferred = true
@@ -698,7 +697,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         self._body_settled(n)
     }
 
-    priv fn _body_settled(self, n: unsafe *ConditionalStmt) {
+    priv fn _body_settled(self, n: *ConditionalStmt) {
         n->eval_deferred = false
         if self.sc->deferred_body_ifs > 0 {
             self.sc->deferred_body_ifs -= 1
@@ -710,8 +709,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// assertion of each decided condition (_body_pins). The untaken
     /// branches are neither typed nor emitted, as in E's fold.
     priv fn _body_late_fold(self,
-                            n:     unsafe *ConditionalStmt,
-                            taken: unsafe *CompoundStmt) -> cxx::std::vector<unsafe *Stmt> {
+                            n:     *ConditionalStmt,
+                            taken: *CompoundStmt?) -> cxx::std::vector<*Stmt> {
         self._body_settled(n)
         var out = self._body_pins()
         if taken == &null {
@@ -731,8 +730,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// (EnumLayoutQuery::size_of) or a fact ClassLifecycle infers; clang
     /// checks the same condition with its own, so a disagreement is a build
     /// error instead of the wrong branch run in silence.
-    priv fn _body_pins(self) -> cxx::std::vector<unsafe *Stmt> {
-        var out   = cxx::std::vector<unsafe *Stmt>()
+    priv fn _body_pins(self) -> cxx::std::vector<*Stmt> {
+        var out   = cxx::std::vector<*Stmt>()
         var synth = LowerSynth(self.sc)
         for var i: usize = 0; i < self._decided.size(); ++i {
             var unsafe *c = self._decided[i]
@@ -748,7 +747,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
 
             out.push_back(
-                unsafe (StaticAssertStmt::create(self.sc->ctx, c->range, c, &null) as unsafe *Stmt),
+                StaticAssertStmt::create(self.sc->ctx, c->range, c, &null),
             )
         }
 
@@ -759,11 +758,11 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// for` there stays for FeatureGateCheck.
     fn transform_eval_block_decl(self,
                                  n: unsafe *Declarations::EvalBlockDecl) -> cxx::std::vector<unsafe *Decl> {
-        if n->stmt == &null || !isa<ConditionalStmt>(n->stmt) {
+        if n->stmt == &null || !isa<ConditionalStmt>(unwrap!(n->stmt)) {
             return ASTWriter<EvalIfFolding>::transform_eval_block_decl(self, n)
         }
 
-        var unsafe *c = cast<ConditionalStmt>(n->stmt)
+        var *c = cast<ConditionalStmt>(unwrap!(n->stmt))
         if self._late() && !c->eval_deferred {
             return self._one_decl(n)
         }
@@ -779,7 +778,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._one_decl(n)
         }
 
-        var unsafe *taken = self._taken
+        var *taken? = self._taken
         self._mark_dirty(self._dcs[self._dcs.size() - 1])
         var out = cxx::std::vector<unsafe *Decl>()
         if taken == &null {
@@ -789,7 +788,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         for var i: usize = 0; i < taken->body.size(); ++i {
             var rs = self.dyn()->transform_stmt(taken->body[i])
             for var j: usize = 0; j < rs.size(); ++j {
-                var unsafe *ds = dyn_cast<DeclStmt>(rs[j])
+                var *ds? = dyn_cast<DeclStmt>(rs[j])
                 if ds != &null && ds->decl != &null {
                     out.push_back(ds->decl)
                     continue
@@ -797,14 +796,14 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
                 // A nested deferred `eval if` that still waits keeps a
                 // carrier, as the parser gave it one, for the next round.
-                var unsafe *w = dyn_cast<ConditionalStmt>(rs[j])
+                var *w? = dyn_cast<ConditionalStmt>(rs[j])
                 if w != &null && w->eval_deferred {
                     var unsafe *carrier = Declarations::EvalBlockDecl::create(
                         self.ctx,
                         w->range,
                     )
 
-                    carrier->stmt = unsafe (w as unsafe *Stmt)
+                    carrier->stmt = w
                     out.push_back(carrier)
                     continue
                 }
@@ -825,7 +824,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         for var i: usize = 0; i < items->size(); i++ {
             var item = *items->get(i)
             if item.kind == TopLevelKind::Stmt {
-                var unsafe *ds = dyn_cast<DeclStmt>(item.as_stmt())
+                var *ds? = dyn_cast<DeclStmt>(item.as_stmt())
                 // Only a fold puts a non-variable DeclStmt at file scope: the
                 // parser makes every other declaration a Decl item.
                 if ds != &null && ds->decl != &null && !isa<Declarations::VariableDecl>(ds->decl) {
@@ -845,10 +844,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// body); 2 when it waits: for the late fold (E), or for another
     /// deferred `eval if` (a late round). An else-if chain waits at its first
     /// link that does: an earlier link that folded false is seen again.
-    priv fn _choose(self, n: unsafe *ConditionalStmt) -> i32 {
-        var unsafe *c                           = n
-        var        chosen: unsafe *CompoundStmt = &null
-        var        found                        = false
+    priv fn _choose(self, n: *ConditionalStmt) -> i32 {
+        var *c                     = n
+        var chosen: *CompoundStmt? = null
+        var found                  = false
         self._decided.clear()
         self._decided_val.clear()
         while c != &null && !found {
@@ -892,13 +891,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 break
             }
 
-            if isa<ConditionalStmt>(c->else_) {
-                c = cast<ConditionalStmt>(c->else_)
+            if isa<ConditionalStmt>(unwrap!(c->else_)) {
+                c = cast<ConditionalStmt>(unwrap!(c->else_))
                 continue
             }
 
-            chosen = dyn_cast<CompoundStmt>(c->else_)
-            found  = true
+            chosen = dyn_cast<CompoundStmt>(unwrap!(c->else_))
+            found = true
         }
 
         self._drop_untaken(n, chosen)
@@ -924,7 +923,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return v.b
     }
 
-    priv fn _report(self, c: unsafe *ConditionalStmt) {
+    priv fn _report(self, c: *ConditionalStmt) {
         var unsafe *at = if (self._why_at != &null) => (self._why_at) else => c->cond
         if self._dep {
             self._report_dependent(at)
@@ -1055,7 +1054,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// `head` waits: in E it is deferred and filed; in a late round it waits
     /// for the next one. `record` is the class or struct whose body holds
     /// it, or null.
-    priv fn _wait(self, head: unsafe *ConditionalStmt, record: unsafe *Decl) {
+    priv fn _wait(self, head: *ConditionalStmt, record: unsafe *Decl) {
         if self._late() {
             self._waiting = true
             return
@@ -1085,14 +1084,14 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// (`record`) become members' shapes now; then it is filed, so N(a),
     /// RedeclMerge and the late fold know which declarations exclude each
     /// other.
-    priv fn _defer_node(self, head: unsafe *ConditionalStmt, record: unsafe *Decl) {
+    priv fn _defer_node(self, head: *ConditionalStmt, record: unsafe *Decl) {
         self._walk_branches(head)
         if record != &null {
             self._fieldize(head)
             self._mark_dirty(self._dcs[self._dcs.size() - 1])
         }
 
-        self._no_types(unsafe (head as unsafe *Stmt))
+        self._no_types(head)
         head->eval_deferred = true
         var at = self.sc->eval_branches.add_if(
             head,
@@ -1104,8 +1103,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// Each link's condition and branch through this writer, but not the
     /// link itself: it is the deferred `eval if`, not a statement to fold.
-    priv fn _walk_branches(self, head: unsafe *ConditionalStmt) {
-        var unsafe *c = head
+    priv fn _walk_branches(self, head: *ConditionalStmt) {
+        var *c = head
         while c != &null {
             if c->cond != &null {
                 c->cond = self.dyn()->transform_expr(c->cond)
@@ -1113,7 +1112,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
             if c->then_ != &null {
                 c->then_ = cast<CompoundStmt>(
-                    self.dyn()->transform_stmt_scalar(c->then_),
+                    unwrap!(self.dyn()->transform_stmt_scalar(c->then_)),
                 )
             }
 
@@ -1121,8 +1120,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 break
             }
 
-            if isa<ConditionalStmt>(c->else_) {
-                c = cast<ConditionalStmt>(c->else_)
+            if isa<ConditionalStmt>(unwrap!(c->else_)) {
+                c = cast<ConditionalStmt>(unwrap!(c->else_))
                 continue
             }
 
@@ -1134,13 +1133,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// A class branch's `var`s become FieldDecls now, a nested `eval if`'s
     /// included: N binds the field, and the late fold hoists FieldDecls.
     /// Each is indexed when it joins `fields` (_members_from_branches).
-    priv fn _fieldize(self, s: unsafe *Stmt) {
+    priv fn _fieldize(self, s: *Stmt?) {
         if s == &null {
             return
         }
 
         if isa<ConditionalStmt>(s) {
-            var unsafe *c = cast<ConditionalStmt>(s)
+            var *c = cast<ConditionalStmt>(s)
             self._fieldize(c->then_)
             self._fieldize(c->else_)
             return
@@ -1150,9 +1149,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return
         }
 
-        var unsafe *b = cast<CompoundStmt>(s)
+        var *b = cast<CompoundStmt>(s)
         for var i: usize = 0; i < b->body.size(); ++i {
-            var unsafe *st = b->body[i]
+            var *st = b->body[i]
             if st == &null {
                 continue
             }
@@ -1166,7 +1165,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 continue
             }
 
-            var unsafe *ds = cast<DeclStmt>(st)
+            var *ds = cast<DeclStmt>(st)
             if ds->decl == &null || !isa<Declarations::VariableDecl>(ds->decl) {
                 continue
             }
@@ -1185,13 +1184,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// A deferred branch may not declare a type: T resolves every name of
     /// one before the fold decides whether it exists, and a canonical type
     /// cannot be bound again to the survivor afterwards.
-    priv fn _no_types(self, s: unsafe *Stmt) {
+    priv fn _no_types(self, s: *Stmt?) {
         if s == &null {
             return
         }
 
         if isa<ConditionalStmt>(s) {
-            var unsafe *c = cast<ConditionalStmt>(s)
+            var *c = cast<ConditionalStmt>(s)
             self._no_types(c->then_)
             self._no_types(c->else_)
             return
@@ -1201,9 +1200,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return
         }
 
-        var unsafe *b = cast<CompoundStmt>(s)
+        var *b = cast<CompoundStmt>(s)
         for var i: usize = 0; i < b->body.size(); ++i {
-            var unsafe *st = b->body[i]
+            var *st = b->body[i]
             if st == &null {
                 continue
             }
@@ -1252,16 +1251,16 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// Every declaration under each branch of `head` (filed at `at`), a
     /// nested `eval if`'s included: one row per (declaration, branch).
-    priv fn _file_arms(self, at: usize, head: unsafe *Stmt) {
-        var unsafe *c = cast<ConditionalStmt>(head)
+    priv fn _file_arms(self, at: usize, head: *Stmt) {
+        var *c = cast<ConditionalStmt>(head)
         while c != &null {
             self._file_decls(at, c->then_, c->then_)
             if c->else_ == &null {
                 break
             }
 
-            if isa<ConditionalStmt>(c->else_) {
-                c = cast<ConditionalStmt>(c->else_)
+            if isa<ConditionalStmt>(unwrap!(c->else_)) {
+                c = cast<ConditionalStmt>(unwrap!(c->else_))
                 continue
             }
 
@@ -1270,7 +1269,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
     }
 
-    priv fn _file_decls(self, at: usize, arm: unsafe *Stmt, s: unsafe *Stmt) {
+    priv fn _file_decls(self, at: usize, arm: *Stmt?, s: *Stmt?) {
         if s == &null {
             return
         }
@@ -1278,14 +1277,14 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         if isa<DeclStmt>(s) {
             var unsafe *d = cast<DeclStmt>(s)->decl
             if d != &null {
-                self.sc->eval_branches.add_decl(at, arm, d)
+                self.sc->eval_branches.add_decl(at, unwrap!(arm), d)
             }
 
             return
         }
 
         if isa<CompoundStmt>(s) {
-            var unsafe *b = cast<CompoundStmt>(s)
+            var *b = cast<CompoundStmt>(s)
             for var i: usize = 0; i < b->body.size(); ++i {
                 self._file_decls(at, arm, b->body[i])
             }
@@ -1294,7 +1293,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if isa<ConditionalStmt>(s) {
-            var unsafe *c = cast<ConditionalStmt>(s)
+            var *c = cast<ConditionalStmt>(s)
             self._file_decls(at, arm, c->then_)
             self._file_decls(at, arm, c->else_)
         }
@@ -2160,13 +2159,14 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// Every declaration in `s`'s branches other than `keep`, nested
     /// `eval if`s included.
-    priv fn _drop_untaken(self, s: unsafe *Stmt, keep: unsafe *CompoundStmt) {
+    priv fn _drop_untaken(self, s: *Stmt?, keep: *CompoundStmt?) {
+        var keep_s: *Stmt? = keep
         if s == &null {
             return
         }
 
         if isa<ConditionalStmt>(s) {
-            var unsafe *c = cast<ConditionalStmt>(s)
+            var *c = cast<ConditionalStmt>(s)
             if c->then_ != keep {
                 self._drop_all(c->then_)
             }
@@ -2175,18 +2175,18 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 return
             }
 
-            if isa<ConditionalStmt>(c->else_) {
+            if isa<ConditionalStmt>(unwrap!(c->else_)) {
                 self._drop_untaken(c->else_, keep)
                 return
             }
 
-            if c->else_ != keep {
+            if c->else_ != keep_s {
                 self._drop_all(c->else_)
             }
         }
     }
 
-    priv fn _drop_all(self, s: unsafe *Stmt) {
+    priv fn _drop_all(self, s: *Stmt?) {
         if s == &null {
             return
         }
@@ -2201,7 +2201,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if isa<CompoundStmt>(s) {
-            var unsafe *b = cast<CompoundStmt>(s)
+            var *b = cast<CompoundStmt>(s)
             for var i: usize = 0; i < b->body.size(); ++i {
                 self._drop_all(b->body[i])
             }
@@ -2210,7 +2210,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if isa<ConditionalStmt>(s) {
-            var unsafe *c = cast<ConditionalStmt>(s)
+            var *c = cast<ConditionalStmt>(s)
             // A deferred `eval if` in a discarded branch goes with it and
             // decides nothing any more.
             self.sc->eval_branches.retire(s)
@@ -2540,7 +2540,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return f
     }
 
-    priv fn _not_a_member(self, s: unsafe *Stmt) {
+    priv fn _not_a_member(self, s: *Stmt?) {
         if s == &null {
             return
         }

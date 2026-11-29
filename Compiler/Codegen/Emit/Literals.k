@@ -890,7 +890,7 @@ extend EmitIR {
     /// emitted `{}`).
     priv fn _layout_of(self, d: unsafe *Decl) -> unsafe *Decl {
         if decl_is_instance(d) {
-            var unsafe *e = self._cg->instances->entry_of(d)
+            var *e? = self._cg->instances->entry_of(d)
             if e != &null && e->pattern != &null {
                 return Speller::rep(e->pattern)
             }

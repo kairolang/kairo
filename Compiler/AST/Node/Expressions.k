@@ -123,7 +123,7 @@ pub class CallExpr derives Expr {
     /// argument expressions is headroom, and an argument whose C++ type is not
     /// its Kairo type (an int literal typed i64) deduces an instance nobody
     /// homed.
-    pub var instance: unsafe *InstanceEntry = &null
+    pub var instance: *InstanceEntry? = null
 
     /// A constructor call's selected constructor. The callee names the TYPE
     /// (EmitIR spells the type from `type_`), so without this nothing after X
@@ -368,7 +368,7 @@ pub class SubscriptExpr derives Expr {
     /// The registry entry of a GENERIC `op []`'s instance (a member
     /// template's, or a bound's generic requirement), as on
     /// BinaryOperatorExpr.
-    pub var op_instance: unsafe *InstanceEntry = &null
+    pub var op_instance: *InstanceEntry? = null
     /// What the use does with the element, set by its consumer before it
     /// types the subscript: which form a SPLIT subscript (a type that
     /// declares `op []=`) selects. A PlaceCtx as u8;
@@ -504,7 +504,7 @@ pub class InitListExpr derives Expr {
 ///  ({ s0; s1; e; }): the value is the last statement, an ExpressionStmt.
 ///
 pub class StmtExpr derives Expr {
-    pub var body: unsafe *CompoundStmt
+    pub var body: *CompoundStmt
     /// A `try` expression's arm that LEAVES instead of producing a value:
     /// `catch => return v`, `=> break`, `=> continue` (Compiler/Spec/Panic.md#try-and-arms). The
     /// body is exactly that one jump statement, with no trailing value; the
@@ -516,7 +516,7 @@ pub class StmtExpr derives Expr {
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         body:  unsafe *CompoundStmt) -> unsafe *StmtExpr {
+                         body:  *CompoundStmt) -> unsafe *StmtExpr {
         var unsafe *node = ctx->alloc<StmtExpr>()
         node->kind  = ExprKind::StmtExpr
         node->range = range
@@ -900,7 +900,7 @@ pub class UnaryOperatorExpr derives Expr {
     /// The registry entry of a GENERIC free operator's instance, written by X
     /// with resolved_op. OperatorLowering copies it onto the
     /// call it mints, and EmitIR spells the instance's arguments from it.
-    pub var op_instance: unsafe *InstanceEntry = &null
+    pub var op_instance: *InstanceEntry? = null
     /// A narrowed `*x` (Compiler/Spec/Nullables.md#aliases-and-closures, §4): `x` is a closure's pointer
     /// capture of a `T?` the nullness analysis proved non-null here, so the
     /// dereference is typed `T` and this holds the `T?` it was. Null for
@@ -1009,7 +1009,7 @@ pub class BinaryOperatorExpr derives Expr {
     /// The registry entry of a GENERIC free operator's instance, written by X
     /// with resolved_op. OperatorLowering copies it onto the
     /// call it mints, and EmitIR spells the instance's arguments from it.
-    pub var op_instance: unsafe *InstanceEntry = &null
+    pub var op_instance: *InstanceEntry? = null
     /// `typeof T == U` / `!=` (Compiler/Spec/Eval.md "Type-based branching"): the two
     /// canonical types compared, both set or both null. One writer: X
     /// (OperatorTyping). StmtTyping folds an `eval if` over them and EmitIR
@@ -1089,7 +1089,7 @@ pub class AssignOperatorExpr derives Expr {
     /// The registry entry of a GENERIC free operator's instance, written by X
     /// with resolved_op. OperatorLowering copies it onto the
     /// call it mints, and EmitIR spells the instance's arguments from it.
-    pub var op_instance: unsafe *InstanceEntry = &null
+    pub var op_instance: *InstanceEntry? = null
     /// `self.f[k] = e` in a constructor that builds array field f element by
     /// element: this write constructs element k (it did not exist before),
     /// so S_pre spells it `init_at(k, e)` on f's slot, not an assignment.
@@ -2243,7 +2243,7 @@ pub class TypeCastExpr derives Expr {
     /// resolved_op (`extend <T> [T] { fn op as ... }` on a `[i32]`), or null:
     /// ExtensionLowering spells the call's template arguments from it. A
     /// member's `op as` has none; C++ finds `operator T` on the instance.
-    pub var op_instance: unsafe *InstanceEntry = &null
+    pub var op_instance: *InstanceEntry? = null
 
     /// The converting constructor rung 5d selected, or null. Separate from
     /// resolved_op: a constructor has no op_token to spell. OperatorLowering
@@ -2571,7 +2571,7 @@ pub class ClosureExpr derives Expr {
     pub var captures:       FrozenList<Self::Capture> ///< captured variables, in source order.
     pub var params:         FrozenList<unsafe *ParamDecl>
     pub var generic_params: FrozenList<unsafe *GenericParamDecl>
-    pub var body_block:     unsafe *CompoundStmt                 = &null
+    pub var body_block:     *CompoundStmt?                       = null
     pub var body_expr:      unsafe *Expr                         = &null
     pub var return_type:    unsafe *Type ///< null if inferred.
     pub var body_kind:      FnBodyKind                           = FnBodyKind::None

@@ -294,11 +294,11 @@ pub class ShiftBinderScan derives RecursiveASTVisitor<ShiftBinderScan> {
 }
 
 pub class IterLowering derives ASTWriter<IterLowering> {
-    pub var  sc:    unsafe *SemaContext
+    pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
 
-    fn IterLowering(self, sc: unsafe *SemaContext) {
+    fn IterLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
@@ -337,7 +337,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         return out
     }
 
-    fn transform_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> cxx::std::vector<unsafe *Stmt> {
+    fn transform_ranged_for_stmt(self, n: *RangedForStmt) -> cxx::std::vector<*Stmt> {
         if n->is_eval && self._in_eval_fn > 0 {
             n->is_eval = false
         }
@@ -356,7 +356,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                 n->iterable = &null
             }
 
-            n->body = cast<CompoundStmt>(self.transform_stmt_scalar(n->body))
+            n->body = cast<CompoundStmt>(unwrap!(self.transform_stmt_scalar(n->body)))
             if n->iterable != &null {
                 n->iterable = self.transform_expr(n->iterable)
             }
@@ -365,8 +365,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         }
 
         self._children(n)
-        var        pre    = self.list_builder<unsafe *Stmt>()
-        var unsafe *#loop = self._lower(n, unsafe &pre)
+        var pre     = self.list_builder<*Stmt>()
+        var *#loop? = self._lower(n, unsafe &pre)
         if #loop == &null {
             return self._one_stmt(n)
         }
@@ -377,15 +377,15 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     }
 
     /// The label stays on the loop: `{ locals; label: while ... }`.
-    fn transform_labeled_stmt(self, n: unsafe *LabeledStmt) -> cxx::std::vector<unsafe *Stmt> {
-        var unsafe *rf = dyn_cast<RangedForStmt>(n->inner)
+    fn transform_labeled_stmt(self, n: *LabeledStmt) -> cxx::std::vector<*Stmt> {
+        var *rf? = dyn_cast<RangedForStmt>(n->inner)
         if rf == &null || rf->is_eval {
             return ASTWriter<IterLowering>::transform_labeled_stmt(self, n)
         }
 
         self._children(rf)
-        var        pre    = self.list_builder<unsafe *Stmt>()
-        var unsafe *#loop = self._lower(rf, unsafe &pre)
+        var pre     = self.list_builder<*Stmt>()
+        var *#loop? = self._lower(rf, unsafe &pre)
         if #loop == &null {
             return self._one_stmt(n)
         }
@@ -401,7 +401,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// the body cannot name, and every shape advances before the body
     /// (WhileLoopStmt::bounded). A generator or a C++ range decides its own
     /// end.
-    priv static fn _mark_bounded(n: unsafe *RangedForStmt, lowered: unsafe *Stmt) {
+    priv static fn _mark_bounded(n: *RangedForStmt, lowered: *Stmt) {
         var k = n->iter_kind
         if k != IterKind::RangeLit
             && k != IterKind::RangeValue
@@ -410,7 +410,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             return
         }
 
-        var unsafe *w = dyn_cast<WhileLoopStmt>(lowered)
+        var *w? = dyn_cast<WhileLoopStmt>(lowered)
         if w != &null {
             w->bounded = true
         }
@@ -418,21 +418,19 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
     /// Children first: a `for` inside the body or the iterable is lowered on
     /// its own before this one is.
-    priv fn _children(self, n: unsafe *RangedForStmt) {
+    priv fn _children(self, n: *RangedForStmt) {
         if n->iterable != &null {
             n->iterable = self.transform_expr(n->iterable)
         }
 
-        n->body = cast<CompoundStmt>(self.transform_stmt_scalar(n->body))
+        n->body = cast<CompoundStmt>(unwrap!(self.transform_stmt_scalar(n->body)))
     }
 
     /// # dispatch
 
     /// The minted loop, its hidden locals pushed onto `pre`; null leaves the
     /// node as it is (untyped or poisoned: already diagnosed, or dependent).
-    priv fn _lower(self,
-                   n:   unsafe *RangedForStmt,
-                   pre: unsafe *ListBuilder<unsafe *Stmt>) -> unsafe *Stmt {
+    priv fn _lower(self, n: *RangedForStmt, pre: unsafe *ListBuilder<*Stmt>) -> *Stmt? {
         if n->iterable == &null {
             return &null
         }
@@ -496,9 +494,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
     /// # shapes
 
-    priv fn _range(self,
-                   n:   unsafe *RangedForStmt,
-                   pre: unsafe *ListBuilder<unsafe *Stmt>) -> unsafe *Stmt {
+    priv fn _range(self, n: *RangedForStmt, pre: unsafe *ListBuilder<*Stmt>) -> *Stmt {
         var unsafe *r = cast<RangeExpr>(self.tu.strip_parens(n->iterable))
         var unsafe *t = n->iter_elem
         var        at = n->range
@@ -513,12 +509,12 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         self._header(hi, r->end)
         var unsafe *i = self._local(pre, at, "i", t, self._use(lo, at))
 
-        var body = self.list_builder<unsafe *Stmt>()
+        var body = self.list_builder<*Stmt>()
         self._bind(n, unsafe &body, at, self._use(i, at), false)
 
         if !r->is_inclusive {
             body.push(self._expr_stmt(self._preinc(self._use(i, at))))
-            body.push(unsafe (n->body as unsafe *Stmt))
+            body.push(n->body)
             return self._while(
                 at,
                 self._cmp(
@@ -559,7 +555,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             ),
         )
 
-        var step = self.list_builder<unsafe *Stmt>()
+        var step = self.list_builder<*Stmt>()
         step.push(self._expr_stmt(self._preinc(self._use(i, at))))
         body.push(
             ConditionalStmt::create(
@@ -571,7 +567,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             ),
         )
 
-        body.push(unsafe (n->body as unsafe *Stmt))
+        body.push(n->body)
         return self._while(at, self._use(more, at), unsafe &body)
     }
 
@@ -581,7 +577,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// EmitIR leaves its mask out: `for i in 0..32 { m |= 1 << i }` costs
     /// nothing on ARM32. `..=hi` bounds it by hi + 1. One plain binder only,
     /// and none if the body could write it (ShiftBinderScan).
-    priv fn _prove_binder_shifts(self, n: unsafe *RangedForStmt, r: unsafe *RangeExpr) {
+    priv fn _prove_binder_shifts(self, n: *RangedForStmt, r: unsafe *RangeExpr) {
         if n->bindings.size() != 1 {
             return
         }
@@ -644,9 +640,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     ///     bool more = (i < hi); if (inc) { more = (i <= hi); }
     ///     T last = hi; if (more) { if (inc) { } else { last = (hi - 1); } }
     ///     while (more) { T x = i; more = (i != last); if (more) { ++i } BODY } }
-    priv fn _range_value(self,
-                         n:   unsafe *RangedForStmt,
-                         pre: unsafe *ListBuilder<unsafe *Stmt>) -> unsafe *Stmt {
+    priv fn _range_value(self, n: *RangedForStmt, pre: unsafe *ListBuilder<*Stmt>) -> *Stmt {
         var        at  = n->range
         var unsafe *t  = n->iter_elem
         var unsafe *rt = canon_unqual(n->iterable->type_)
@@ -724,7 +718,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             ),
         )
 
-        var to_le = self.list_builder<unsafe *Stmt>()
+        var to_le = self.list_builder<*Stmt>()
         to_le.push(
             self._expr_stmt(
                 self._assign(
@@ -741,11 +735,17 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         )
 
         pre->push(
-            unsafe (ConditionalStmt::create(self.ctx, at, self._use(inc, at), self._block(at, &to_le), &null) as unsafe *Stmt),
+            ConditionalStmt::create(
+                self.ctx,
+                at,
+                self._use(inc, at),
+                self._block(at, &to_le),
+                &null,
+            ),
         )
 
         var unsafe *last = self._local(pre, at, "last", t, self._use(hi, at))
-        var        dec   = self.list_builder<unsafe *Stmt>()
+        var        dec   = self.list_builder<*Stmt>()
         // `hi - 1` runs only when the range is non-empty (i < hi), so it
         // cannot underflow: no_wrap.
         var unsafe *hm1 = self._arith(
@@ -761,18 +761,29 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         }
 
         dec.push(self._expr_stmt(self._assign(at, self._use(last, at), hm1)))
-        var keep = self.list_builder<unsafe *Stmt>()
-        var excl = self.list_builder<unsafe *Stmt>()
+        var keep = self.list_builder<*Stmt>()
+        var excl = self.list_builder<*Stmt>()
         excl.push(
-            unsafe (ConditionalStmt::create(self.ctx, at, self._use(inc, at),
-                      self._block(at, &keep), unsafe (self._block(at, &dec) as unsafe *Stmt)) as unsafe *Stmt),
+            ConditionalStmt::create(
+                self.ctx,
+                at,
+                self._use(inc, at),
+                self._block(at, &keep),
+                unsafe (self._block(at, &dec) as *Stmt),
+            ),
         )
 
         pre->push(
-            unsafe (ConditionalStmt::create(self.ctx, at, self._use(more, at), self._block(at, &excl), &null) as unsafe *Stmt),
+            ConditionalStmt::create(
+                self.ctx,
+                at,
+                self._use(more, at),
+                self._block(at, &excl),
+                &null,
+            ),
         )
 
-        var body = self.list_builder<unsafe *Stmt>()
+        var body = self.list_builder<*Stmt>()
         self._bind(n, unsafe &body, at, self._use(i, at), false)
         body.push(
             self._expr_stmt(
@@ -789,19 +800,23 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             ),
         )
 
-        var step = self.list_builder<unsafe *Stmt>()
+        var step = self.list_builder<*Stmt>()
         step.push(self._expr_stmt(self._preinc(self._use(i, at))))
         body.push(
-            unsafe (ConditionalStmt::create(self.ctx, at, self._use(more, at), self._block(at, &step), &null) as unsafe *Stmt),
+            ConditionalStmt::create(
+                self.ctx,
+                at,
+                self._use(more, at),
+                self._block(at, &step),
+                &null,
+            ),
         )
 
-        body.push(unsafe (n->body as unsafe *Stmt))
+        body.push(n->body)
         return self._while(at, self._use(more, at), unsafe &body)
     }
 
-    priv fn _array(self,
-                   n:   unsafe *RangedForStmt,
-                   pre: unsafe *ListBuilder<unsafe *Stmt>) -> unsafe *Stmt {
+    priv fn _array(self, n: *RangedForStmt, pre: unsafe *ListBuilder<*Stmt>) -> *Stmt {
         var        at    = n->range
         var unsafe *elem = n->iter_elem
         var unsafe *arr  = canon_unqual(n->iterable->type_)
@@ -857,7 +872,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         // subscript needs no bounds check (SubscriptExpr::in_bounds).
         var unsafe *elem_at = self._subscript(at, base, self._use(k, at), elem)
         cast<SubscriptExpr>(elem_at)->in_bounds = true
-        var body = self.list_builder<unsafe *Stmt>()
+        var body = self.list_builder<*Stmt>()
         self._bind(n, unsafe &body, at, elem_at, true)
 
         body.push(self._expr_stmt(self._preinc(self._use(k, at))))
@@ -900,9 +915,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         return self.synth.member_call(at, self._use(s, at), m, &none, ty)
     }
 
-    priv fn _slice(self,
-                   n:   unsafe *RangedForStmt,
-                   pre: unsafe *ListBuilder<unsafe *Stmt>) -> unsafe *Stmt {
+    priv fn _slice(self, n: *RangedForStmt, pre: unsafe *ListBuilder<*Stmt>) -> *Stmt {
         var        at    = n->range
         var unsafe *elem = n->iter_elem
         var unsafe *st   = canon_unqual(n->iterable->type_)
@@ -951,7 +964,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             self.synth.int_literal(at, 0, BuiltinKind::USize),
         )
 
-        var body = self.list_builder<unsafe *Stmt>()
+        var body = self.list_builder<*Stmt>()
         self._bind(
             n,
             unsafe &body,
@@ -974,9 +987,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         )
     }
 
-    priv fn _user(self,
-                  n:   unsafe *RangedForStmt,
-                  pre: unsafe *ListBuilder<unsafe *Stmt>) -> unsafe *Stmt {
+    priv fn _user(self, n: *RangedForStmt, pre: unsafe *ListBuilder<*Stmt>) -> *Stmt {
         var        at      = n->range
         var unsafe *elem   = n->iter_elem
         var unsafe *gen_ty = self._yield_of(elem)
@@ -1095,7 +1106,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             self.sc->types->pointer(elem),
         )
 
-        var        body = self.list_builder<unsafe *Stmt>()
+        var        body = self.list_builder<*Stmt>()
         var unsafe *got = self._deref(cur, elem)
         if n->iter_yield == IterYield::Pointer || n->iter_yield == IterYield::UnsafePointer {
             // `-> yield *T`: the element is what the yielded pointer points
@@ -1107,7 +1118,11 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                 var unsafe *vd = cast<VariableDecl>(b->decl)
                 vd->init = got
                 body.push(
-                    unsafe (DeclStmt::create(self.ctx, b->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+                    DeclStmt::create(
+                        self.ctx,
+                        b->range,
+                        unsafe (vd as unsafe *Decl),
+                    ),
                 )
             } else {
                 self._bind(n, unsafe &body, at, self._deref(got, pe), true)
@@ -1121,7 +1136,11 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             var unsafe *vd = cast<VariableDecl>(b->decl)
             vd->init = got
             body.push(
-                unsafe (DeclStmt::create(self.ctx, b->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+                DeclStmt::create(
+                    self.ctx,
+                    b->range,
+                    unsafe (vd as unsafe *Decl),
+                ),
             )
         } else {
             // A generator's own value, made for this step: the binder
@@ -1142,9 +1161,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         )
     }
 
-    priv fn _cxx(self,
-                 n:   unsafe *RangedForStmt,
-                 pre: unsafe *ListBuilder<unsafe *Stmt>) -> unsafe *Stmt {
+    priv fn _cxx(self, n: *RangedForStmt, pre: unsafe *ListBuilder<*Stmt>) -> *Stmt {
         var at = n->range
         if (n->cxx_it == &null
             || n->cxx_end == &null
@@ -1206,20 +1223,16 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             endv->type_,
         )
 
-        pre->push(
-            unsafe (DeclStmt::create(self.ctx, at, unsafe (itv as unsafe *Decl)) as unsafe *Stmt),
-        )
+        pre->push(DeclStmt::create(self.ctx, at, unsafe (itv as unsafe *Decl)))
 
-        pre->push(
-            unsafe (DeclStmt::create(self.ctx, at, unsafe (endv as unsafe *Decl)) as unsafe *Stmt),
-        )
+        pre->push(DeclStmt::create(self.ctx, at, unsafe (endv as unsafe *Decl)))
 
         var        ops    = OperatorLowering(self.sc)
         var unsafe *cond  = ops.transform_expr(n->cxx_cond)
         var unsafe *place = ops.transform_expr(n->cxx_deref)
         var unsafe *next  = ops.transform_expr(n->cxx_next)
 
-        var body = self.list_builder<unsafe *Stmt>()
+        var body = self.list_builder<*Stmt>()
         self._bind(n, unsafe &body, at, place, n->cxx_deref->is_lvalue())
         body.push(self._expr_stmt(next))
         body.push(n->body)
@@ -1242,12 +1255,12 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
     /// `(*rng).f()` for a member, `f(*rng)` for a free function ADL found.
     priv fn _cxx_call(self,
-                      n:    unsafe *RangedForStmt,
+                      n:    *RangedForStmt,
                       at:   SourceRange,
                       rng:  unsafe *VariableDecl,
                       obj:  unsafe *Type,
                       f:    unsafe *Decl,
-                      inst: unsafe *InstanceEntry,
+                      inst: *InstanceEntry?,
                       ty:   unsafe *Type) -> unsafe *Expr {
         var unsafe *recv = self._cxx_range_obj(at, rng, obj)
         if !n->cxx_free {
@@ -1303,8 +1316,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// one local per binder off its fields `_i`. The per-binder local is a
     /// field of a local, so it is stable either way.
     priv fn _bind(self,
-                  n:      unsafe *RangedForStmt,
-                  body:   unsafe *ListBuilder<unsafe *Stmt>,
+                  n:      *RangedForStmt,
+                  body:   unsafe *ListBuilder<*Stmt>,
                   at:     SourceRange,
                   place:  unsafe *Expr,
                   stable: bool) {
@@ -1368,8 +1381,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// it points at; over a value element (as declared: a `T` that is a
     /// pointer in this instance included), the element as _bind does.
     priv fn _bind_tuple_yield(self,
-                              n:    unsafe *RangedForStmt,
-                              body: unsafe *ListBuilder<unsafe *Stmt>,
+                              n:    *RangedForStmt,
+                              body: unsafe *ListBuilder<*Stmt>,
                               at:   SourceRange,
                               got:  unsafe *Expr) {
         if n->bindings.size() == 1 { // `for _ in m`: StmtTyping refused any other lone binder.
@@ -1433,7 +1446,11 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                 var unsafe *vd = cast<VariableDecl>(b->decl)
                 vd->init = pi
                 body->push(
-                    unsafe (DeclStmt::create(self.ctx, b->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+                    DeclStmt::create(
+                        self.ctx,
+                        b->range,
+                        unsafe (vd as unsafe *Decl),
+                    ),
                 )
             } else {
                 self._bind_one(b, body, at, self._deref(pi, pe), true)
@@ -1443,7 +1460,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
     priv fn _bind_one(self,
                       b:      unsafe *Binding,
-                      body:   unsafe *ListBuilder<unsafe *Stmt>,
+                      body:   unsafe *ListBuilder<*Stmt>,
                       at:     SourceRange,
                       place:  unsafe *Expr,
                       stable: bool) {
@@ -1498,7 +1515,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         vd->init = self.synth.binder_converted(vd, vd->init)
 
         body->push(
-            unsafe (DeclStmt::create(self.ctx, b->range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.ctx, b->range, unsafe (vd as unsafe *Decl)),
         )
     }
 
@@ -1535,7 +1552,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// The loop over `n`'s `op in (self)` would bind the same binders
     /// through the type's `op in (const self)`: there is one, and no binder
     /// is a mutable safe pointer (`*x`), the one binder only `self` gives.
-    priv fn _reads_through_const(self, n: unsafe *RangedForStmt) -> bool {
+    priv fn _reads_through_const(self, n: *RangedForStmt) -> bool {
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var unsafe *b = n->bindings.get(i)
             if b != &null
@@ -1587,15 +1604,13 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// # minting
 
     priv fn _local(self,
-                   pre:        unsafe *ListBuilder<unsafe *Stmt>,
+                   pre:        unsafe *ListBuilder<*Stmt>,
                    at:         SourceRange,
                    const hint: string,
                    ty:         unsafe *Type,
                    init:       unsafe *Expr) -> unsafe *VariableDecl {
         var unsafe *vd = self.synth.local(at, hint, ty, init)
-        pre->push(
-            unsafe (DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
-        )
+        pre->push(DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)))
 
         return vd
     }
@@ -1735,14 +1750,12 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         return s
     }
 
-    priv fn _expr_stmt(self, e: unsafe *Expr) -> unsafe *Stmt {
+    priv fn _expr_stmt(self, e: unsafe *Expr) -> *Stmt {
         return ExpressionStmt::create(self.ctx, e->range, e)
     }
 
-    priv fn _block(self,
-                   at:           SourceRange,
-                   @inout stmts: ListBuilder<unsafe *Stmt>) -> unsafe *CompoundStmt {
-        var unsafe *c = CompoundStmt::create(self.ctx, at)
+    priv fn _block(self, at: SourceRange, @inout stmts: ListBuilder<*Stmt>) -> *CompoundStmt {
+        var *c = CompoundStmt::create(self.ctx, at)
         stmts.freeze_into(&c->body)
         return c
     }
@@ -1750,7 +1763,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     priv fn _while(self,
                    at:   SourceRange,
                    cond: unsafe *Expr,
-                   body: unsafe *ListBuilder<unsafe *Stmt>) -> unsafe *Stmt {
+                   body: unsafe *ListBuilder<*Stmt>) -> *Stmt {
         return WhileLoopStmt::create(
             self.ctx,
             at,

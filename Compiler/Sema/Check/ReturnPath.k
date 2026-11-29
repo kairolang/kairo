@@ -84,11 +84,11 @@ import Sema::SemaContext::{
 import Sema::Type::TypeUtil::TypeUtil
 
 pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     priv var _ft: FallThrough
 
-    fn ReturnPathCheck(self, sc: unsafe *SemaContext) {
+    fn ReturnPathCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
         self._ft = FallThrough(sc, true)
@@ -137,7 +137,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
 
         if n->is_noreturn {
             self._check(
-                n->body_block,
+                unwrap!(n->body_block),
                 &null,
                 true,
                 if (n->is_operator) => (n->range) else => n->name.range,
@@ -154,7 +154,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
         }
 
         self._check(
-            n->body_block,
+            unwrap!(n->body_block),
             n->return_type,
             false,
             n->return_type->range,
@@ -178,7 +178,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
         }
 
         if n->is_noreturn {
-            self._check(n->body_block, &null, true, n->range, &null)
+            self._check(unwrap!(n->body_block), &null, true, n->range, &null)
             return true
         }
 
@@ -193,7 +193,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
         }
 
         self._check(
-            n->body_block,
+            unwrap!(n->body_block),
             n->return_type,
             false,
             n->return_type->range,
@@ -219,10 +219,10 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
 
     /// The call a block ends in (`f(x)` as its last statement, through nested
     /// blocks); null when its last statement is anything else.
-    priv fn _tail_call(self, body: unsafe *CompoundStmt) -> unsafe *CallExpr {
-        var unsafe *b = body
+    priv fn _tail_call(self, body: *CompoundStmt) -> unsafe *CallExpr {
+        var *b = body
         while b != &null {
-            var s: unsafe *Stmt = &null
+            var s: *Stmt? = null
             for var i: usize = b->body.size(); i > 0; --i {
                 if b->body[i - 1] != &null {
                     s = b->body[i - 1]
@@ -252,7 +252,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
 
     /// `f` is the function, or null for a closure; it names the subject.
     priv fn _check(self,
-                   body:     unsafe *CompoundStmt,
+                   body:     *CompoundStmt,
                    ret:      unsafe *Type,
                    noreturn: bool,
                    decl_at:  SourceRange,

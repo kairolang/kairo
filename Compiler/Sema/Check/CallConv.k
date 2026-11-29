@@ -97,10 +97,10 @@ pub fn call_conv_of_attr(const name: string) -> u8 {
 }
 
 pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
 
-    fn CallConvCheck(self, sc: unsafe *SemaContext) {
+    fn CallConvCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }

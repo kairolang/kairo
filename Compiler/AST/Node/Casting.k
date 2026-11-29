@@ -283,6 +283,10 @@ macro node_casts!(Base_, Kind_, Recovery_, kind_fn_) {
         return ptr != &null && ptr->kind == Kind_::Recovery_
     }
 
+    pub fn is_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> bool {
+        return ptr != &null && ptr->kind == Kind_::Recovery_
+    }
+
     pub fn <T: type> isa_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> bool {
         if ptr == &null {
             return false

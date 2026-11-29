@@ -5207,8 +5207,8 @@ pub class <T: type> ExprParse {
     /// or at the next `catch`, `)` or `,` of the enclosing form.
     priv fn _parse_jump_arm(self, stop: Self::ExprStop) -> unsafe *Expr {
         self.dyn()->advance(T::SkipNL::After) // consume `=>`
-        var start              = self.dyn()->current_ptr()->range
-        var jump: unsafe *Stmt = &null
+        var start        = self.dyn()->current_ptr()->range
+        var jump: *Stmt? = null
         if self.dyn()->check(TokenKind::KwReturn) {
             self.dyn()->advance() // no NL skip: a bare return ends at the line
             if self.dyn()->is_eof()
@@ -5255,15 +5255,13 @@ pub class <T: type> ExprParse {
             }
         }
 
-        var body = CompoundStmt::create(self.dyn()->ctx, jump->range)
-        var one: llvm::SmallVector<unsafe *Stmt, 1>
-        one.push_back(jump)
+        var j: *Stmt = unwrap!(jump)
+
+        var body = CompoundStmt::create(self.dyn()->ctx, j->range)
+        var one: llvm::SmallVector<*Stmt, 1>
+        one.push_back(j)
         body->body.from_buf(one.data(), one.size(), self.dyn()->ctx)
-        var se = Expressions::StmtExpr::create(
-            self.dyn()->ctx,
-            jump->range,
-            body,
-        )
+        var se = Expressions::StmtExpr::create(self.dyn()->ctx, j->range, body)
 
         se->is_jump = true
         return se
@@ -6030,19 +6028,19 @@ pub class <T: type> ExprParse {
         out.body       = &null
         out.expression = &null
 
-        var unsafe *cb = src->body
+        var *cb? = src->body
         var lbrace = SourceRange(
-            cb->range.start,
-            cb->range.start.with_offset(1),
+            unwrap!(cb)->range.start,
+            unwrap!(cb)->range.start.with_offset(1),
         )
 
-        var rbrace = SourceRange(cb->range.end.with_offset(-1), cb->range.end)
+        var rbrace = SourceRange(unwrap!(cb)->range.end.with_offset(-1), unwrap!(cb)->range.end)
 
         var value: unsafe *Expr = &null
-        if cb->body.size() == 1 && !is_recovery(unsafe (cb as unsafe *Stmt)) {
-            var unsafe *only = *cb->body.get(0)
+        if unwrap!(cb)->body.size() == 1 && !is_recovery(unwrap!(cb)) {
+            var *only = *unwrap!(cb)->body.get(0)
             if only != &null && !only->is_error() && isa<ExpressionStmt>(only) {
-                var unsafe *es = cast<ExpressionStmt>(only)
+                var *es = cast<ExpressionStmt>(only)
                 if es->expr != &null && !is_recovery(es->expr) {
                     value = es->expr
                 }

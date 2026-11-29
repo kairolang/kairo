@@ -143,7 +143,7 @@ struct BoxParam {
 }
 
 pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     priv var _ce: ConstEval
 
@@ -153,7 +153,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
 
     // The boxes of the group being judged, flat: member m's interval for
     // parameter p is [_lo[m * _np + p], _hi[m * _np + p]].
-    priv var _np:     usize                 = 0
+    priv var _np:     usize = 0
     priv var _lo:     [i64]
     priv var _hi:     [i64]
     priv var _simple: [u8]
@@ -164,7 +164,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     priv var _dhi: [i64]
     priv var _dok: [u8]
 
-    fn WhereGuardCheck(self, sc: unsafe *SemaContext) {
+    fn WhereGuardCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
         self._ce = ConstEval(sc)

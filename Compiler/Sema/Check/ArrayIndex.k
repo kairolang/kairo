@@ -88,7 +88,7 @@ import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
 pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _ce: ConstEval
     priv var _tu: TypeUtil
     /// The binders of the bounded range loops seen so far, with the bound
@@ -101,7 +101,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     priv var _ptr_site:    [unsafe *BinaryOperatorExpr]
     priv var _ptr_written: [unsafe *Decl]
 
-    fn ArrayIndexCheck(self, sc: unsafe *SemaContext) {
+    fn ArrayIndexCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._ce = ConstEval(sc)
         self._tu = TypeUtil(sc)
@@ -345,7 +345,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
         var scan = BinderWriteScan()
         scan.binders.push_back(unsafe (vd as unsafe *Decl))
-        scan.dyn()->dispatch_stmt(unsafe (n->body as unsafe *Stmt))
+        scan.dyn()->dispatch_stmt(n->body)
         if scan.sites.size() > 0 {
             return true
         }

@@ -145,8 +145,8 @@ pub fn base_init_ctor_of(n: unsafe *CallExpr) -> unsafe *FunctionDecl {
 
 /// The call when `s` is a statement that is only a constructor called by
 /// name, else null.
-pub fn base_init_stmt(s: unsafe *Stmt) -> unsafe *CallExpr {
-    var unsafe *es = dyn_cast<ExpressionStmt>(s)
+pub fn base_init_stmt(s: *Stmt) -> unsafe *CallExpr {
+    var *es? = dyn_cast<ExpressionStmt>(s)
     if es == &null || es->expr == &null {
         return &null
     }
@@ -183,13 +183,13 @@ pub class BaseInitSelfFind derives RecursiveASTVisitor<BaseInitSelfFind> {
 }
 
 pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     /// The base initializers the constructor being walked admitted; any
     /// other call of a constructor by name is an error (visit_call_expr).
     priv var _ok: [unsafe *CallExpr]
 
-    fn BaseInitCheck(self, sc: unsafe *SemaContext) {
+    fn BaseInitCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }
@@ -398,7 +398,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         }
 
         var unsafe *want = self._base_rep(t)
-        var        stmts = f->body_block->body
+        var        stmts = unwrap!(f->body_block)->body
         for var i: usize = 0; i < stmts.size(); ++i {
             var unsafe *n = base_init_stmt(stmts[i])
             if n == &null {
@@ -451,7 +451,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
     /// admit the good ones into _ok.
     priv fn _lead(self, f: unsafe *FunctionDecl) {
         var unsafe *owner                = base_init_owner(f)
-        var        stmts                 = f->body_block->body
+        var        stmts                 = unwrap!(f->body_block)->body
         var        done:  [unsafe *Decl]
         for var i: usize = 0; i < stmts.size(); ++i {
             var unsafe *n = base_init_stmt(stmts[i])

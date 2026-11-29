@@ -176,7 +176,7 @@ pub class Anchor {
 }
 
 pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
-    pub var sc: unsafe *SemaContext
+    pub var sc: *SemaContext
     var     ml: MemberLookup
 
     pub var n_bound:     usize = 0
@@ -195,11 +195,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// in its own body (ExprTyper holds one). Leaves sc null: every entry
     /// point dereferences it, so a default-constructed binder must be
     /// assigned a real one before use.
-    fn ChainBinding(self) {
-        self.sc = &null
-    }
+    fn ChainBinding(self) { }
 
-    fn ChainBinding(self, sc: unsafe *SemaContext) {
+    fn ChainBinding(self, sc: *SemaContext) {
         self.sc = sc
         self.ml = MemberLookup(sc)
     }
@@ -459,7 +457,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return a
         }
 
-        var unsafe *e = GenericArgs::instance(self.sc, canon, unsafe &args)
+        var *e? = GenericArgs::instance(self.sc, canon, unsafe &args)
 
         var unsafe *inst = if (e != &null) => (e->decl) else => canon
         a.kind = AnchorKind::Type
@@ -2165,7 +2163,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         return false
     }
 
-    fn traverse_conditional_stmt(self, n: unsafe *ConditionalStmt) -> unsafe *ConditionalStmt {
+    fn traverse_conditional_stmt(self, n: *ConditionalStmt) -> *ConditionalStmt {
         if n == &null || !n->is_eval {
             return RecursiveASTVisitor<ChainBinding>::traverse_conditional_stmt(
                 self,
@@ -2201,7 +2199,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             self._narrowed.pop()
         }
 
-        var sup_else = dep && n->else_ != &null && !isa<ConditionalStmt>(n->else_)
+        var sup_else = dep && n->else_ != &null && !isa<ConditionalStmt>(unwrap!(n->else_))
         if sup_else {
             self.sc->diag->push_suppress()
         }

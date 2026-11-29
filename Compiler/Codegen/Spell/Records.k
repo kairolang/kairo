@@ -413,7 +413,7 @@ extend Speller {
 
     prot fn _record(self,
                     r:     unsafe *RecordType,
-                    subst: unsafe *InstanceEntry,
+                    subst: *InstanceEntry?,
                     scope: unsafe *Decl) -> string {
         var unsafe *d = r->decl
         if d == &null {
@@ -520,7 +520,7 @@ extend Speller {
 
         // An instance shell names its PRIMARY plus the registry's args.
         if DeclFacts::decl_is_instance(d) {
-            var unsafe *e = self._cg->instances->entry_of(d)
+            var *e? = self._cg->instances->entry_of(d)
             if e == &null {
                 self._ice(
                     d->range,
@@ -529,8 +529,8 @@ extend Speller {
             }
 
             return self._record_name(
-                e->primary,
-                self.args_str(e->args, subst, scope),
+                unwrap!(e)->primary,
+                self.args_str(unwrap!(e)->args, subst, scope),
                 scope,
             )
         }
@@ -732,7 +732,7 @@ extend Speller {
     /// (`T&&...`, param_type).
     prot fn _gparam(self,
                     g:           unsafe *GenericParamType,
-                    subst:       unsafe *InstanceEntry,
+                    subst:       *InstanceEntry?,
                     const sigil: string = "") -> string {
         if g->owner == &null {
             kairo::std::ice_fail(

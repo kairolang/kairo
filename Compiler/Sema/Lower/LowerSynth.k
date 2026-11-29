@@ -117,14 +117,12 @@ import Token::Token::Token
 import Token::TokenKind::TokenKind
 
 pub class LowerSynth {
-    pub var  sc:       unsafe *SemaContext
-    priv var _counter: u32                 = 0
+    pub var  sc:       *SemaContext
+    priv var _counter: u32          = 0
 
-    fn LowerSynth(self) {
-        self.sc = &null
-    }
+    fn LowerSynth(self) { }
 
-    pub fn LowerSynth(self, sc: unsafe *SemaContext) {
+    pub fn LowerSynth(self, sc: *SemaContext) {
         self.sc = sc
     }
 
@@ -243,10 +241,10 @@ pub class LowerSynth {
             const hint: string,
             ty:         unsafe *Type,
             init:       unsafe *Expr,
-            stmts:      unsafe *ListBuilder<unsafe *Stmt>) -> unsafe *VariableDecl {
+            stmts:      unsafe *ListBuilder<*Stmt>) -> unsafe *VariableDecl {
         var unsafe *vd = self.local(range, hint, ty, init)
         stmts->push(
-            unsafe (DeclStmt::create(self.sc->ctx, range, unsafe (vd as unsafe *Decl)) as unsafe *Stmt),
+            DeclStmt::create(self.sc->ctx, range, unsafe (vd as unsafe *Decl)),
         )
 
         return vd
@@ -363,11 +361,9 @@ pub class LowerSynth {
     }
 
     /// `{ stmts }`.
-    fn block(self,
-             at:          SourceRange,
-             const stmts: cxx::std::vector<unsafe *Stmt>) -> unsafe *CompoundStmt {
-        var unsafe *blk = CompoundStmt::create(self.sc->ctx, at)
-        var        lb   = ListBuilder<unsafe *Stmt>(self.sc->ctx)
+    fn block(self, at: SourceRange, const stmts: cxx::std::vector<*Stmt>) -> *CompoundStmt {
+        var *blk = CompoundStmt::create(self.sc->ctx, at)
+        var lb   = ListBuilder<*Stmt>(self.sc->ctx)
         for var i: usize = 0; i < stmts.size(); ++i {
             lb.push(stmts[i])
         }
@@ -377,9 +373,9 @@ pub class LowerSynth {
     }
 
     /// `{ stmts }`, over a Kairo vector.
-    fn block(self, at: SourceRange, const stmts: [unsafe *Stmt]) -> unsafe *CompoundStmt {
-        var unsafe *blk = CompoundStmt::create(self.sc->ctx, at)
-        var        lb   = ListBuilder<unsafe *Stmt>(self.sc->ctx)
+    fn block(self, at: SourceRange, const stmts: [*Stmt]) -> *CompoundStmt {
+        var *blk = CompoundStmt::create(self.sc->ctx, at)
+        var lb   = ListBuilder<*Stmt>(self.sc->ctx)
         for var i: usize = 0; i < stmts.size(); ++i {
             lb.push(stmts[i])
         }
@@ -497,7 +493,7 @@ pub class LowerSynth {
     fn variant_over(self,
                     n:            unsafe *VariantInitExpr,
                     const bound:  cxx::std::vector<unsafe *Expr>,
-                    @inout stmts: ListBuilder<unsafe *Stmt>) -> unsafe *Expr {
+                    @inout stmts: ListBuilder<*Stmt>) -> unsafe *Expr {
         var fields = ListBuilder<unsafe *Expr>(self.sc->ctx)
         var order  = ListBuilder<u32>(self.sc->ctx)
         for var i: usize = 0; i < bound.size(); ++i {
@@ -508,7 +504,11 @@ pub class LowerSynth {
         fields.freeze_into(&n->fields)
         order.freeze_into(&n->source_order)
         stmts.push(
-            unsafe (ExpressionStmt::create(self.sc->ctx, n->range, unsafe (n as unsafe *Expr)) as unsafe *Stmt),
+            ExpressionStmt::create(
+                self.sc->ctx,
+                n->range,
+                unsafe (n as unsafe *Expr),
+            ),
         )
 
         return self.stmt_expr(unsafe (n as unsafe *Expr), &stmts, n->type_)
@@ -780,9 +780,9 @@ pub class LowerSynth {
     }
 
     /// `if cond { <call> }`, `call` a `-> !` call (crash_call's).
-    fn crash_if(self, range: SourceRange, cond: unsafe *Expr, call: unsafe *Expr) -> unsafe *Stmt {
-        var unsafe *blk = CompoundStmt::create(self.sc->ctx, range)
-        var        body = ListBuilder<unsafe *Stmt>(self.sc->ctx)
+    fn crash_if(self, range: SourceRange, cond: unsafe *Expr, call: unsafe *Expr) -> *Stmt {
+        var *blk = CompoundStmt::create(self.sc->ctx, range)
+        var body = ListBuilder<*Stmt>(self.sc->ctx)
         body.push(ExpressionStmt::create(self.sc->ctx, range, call))
         body.freeze_into(&blk->body)
         return ConditionalStmt::create(self.sc->ctx, range, cond, blk, &null)
@@ -791,9 +791,9 @@ pub class LowerSynth {
     /// `({ stmts })` in place of `orig`, a prvalue of `ty`.
     fn stmt_expr(self,
                  orig:         unsafe *Expr,
-                 @inout stmts: ListBuilder<unsafe *Stmt>,
+                 @inout stmts: ListBuilder<*Stmt>,
                  ty:           unsafe *Type) -> unsafe *Expr {
-        var unsafe *body = CompoundStmt::create(self.sc->ctx, orig->range)
+        var *body = CompoundStmt::create(self.sc->ctx, orig->range)
         stmts.freeze_into(&body->body)
         var unsafe *se = StmtExpr::create(self.sc->ctx, orig->range, body)
         se->adopt_sema(orig)

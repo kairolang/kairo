@@ -54,8 +54,16 @@ import AST::Node::Declarations::{
     InterfaceDecl,
 }
 import AST::Node::Types::{
-    CXXLValueRefType, CXXRValueRefType, FixedArrayType, FunctionPointerType, GenericParamType,
-    MapType,          NullableType,     PointerType,    SetType,             TypeExpr,
+    CXXLValueRefType,
+    CXXRValueRefType,
+    FixedArrayType,
+    FunctionPointerType,
+    GenericParamType,
+    MapType,
+    NullableType,
+    PointerType,
+    SetType,
+    TypeExpr,
     VectorType,
 }
 import Sema::Resolve::NameLookup::NameLookup
@@ -83,11 +91,10 @@ pub class Deduction derives Substitution {
     pub var rref_rank: ImplicitRank = ImplicitRank::None
 
     fn Deduction(self) {
-        self.sc   = &null
         self.conv = &null
     }
 
-    fn Deduction(self, sc: unsafe *SemaContext, conv: unsafe *Conversion) {
+    fn Deduction(self, sc: *SemaContext, conv: unsafe *Conversion) {
         self.sc   = sc
         self.conv = conv
         self.tu   = TypeUtil(sc)

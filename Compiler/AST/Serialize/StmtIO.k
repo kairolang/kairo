@@ -27,20 +27,21 @@ import AST::Node::Base::{
     Stmt,
     Type,
 }
+import AST::Node::Casting::cast
 import AST::Node::Declarations::VariableDecl
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Statements
 import AST::Serialize::Archive::ASTArchive
 import AST::Serialize::NodeCommon::io_annotations
 
-fn <T: type> new_stmt(ar: *ASTArchive) -> unsafe *Stmt {
+fn <T: type> new_stmt(ar: *ASTArchive) -> *Stmt {
     var unsafe *n = ar->ctx->alloc<T>()
     n->init_annotations(unsafe &ar->ctx->ast_alloc)
-    return unsafe (n as unsafe *Stmt)
+    return unsafe (n as unsafe *Stmt as *Stmt)
 }
 
 /// Reads a statement's kind and allocates an object of its class.
-pub fn stmt_alloc(ar: *ASTArchive) -> unsafe *Stmt {
+pub fn stmt_alloc(ar: *ASTArchive) -> *Stmt? {
     var kind = StmtKind::RecoveryStmt
     ar->en<StmtKind>(&kind)
     var cls = kind
@@ -48,7 +49,7 @@ pub fn stmt_alloc(ar: *ASTArchive) -> unsafe *Stmt {
         ar->en<StmtKind>(&cls)
     }
 
-    var s: unsafe *Stmt = &null
+    var s: *Stmt? = null
     match cls {
         case StmtKind::CompoundStmt {
             s = new_stmt<Statements::CompoundStmt>(ar)
@@ -117,7 +118,7 @@ pub fn stmt_alloc(ar: *ASTArchive) -> unsafe *Stmt {
     return s
 }
 
-fn io_stmt_base(ar: *ASTArchive, s: unsafe *Stmt) {
+fn io_stmt_base(ar: *ASTArchive, s: *Stmt) {
     if !ar->reading() {
         ar->en<StmtKind>(&s->kind)
         if s->kind == StmtKind::RecoveryStmt {
@@ -126,7 +127,7 @@ fn io_stmt_base(ar: *ASTArchive, s: unsafe *Stmt) {
     }
 
     ar->range(&s->range)
-    io_annotations<Stmt>(ar, s)
+    io_annotations<Stmt>(ar, unsafe (s as unsafe *Stmt))
     eval if defined!(DEBUG) {
         if s->kind != StmtKind::RecoveryStmt {
             ar->sema_is(
@@ -172,65 +173,65 @@ pub fn io_match_cases(ar: *ASTArchive, @inout l: FrozenList<Statements::MatchCas
 
 //  the classes
 
-fn io_compound_stmt(ar: *ASTArchive, n: unsafe *Statements::CompoundStmt) {
+fn io_compound_stmt(ar: *ASTArchive, n: *Statements::CompoundStmt) {
     ar->stmt_list<Stmt>(&n->body)
 }
 
-fn io_expression_stmt(ar: *ASTArchive, n: unsafe *Statements::ExpressionStmt) {
+fn io_expression_stmt(ar: *ASTArchive, n: *Statements::ExpressionStmt) {
     ar->expr<Expr>(&n->expr)
 }
 
-fn io_decl_stmt(ar: *ASTArchive, n: unsafe *Statements::DeclStmt) {
+fn io_decl_stmt(ar: *ASTArchive, n: *Statements::DeclStmt) {
     ar->decl<Decl>(&n->decl)
 }
 
-fn io_return_stmt(ar: *ASTArchive, n: unsafe *Statements::ReturnStmt) {
+fn io_return_stmt(ar: *ASTArchive, n: *Statements::ReturnStmt) {
     ar->expr<Expr>(&n->value)
 }
 
-fn io_break_stmt(ar: *ASTArchive, n: unsafe *Statements::BreakStmt) {
+fn io_break_stmt(ar: *ASTArchive, n: *Statements::BreakStmt) {
     ar->flag(&n->has_label)
     ar->tok(&n->label)
 }
 
-fn io_continue_stmt(ar: *ASTArchive, n: unsafe *Statements::ContinueStmt) {
+fn io_continue_stmt(ar: *ASTArchive, n: *Statements::ContinueStmt) {
     ar->flag(&n->has_label)
     ar->tok(&n->label)
 }
 
-fn io_panic_stmt(ar: *ASTArchive, n: unsafe *Statements::PanicStmt) {
+fn io_panic_stmt(ar: *ASTArchive, n: *Statements::PanicStmt) {
     ar->expr<Expr>(&n->payload)
     eval if defined!(DEBUG) {
         ar->sema_null<Decl>(n->repanic, "PanicStmt::repanic")
     }
 }
 
-fn io_yield_stmt(ar: *ASTArchive, n: unsafe *Statements::YieldStmt) {
+fn io_yield_stmt(ar: *ASTArchive, n: *Statements::YieldStmt) {
     ar->expr<Expr>(&n->value)
 }
 
-fn io_runtime_assert_stmt(ar: *ASTArchive, n: unsafe *Statements::RuntimeAssertStmt) {
+fn io_runtime_assert_stmt(ar: *ASTArchive, n: *Statements::RuntimeAssertStmt) {
     ar->expr<Expr>(&n->condition)
     ar->expr<Expr>(&n->message)
 }
 
-fn io_static_assert_stmt(ar: *ASTArchive, n: unsafe *Statements::StaticAssertStmt) {
+fn io_static_assert_stmt(ar: *ASTArchive, n: *Statements::StaticAssertStmt) {
     ar->expr<Expr>(&n->condition)
     ar->expr<Expr>(&n->message)
 }
 
-fn io_label_intrinsic_stmt(ar: *ASTArchive, n: unsafe *Statements::LabelIntrinsicStmt) {
+fn io_label_intrinsic_stmt(ar: *ASTArchive, n: *Statements::LabelIntrinsicStmt) {
     ar->tok(&n->name)
 }
 
-fn io_jump_intrinsic_stmt(ar: *ASTArchive, n: unsafe *Statements::JumpIntrinsicStmt) {
+fn io_jump_intrinsic_stmt(ar: *ASTArchive, n: *Statements::JumpIntrinsicStmt) {
     ar->tok(&n->target)
     eval if defined!(DEBUG) {
         ar->sema_false(n->ef_leave, "JumpIntrinsicStmt::ef_leave")
     }
 }
 
-fn io_conditional_stmt(ar: *ASTArchive, n: unsafe *Statements::ConditionalStmt) {
+fn io_conditional_stmt(ar: *ASTArchive, n: *Statements::ConditionalStmt) {
     ar->flag(&n->is_eval)
     ar->expr<Expr>(&n->cond)
     ar->stmt<Statements::CompoundStmt>(&n->then_)
@@ -245,7 +246,7 @@ fn io_conditional_stmt(ar: *ASTArchive, n: unsafe *Statements::ConditionalStmt) 
     }
 }
 
-fn io_while_loop_stmt(ar: *ASTArchive, n: unsafe *Statements::WhileLoopStmt) {
+fn io_while_loop_stmt(ar: *ASTArchive, n: *Statements::WhileLoopStmt) {
     ar->expr<Expr>(&n->cond)
     ar->stmt<Statements::CompoundStmt>(&n->body)
     eval if defined!(DEBUG) {
@@ -253,11 +254,11 @@ fn io_while_loop_stmt(ar: *ASTArchive, n: unsafe *Statements::WhileLoopStmt) {
     }
 }
 
-fn io_loop_stmt(ar: *ASTArchive, n: unsafe *Statements::LoopStmt) {
+fn io_loop_stmt(ar: *ASTArchive, n: *Statements::LoopStmt) {
     ar->stmt<Statements::CompoundStmt>(&n->body)
 }
 
-fn io_ranged_for_stmt(ar: *ASTArchive, n: unsafe *Statements::RangedForStmt) {
+fn io_ranged_for_stmt(ar: *ASTArchive, n: *Statements::RangedForStmt) {
     ar->flag(&n->is_eval)
     io_bindings(ar, &n->bindings)
     ar->expr<Expr>(&n->iterable)
@@ -298,7 +299,7 @@ fn io_ranged_for_stmt(ar: *ASTArchive, n: unsafe *Statements::RangedForStmt) {
     }
 }
 
-fn io_indexed_for_stmt(ar: *ASTArchive, n: unsafe *Statements::IndexedForStmt) {
+fn io_indexed_for_stmt(ar: *ASTArchive, n: *Statements::IndexedForStmt) {
     ar->flag(&n->is_eval)
     ar->stmt<Stmt>(&n->init)
     ar->expr<Expr>(&n->cond)
@@ -306,7 +307,7 @@ fn io_indexed_for_stmt(ar: *ASTArchive, n: unsafe *Statements::IndexedForStmt) {
     ar->stmt<Statements::CompoundStmt>(&n->body)
 }
 
-fn io_match_stmt(ar: *ASTArchive, n: unsafe *Statements::MatchStmt) {
+fn io_match_stmt(ar: *ASTArchive, n: *Statements::MatchStmt) {
     ar->expr<Expr>(&n->scrutinee)
     io_match_cases(ar, &n->cases)
     eval if defined!(DEBUG) {
@@ -318,12 +319,12 @@ fn io_match_stmt(ar: *ASTArchive, n: unsafe *Statements::MatchStmt) {
     }
 }
 
-fn io_labeled_stmt(ar: *ASTArchive, n: unsafe *Statements::LabeledStmt) {
+fn io_labeled_stmt(ar: *ASTArchive, n: *Statements::LabeledStmt) {
     ar->tok(&n->label)
     ar->stmt<Stmt>(&n->inner)
 }
 
-fn io_try_catch_stmt(ar: *ASTArchive, n: unsafe *Statements::TryCatchStmt) {
+fn io_try_catch_stmt(ar: *ASTArchive, n: *Statements::TryCatchStmt) {
     ar->stmt<Statements::CompoundStmt>(&n->try_body)
 
     var count = ar->list<Statements::CatchArm>(&n->arms)
@@ -346,39 +347,39 @@ fn io_try_catch_stmt(ar: *ASTArchive, n: unsafe *Statements::TryCatchStmt) {
     }
 }
 
-fn io_finally_stmt(ar: *ASTArchive, n: unsafe *Statements::FinallyStmt) {
+fn io_finally_stmt(ar: *ASTArchive, n: *Statements::FinallyStmt) {
     ar->stmt<Statements::CompoundStmt>(&n->body)
 }
 
-fn io_unsafe_block_stmt(ar: *ASTArchive, n: unsafe *Statements::UnsafeBlockStmt) {
+fn io_unsafe_block_stmt(ar: *ASTArchive, n: *Statements::UnsafeBlockStmt) {
     ar->stmt<Statements::CompoundStmt>(&n->body)
 }
 
-fn io_context_binding_stmt(ar: *ASTArchive, n: unsafe *Statements::ContextBindingStmt) {
+fn io_context_binding_stmt(ar: *ASTArchive, n: *Statements::ContextBindingStmt) {
     ar->expr<Expr>(&n->value)
     io_bindings(ar, &n->bindings)
     ar->stmt<Statements::CompoundStmt>(&n->body)
 }
 
-fn io_destructuring_decl_stmt(ar: *ASTArchive, n: unsafe *Statements::DestructuringDeclStmt) {
+fn io_destructuring_decl_stmt(ar: *ASTArchive, n: *Statements::DestructuringDeclStmt) {
     ar->en<Statements::DestructureKind>(&n->kind_)
     ar->flag(&n->leading_is_const)
     io_bindings(ar, &n->bindings)
     ar->expr<Expr>(&n->value)
 }
 
-fn io_inline_block_stmt(ar: *ASTArchive, n: unsafe *Statements::InlineBlockStmt) {
+fn io_inline_block_stmt(ar: *ASTArchive, n: *Statements::InlineBlockStmt) {
     ar->en<Statements::FFILang>(&n->lang)
     ar->range(&n->body_span)
 }
 
-fn io_eval_block_stmt(ar: *ASTArchive, n: unsafe *Statements::EvalBlockStmt) {
+fn io_eval_block_stmt(ar: *ASTArchive, n: *Statements::EvalBlockStmt) {
     ar->decl_list<Decl>(&n->body)
 }
 
 /// Minted by MatchLowering; no parsed tree has one. Written in full all the
 /// same: every field is a child or a label, nothing in it is a Sema fact.
-fn io_switch_dispatch_stmt(ar: *ASTArchive, n: unsafe *Statements::SwitchDispatchStmt) {
+fn io_switch_dispatch_stmt(ar: *ASTArchive, n: *Statements::SwitchDispatchStmt) {
     ar->expr<Expr>(&n->value)
 
     var count = ar->list<Statements::DispatchCase>(&n->cases)
@@ -394,7 +395,7 @@ fn io_switch_dispatch_stmt(ar: *ASTArchive, n: unsafe *Statements::SwitchDispatc
 }
 
 /// Writes or reads one statement: the family header, then its class.
-pub fn stmt_io(ar: *ASTArchive, s: unsafe *Stmt) {
+pub fn stmt_io(ar: *ASTArchive, s: *Stmt) {
     io_stmt_base(ar, s)
 
     var cls = s->kind
@@ -404,107 +405,62 @@ pub fn stmt_io(ar: *ASTArchive, s: unsafe *Stmt) {
 
     match cls {
         case StmtKind::CompoundStmt {
-            io_compound_stmt(ar, unsafe (s as unsafe *Statements::CompoundStmt))
+            io_compound_stmt(ar, cast<Statements::CompoundStmt>(s))
         } case StmtKind::ExpressionStmt {
-            io_expression_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::ExpressionStmt),
-            )
+            io_expression_stmt(ar, cast<Statements::ExpressionStmt>(s))
         } case StmtKind::DeclStmt {
-            io_decl_stmt(ar, unsafe (s as unsafe *Statements::DeclStmt))
+            io_decl_stmt(ar, cast<Statements::DeclStmt>(s))
         } case StmtKind::ReturnStmt {
-            io_return_stmt(ar, unsafe (s as unsafe *Statements::ReturnStmt))
+            io_return_stmt(ar, cast<Statements::ReturnStmt>(s))
         } case StmtKind::BreakStmt {
-            io_break_stmt(ar, unsafe (s as unsafe *Statements::BreakStmt))
+            io_break_stmt(ar, cast<Statements::BreakStmt>(s))
         } case StmtKind::ContinueStmt {
-            io_continue_stmt(ar, unsafe (s as unsafe *Statements::ContinueStmt))
+            io_continue_stmt(ar, cast<Statements::ContinueStmt>(s))
         } case StmtKind::PanicStmt {
-            io_panic_stmt(ar, unsafe (s as unsafe *Statements::PanicStmt))
+            io_panic_stmt(ar, cast<Statements::PanicStmt>(s))
         } case StmtKind::YieldStmt {
-            io_yield_stmt(ar, unsafe (s as unsafe *Statements::YieldStmt))
+            io_yield_stmt(ar, cast<Statements::YieldStmt>(s))
         } case StmtKind::RuntimeAssertStmt {
-            io_runtime_assert_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::RuntimeAssertStmt),
-            )
+            io_runtime_assert_stmt(ar, cast<Statements::RuntimeAssertStmt>(s))
         } case StmtKind::StaticAssertStmt {
-            io_static_assert_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::StaticAssertStmt),
-            )
+            io_static_assert_stmt(ar, cast<Statements::StaticAssertStmt>(s))
         } case StmtKind::LabelIntrinsicStmt {
-            io_label_intrinsic_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::LabelIntrinsicStmt),
-            )
+            io_label_intrinsic_stmt(ar, cast<Statements::LabelIntrinsicStmt>(s))
         } case StmtKind::JumpIntrinsicStmt {
-            io_jump_intrinsic_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::JumpIntrinsicStmt),
-            )
+            io_jump_intrinsic_stmt(ar, cast<Statements::JumpIntrinsicStmt>(s))
         } case StmtKind::ConditionalStmt {
-            io_conditional_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::ConditionalStmt),
-            )
+            io_conditional_stmt(ar, cast<Statements::ConditionalStmt>(s))
         } case StmtKind::WhileLoopStmt {
-            io_while_loop_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::WhileLoopStmt),
-            )
+            io_while_loop_stmt(ar, cast<Statements::WhileLoopStmt>(s))
         } case StmtKind::LoopStmt {
-            io_loop_stmt(ar, unsafe (s as unsafe *Statements::LoopStmt))
+            io_loop_stmt(ar, cast<Statements::LoopStmt>(s))
         } case StmtKind::RangedForStmt {
-            io_ranged_for_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::RangedForStmt),
-            )
+            io_ranged_for_stmt(ar, cast<Statements::RangedForStmt>(s))
         } case StmtKind::IndexedForStmt {
-            io_indexed_for_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::IndexedForStmt),
-            )
+            io_indexed_for_stmt(ar, cast<Statements::IndexedForStmt>(s))
         } case StmtKind::MatchStmt {
-            io_match_stmt(ar, unsafe (s as unsafe *Statements::MatchStmt))
+            io_match_stmt(ar, cast<Statements::MatchStmt>(s))
         } case StmtKind::LabeledStmt {
-            io_labeled_stmt(ar, unsafe (s as unsafe *Statements::LabeledStmt))
+            io_labeled_stmt(ar, cast<Statements::LabeledStmt>(s))
         } case StmtKind::TryCatchStmt {
-            io_try_catch_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::TryCatchStmt),
-            )
+            io_try_catch_stmt(ar, cast<Statements::TryCatchStmt>(s))
         } case StmtKind::FinallyStmt {
-            io_finally_stmt(ar, unsafe (s as unsafe *Statements::FinallyStmt))
+            io_finally_stmt(ar, cast<Statements::FinallyStmt>(s))
         } case StmtKind::UnsafeBlockStmt {
-            io_unsafe_block_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::UnsafeBlockStmt),
-            )
+            io_unsafe_block_stmt(ar, cast<Statements::UnsafeBlockStmt>(s))
         } case StmtKind::ContextBindingStmt {
-            io_context_binding_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::ContextBindingStmt),
-            )
+            io_context_binding_stmt(ar, cast<Statements::ContextBindingStmt>(s))
         } case StmtKind::DestructuringDeclStmt {
             io_destructuring_decl_stmt(
                 ar,
-                unsafe (s as unsafe *Statements::DestructuringDeclStmt),
+                cast<Statements::DestructuringDeclStmt>(s),
             )
         } case StmtKind::InlineBlockStmt {
-            io_inline_block_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::InlineBlockStmt),
-            )
+            io_inline_block_stmt(ar, cast<Statements::InlineBlockStmt>(s))
         } case StmtKind::EvalBlockStmt {
-            io_eval_block_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::EvalBlockStmt),
-            )
+            io_eval_block_stmt(ar, cast<Statements::EvalBlockStmt>(s))
         } case StmtKind::SwitchDispatchStmt {
-            io_switch_dispatch_stmt(
-                ar,
-                unsafe (s as unsafe *Statements::SwitchDispatchStmt),
-            )
+            io_switch_dispatch_stmt(ar, cast<Statements::SwitchDispatchStmt>(s))
         } default {
             ar->fail("statement of an unknown kind")
         }

@@ -170,7 +170,7 @@ struct Deprecation {
 }
 
 pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     /// 0 register_suppressions, 1 run, 2 run_uses.
     priv var _mode: u8 = 0
@@ -186,7 +186,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     priv var _cfn_names: [string]
     priv var _cfn_fns:   [unsafe *FunctionDecl]
 
-    fn AttributeCheck(self, sc: unsafe *SemaContext) {
+    fn AttributeCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }
@@ -1280,7 +1280,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return true
     }
 
-    fn visit_stmt(self, n: unsafe *Stmt) -> bool {
+    fn visit_stmt(self, n: *Stmt) -> bool {
         if n == &null || self._mode != 1 || !n->has_attribute() {
             return true
         }
