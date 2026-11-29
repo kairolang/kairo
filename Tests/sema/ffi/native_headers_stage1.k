@@ -4,7 +4,7 @@
 // from Kairo with Kairo's own types in it -- the shapes the self-hosted
 // compiler's sources use:
 //
-//   StackBuf over Kairo records (TypeExport stand-ins fill them);
+//   llvm::SmallVector over Kairo records (TypeExport stand-ins fill them);
 //   sref and Logger over a Kairo string, an f-string and a literal (the
 //   native::bytes template takes any of them);
 //   ice_fail, the [[noreturn]] Stage 1 entry point, behind the Kairo macro
@@ -18,6 +18,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/SmallFunction.hh"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 macro ice_if!(cond, msg) { if cond { kairo::std::ice_fail(msg) } }
 macro ice_fail!(msg)     { kairo::std::ice_fail(msg) }
@@ -25,12 +26,12 @@ macro ice_fail!(msg)     { kairo::std::ice_fail(msg) }
 struct Node { var v: i32 }
 
 fn stack_sum() -> i32 {
-    var buf: kairo::std::StackBuf<Node, 2>
+    var buf: llvm::SmallVector<Node, 2>
     buf.push_back(Node{v: 1})
     buf.push_back(Node{v: 2})
     buf.push_back(Node{v: 3})               // past the inline capacity: grows to the heap
     var sum: i32 = 0
-    for var i: u32 = 0; i < buf.size(); ++i { sum += buf[i].v }
+    for var i: usize = 0; i < buf.size(); ++i { sum += buf[i].v }
     return sum
 }
 

@@ -21,6 +21,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
 
 import AST::ASTSupport::FrozenList // FrozenList in MatchCore
@@ -199,7 +200,7 @@ pub class <T: type> StmtParse {
 
         self.dyn()->enter_scope(scope_kind, self.dyn()->scope.current_dc())
 
-        var stmts: kairo::std::StackBuf<unsafe *Stmt, 16>
+        var stmts: llvm::SmallVector<unsafe *Stmt, 16>
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             // collapse blank lines / stray semicolons between statements
@@ -287,7 +288,7 @@ pub class <T: type> StmtParse {
         var lparen = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // `(`
         self.dyn()->nl_push()
-        var args: kairo::std::StackBuf<*Expr, 8>
+        var args: llvm::SmallVector<*Expr, 8>
         if !self.dyn()->check(TokenKind::OpRParen) {
             self.dyn()->_parse_call_args(&args, lparen)
         }
@@ -703,7 +704,7 @@ pub class <T: type> StmtParse {
         var as_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `as`
 
-        var bindings: kairo::std::StackBuf<Statements::Binding, 4>
+        var bindings: llvm::SmallVector<Statements::Binding, 4>
         var ok = self._parse_binding_spec(&bindings, as_range)
 
         if !ok {
@@ -788,12 +789,10 @@ pub class <T: type> StmtParse {
     ///
     /// ### Returns
     /// true if the spec parsed and closed cleanly.
-    priv fn _parse_binding_spec(
-        self,
-        out:              unsafe *kairo::std::StackBuf<Statements::Binding, 4>,
-        ctx_range:        SourceRange,
-        keyword_required: bool = true,
-    ) -> bool {
+    priv fn _parse_binding_spec(self,
+                                out:              unsafe *llvm::SmallVector<Statements::Binding, 4>,
+                                ctx_range:        SourceRange,
+                                keyword_required: bool = true) -> bool {
         // `for @move y in`: taken before the keyword probe, which would not
         // recognise `@` as a binding start. _parse_binding asks again; the
         // mode is consumed here, so it is never reported twice.
@@ -1111,7 +1110,7 @@ pub class <T: type> StmtParse {
         // consume opener
         self.dyn()->advance(T::SkipNL::After)
 
-        var bindings: kairo::std::StackBuf<Statements::Binding, 4>
+        var bindings: llvm::SmallVector<Statements::Binding, 4>
 
         if self.dyn()->check(close) {
             self.dyn()->diag->report(
@@ -1571,7 +1570,7 @@ pub class <T: type> StmtParse {
 
         var saved = self.dyn()->tentative_begin()
 
-        var bindings: kairo::std::StackBuf<Statements::Binding, 4>
+        var bindings: llvm::SmallVector<Statements::Binding, 4>
         var spec_ok = self._parse_binding_spec(&bindings, start_range, false)
 
         if spec_ok && self.dyn()->check(TokenKind::KwIn) {
@@ -1872,9 +1871,9 @@ pub class <T: type> StmtParse {
         var lbrace_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `{`
 
-        var cases:    kairo::std::StackBuf<Statements::MatchCase, 8>
-        var has_block                                                = false
-        var has_value                                                = false
+        var cases:    llvm::SmallVector<Statements::MatchCase, 8>
+        var has_block                                             = false
+        var has_value                                             = false
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             if self.dyn()->check(TokenKind::TkNewLine) {
@@ -1977,8 +1976,8 @@ pub class <T: type> StmtParse {
         result.is_default = false
 
         var start_range = self.dyn()->current_ptr()->range
-        var pats:  kairo::std::StackBuf<*AstPattern, 4>
-        var after: string                               = "pattern"
+        var pats:  llvm::SmallVector<*AstPattern, 4>
+        var after: string                            = "pattern"
 
         if self.dyn()->check(TokenKind::KwDefault) {
             // default arm: patterns left empty
@@ -2283,7 +2282,7 @@ pub class <T: type> StmtParse {
 
         var unsafe *try_body = self.parse_compound()
 
-        var arms: kairo::std::StackBuf<Statements::CatchArm, 4>
+        var arms: llvm::SmallVector<Statements::CatchArm, 4>
 
         while self.dyn()->check(TokenKind::KwCatch) {
             var arm = self._parse_catch_arm()
@@ -2458,7 +2457,7 @@ pub class <T: type> StmtParse {
         var lbrace_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `{`
 
-        var decls: kairo::std::StackBuf<*Decl, 8>
+        var decls: llvm::SmallVector<*Decl, 8>
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             if self.dyn()->check(TokenKind::TkNewLine)

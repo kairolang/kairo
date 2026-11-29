@@ -2,7 +2,7 @@
 ///
 ///   The parts of the Native base layer that are ordinary code. The rest of
 ///   it (the template aliases over the C++ library, the allocation and
-///   string-conversion templates, SmallFunction, StackBuf, the ICE entry
+///   string-conversion templates, SmallFunction, the ICE entry
 ///   points with their caller's source_location) is in Native/Types.hh, the
 ///   header every remaining C++ part of Native includes.
 ///

@@ -16,6 +16,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
@@ -3343,7 +3344,7 @@ pub class ASTParse
                     self.advance(Self::SkipNL::After) // consume `(`
                     self.nl_push()
 
-                    var args: kairo::std::StackBuf<unsafe *Expr, 8>
+                    var args: llvm::SmallVector<unsafe *Expr, 8>
                     if !self.check(TokenKind::OpRParen) {
                         self._parse_call_args(unsafe &args, lparen)
                     }
@@ -4362,9 +4363,9 @@ pub class ASTParse
         // the openers the closers seen so far (walking back) are waiting for,
         // this closer's at the bottom; `top` is the live depth, the buffer
         // only ever grows
-        var waiting: kairo::std::StackBuf<TokenKind, 32>
+        var waiting: llvm::SmallVector<TokenKind, 32>
         waiting.push_back(want)
-        var top:  u32   = 1
+        var top:  usize = 1
         var i:    usize = self.c_idx
         var seen: usize = 0
         while i > 0 {

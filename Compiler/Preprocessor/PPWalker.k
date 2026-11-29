@@ -14,6 +14,7 @@
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "vector"
@@ -1680,7 +1681,7 @@ pub class PPWalker {
     priv fn _build_import_decl(self, spec: *ImportSpec, vis: VisibilityKind) -> unsafe *ImportDecl {
         var unsafe *id = ImportDecl::create(self._ctx, spec->range, spec->kind)
 
-        var segs: kairo::std::StackBuf<Token, 8>
+        var segs: llvm::SmallVector<Token, 8>
         for var i: usize = 0; i < spec->segments.size(); ++i {
             segs.push_back(spec->segments[i])
         }
@@ -1690,11 +1691,11 @@ pub class PPWalker {
         id->is_wildcard       = spec->is_wildcard
 
         if spec->has_items {
-            var items: kairo::std::StackBuf<ImportItem, 8>
+            var items: llvm::SmallVector<ImportItem, 8>
             for var i: usize = 0; i < spec->items.size(); ++i {
-                var *s                                  = &spec->items[i]
-                var item                                = ImportItem{}
-                var sub: kairo::std::StackBuf<Token, 4>
+                var *s                               = &spec->items[i]
+                var item                             = ImportItem{}
+                var sub: llvm::SmallVector<Token, 4>
                 for var j: usize = 0; j < s->sub_path.size(); ++j {
                     sub.push_back(s->sub_path[j])
                 }
@@ -1865,8 +1866,8 @@ pub class PPWalker {
         var body_len = (storage->size() as u32)
 
         // params + defaults appended after body
-        var specs:      kairo::std::StackBuf<MacroParamSpec, 4>
-        var is_variadic                                         = false
+        var specs:      llvm::SmallVector<MacroParamSpec, 4>
+        var is_variadic                                      = false
         for var i: usize = 0; i < hdr.params.size(); ++i {
             var *hp = &hdr.params[i]
             var sp  = MacroParamSpec{}
