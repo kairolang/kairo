@@ -410,17 +410,7 @@ pub class DeclImport {
     }
 
     priv fn _qual(self, d: unsafe *const clang::NamedDecl) -> string {
-        var pol = clang::PrintingPolicy(self.cctx->getLangOpts())
-        pol.FullyQualifiedName     = (true as u32)
-        pol.SuppressUnwrittenScope = (true as u32)
-        var s: cxx::std::string
-        var os                  = llvm::raw_string_ostream(&s)
-        d->printQualifiedName(&os, pol)
-        os.flush()
-        return "::" + string(
-            unsafe ((s.data() as unsafe *const u8) as *const u8),
-            s.size(),
-        )
+        return TypeImport::qualified_name(self.cctx, d)
     }
 
     /// # tables

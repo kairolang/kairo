@@ -8,7 +8,7 @@
 // AST-NEXT: | |-ParamDecl b: *T
 // AST-NEXT: | |-ParamDecl t: (i32, i32, i32)
 // AST-NEXT: | |-ParamDecl p: *(i32, i32)
-// AST-NEXT: | `-CompoundStmt (34)
+// AST-NEXT: | `-CompoundStmt (38)
 // AST-NEXT: |   |-ExpressionStmt
 // AST-NEXT: |   | `-ChainExpr 't.0'
 // AST-NEXT: |   |   |-NamedIdentExpr t
@@ -50,13 +50,14 @@
 // AST-NEXT: |   |     |-NamedIdentExpr t
 // AST-NEXT: |   |     `-Step .1  tuple-index
 // AST-NEXT: |   |-ExpressionStmt
+// AST-NEXT: |   | `-ChainExpr 't.0.field'
+// AST-NEXT: |   |   |-NamedIdentExpr t
+// AST-NEXT: |   |   |-Step .0  tuple-index
+// AST-NEXT: |   |   `-Step .field
+// AST-NEXT: |   |-ExpressionStmt
 // AST-NEXT: |   | `-CallExpr (0 args)
-// AST-NEXT: |   |   `-ChainExpr 't.0.field(1, 2).0.bar'
-// AST-NEXT: |   |     |-CallExpr (2 args)
-// AST-NEXT: |   |     | |-ChainExpr 't.0.field'
-// AST-NEXT: |   |     | | |-NamedIdentExpr t
-// AST-NEXT: |   |     | | |-Step .0  tuple-index
-// AST-NEXT: |   |     | | `-Step .field
+// AST-NEXT: |   |   `-ChainExpr '(1, 2).0.bar'
+// AST-NEXT: |   |     |-TupleLiteralExpr (2)
 // AST-NEXT: |   |     | |-IntegerLiteralExpr 1
 // AST-NEXT: |   |     | `-IntegerLiteralExpr 2
 // AST-NEXT: |   |     |-Step .0  tuple-index
@@ -118,17 +119,19 @@
 // AST-NEXT: |   | `-PackExpansionExpr
 // AST-NEXT: |   |   `-IntegerLiteralExpr 1
 // AST-NEXT: |   |-ExpressionStmt
+// AST-NEXT: |   | `-IntegerLiteralExpr 5
+// AST-NEXT: |   |-ExpressionStmt
 // AST-NEXT: |   | `-RangeExpr ..
-// AST-NEXT: |   |   |-IntegerLiteralExpr 5
 // AST-NEXT: |   |   `-IntegerLiteralExpr 5
 // AST-NEXT: |   |-ExpressionStmt
 // AST-NEXT: |   | `-RangeExpr ..
-// AST-NEXT: |   |   |-IntegerLiteralExpr 5
-// AST-NEXT: |   |   `-SubscriptExpr
-// AST-NEXT: |   |     |-NamedIdentExpr arr
-// AST-NEXT: |   |     `-RangeExpr ..
-// AST-NEXT: |   |       |-IntegerLiteralExpr 1
-// AST-NEXT: |   |       `-IntegerLiteralExpr 5
+// AST-NEXT: |   |   `-IntegerLiteralExpr 5
+// AST-NEXT: |   |-ExpressionStmt
+// AST-NEXT: |   | `-SubscriptExpr
+// AST-NEXT: |   |   |-NamedIdentExpr arr
+// AST-NEXT: |   |   `-RangeExpr ..
+// AST-NEXT: |   |     |-IntegerLiteralExpr 1
+// AST-NEXT: |   |     `-IntegerLiteralExpr 5
 // AST-NEXT: |   |-ExpressionStmt
 // AST-NEXT: |   | `-SubscriptExpr
 // AST-NEXT: |   |   |-NamedIdentExpr arr
@@ -178,13 +181,13 @@
 // AST-NEXT: |   |-ExpressionStmt
 // AST-NEXT: |   | `-BinaryOperatorExpr ?->*
 // AST-NEXT: |   |   |-NamedIdentExpr a
-// AST-NEXT: |   |   `-ChainExpr 'p(a .* p).field'
-// AST-NEXT: |   |     |-CallExpr (1 args)
-// AST-NEXT: |   |     | |-NamedIdentExpr p
-// AST-NEXT: |   |     | `-BinaryOperatorExpr .*
-// AST-NEXT: |   |     |   |-NamedIdentExpr a
-// AST-NEXT: |   |     |   `-NamedIdentExpr p
-// AST-NEXT: |   |     `-Step .field
+// AST-NEXT: |   |   `-NamedIdentExpr p
+// AST-NEXT: |   |-ExpressionStmt
+// AST-NEXT: |   | `-ChainExpr 'a .* p.field'
+// AST-NEXT: |   |   |-BinaryOperatorExpr .*
+// AST-NEXT: |   |   | |-NamedIdentExpr a
+// AST-NEXT: |   |   | `-NamedIdentExpr p
+// AST-NEXT: |   |   `-Step .field
 // AST-NEXT: |   `-ExpressionStmt
 // AST-NEXT: |     `-BinaryOperatorExpr .*
 // AST-NEXT: |       |-BinaryOperatorExpr .*
@@ -251,10 +254,10 @@
 // NOTE: a line ending in `.` continues the postfix chain onto the NEXT line
 // (that is pre-existing, intentional multi-line-chain behaviour). So the two
 // trailing-dot cases live in their own functions, right before a `}`, or they
-// silently absorb the following line and stop testing anything. A line STARTING
-// with `(` can likewise be absorbed as a call on the previous line's chain --
-// also pre-existing, and identical on the pre-change binary, so ordering here
-// is chosen to avoid it rather than to assert anything about it.
+// silently absorb the following line and stop testing anything. A line that
+// starts with `(` begins its own statement, after a tuple literal as anywhere
+// else, so the ordering below needs no care for it.
+//
 
 fn <T> ok(a: T, b: *T, t: (i32, i32, i32), p: *(i32, i32)) {
     // -- tuple index, basic

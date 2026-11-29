@@ -3844,7 +3844,7 @@ pub class <T: type> ExprParse {
         }
 
         if self.dyn()->check(TokenKind::OpComma) {
-            // _finish_tuple_literal pops on all of its exits
+            // _finish_tuple_literal pops before its `)`
             return self._finish_tuple_literal(lparen_range, first)
         }
 
@@ -3994,10 +3994,14 @@ pub class <T: type> ExprParse {
             elements.push_back(elem)
         }
 
+        // pops the `(`'s nl_push before `)`, as _parse_paren_expr does: left
+        // pushed, the suppression outlives the literal and the newline after
+        // it ends nothing, so `*p = 3` on the next line multiplies the tuple.
+        self.dyn()->nl_pop()
         var end_range = self.dyn()->prev().range
         if self.dyn()->check(TokenKind::OpRParen) {
             end_range = self.dyn()->current_ptr()->range
-            self.dyn()->advance() // consume `)`
+            self.dyn()->advance_raw() // consume `)` keep trailing NL significant
         } else {
             self.dyn()->diag->report(
                 DiagID::S054E,

@@ -173,18 +173,45 @@ pub class TypeImport {
         return kairo::std::from_std_string<string>(s)
     }
 
-    /// `::std::map`: a template-template argument's identity (see _args).
-    /// Rooted, redundant inline namespaces dropped (the policy default), so
-    /// the name is the same however the argument was written.
-    priv fn _template_name(self, d: unsafe *const clang::NamedDecl) -> string {
-        var pol = clang::PrintingPolicy(self.cctx->getLangOpts())
+    /// `::std::map`: the C++ spelling of `d`, a decl's (DeclImport) or a
+    /// template-template argument's identity (see _args). Rooted, redundant
+    /// inline namespaces dropped (the policy default), so the name is the
+    /// same however it was written.
+    ///
+    /// FullyQualifiedName is off for a decl inside a dependent
+    /// specialization (a partial one, or one nested in a template). Its
+    /// arguments name its own parameters (`Box<Elem[N]>`), and under that
+    /// policy clang prints `N` qualified through the context that owns it:
+    /// the same specialization, whose arguments name `N` again, until the
+    /// stack runs out. Off, a parameter prints as written. Every other decl
+    /// is printed with it on.
+    pub static fn qualified_name(cctx: unsafe *clang::ASTContext,
+                                 d:    unsafe *const clang::NamedDecl) -> string {
+        var pol = clang::PrintingPolicy(cctx->getLangOpts())
         pol.FullyQualifiedName     = (true as u32)
         pol.SuppressUnwrittenScope = (true as u32)
+        if TypeImport::_in_dependent_spec(d) {
+            pol.FullyQualifiedName = (false as u32)
+        }
+
         var s: cxx::std::string
         var os                  = llvm::raw_string_ostream(&s)
         d->printQualifiedName(&os, pol)
         os.flush()
         return "::" + kairo::std::from_std_string<string>(s)
+    }
+
+    priv static fn _in_dependent_spec(d: unsafe *const clang::NamedDecl) -> bool {
+        var unsafe *dc = d->getDeclContext()
+        while dc != &null {
+            if llvm::isa<clang::ClassTemplateSpecializationDecl>(dc) && dc->isDependentContext() {
+                return true
+            }
+
+            dc = dc->getParent()
+        }
+
+        return false
     }
 
     /// Inline buffer, not std::string: almost every USR fits in 128 bytes,
@@ -956,7 +983,9 @@ pub class TypeImport {
 
                 out.push_back(
                     self.store->opaque(
-                        TypeImport::opaque_key(self._template_name(ctd)),
+                        TypeImport::opaque_key(
+                            TypeImport::qualified_name(self.cctx, ctd),
+                        ),
                     ),
                 )
 
