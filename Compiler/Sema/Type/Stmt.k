@@ -594,10 +594,23 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// by design, so the variable would reach codegen with no type.
     /// ExprTyper::reject_non_value reports it.
     ///
+    /// `var f = x.copy` (x concrete, with no member `copy`) is left untyped
+    /// and unpoisoned: it names x's copy constructor, which
+    /// ConformanceChecking reports with its own message (SC001E), and an
+    /// SC094E here would poison the chain before that pass sees it.
+    ///
     /// ### Returns
     /// reported.
     priv fn _reject_non_value(self, v: unsafe *VariableDecl) -> bool {
         if v == &null || v->init == &null || v->init->is_poisoned() {
+            return false
+        }
+
+        var unsafe *ch = dyn_cast<ChainExpr>(
+            self.dyn()->tu.strip_parens(v->init),
+        )
+
+        if self.dyn()->tu.lang_copy_receiver(ch) != &null {
             return false
         }
 

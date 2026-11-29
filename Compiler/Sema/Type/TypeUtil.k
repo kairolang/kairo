@@ -584,6 +584,88 @@ pub class TypeUtil {
         return canon_unqual(peel_ref(t))
     }
 
+    /// The object a value of type `t` is: canonical, through a C++
+    /// reference, unqualified.
+    priv fn _object_of(self, t: unsafe *Type) -> unsafe *Type {
+        if t == &null {
+            return &null
+        }
+
+        var unsafe *c = canon_unqual(
+            if (t->canonical != &null) => (t->canonical) else => t,
+        )
+
+        if c == &null {
+            return &null
+        }
+
+        if isa<Types::CXXLValueRefType>(c) {
+            return canon_unqual(cast<Types::CXXLValueRefType>(c)->referee)
+        }
+
+        if isa<Types::CXXRValueRefType>(c) {
+            return canon_unqual(cast<Types::CXXRValueRefType>(c)->referee)
+        }
+
+        return c
+    }
+
+    /// The concrete type of x in a chain `x.copy` / `p->copy` whose last
+    /// step is bound to the Copyable lang item's `copy`; null for any other
+    /// chain and for a dependent x, whose `copy` is a bound's. Such a chain
+    /// with no call names x's copy constructor, which is no value:
+    /// ConformanceChecking reports it (SC001E), so the typer's callable
+    /// check leaves it alone.
+    pub fn lang_copy_receiver(self, ch: unsafe *ChainExpr) -> unsafe *Type {
+        if ch == &null || ch->is_poisoned() || ch->steps.size() == 0 {
+            return &null
+        }
+
+        var        k   = ch->steps.size()
+        var unsafe *st = ch->steps.get(k - 1)
+        if st->access_kind == ChainExpr::AccessKind::ColonColon {
+            return &null
+        }
+
+        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(st->resolved_decl)
+        if f == &null || !f->is_method() || f->semantic_dc == &null {
+            return &null
+        }
+
+        var unsafe *home = (f->semantic_dc)->owner_decl()
+        if home == &null
+            || !isa<Declarations::InterfaceDecl>(home)
+            || self.sc->well_known == &null {
+            return &null
+        }
+
+        var unsafe *ld = self.sc->well_known->get(WellKnownType::Copyable)
+        if ld == &null || NameLookup::representative(home) != NameLookup::representative(ld) {
+            return &null
+        }
+
+        var unsafe *rt = if (k == 1) => (if (ch->base != &null) => (ch->base->type_) else => &null)
+                         else => ch->steps.get(k - 2)->resolved_type
+        if rt == &null {
+            return &null
+        }
+
+        var unsafe *x = self._object_of(rt)
+        if x != &null && st->access_kind == ChainExpr::AccessKind::Arrow {
+            x = self._object_of(self.pointee(x))
+        }
+
+        if x == &null
+            || isa<Types::GenericParamType>(x)
+            || isa<AssocType>(x)
+            || x->is_dependent()
+            || x->is_instantiation_dependent() {
+            return &null
+        }
+
+        return x
+    }
+
     pub fn record_decl(self, t: unsafe *Type) -> unsafe *Decl {
         var unsafe *u = canon_unqual(t)
         if u == &null || !isa<RecordType>(u) {
