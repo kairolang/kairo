@@ -623,7 +623,7 @@ extend CompilerInstance {
                 continue
             }
 
-            var unsafe *otu = octx->tu
+            var *otu? = octx->tu
             if otu == &null {
                 continue
             }
@@ -723,8 +723,8 @@ extend CompilerInstance {
             gs->finish_index(fid)
         }
 
-        var parser = ASTParse(ctx, &null, gs, ASTParse::ParseMode::Full)
-        var unsafe *parsed_tu = parser.parse()
+        var parser     = ASTParse(ctx, &null, gs, ASTParse::ParseMode::Full)
+        var *parsed_tu = parser.parse()
         ctx->tu = parsed_tu
 
         return true
@@ -758,7 +758,7 @@ extend CompilerInstance {
             return 0
         }
 
-        var unsafe *tu = ctx->tu
+        var *tu? = ctx->tu
         if tu == &null {
             return 0
         }
@@ -802,7 +802,7 @@ extend CompilerInstance {
                 continue
             }
 
-            var unsafe *otu = octx->tu
+            var *otu? = octx->tu
             if otu == &null {
                 continue
             }

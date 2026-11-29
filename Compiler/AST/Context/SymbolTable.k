@@ -358,7 +358,12 @@ pub class SymbolTable {
             return 0
         }
 
-        return (self._ctx->tu as usize as u64)
+        var *tu? = self._ctx->tu
+        if tu == null {
+            return 0
+        }
+
+        return (unwrap!(tu) as usize as u64)
     }
 
     /// The scope this table was last installed on (DeclContext::set_symbols),
@@ -394,7 +399,7 @@ pub class SymbolTable {
     ///
     /// ### Returns
     /// the matching OverloadCell in `tbl`, or null (absent/foreign).
-    pub static fn lookup_foreign(tbl:            unsafe *SymbolTable,
+    pub static fn lookup_foreign(tbl:            *SymbolTable?,
                                  src_imms:       *ImmediateTable?,
                                  const spelling: string) -> unsafe *OverloadCell {
         if tbl == &null || src_imms == &null {

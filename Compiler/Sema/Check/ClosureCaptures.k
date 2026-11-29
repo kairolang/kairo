@@ -130,7 +130,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -277,7 +277,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
             return false
         }
 
-        var unsafe *dc = v->semantic_dc
+        var *dc? = v->semantic_dc
         if dc == &null {
             return true
         }
@@ -411,7 +411,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
             return false
         }
 
-        var unsafe *dc = v->semantic_dc
+        var *dc? = v->semantic_dc
         if dc == &null {
             return true
         }

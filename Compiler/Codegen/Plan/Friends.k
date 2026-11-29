@@ -477,7 +477,7 @@ extend EmitPlan {
             }
         }
 
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc == &null {
             return false
         }
@@ -539,7 +539,7 @@ extend EmitPlan {
         }
 
         out->needed = true
-        var unsafe *tu = Speller::tu_of(d)
+        var *tu? = Speller::tu_of(d)
         if tu == &null || tu->program == &null {
             return
         }
@@ -611,7 +611,7 @@ extend EmitPlan {
     }
 
     priv fn _ff_dc(self,
-                   dc:   unsafe *DeclContext,
+                   dc:   *DeclContext,
                    d:    unsafe *Decl,
                    mine: unsafe *Decl,
                    ns:   unsafe *cxx::std::vector<string>,
@@ -636,7 +636,7 @@ extend EmitPlan {
 
         if isa<Declarations::ModuleDecl>(x) {
             self._ff_dc(
-                unsafe (cast<Declarations::ModuleDecl>(x) as unsafe *DeclContext),
+                unsafe (cast<Declarations::ModuleDecl>(x) as *Declarations::ModuleDecl),
                 d,
                 mine,
                 ns,
@@ -876,7 +876,7 @@ extend EmitPlan {
                 }
 
                 if rt->decl != &null && !DeclFacts::decl_is_imported(rt->decl) {
-                    var unsafe *dc = Speller::rep(rt->decl)->semantic_dc
+                    var *dc? = Speller::rep(rt->decl)->semantic_dc
                     if dc != &null
                         && dc->is_type_scope()
                         && dc->dc_kind != DeclContextKind::Extension {
@@ -958,7 +958,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::ModuleDecl>(cand) {
-            var unsafe *dc = unsafe (cast<Declarations::ModuleDecl>(cand) as unsafe *DeclContext)
+            var *dc = unsafe (cast<Declarations::ModuleDecl>(cand) as *Declarations::ModuleDecl)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 self._ff_ifaces_in(*dc->dc_decls.get(i), d, out)
             }

@@ -657,7 +657,7 @@ pub class Conversion {
 
         if f->semantic_dc != &null {
             self._same_from(
-                decl_requires_clause(f->semantic_dc->owner_decl()),
+                decl_requires_clause(unwrap!(f->semantic_dc)->owner_decl()),
                 &null,
                 out,
             )

@@ -1294,7 +1294,7 @@ pub class Substitution {
 
         var home: unsafe *Decl = &null
         if td->semantic_dc != &null {
-            home = (td->semantic_dc)->owner_decl()
+            home = (unwrap!(td->semantic_dc))->owner_decl()
         }
 
         if home == &null {
@@ -1372,7 +1372,7 @@ pub class Substitution {
             return
         }
 
-        var unsafe *lex = d->lexical_dc
+        var *lex? = d->lexical_dc
         if lex == &null || lex->dc_kind != DeclContextKind::Extension {
             return
         }
@@ -1546,7 +1546,7 @@ pub class Substitution {
 
         var home: unsafe *Decl = &null
         if ta->semantic_dc != &null {
-            home = (ta->semantic_dc)->owner_decl()
+            home = (unwrap!(ta->semantic_dc))->owner_decl()
         }
 
         if home != &null {

@@ -130,7 +130,7 @@ pub class JumpLabelCheck derives RecursiveASTVisitor<JumpLabelCheck> {
             return
         }
 
-        var *items = &self.sc->tu->program->items
+        var *items = &unwrap!(self.sc->tu)->program->items
 
         var deferred: [ScriptDeferredLine]
         var labels:   [ScriptLabelAt]

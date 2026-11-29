@@ -67,6 +67,7 @@
 
 ffi "c++" import "vector"
 
+import AST::Context::DeclContext::DeclContext
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
@@ -903,11 +904,12 @@ pub class <T: type> CastTyping {
         )
 
         if td2 != &null {
-            var body = self.dyn()->sc->body_of(td2) // a partial spec's ctors for an instance it was selected for.
-            var dc   = NameLookup::context_of(body)
+            var body               = self.dyn()->sc->body_of(td2) // a partial spec's ctors for an instance it was selected for.
+            var dc:  *DeclContext? = NameLookup::context_of(body)
             if dc != &null {
+                var scope: *DeclContext = dc
                 var cell = self.dyn()->sc->lookup.in_context(
-                    dc,
+                    scope,
                     DeclName::ctor(),
                 )
 

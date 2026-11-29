@@ -82,7 +82,7 @@ pub class RequiresDesugar {
 
     /// Drive over the whole TU: every top-level decl, recursing into nested
     /// type bodies.
-    fn run(self, tu: unsafe *TranslationUnit) {
+    fn run(self, tu: *TranslationUnit?) {
         if tu == &null {
             return
         }
@@ -123,7 +123,7 @@ pub class RequiresDesugar {
                     unsafe &n->requires_clause,
                 )
 
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *FunctionDecl?))
             } case DeclKind::StructDecl {
                 var unsafe *n = cast<StructDecl>(d)
                 self._hoist_bounds(
@@ -131,7 +131,7 @@ pub class RequiresDesugar {
                     unsafe &n->requires_clause,
                 )
 
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *StructDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::ClassDecl {
                 var unsafe *n = cast<ClassDecl>(d)
@@ -140,7 +140,7 @@ pub class RequiresDesugar {
                     unsafe &n->requires_clause,
                 )
 
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *ClassDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::InterfaceDecl {
                 var unsafe *n = cast<InterfaceDecl>(d)
@@ -149,7 +149,7 @@ pub class RequiresDesugar {
                     unsafe &n->requires_clause,
                 )
 
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *InterfaceDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::EnumDecl {
                 var unsafe *n = cast<EnumDecl>(d)
@@ -158,7 +158,7 @@ pub class RequiresDesugar {
                     unsafe &n->requires_clause,
                 )
 
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *EnumDecl?))
             } case DeclKind::UnionDecl {
                 var unsafe *n = cast<UnionDecl>(d)
                 self._hoist_bounds(
@@ -166,7 +166,7 @@ pub class RequiresDesugar {
                     unsafe &n->requires_clause,
                 )
 
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *UnionDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::ExtensionDecl {
                 var unsafe *n = cast<ExtensionDecl>(d)
@@ -175,7 +175,7 @@ pub class RequiresDesugar {
                     unsafe &n->requires_clause,
                 )
 
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *ExtensionDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::TypeAliasDecl {
                 // Alias bounds are meaningless (no body); still normalized so
@@ -200,7 +200,7 @@ pub class RequiresDesugar {
         }
     }
 
-    priv fn _recurse_members(self, dc: unsafe *DeclContext) {
+    priv fn _recurse_members(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }

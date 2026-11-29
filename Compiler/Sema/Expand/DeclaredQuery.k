@@ -223,7 +223,7 @@ pub class DeclaredQuery {
     /// `dropped`: declarations to read as absent (EvalIfFolding's untaken
     /// branches), or null.
     fn resolve(self,
-               from:       unsafe *DeclContext,
+               from:       *DeclContext?,
                const segs: [string],
                dropped:    unsafe *[unsafe *Decl],
                out:        unsafe *[unsafe *Decl]) -> bool {
@@ -233,7 +233,7 @@ pub class DeclaredQuery {
             return false
         }
 
-        var unsafe *home = NameLookup::tu_of(from)
+        var *home? = NameLookup::tu_of(from)
         if home == &null || home->ctx == &null || home->ctx->get_imm_table() == &null {
             return false
         }
@@ -263,7 +263,7 @@ pub class DeclaredQuery {
                     out:        unsafe *[unsafe *Decl]) -> bool {
         var now = cur->copy()
         for var i = at; i < segs.size(); ++i {
-            var scopes = cxx::std::vector<unsafe *DeclContext>()
+            var scopes = cxx::std::vector<*DeclContext>()
             // A step that names `std` holds every header's block of it:
             // one set for the whole step, so each ring is walked once.
             var have = llvm::DenseSet<u64>()
@@ -273,7 +273,7 @@ pub class DeclaredQuery {
                     continue
                 }
 
-                var unsafe *sdc = NameLookup::context_of(now[k])
+                var *sdc? = NameLookup::context_of(now[k])
                 if sdc == &null {
                     continue
                 }
@@ -380,8 +380,8 @@ pub class DeclaredQuery {
     /// The cell of the name spelled `nm` in the one scope `dc`, whichever
     /// TU owns it: a scope's table is keyed by its own TU's interner, so the
     /// spelling is looked up there.
-    priv fn _in(self, dc: unsafe *DeclContext, const nm: string) -> unsafe *OverloadCell {
-        var unsafe *owner = NameLookup::tu_of(dc)
+    priv fn _in(self, dc: *DeclContext, const nm: string) -> unsafe *OverloadCell {
+        var *owner? = NameLookup::tu_of(dc)
         if owner == &null || owner->ctx == &null || owner->ctx->get_imm_table() == &null {
             return &null
         }
@@ -488,12 +488,12 @@ pub class DeclaredQuery {
         var fids                  = self.sc->g->all_fids()
         for var i: usize = 0; i < fids.size(); ++i {
             var *ctx? = self.sc->g->get_context(fids[i])
-            if ctx == &null || ctx->tu == &null || !ctx->tu->is_foreign {
+            if ctx == &null || ctx->tu == &null || !unwrap!(ctx->tu)->is_foreign {
                 continue
             }
 
             var unsafe *cell = SymbolTable::lookup_foreign(
-                ctx->tu->symbols(),
+                unwrap!(ctx->tu)->symbols(),
                 self.sc->ctx->tcm->get_imm_table_for_fid(fids[i]),
                 head,
             )
@@ -557,20 +557,17 @@ pub class DeclaredQuery {
         // Lookup is per file, not per position, so the rest of the file
         // sees the block too; ConditionalExtensionCheck reports a use
         // from outside such a block (SC343E).
-        if !g->local && NameLookup::tu_of(unsafe (e as unsafe *DeclContext)) == self.sc->tu {
+        if !g->local
+            && NameLookup::tu_of(unsafe (e as *Declarations::ExtensionDecl)) == self.sc->tu {
             return true
         }
 
         var from: usize = 0
         for var i: usize = 0; i < g->paths.size(); ++i {
-            var segs                  = DeclaredQuery::split(g->paths[i])
-            var found: [unsafe *Decl]
-            if !self.resolve(
-                unsafe (self.sc->tu as unsafe *DeclContext),
-                segs,
-                &null,
-                unsafe &found,
-            ) {
+            var segs                    = DeclaredQuery::split(g->paths[i])
+            var found:   [unsafe *Decl]
+            var file_dc: *DeclContext?  = self.sc->tu
+            if !self.resolve(file_dc, segs, &null, unsafe &found) {
                 return false
             }
 
@@ -637,7 +634,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     pub var  sc: *SemaContext
     priv var _q: DeclaredQuery
     /// The declaration scopes enclosing the walk, innermost last.
-    priv var _dcs: [unsafe *DeclContext]
+    priv var _dcs: [*DeclContext]
     /// > 0 inside a live conditional extension; _gate_at is its index in
     /// _dcs.
     priv var _gate_depth: u32   = 0
@@ -660,13 +657,14 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             return
         }
 
-        self._dcs.push(unsafe (self.sc->tu as unsafe *DeclContext))
-        ASTWriter<DeclaredQueryFolding>::run(self, self.sc->tu)
+        self._dcs.push(unwrap!(self.sc->tu))
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<DeclaredQueryFolding>::run(self, run_tu)
     }
 
     fn transform_module_decl(self,
                              n: unsafe *Declarations::ModuleDecl) -> cxx::std::vector<unsafe *Decl> {
-        self._dcs.push(unsafe (n as unsafe *DeclContext))
+        self._dcs.push(unsafe (n as *Declarations::ModuleDecl))
         var out = ASTWriter<DeclaredQueryFolding>::transform_module_decl(
             self,
             n,
@@ -678,7 +676,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
 
     fn transform_class_decl(self,
                             n: unsafe *Declarations::ClassDecl) -> cxx::std::vector<unsafe *Decl> {
-        self._dcs.push(unsafe (n as unsafe *DeclContext))
+        self._dcs.push(unsafe (n as *Declarations::ClassDecl))
         var out = ASTWriter<DeclaredQueryFolding>::transform_class_decl(self, n)
         self._dcs.pop()
         return out
@@ -686,7 +684,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
 
     fn transform_struct_decl(self,
                              n: unsafe *Declarations::StructDecl) -> cxx::std::vector<unsafe *Decl> {
-        self._dcs.push(unsafe (n as unsafe *DeclContext))
+        self._dcs.push(unsafe (n as *Declarations::StructDecl))
         var out = ASTWriter<DeclaredQueryFolding>::transform_struct_decl(
             self,
             n,
@@ -711,7 +709,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             b.emit()
         }
 
-        self._dcs.push(unsafe (n as unsafe *DeclContext))
+        self._dcs.push(unsafe (n as *Declarations::FunctionDecl))
         var out = ASTWriter<DeclaredQueryFolding>::transform_function_decl(
             self,
             n,
@@ -766,7 +764,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         }
 
         if gates.size() == 0 && !bad {
-            self._dcs.push(unsafe (n as unsafe *DeclContext))
+            self._dcs.push(unsafe (n as *Declarations::ExtensionDecl))
             var out = ASTWriter<DeclaredQueryFolding>::transform_extension_decl(
                 self,
                 n,
@@ -866,7 +864,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         }
 
         self._gate_depth += 1
-        self._dcs.push(unsafe (n as unsafe *DeclContext))
+        self._dcs.push(unsafe (n as *Declarations::ExtensionDecl))
         self._gate_at = self._dcs.size() - 1
         var out = ASTWriter<DeclaredQueryFolding>::transform_extension_decl(
             self,
@@ -913,9 +911,9 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
                         n:     unsafe *Declarations::ExtensionDecl,
                         paths: unsafe *[[string]],
                         decls: unsafe *[[unsafe *Decl]]) {
-        var unsafe *dc  = unsafe (n as unsafe *DeclContext)
-        var unsafe *old = dc->dc_symbols
-        var unsafe *nt  = self.ctx->alloc_init_cleanup<SymbolTable>(self.ctx)
+        var        *dc   = unsafe (n as *Declarations::ExtensionDecl)
+        var        *old? = dc->dc_symbols
+        var unsafe *nt   = self.ctx->alloc_init_cleanup<SymbolTable>(self.ctx)
         if old != &null {
             var es = cxx::std::vector<SymbolTable::Entry>()
             old->collect_entries(&es)
@@ -930,17 +928,26 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             }
         }
 
-        self._bind_level(nt, dc, n, paths, decls, 0, "")
+        self._bind_level(
+            unsafe (nt as *SymbolTable),
+            dc,
+            n,
+            paths,
+            decls,
+            0,
+            "",
+        )
+
         nt->freeze()
-        dc->set_symbols(nt)
+        dc->set_symbols(unsafe (nt as *SymbolTable?))
     }
 
     /// One level of _bind_paths: into `tbl`, every distinct step at depth
     /// `depth` of the paths that start with `prefix` (their steps so far,
     /// each followed by `::`).
     priv fn _bind_level(self,
-                        tbl:          unsafe *SymbolTable,
-                        parent:       unsafe *DeclContext,
+                        tbl:          *SymbolTable,
+                        parent:       *DeclContext,
                         n:            unsafe *Declarations::ExtensionDecl,
                         paths:        unsafe *[[string]],
                         decls:        unsafe *[[unsafe *Decl]],
@@ -1000,8 +1007,8 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
 
             var unsafe *mt = self.ctx->alloc_init_cleanup<SymbolTable>(self.ctx)
             self._bind_level(
-                mt,
-                unsafe (md as unsafe *DeclContext),
+                unsafe (mt as *SymbolTable),
+                unsafe (md as *Declarations::ModuleDecl),
                 n,
                 paths,
                 decls,
@@ -1010,7 +1017,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             )
 
             mt->freeze()
-            md->set_symbols(mt)
+            md->set_symbols(unsafe (mt as *SymbolTable?))
             tbl->append_ident(key, md)
         }
     }

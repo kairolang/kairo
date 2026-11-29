@@ -277,7 +277,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
 
         var unsafe *f         = self._fns[self._fns.size() - 1]
-        var unsafe *dc        = f->semantic_dc
+        var        *dc?       = f->semantic_dc
         var        depth: u32 = 0
         while dc != &null && depth < 64 {
             depth += 1
@@ -639,7 +639,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                      v:            VisibilityKind,
                      through:      unsafe *Type,
                      construction: bool) -> u8 {
-        var unsafe *home = self._home(d, owner)
+        var *home? = self._home(d, owner)
         if home == &null || home == self.sc->tu {
             return 0
         }
@@ -736,7 +736,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return false
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         return dc != &null
             && dc->owner_decl() != &null
             && self._name(d) == self._tu.decl_name(dc->owner_decl())
@@ -749,13 +749,13 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return &null
         }
 
-        var unsafe *dc = d->semantic_dc
-        var unsafe *od = dc->owner_decl()
+        var        *dc? = d->semantic_dc
+        var unsafe *od  = unwrap!(dc)->owner_decl()
         if od == &null {
             return &null
         }
 
-        if dc->dc_kind == DeclContextKind::Extension {
+        if unwrap!(dc)->dc_kind == DeclContextKind::Extension {
             var unsafe *ext = dyn_cast<ExtensionDecl>(od)
             if ext == &null || ext->target == &null || ext->target->canonical == &null {
                 return &null
@@ -788,7 +788,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return v
         }
 
-        var unsafe *home = if (owner != &null) => (self._home(d, owner)) else => &null
+        var *home? = if (owner != &null) => (self._home(d, owner)) else => &null
         return default_visibility_of(d, home)
     }
 
@@ -820,7 +820,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc == &null {
             return
         }
@@ -830,7 +830,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return
         }
 
-        var unsafe *home = NameLookup::tu_of(dc)
+        var *home? = NameLookup::tu_of(dc)
         if home == &null || home == self.sc->tu || home->is_foreign {
             return
         }
@@ -887,7 +887,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     }
 
     /// Why an unmarked declaration of `home` is what it is.
-    priv fn _default_why(self, home: unsafe *TranslationUnit) -> string {
+    priv fn _default_why(self, home: *TranslationUnit) -> string {
         if tu_module_dir(home).is_empty() {
             return "a declaration with no visibility keyword is 'priv' when its file has no module.k above it"
         }
@@ -900,7 +900,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     priv fn _no_module_warning(self,
                                b:        *DiagBuilder,
                                v:        VisibilityKind,
-                               home:     unsafe *TranslationUnit,
+                               home:     *TranslationUnit?,
                                at:       SourceRange,
                                const nm: string) {
         if v != VisibilityKind::Protected || !tu_module_dir(home).is_empty() {
@@ -917,9 +917,9 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// The file `d`'s visibility is relative to: its class's, read off the
     /// pattern (an instance's members are minted wherever it is used), or
     /// an extension's own.
-    priv fn _home(self, d: unsafe *Decl, owner: unsafe *Decl) -> unsafe *TranslationUnit {
-        var unsafe *dc = d->semantic_dc
-        if dc->dc_kind == DeclContextKind::Extension {
+    priv fn _home(self, d: unsafe *Decl, owner: unsafe *Decl) -> *TranslationUnit? {
+        var *dc? = d->semantic_dc
+        if unwrap!(dc)->dc_kind == DeclContextKind::Extension {
             return NameLookup::tu_of(dc)
         }
 
@@ -1024,7 +1024,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
             var unsafe *holder = path[i].holder
             var        users   = self._use_classes()
-            var unsafe *htu = NameLookup::tu_of(NameLookup::context_of(holder))
+            var *htu? = NameLookup::tu_of(NameLookup::context_of(holder))
             var ok = htu == self.sc->tu || ev == prot_edge && same_module(htu, self.sc->tu)
             for var k: usize = 0; k < users.size() && !ok; ++k {
                 if users[k] == holder {
@@ -1165,9 +1165,9 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         // in-class one for a member defined out of line.
         var unsafe *r = visibility_decl(d)
 
-        var unsafe *home     = self._home(d, owner)
-        var        in_module = !tu_module_dir(home).is_empty()
-        var        why       = f"accessible only in the file that declares '{on}'"
+        var *home?    = self._home(d, owner)
+        var in_module = !tu_module_dir(home).is_empty()
+        var why       = f"accessible only in the file that declares '{on}'"
         if v == VisibilityKind::Protected {
             why = f"accessible only in the file that declares '{on}' and in classes that derive from it"
             if in_module {
@@ -1187,7 +1187,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         } else {
             // The old rule's one default, kept word for word where the new
             // rule agrees (a class's variable outside a module).
-            var unsafe *odc = d->semantic_dc
+            var *odc? = d->semantic_dc
             var class_var = odc != &null
                 && odc->owner_decl() != &null
                 && isa<ClassDecl>(odc->owner_decl())
@@ -1218,8 +1218,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return &null
         }
 
-        var unsafe *dc        = self._fns[self._fns.size() - 1]->semantic_dc
-        var        depth: u32 = 0
+        var *dc?       = self._fns[self._fns.size() - 1]->semantic_dc
+        var depth: u32 = 0
         while dc != &null && depth < 64 {
             depth += 1
             if dc->dc_kind == DeclContextKind::Extension {
@@ -1241,7 +1241,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     priv fn _extension_note(self,
                             b:        *DiagBuilder,
                             v:        VisibilityKind,
-                            home:     unsafe *TranslationUnit,
+                            home:     *TranslationUnit?,
                             owner:    unsafe *Decl,
                             const nm: string,
                             const on: string) {

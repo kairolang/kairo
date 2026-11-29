@@ -970,11 +970,11 @@ pub class ConstEval {
 
             var name    = DeclName::ident(imm)
             var spelled = self.sc->ctx->get_spelling(st->name->name)
-            var scopes  = cxx::std::vector<unsafe *DeclContext>()
+            var scopes  = cxx::std::vector<*DeclContext>()
             if isa<ModuleDecl>(d) {
                 NameLookup::module_scopes(d, &scopes)
             } else {
-                var unsafe *dc = NameLookup::context_of(d)
+                var *dc? = NameLookup::context_of(d)
                 if dc != &null {
                     scopes.push_back(dc)
                 }
@@ -1294,8 +1294,8 @@ pub class ConstEval {
     /// order. The test is by POSITION, never by whether the slot is ok, so a
     /// forward reference fails the same way however often the enum is walked.
     priv fn _variant(self, at: unsafe *Expr, v: unsafe *EnumVariantDecl) -> IntConst {
-        var        nm   = self.tu.decl_name(unsafe (v as unsafe *Decl))
-        var unsafe *vdc = v->semantic_dc
+        var nm    = self.tu.decl_name(unsafe (v as unsafe *Decl))
+        var *vdc? = v->semantic_dc
         var unsafe *owner = if (vdc != &null) => (dyn_cast<EnumDecl>(
                                 vdc->owner_decl(),
                             ))

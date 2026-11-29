@@ -993,7 +993,7 @@ pub class EmitWitness {
                 self._ice(
                     Speller::at(unsafe (m as unsafe *Decl)),
                     "EmitWitness: requirement `" + decl_name(
-                        (m->semantic_dc)->owner_decl(),
+                        (unwrap!(m->semantic_dc))->owner_decl(),
                     ) + "::" + decl_name(
                         unsafe (m as unsafe *Decl),
                     ) + "` stands as its own witness and is neither the Hash lang item's `hash` nor the Copyable lang item's `copy`; ConformanceChecking admits no other named requirement",
@@ -1080,13 +1080,13 @@ pub class EmitWitness {
             return false
         }
 
-        var *gs = self._cg->tu->global_scope
+        var *gs = unwrap!(self._cg->tu)->global_scope
         if gs == &null {
             return false
         }
 
         var unsafe *hd    = gs->well_known()->get(k)
-        var unsafe *owner = (m->semantic_dc)->owner_decl()
+        var unsafe *owner = (unwrap!(m->semantic_dc))->owner_decl()
         return hd != &null && owner != &null && Speller::rep(owner) == Speller::rep(hd)
     }
 
@@ -1120,8 +1120,8 @@ pub class EmitWitness {
         }
 
         var two = self._cg->tu != &null
-            && self._cg->tu->global_scope != &null
-            && self._cg->tu->global_scope->well_known()->two_word()
+            && unwrap!(self._cg->tu)->global_scope != &null
+            && unwrap!(self._cg->tu)->global_scope->well_known()->two_word()
         var g = WrapForms::witness_gate(k, OperatorFacts::arity(m), self_s, two)
         if g.size() == 0 {
             return ""
@@ -1145,7 +1145,7 @@ pub class EmitWitness {
             return false
         }
 
-        var unsafe *owner = (m->semantic_dc)->owner_decl()
+        var unsafe *owner = (unwrap!(m->semantic_dc))->owner_decl()
         return owner != &null
             && Speller::rep(
                 decl_pattern(Speller::rep(cast<RecordType>(c)->decl)),
@@ -1385,7 +1385,7 @@ pub class EmitWitness {
 
     /// Spell the bare Self of `m`'s interface as `self_s` until restored.
     priv fn _self_as(self, m: unsafe *FunctionDecl, const self_s: string) {
-        var unsafe *dc    = m->semantic_dc
+        var        *dc?   = m->semantic_dc
         var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
         self._spell->self_iface = if (owner != &null) => (Speller::rep(owner)) else => &null
         self._spell->self_spelling = self_s.copy()

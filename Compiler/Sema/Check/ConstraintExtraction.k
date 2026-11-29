@@ -61,7 +61,13 @@ import AST::Node::Base::{
 }
 import AST::Node::Casting::cast
 import AST::Node::Declarations::{
-    ClassDecl, EnumDecl, ExtensionDecl, FunctionDecl, InterfaceDecl, StructDecl, TypeAliasDecl,
+    ClassDecl,
+    EnumDecl,
+    ExtensionDecl,
+    FunctionDecl,
+    InterfaceDecl,
+    StructDecl,
+    TypeAliasDecl,
     UnionDecl,
 }
 import AST::Node::Expressions::{
@@ -95,7 +101,7 @@ pub class ConstraintExtraction {
         // read are already in place by the time TypeResolution returns; only
         // the phase flag has yet to flip.
         self.sc->require_phase(SemaPhase::NamesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -130,35 +136,35 @@ pub class ConstraintExtraction {
             case DeclKind::FunctionDecl {
                 var unsafe *n = cast<FunctionDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *FunctionDecl?))
             } case DeclKind::StructDecl {
                 var unsafe *n = cast<StructDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *StructDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::ClassDecl {
                 var unsafe *n = cast<ClassDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *ClassDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::InterfaceDecl {
                 var unsafe *n = cast<InterfaceDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *InterfaceDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::EnumDecl {
                 var unsafe *n = cast<EnumDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *EnumDecl?))
             } case DeclKind::UnionDecl {
                 var unsafe *n = cast<UnionDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *UnionDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::ExtensionDecl {
                 var unsafe *n = cast<ExtensionDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(n)
+                self._recurse_members(unsafe (n as *ExtensionDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::TypeAliasDecl {
                 // is_alias=true: a conformance constraint here is meaningless,
@@ -180,7 +186,7 @@ pub class ConstraintExtraction {
         }
     }
 
-    priv fn _recurse_members(self, dc: unsafe *DeclContext) {
+    priv fn _recurse_members(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }

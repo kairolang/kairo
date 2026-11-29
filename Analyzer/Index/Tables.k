@@ -319,7 +319,7 @@ extend IndexWalker {
         if isa<Declarations::ModuleDecl>(d)
             && (mctx != &null)
             && (mctx->tu != &null)
-            && (unsafe (mctx->tu->module_self as unsafe *Decl) == d) {
+            && (unsafe (unwrap!(mctx->tu)->module_self as unsafe *Decl) == d) {
             if mctx->fid == self.fid {
                 return -1
             }
@@ -385,7 +385,7 @@ extend IndexWalker {
             }
         }
 
-        var unsafe *dc = self.context_of_decl_(d)
+        var *dc? = self.context_of_decl_(d)
         if dc != &null {
             flags = flags | DF_SCOPE
         }
@@ -542,8 +542,8 @@ extend IndexWalker {
 
     /// Builds `table`: this file's declarations (Snapshot.k, DC_* / TB_*).
     fn build_table_(self) {
-        var unsafe *tu = unwrap!(self.sc)->tu
-        var        ac  = AccessCheck(unwrap!(self.sc))
+        var *tu? = unwrap!(self.sc)->tu
+        var ac   = AccessCheck(unwrap!(self.sc))
         self.t_ac_ = &ac
         finally {
             self.t_ac_ = null
@@ -561,12 +561,12 @@ extend IndexWalker {
         w.key(SK_DECLS)
         w.begin_array()
         // Macros first: one that is also among the items is then a macro row.
-        for var i: usize = 0; i < tu->macros.size(); ++i {
-            self.t_macro_(&w, *tu->macros.get(i))
+        for var i: usize = 0; i < unwrap!(tu)->macros.size(); ++i {
+            self.t_macro_(&w, *unwrap!(tu)->macros.get(i))
         }
 
         var all: [unsafe *Decl]
-        self.tu_decls_(tu, &all)
+        self.tu_decls_(unwrap!(tu), &all)
         for var i: usize = 0; i < all.size(); ++i {
             self.t_decl_(&w, all[i], -1, 0)
         }
@@ -616,7 +616,7 @@ extend IndexWalker {
     /// receivers and its names the candidates.
     pub fn run_table(self, fid: u32) {
         self.fid = fid
-        var unsafe *tu = unwrap!(self.sc)->tu
+        var *tu? = unwrap!(self.sc)->tu
         if (tu == &null) || tu->is_foreign {
             return
         }
@@ -704,7 +704,7 @@ extend IndexWalker {
     /// The conditional `extend` blocks of `dc` (file `fid`), with its
     /// modules', that exist in this file (MemberLookup's
     /// extension_visible: the file rule and the block's gate).
-    fn gates_of_(self, dc: unsafe *DeclContext, fid: u32, depth: u32) {
+    fn gates_of_(self, dc: *DeclContext?, fid: u32, depth: u32) {
         if (dc == &null) || (depth > 8) {
             return
         }
@@ -725,7 +725,7 @@ extend IndexWalker {
     fn gate_decl_(self, d: unsafe *Decl, fid: u32, depth: u32) {
         if isa<Declarations::ModuleDecl>(d) {
             self.gates_of_(
-                unsafe (cast<Declarations::ModuleDecl>(d) as unsafe *DeclContext),
+                unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl),
                 fid,
                 depth + 1,
             )
@@ -777,7 +777,7 @@ extend IndexWalker {
         if isa<Declarations::ModuleDecl>(d)
             && (mctx != &null)
             && (mctx->tu != &null)
-            && (unsafe (mctx->tu->module_self as unsafe *Decl) == d) {
+            && (unsafe (unwrap!(mctx->tu)->module_self as unsafe *Decl) == d) {
             f.fid = mctx->fid
             f.off = -1
             return f
@@ -793,7 +793,7 @@ extend IndexWalker {
         // No table has a C or C++ declaration: its row says what it is.
         if decl_is_ffi(d)
             || (!tok.start.is_valid())
-            || ((mctx != &null) && (mctx->tu != &null) && mctx->tu->is_foreign) {
+            || ((mctx != &null) && (mctx->tu != &null) && unwrap!(mctx->tu)->is_foreign) {
             f.detail = self.signature_(d)
         }
 
@@ -862,9 +862,9 @@ extend IndexWalker {
 
     /// Builds `scope_rows` and `sees`: what depends on the file that asks.
     fn build_scope_(self) {
-        var unsafe *tu = unwrap!(self.sc)->tu
-        if tu->import_overlay != &null {
-            self.overlay_rows_(tu, false)
+        var *tu? = unwrap!(self.sc)->tu
+        if unwrap!(tu)->import_overlay != &null {
+            self.overlay_rows_(unwrap!(tu), false)
         }
 
         if unwrap!(self.sc)->g == &null {
@@ -885,7 +885,7 @@ extend IndexWalker {
             }
 
             var *ctx? = unwrap!(self.sc)->g->get_context(f)
-            if (ctx == &null) || (ctx->tu == &null) || ctx->tu->is_foreign {
+            if (ctx == &null) || (ctx->tu == &null) || unwrap!(ctx->tu)->is_foreign {
                 continue
             }
 
@@ -910,12 +910,12 @@ extend IndexWalker {
             var *ctx? = unwrap!(self.sc)->g->get_context(fids[i])
             if (ctx == &null)
                 || (ctx->tu == &null)
-                || ctx->tu->is_foreign
-                || ctx->tu->no_extensions {
+                || unwrap!(ctx->tu)->is_foreign
+                || unwrap!(ctx->tu)->no_extensions {
                 continue
             }
 
-            self.gates_of_(unsafe (ctx->tu as unsafe *DeclContext), fids[i], 0)
+            self.gates_of_(unwrap!(ctx->tu), fids[i], 0)
         }
     }
 

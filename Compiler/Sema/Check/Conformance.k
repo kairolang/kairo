@@ -352,7 +352,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }
@@ -393,7 +393,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// cannot name from here. Without this, a missing one is a clang error
     /// in generated code.
     priv fn _check_global_allocator(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->global_alloc == &null {
             return
         }
@@ -1831,15 +1831,15 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// Null for a record nested in a generic: its witness would be a member
     /// of a template, which a partial specialization cannot key on.
     priv fn _self_type(self, d: unsafe *Decl) -> unsafe *Type {
-        var unsafe *rep = NameLookup::representative(d)
-        var unsafe *dc0 = d->semantic_dc
-        var unsafe *o   = if (dc0 != &null) => (dc0->owner_decl()) else => &null
+        var unsafe *rep  = NameLookup::representative(d)
+        var        *dc0? = d->semantic_dc
+        var unsafe *o = if (dc0 != &null) => (dc0->owner_decl()) else => &null
         for var depth: u32 = 0; o != &null && depth < 32; ++depth {
             if decl_generic_params(o).size() > 0 {
                 return &null
             }
 
-            var unsafe *dc = o->semantic_dc
+            var *dc? = o->semantic_dc
             o = if (dc != &null) => (dc->owner_decl()) else => &null
         }
 
@@ -2418,7 +2418,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // (CallTyping left the qualifier on the call): `Container<i32>::get`
         // checks Box against Container<i32>, and `Sub<i32>::get` against the
         // Container instance Sub derives.
-        var unsafe *home               = (f->semantic_dc)->owner_decl()
+        var unsafe *home               = (unwrap!(f->semantic_dc))->owner_decl()
         var unsafe *idecl              = NameLookup::representative(home)
         var        iface: unsafe *Type = &null
         if c->witness_iface != &null {
@@ -6095,7 +6095,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        var unsafe *htu = NameLookup::tu_of(w->semantic_dc)
+        var *htu? = NameLookup::tu_of(w->semantic_dc)
         if htu == &null || htu->program == &null {
             return false
         }
@@ -6138,7 +6138,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         if isa<Declarations::ModuleDecl>(d) {
-            var unsafe *dc = unsafe (cast<Declarations::ModuleDecl>(d) as unsafe *DeclContext)
+            var *dc = unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 if self._ext_declares(
                     *dc->dc_decls.get(i),
@@ -7094,7 +7094,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return &null
         }
 
-        var unsafe *dc = NameLookup::context_of(self.sc->body_of(d)) // an unfilled instance has an empty table; its body's.
+        var *dc?                  = NameLookup::context_of(self.sc->body_of(d)) // an unfilled instance has an empty table; its body's.
         var cands: [unsafe *Decl]
         if dc != &null {
             var cell = self.sc->lookup.in_context(dc, DeclName::ctor())
@@ -7611,7 +7611,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return false
         }
 
-        var unsafe *home = (d->semantic_dc)->owner_decl()
+        var unsafe *home = (unwrap!(d->semantic_dc))->owner_decl()
         return home != &null && isa<Declarations::InterfaceDecl>(home)
     }
 

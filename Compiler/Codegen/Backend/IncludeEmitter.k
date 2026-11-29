@@ -241,7 +241,7 @@ pub class IncludedDecls {
 }
 
 /// `tu`'s ffi header set into `sets`, once.
-priv fn _add_set(tu: unsafe *TranslationUnit, @inout sets: cxx::std::vector<unsafe *HeaderSet>) {
+priv fn _add_set(tu: *TranslationUnit?, @inout sets: cxx::std::vector<unsafe *HeaderSet>) {
     if tu == &null || tu->header_set == &null {
         return
     }

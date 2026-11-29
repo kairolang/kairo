@@ -285,7 +285,7 @@ pub fn names_cxx_member_type(t: unsafe *Type) -> bool {
 }
 
 priv fn _in_type_scope(d: unsafe *Decl) -> bool {
-    return d != &null && d->semantic_dc != &null && d->semantic_dc->is_type_scope()
+    return d != &null && d->semantic_dc != &null && unwrap!(d->semantic_dc)->is_type_scope()
 }
 
 /// Why a real transfer out of `v` cannot skip the moved-from object's

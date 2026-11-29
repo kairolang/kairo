@@ -105,7 +105,7 @@ extend Speller {
         // A member's scope lists it among its owner's methods.
         var unsafe *ext = DeclFacts::decl_extension_of(prim)
         var unsafe *own = if (ext != &null) => (unsafe (ext as unsafe *Decl))
-                          else => prim->semantic_dc->dc_owner
+                          else => unwrap!(prim->semantic_dc)->dc_owner
         if own != &null && isa<Declarations::ExtensionDecl>(own) {
             var *ms = &cast<Declarations::ExtensionDecl>(own)->methods
             for var i: usize = 0; i < ms->size(); ++i {
@@ -145,9 +145,9 @@ extend Speller {
             return
         }
 
-        var unsafe *dc = prim->semantic_dc
-        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            Speller::_fn_spec_in(*dc->dc_decls.get(i), prim, out)
+        var *dc? = prim->semantic_dc
+        for var i: usize = 0; i < unwrap!(dc)->dc_decls.size(); ++i {
+            Speller::_fn_spec_in(*unwrap!(dc)->dc_decls.get(i), prim, out)
         }
 
         if reg == &null {
@@ -360,7 +360,7 @@ extend Speller {
     fn owner_chain(self, owner: unsafe *Decl) -> cxx::std::vector<unsafe *Decl> {
         var rev = cxx::std::vector<unsafe *Decl>()
         rev.push_back(Speller::rep(owner))
-        var unsafe *dc = owner->semantic_dc
+        var *dc? = owner->semantic_dc
         while dc != &null && dc->is_type_scope() && dc->dc_kind != DeclContextKind::Extension {
             rev.push_back(Speller::rep(dc->dc_owner))
             dc = dc->dc_parent
@@ -630,7 +630,7 @@ extend Speller {
     /// extension is not an owner here: it opens no C++ class scope a nested
     /// type could live in.
     prot fn _record_owner(self, d: unsafe *Decl) -> unsafe *Decl {
-        var unsafe *dc = self._home_dc(d)
+        var *dc? = self._home_dc(d)
         if dc == &null || !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
             return &null
         }
@@ -645,8 +645,8 @@ extend Speller {
     /// a dependent type and takes `template`, as dependent_member_type
     /// spells it.
     prot fn _generic_owner_qual(self, d: unsafe *Decl) -> string {
-        var        rev = cxx::std::vector<unsafe *Decl>()
-        var unsafe *dc = self._home_dc(d)
+        var rev  = cxx::std::vector<unsafe *Decl>()
+        var *dc? = self._home_dc(d)
         while dc != &null && dc->is_type_scope() {
             if dc->dc_kind != DeclContextKind::Extension {
                 rev.push_back(Speller::rep(dc->dc_owner))

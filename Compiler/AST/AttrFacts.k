@@ -75,8 +75,8 @@ pub class AttrFacts {
             return &null
         }
 
-        var        *tbl? = local
-        var unsafe *tu   = tu_of(d->semantic_dc)
+        var *tbl? = local
+        var *tu?  = tu_of(d->semantic_dc)
         if tu == &null {
             tu = tu_of(d->lexical_dc)
         }

@@ -56,7 +56,7 @@ pub class ValueCategoryPass derives RecursiveASTVisitor<ValueCategoryPass> {
     /// only when the whole check stage returns).
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }

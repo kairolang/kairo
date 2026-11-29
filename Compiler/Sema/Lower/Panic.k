@@ -333,7 +333,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return
         }
 
-        ASTWriter<PanicLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<PanicLowering>::run(self, run_tu)
     }
 
     /// # signatures (§4.1)
@@ -370,8 +371,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         if f->abi == AbiKind::Override {
-            var unsafe *dc                   = f->semantic_dc
-            var        cd: unsafe *ClassDecl = &null
+            var *dc?                   = f->semantic_dc
+            var cd:  unsafe *ClassDecl = &null
             if dc != &null && dc->owner_decl() != &null {
                 cd = dyn_cast<ClassDecl>(dc->owner_decl())
             }
@@ -464,7 +465,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null || dc->owner_decl() == &null {
             return &null
         }
@@ -1397,7 +1398,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return rc
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null
             || dc->owner_decl() == &null
             || !isa<InterfaceDecl>(NameLookup::representative(dc->owner_decl())) {

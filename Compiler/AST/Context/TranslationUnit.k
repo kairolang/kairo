@@ -189,7 +189,7 @@ pub class ParentRef {
         return unsafe (self.ptr as unsafe *Type)
     }
 
-    fn as_tu(self) -> unsafe *TranslationUnit {
+    fn as_tu(self) -> *TranslationUnit {
         eval if defined!(DEBUG) {
             if !(self.kind == ParentKind::TranslationUnit) {
                 kairo::std::ice_fail(
@@ -198,7 +198,7 @@ pub class ParentRef {
             }
         }
 
-        return unsafe (self.ptr as unsafe *TranslationUnit)
+        return unsafe ((self.ptr as unsafe *TranslationUnit) as *TranslationUnit)
     }
 
     /// Returns the parent's source range regardless of concrete kind.

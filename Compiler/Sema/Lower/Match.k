@@ -305,7 +305,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return
         }
 
-        ASTWriter<MatchLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<MatchLowering>::run(self, run_tu)
     }
 
     /// # entry points

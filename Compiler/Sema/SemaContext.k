@@ -335,11 +335,11 @@ pub struct LiteralCalls {
 
 pub class SemaContext {
     pub var ctx:   *ASTContext
-    pub var tu:    unsafe *TranslationUnit
+    pub var tu:    *TranslationUnit?
     pub var g:     *GlobalDisambigTable ///< cross-TU context access (fid -> ctx).
     pub var diag:  *BufferedDiagSink
     pub var opts:  SemaOptions
-    pub var phase: SemaPhase               = SemaPhase::Parsed
+    pub var phase: SemaPhase            = SemaPhase::Parsed
     /// The last lowering that started (Sema/Lower/LowerStep.k): written
     /// only by begin_lower / end_lowerings, in the enum's order.
     priv var _lower:    LowerStep                     = LowerStep::None
@@ -752,16 +752,16 @@ pub class SemaContext {
 
     priv fn _build_ext_visible(self) {
         self.ext_visible_built = true
-        var unsafe *root = self.tu
+        var *root? = self.tu
         if root == &null || self.ctx == &null {
             return
         }
 
         self.ext_visible.insert(self.ctx->fid as u64)
-        var work: [unsafe *TranslationUnit]
+        var work: [*TranslationUnit]
         work.push(root)
         while work.size() > 0 {
-            var unsafe *t = work[work.size() - 1]
+            var *t = work[work.size() - 1]
             work.pop()
             for var i: usize = 0; i < t->import_edges.size(); ++i {
                 var unsafe *ed = t->import_edges.get(i)
@@ -810,7 +810,7 @@ pub class SemaContext {
                     continue
                 }
 
-                var unsafe *ot = c->tu
+                var *ot? = c->tu
                 if ot != &null {
                     work.push(ot)
                 }
@@ -1077,8 +1077,8 @@ pub class SemaContext {
             return &null
         }
 
-        var unsafe *rtu = rctx->tu
-        return self.g->tuple_pattern(arity, unsafe (rtu as unsafe *DeclContext))
+        var *rtu? = rctx->tu
+        return self.g->tuple_pattern(arity, unwrap!(rtu))
     }
 
     /// `(A, B, ..)` as `record(TupleN, [A, B, ..])`: THE canonical builder

@@ -378,8 +378,8 @@ extend EmitIR {
 
             var unsafe *next                   = n->moved_parts[sub[0] + depth + 1]
             var        nc:   unsafe *ClassDecl = &null
-            if next->semantic_dc != &null && next->semantic_dc->dc_owner != &null {
-                nc = dyn_cast<ClassDecl>(next->semantic_dc->dc_owner)
+            if next->semantic_dc != &null && unwrap!(next->semantic_dc)->dc_owner != &null {
+                nc = dyn_cast<ClassDecl>(unwrap!(next->semantic_dc)->dc_owner)
             }
 
             if nc == &null {
@@ -600,7 +600,7 @@ extend EmitIR {
                 if n->decl->kind == DeclKind::StructDecl {
                     self._local_record(cast<StructDecl>(n->decl))
                 } else {
-                    var unsafe *sdc = n->decl->semantic_dc
+                    var *sdc? = n->decl->semantic_dc
                     var scope_s = if (sdc == &null) => ("no semantic scope")
                                   else => f"semantic scope kind {((sdc->dc_kind as u8) as u32)}"
                     self._ice(

@@ -819,8 +819,8 @@ extend EmitPlan {
             }
         }
 
-        var unsafe *rec = self.adt_record(who)
-        var unsafe *ndc = Speller::dc_of(rec)
+        var unsafe *rec  = self.adt_record(who)
+        var        *ndc? = Speller::dc_of(rec)
         if ndc != &null {
             for var i: usize = 0; i < ndc->dc_decls.size(); ++i {
                 var unsafe *nd = *ndc->dc_decls.get(i)

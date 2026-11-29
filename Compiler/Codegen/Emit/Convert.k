@@ -841,7 +841,7 @@ extend EmitIR {
     /// the call's instance `subst`.
     priv fn _slice_in(self, w: unsafe *Type, subst: *InstanceEntry?) -> bool {
         var unsafe *rt = dyn_cast<RecordType>(w)
-        var        *gs = self._cg->tu->global_scope
+        var        *gs = unwrap!(self._cg->tu)->global_scope
         if subst == &null || rt == &null || gs == &null {
             return false
         }
@@ -884,7 +884,7 @@ extend EmitIR {
             return false
         }
 
-        var *gs = self._cg->tu->global_scope
+        var *gs = unwrap!(self._cg->tu)->global_scope
         if gs == &null {
             return false
         }

@@ -740,8 +740,8 @@ extend EmitIR {
         var z   = LowerTargets::cxx_size_t()
         var cap = f"{ASSERT_TEXT_MAX}"
         var tw = self._cg->tu != &null
-            && self._cg->tu->global_scope != &null
-            && self._cg->tu->global_scope->well_known()->two_word()
+            && unwrap!(self._cg->tu)->global_scope != &null
+            && unwrap!(self._cg->tu)->global_scope->well_known()->two_word()
         self._cg->sink->spell(n->range, "if (!(")
         self.emit(n->condition)
         self._cg->sink->spell(

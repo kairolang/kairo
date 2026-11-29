@@ -141,7 +141,7 @@ pub class ASTArchive {
 
     priv var _mode: ArchiveMode               = ArchiveMode::Unbound
     pub var  ctx:   *ASTContext
-    pub var  tu:    unsafe *TranslationUnit   = &null
+    pub var  tu:    *TranslationUnit?         = null
     pub var  sm:    *SourceManager?           = null
     pub var  tcm:   *TokenCacheManager?       = null
     pub var  psym:  *PreprocessorSymbolTable? = null
@@ -208,7 +208,7 @@ pub class ASTArchive {
     /// Runs the node's `io_` function, in either direction.
     pub var io_hook: fn(*ASTArchive, u8, unsafe *void)
     /// The DeclContext of a scope declaration.
-    pub var dc_hook: fn(unsafe *Decl) -> unsafe *DeclContext
+    pub var dc_hook: fn(unsafe *Decl) -> *DeclContext?
 
     //  statistics (reported by --print-stats and the round-trip gate)
 
@@ -1729,8 +1729,8 @@ pub class ASTArchive {
     /// A pointer to a DeclContext: the TU's, or a scope declaration's (by
     /// the declaration that owns it). No other DeclContext exists in a
     /// parsed tree.
-    pub fn dc(self, @inout p: unsafe *DeclContext) {
-        var unsafe *tu_dc = unsafe (self.tu as unsafe *DeclContext)
+    pub fn dc(self, @inout p: *DeclContext?) {
+        var *tu_dc = unwrap!(self.tu)
         if self.reading() {
             var tag = self.get()
             if tag == 0 {

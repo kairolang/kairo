@@ -189,7 +189,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             return
         }
 
-        ASTWriter<OperatorLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<OperatorLowering>::run(self, run_tu)
     }
 
     /// # the rewrites

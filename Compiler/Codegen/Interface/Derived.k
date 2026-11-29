@@ -200,7 +200,7 @@ extend InterfaceEmitter {
     }
 
     priv fn _needs_eval_helpers(self) -> bool {
-        if self._cg->tu != &null && (self._cg->tu->has_eval_for || self._cg->tu->has_eval_string) {
+        if self._cg->tu != &null && (unwrap!(self._cg->tu)->has_eval_for || unwrap!(self._cg->tu)->has_eval_string) {
             return true
         }
 
@@ -273,7 +273,7 @@ extend InterfaceEmitter {
             return false
         }
 
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc == &null {
             return false
         }
@@ -652,7 +652,7 @@ extend InterfaceEmitter {
             return ""
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc != &null && dc->is_type_scope() {
             return ""
         }

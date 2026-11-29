@@ -78,7 +78,7 @@ pub enum FmtMode derives u8 {
 pub struct Parsed {
     var fid:   u32                        = u32::MAX
     var ctx:   *ASTContext?               = null
-    var tu:    unsafe *TranslationUnit    = &null
+    var tu:    *TranslationUnit?          = null
     var diags: cxx::std::vector<ToolDiag>
 }
 
@@ -119,7 +119,7 @@ fn parse_fid(ci: unsafe *CompilerInstance, fid: u32) -> Parsed {
         if u.ctx != &null {
             ci->parse_one(fid)
             u.ctx->diag_sink.drain_into(ci->diag(), u.ctx->sm)
-            u.tu = unsafe (u.ctx->tu as unsafe *TranslationUnit)
+            u.tu = u.ctx->tu
         }
     }
 
@@ -161,7 +161,7 @@ fn tree_dump(const u: Parsed) -> string {
     opts.color = false
 
     var        out:  string = ""
-    var unsafe *prog        = u.tu->program
+    var unsafe *prog        = unwrap!(u.tu)->program
     for var i: usize = 0; i < prog->items.size(); ++i {
         var unsafe *item = prog->items.get(i)
         if item == &null {

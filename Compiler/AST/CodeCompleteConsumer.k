@@ -35,7 +35,7 @@ pub class CodeCompleteConsumer {
 
     /// Generic hook fired when parser reaches completion position.
     /// Concrete consumers override with their own logic.
-    pub virtual fn on_completion(self, kind: CompletionContextKind, dc: unsafe *DeclContext) {
+    pub virtual fn on_completion(self, kind: CompletionContextKind, dc: *DeclContext?) {
         // default: no-op. override in subclass.
     }
 

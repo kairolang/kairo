@@ -249,7 +249,7 @@ extend EmitIR {
             return ""
         }
 
-        var unsafe *dc = self._cur_fn->semantic_dc
+        var *dc? = self._cur_fn->semantic_dc
         if dc == &null || !dc->is_type_scope() || dc->dc_owner == &null {
             return ""
         }
@@ -260,7 +260,7 @@ extend EmitIR {
             return ""
         }
 
-        var unsafe *mdc = st->resolved_decl->semantic_dc
+        var *mdc? = st->resolved_decl->semantic_dc
         if mdc == &null || !mdc->is_type_scope() || mdc->dc_owner == &null {
             return ""
         }

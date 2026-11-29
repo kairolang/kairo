@@ -76,7 +76,8 @@ pub class RangeLowering derives ASTWriter<RangeLowering> {
             return
         }
 
-        ASTWriter<RangeLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<RangeLowering>::run(self, run_tu)
     }
 
     fn transform_range_expr(self, n: unsafe *RangeExpr) -> unsafe *Expr {

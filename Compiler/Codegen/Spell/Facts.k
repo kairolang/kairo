@@ -146,7 +146,7 @@ extend Speller {
             return VIS_PUB()
         }
 
-        var unsafe *dc    = d->semantic_dc
+        var        *dc?   = d->semantic_dc
         var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
         if owner == &null {
             return v
@@ -342,7 +342,7 @@ extend Speller {
             return v
         }
 
-        var unsafe *dc    = d->semantic_dc
+        var        *dc?   = d->semantic_dc
         var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
         var is_var = isa<Declarations::FieldDecl>(d) || isa<Declarations::VariableDecl>(d)
         if is_var && owner != &null && isa<Declarations::ClassDecl>(owner) {
@@ -506,28 +506,32 @@ extend Speller {
     }
 
     /// The DeclContext a scope-owning decl IS, or null.
-    static fn dc_of(d: unsafe *Decl) -> unsafe *DeclContext {
+    static fn dc_of(d: unsafe *Decl) -> *DeclContext? {
         if d == &null {
             return &null
         }
 
         match d->kind {
             case DeclKind::ClassDecl {
-                return (cast<Declarations::ClassDecl>(d))
+                return (unsafe (cast<Declarations::ClassDecl>(d) as *Declarations::ClassDecl))
             } case DeclKind::StructDecl {
-                return (cast<Declarations::StructDecl>(d))
+                return (unsafe (cast<Declarations::StructDecl>(d) as *Declarations::StructDecl))
             } case DeclKind::UnionDecl {
-                return (cast<Declarations::UnionDecl>(d))
+                return (unsafe (cast<Declarations::UnionDecl>(d) as *Declarations::UnionDecl))
             } case DeclKind::EnumDecl {
-                return (cast<Declarations::EnumDecl>(d))
+                return (unsafe (cast<Declarations::EnumDecl>(d) as *Declarations::EnumDecl))
             } case DeclKind::InterfaceDecl {
-                return (cast<Declarations::InterfaceDecl>(d))
+                return (unsafe (cast<Declarations::InterfaceDecl>(
+                    d,
+                ) as *Declarations::InterfaceDecl))
             } case DeclKind::FunctionDecl {
-                return (cast<Declarations::FunctionDecl>(d))
+                return (unsafe (cast<Declarations::FunctionDecl>(d) as *Declarations::FunctionDecl))
             } case DeclKind::ModuleDecl {
-                return (cast<Declarations::ModuleDecl>(d))
+                return (unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl))
             } case DeclKind::ExtensionDecl {
-                return (cast<Declarations::ExtensionDecl>(d))
+                return (unsafe (cast<Declarations::ExtensionDecl>(
+                    d,
+                ) as *Declarations::ExtensionDecl))
             } default {
                 return &null
             }
@@ -535,11 +539,11 @@ extend Speller {
     }
 
     /// The TU a DeclContext chain bottoms out in.
-    static fn tu_of_dc(dc: unsafe *DeclContext) -> unsafe *TranslationUnit {
-        var unsafe *c = dc
+    static fn tu_of_dc(dc: *DeclContext?) -> *TranslationUnit? {
+        var *c? = dc
         while c != &null {
             if c->dc_kind == DeclContextKind::TranslationUnit {
-                return unsafe (c as unsafe *TranslationUnit)
+                return unsafe (((c as unsafe *DeclContext) as unsafe *TranslationUnit) as *TranslationUnit)
             }
 
             // Inside a definition of a C++-declared function (a parameter, a
@@ -577,7 +581,7 @@ extend Speller {
             && DeclFacts::decl_is_imported(unsafe (first as unsafe *Decl))
     }
 
-    pub static fn tu_of(d: unsafe *Decl) -> unsafe *TranslationUnit {
+    pub static fn tu_of(d: unsafe *Decl) -> *TranslationUnit? {
         if d == &null {
             return &null
         }
@@ -591,7 +595,7 @@ extend Speller {
             return Speller::tu_of_dc(d->lexical_dc)
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc == &null {
             dc = d->lexical_dc
         }
@@ -600,7 +604,7 @@ extend Speller {
             // A scope owner with no parent link (an ExtensionDecl has no
             // semantic_dc): use its own chain, or fid_of answers u32(-1)
             // and friend_scopes_of finds no same-file scope.
-            var unsafe *own = Speller::dc_of(d)
+            var *own? = Speller::dc_of(d)
             if own != &null {
                 dc = own->dc_parent
             }
@@ -610,7 +614,7 @@ extend Speller {
     }
 
     pub static fn fid_of(d: unsafe *Decl) -> u32 {
-        var unsafe *tu = Speller::tu_of(d)
+        var *tu? = Speller::tu_of(d)
         if tu == &null {
             return u32::MAX
         }
@@ -724,7 +728,7 @@ extend Speller {
     }
 
     /// `geo/vec.hh` for the TU's module path.
-    fn header_path(self, tu: unsafe *TranslationUnit) -> string {
+    fn header_path(self, tu: *TranslationUnit?) -> string {
         return header_path_of(self.module_segments(tu))
     }
 
@@ -935,13 +939,13 @@ extend Speller {
     /// build's options (tls_model below, toolchain TU or not), and a new
     /// such dependence must be folded in here, or a TU would load a
     /// declaration spelled for another.
-    pub fn interface_flavour(self, tu: unsafe *TranslationUnit) -> u8 {
+    pub fn interface_flavour(self, tu: *TranslationUnit?) -> u8 {
         return if (self._toolchain_tu(tu)) => (1 as u8) else => (0 as u8)
     }
 
     /// The TU is builtin's or std's: the toolchain's own objects, which
     /// --kairo-lib builds once and every later link reuses.
-    priv fn _toolchain_tu(self, tu: unsafe *TranslationUnit) -> bool {
+    priv fn _toolchain_tu(self, tu: *TranslationUnit?) -> bool {
         if tu == &null {
             return false
         }

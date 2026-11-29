@@ -151,7 +151,7 @@ extend Speller {
     }
 
     /// The module path of a TU as strings: root name + directories + file.
-    pub fn module_segments(self, tu: unsafe *TranslationUnit) -> cxx::std::vector<string> {
+    pub fn module_segments(self, tu: *TranslationUnit?) -> cxx::std::vector<string> {
         var out = cxx::std::vector<string>()
         if tu == &null || tu->ctx == &null {
             return out
@@ -195,7 +195,7 @@ extend Speller {
     /// "a command-line input": an input takes the module path an import
     /// gives it, and only these keep the pathless rules
     /// below (stem namespace, priv decls in the unnamed namespace, no header).
-    pub static fn is_entry_tu(tu: unsafe *TranslationUnit) -> bool {
+    pub static fn is_entry_tu(tu: *TranslationUnit?) -> bool {
         if tu == &null || tu->ctx == &null {
             return true
         }
@@ -217,7 +217,7 @@ extend Speller {
             return false
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc == &null || !dc->is_translation_unit() {
             return false
         }
@@ -237,7 +237,7 @@ extend Speller {
 
     /// `tu`'s first namespace segment as the module path spells it, before
     /// any rename: the module root, or a pathless TU's stem.
-    pub fn top_segment(self, tu: unsafe *TranslationUnit) -> string {
+    pub fn top_segment(self, tu: *TranslationUnit?) -> string {
         var segs = self.module_segments(tu)
         if segs.size() > 0 {
             return segs[0].copy()
@@ -320,7 +320,7 @@ extend Speller {
     /// identifier. Two pathless TUs in one build can both define `helper`,
     /// since each one's decls live in its own stem namespace. The stem is a
     /// name the source already has.
-    static fn entry_stem(tu: unsafe *TranslationUnit) -> string {
+    static fn entry_stem(tu: *TranslationUnit?) -> string {
         if tu == &null || tu->ctx == &null || tu->ctx->sm == &null {
             return "_"
         }
@@ -378,7 +378,7 @@ extend Speller {
             return false
         }
 
-        var unsafe *tu = Speller::tu_of(d)
+        var *tu? = Speller::tu_of(d)
         if !Speller::is_entry_tu(tu) {
             return false
         }
@@ -418,7 +418,7 @@ extend Speller {
             return false
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         while dc != &null {
             if dc->is_function()
                 || dc->dc_kind == DeclContextKind::Block
@@ -467,7 +467,7 @@ extend Speller {
             return false
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc == &null {
             return false
         }
@@ -481,7 +481,7 @@ extend Speller {
     /// the extension's parent (its scope struct lives in the enclosing
     /// module; owner_types supplies the struct), otherwise the decl's
     /// semantic scope.
-    prot fn _home_dc(self, d: unsafe *Decl) -> unsafe *DeclContext {
+    prot fn _home_dc(self, d: unsafe *Decl) -> *DeclContext? {
         // A function specialization is declared in its primary's namespace
         // ([temp.expl.spec]), which is another module's when it was written
         // away from the primary.
@@ -495,7 +495,7 @@ extend Speller {
             }
         }
 
-        var unsafe *lex = d->lexical_dc
+        var *lex? = d->lexical_dc
         if lex != &null && lex->dc_kind == DeclContextKind::Extension {
             return lex->dc_parent
         }
@@ -512,13 +512,18 @@ extend Speller {
     /// qualified from (_home_dc), read off the extension itself, so a scope
     /// has a namespace even before a member is picked.
     fn scope_ns(self, x: unsafe *Declarations::ExtensionDecl) -> cxx::std::vector<string> {
-        var unsafe *dc = Speller::dc_of(unsafe (x as unsafe *Decl))
-        return self._ns_from(if (dc != &null) => (dc->dc_parent) else => &null)
+        var *dc?                = Speller::dc_of(unsafe (x as unsafe *Decl))
+        var home: *DeclContext? = null
+        if dc != &null {
+            home = dc->dc_parent
+        }
+
+        return self._ns_from(home)
     }
 
-    priv fn _ns_from(self, home: unsafe *DeclContext) -> cxx::std::vector<string> {
-        var        mods = cxx::std::vector<string>()
-        var unsafe *dc  = home
+    priv fn _ns_from(self, home: *DeclContext?) -> cxx::std::vector<string> {
+        var mods = cxx::std::vector<string>()
+        var *dc? = home
         while dc != &null {
             if dc->dc_kind == DeclContextKind::TranslationUnit {
                 break
@@ -534,8 +539,8 @@ extend Speller {
             dc = dc->dc_parent
         }
 
-        var unsafe *tu = Speller::tu_of_dc(home)
-        var        out = self.module_segments(tu)
+        var *tu? = Speller::tu_of_dc(home)
+        var out  = self.module_segments(tu)
         // An entry TU declares no module, so module_segments gives nothing;
         // its file stem is the namespace instead.
         if out.size() == 0 {
@@ -689,8 +694,8 @@ extend Speller {
             return one
         }
 
-        var        rev = cxx::std::vector<string>()
-        var unsafe *dc = self._home_dc(d)
+        var rev  = cxx::std::vector<string>()
+        var *dc? = self._home_dc(d)
         while dc != &null && dc->is_type_scope() {
             if dc->dc_kind != DeclContextKind::Extension {
                 rev.push_back(self.leaf(Speller::rep(dc->dc_owner)))
@@ -756,7 +761,7 @@ extend Speller {
         // nothing in C++. Its C++ name is its enum's scope: `E::b` is legal
         // C++11 for a scoped and an unscoped enum alike.
         if isa<Declarations::EnumVariantDecl>(r) {
-            var unsafe *hdc = self._home_dc(r)
+            var *hdc? = self._home_dc(r)
             if hdc != &null && hdc->is_type_scope() && hdc->owner_decl() != &null {
                 var unsafe *en = Speller::rep(hdc->owner_decl())
                 if DeclFacts::decl_is_imported(en) {

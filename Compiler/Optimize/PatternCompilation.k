@@ -349,7 +349,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         self.run(tu)
     }
 
@@ -1929,7 +1929,7 @@ pub fn decision_occ(sc: *SemaContext, t: unsafe *DecisionTree, o: u32) -> string
             return "$"
         } case OccKind::Field {
             // A tuple's element prints as it is indexed, `$.0`, not `$._0`.
-            var unsafe *owner = (unsafe (d.field as unsafe *Decl))->semantic_dc
+            var *owner? = (unsafe (d.field as unsafe *Decl))->semantic_dc
             if owner != &null && tu.is_tuple_decl(owner->dc_owner) {
                 return decision_occ(sc, t, d.parent as u32) + f".{d.field->index}"
             }

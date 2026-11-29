@@ -90,16 +90,16 @@ pub enum DeclContextKind derives u8 {
 /// Mixed into concrete decl nodes (ClassDecl, FunctionDecl, etc).
 pub class DeclContext {
     pub var dc_kind:    DeclContextKind
-    pub var dc_parent:  unsafe *DeclContext // lexical parent scope
+    pub var dc_parent:  *DeclContext? // lexical parent scope
     pub var dc_owner:   unsafe *Decl // the Decl that owns this context (null for TU)
     pub var dc_decls:   ArenaList<unsafe *Decl> // owned decls, in source order (parser ordering)
     pub var dc_scope:   unsafe *DisambigNode // hoisted scope node for lookup; populated by indexer
-    pub var dc_symbols: unsafe *SymbolTable
+    pub var dc_symbols: *SymbolTable?
 
     pub fn init_dc(self,
                    kind:   DeclContextKind,
                    ctx:    *ASTContext,
-                   parent: unsafe *DeclContext,
+                   parent: *DeclContext?,
                    owner:  unsafe *Decl) {
         self.dc_kind   = kind
         self.dc_parent = parent
@@ -116,14 +116,14 @@ pub class DeclContext {
         self.dc_scope = scope
     }
 
-    pub fn set_symbols(self, t: unsafe *SymbolTable) {
+    pub fn set_symbols(self, t: *SymbolTable?) {
         self.dc_symbols = t
         if t != &null {
             t->dep_scope = unsafe ((&self) as unsafe *void)
         }
     }
 
-    pub fn symbols(self) -> unsafe *SymbolTable {
+    pub fn symbols(self) -> *SymbolTable? {
         return self.dc_symbols
     }
 
@@ -136,7 +136,7 @@ pub class DeclContext {
         self.dc_decls.push(d)
     }
 
-    pub fn parent_context(self) -> unsafe *DeclContext {
+    pub fn parent_context(self) -> *DeclContext? {
         return self.dc_parent
     }
 
@@ -192,8 +192,8 @@ pub class DeclContext {
     }
 
     /// Walks up the parent chain looking for a context of the given kind.
-    fn enclosing(self, kind: DeclContextKind) -> unsafe *DeclContext {
-        var unsafe *c = self.dc_parent
+    fn enclosing(self, kind: DeclContextKind) -> *DeclContext? {
+        var *c? = self.dc_parent
         while c != &null {
             if c->dc_kind == kind {
                 return c

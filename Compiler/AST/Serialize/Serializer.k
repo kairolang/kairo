@@ -145,7 +145,7 @@ fn hook_io(ar: *ASTArchive, cat: u8, p: unsafe *void) {
     }
 }
 
-fn hook_dc(d: unsafe *Decl) -> unsafe *DeclContext {
+fn hook_dc(d: unsafe *Decl) -> *DeclContext? {
     return decl_dc(d)
 }
 
@@ -164,7 +164,7 @@ fn install_hooks(ar: *ASTArchive) {
 /// Parsing on what it built), and the
 /// fields the reader REBUILDS (scope, dc_scope, dc_symbols, out_of_line,
 /// module_self) are restored by ASTParse::rebuild_derived, not stored.
-fn io_tu(ar: *ASTArchive, tu: unsafe *TranslationUnit) {
+fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
     ar->flag(&tu->has_eval_if)
     ar->flag(&tu->has_eval_for)
     ar->flag(&tu->has_prim_member)
@@ -416,7 +416,7 @@ pub class ASTBinWriter {
     /// not one the format can hold: a Sema slot is set, a canonical type is
     /// reachable, a token's payload cannot be found.
     pub fn write(self,
-                 tu:   unsafe *TranslationUnit,
+                 tu:   *TranslationUnit?,
                  psym: *PreprocessorSymbolTable?,
                  gs:   *GlobalDisambigTable) -> bool {
         if tu == &null || tu->ctx == &null {
@@ -511,7 +511,7 @@ pub class ASTBinReader {
                 len:  usize,
                 ctx:  *ASTContext?,
                 psym: *PreprocessorSymbolTable?,
-                gs:   *GlobalDisambigTable) -> unsafe *TranslationUnit {
+                gs:   *GlobalDisambigTable) -> *TranslationUnit? {
         var *ar = self.ar.me()
         ar->begin_reading()
         install_hooks(ar)
@@ -620,12 +620,12 @@ pub class ASTBinReader {
         }
 
         var home: *ASTContext = ctx
-        var unsafe *tu = ctx->alloc_init_pp<TranslationUnit>(
+        var *tu = unsafe (ctx->alloc_init_pp<TranslationUnit>(
             home,
             ctx->fid,
             ctx->hoisted,
             gs,
-        )
+        ) as *TranslationUnit)
 
         ar->tu = tu
 

@@ -299,14 +299,14 @@ pub class PreProcessor {
                 ModulePath(),
             )
 
-            var unsafe *tu = ctx->tu
+            var *tu? = ctx->tu
             if tu == &null {
-                tu = ctx->alloc_init_pp_cleanup<TranslationUnit>(
+                tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
                     ctx,
                     fid,
                     ctx->hoisted,
                     self._gscope,
-                )
+                ) as *TranslationUnit)
 
                 ctx->tu = tu
             }
@@ -534,14 +534,14 @@ pub class PreProcessor {
             }
         }
 
-        var unsafe *tu = ctx->tu
+        var *tu? = ctx->tu
         if tu == &null {
-            tu = ctx->alloc_init_pp_cleanup<TranslationUnit>(
+            tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
                 ctx,
                 fid,
                 ctx->hoisted,
                 self._gscope,
-            )
+            ) as *TranslationUnit)
 
             ctx->tu = tu
         }
@@ -550,7 +550,7 @@ pub class PreProcessor {
             fid,
             unwrap!(lexer),
             ctx,
-            tu,
+            unwrap!(tu),
             self._macros,
             unsafe (self._resolver as unsafe *ImportResolver),
             self._sym,
@@ -694,14 +694,14 @@ pub class PreProcessor {
                     mp,
                 )
 
-                var unsafe *tu = ctx->tu
+                var *tu? = ctx->tu
                 if tu == &null {
-                    tu = ctx->alloc_init_pp_cleanup<TranslationUnit>(
+                    tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
                         ctx,
                         fid,
                         ctx->hoisted,
                         self._gscope,
-                    )
+                    ) as *TranslationUnit)
 
                     ctx->tu = tu
                 }
@@ -710,7 +710,7 @@ pub class PreProcessor {
                     fid,
                     unwrap!(lexer),
                     ctx,
-                    tu,
+                    unwrap!(tu),
                     self._macros,
                     unsafe (self._resolver as unsafe *ImportResolver),
                     self._sym,
@@ -760,9 +760,9 @@ pub class PreProcessor {
             return SourceRange::invalid()
         }
 
-        var unsafe *tu = ctx->tu
-        for var i: usize = 0; i < tu->import_edges.size(); ++i {
-            var unsafe *e = tu->import_edges.get(i)
+        var *tu? = ctx->tu
+        for var i: usize = 0; i < unwrap!(tu)->import_edges.size(); ++i {
+            var unsafe *e = unwrap!(tu)->import_edges.get(i)
             if e == &null || e->target_fid != to || e->decl == &null {
                 continue
             }

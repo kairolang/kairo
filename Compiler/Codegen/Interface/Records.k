@@ -338,7 +338,7 @@ extend InterfaceEmitter {
         var cur_access = if (is_class) => (VIS_PRIV()) else => VIS_PUB()
 
         // Nested types first: a field may name one.
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc != &null {
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 var unsafe *nd = *dc->dc_decls.get(i)
@@ -1279,7 +1279,7 @@ extend InterfaceEmitter {
             return false
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         while dc != &null && dc->is_type_scope() {
             var unsafe *o = dc->dc_owner
             if o == &null
@@ -1418,7 +1418,7 @@ extend InterfaceEmitter {
             return false
         }
 
-        if d->semantic_dc != &null && d->semantic_dc->is_type_scope() {
+        if d->semantic_dc != &null && unwrap!(d->semantic_dc)->is_type_scope() {
             return false
         }
 
@@ -1469,7 +1469,7 @@ extend InterfaceEmitter {
     /// explicit specialization that is not, so a specialization of its
     /// primary does not answer for it.
     priv fn _dm_specs(self, d: unsafe *Decl) {
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc != &null {
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 var unsafe *nd = *dc->dc_decls.get(i)
@@ -1579,7 +1579,7 @@ extend InterfaceEmitter {
             return true
         }
 
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc == &null {
             return false
         }

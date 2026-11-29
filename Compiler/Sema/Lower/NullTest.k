@@ -102,7 +102,8 @@ pub class NullTestLowering derives ASTWriter<NullTestLowering> {
             )
         }
 
-        ASTWriter<NullTestLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<NullTestLowering>::run(self, run_tu)
     }
 
     /// # the rewrites

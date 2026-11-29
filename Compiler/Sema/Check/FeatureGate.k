@@ -209,7 +209,7 @@ pub class OuterGenericScan derives RecursiveASTVisitor<OuterGenericScan> {
                 return true
             }
 
-            var unsafe *dc = d->semantic_dc
+            var *dc? = d->semantic_dc
             if dc == &null {
                 return false
             }
@@ -272,7 +272,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     }
 
     fn run(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -365,7 +365,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        var unsafe *home = (f->semantic_dc)->owner_decl()
+        var unsafe *home = (unwrap!(f->semantic_dc))->owner_decl()
         if home == &null || !isa<InterfaceDecl>(NameLookup::representative(home)) {
             return true
         }
@@ -632,7 +632,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        var unsafe *odc = n->semantic_dc
+        var *odc? = n->semantic_dc
         var unsafe *owner = if (odc != &null) => (odc->owner_decl()) else => &null
         if owner != &null && decl_is_instance(owner) {
             return true

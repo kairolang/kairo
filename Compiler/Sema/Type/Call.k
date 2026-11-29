@@ -1662,10 +1662,11 @@ pub class <T: type> CallTyping {
             body = self.dyn()->tu.pattern_of(d)
         }
 
-        var dc    = NameLookup::context_of(body)
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var dc:   *DeclContext? = NameLookup::context_of(body)
+        var cands               = cxx::std::vector<unsafe *Decl>()
         if dc != &null {
-            var cell = sc->lookup.in_context(dc, DeclName::ctor())
+            var scope: *DeclContext = dc
+            var cell = sc->lookup.in_context(scope, DeclName::ctor())
             if cell.found() {
                 for var i: usize = 0; i < cell.cell->size(); ++i {
                     cands.push_back(cell.cell->get(i))
@@ -2412,13 +2413,17 @@ pub class <T: type> CallTyping {
                     // Not for a member reached through a conversion or an
                     // array's view (hop_type): its receiver is that result,
                     // never the subscript's own type.
-                    var unsafe *rb  = self.dyn()->tu.strip_parens(ce->base)
-                    var unsafe *sel = last->resolved_decl
+                    var unsafe *rb = self.dyn()->tu.strip_parens(ce->base)
+                    var unsafe *sel                  = last->resolved_decl
+                    var        sel_dc: *DeclContext? = null
+                    if sel != &null {
+                        sel_dc = sel->semantic_dc
+                    }
+
                     if ce->steps.size() == 1
                         && last->hop_type == &null
-                        && sel != &null
-                        && sel->semantic_dc != &null
-                        && sel->semantic_dc->dc_kind == DeclContextKind::Extension
+                        && sel_dc != &null
+                        && sel_dc->dc_kind == DeclContextKind::Extension
                         && rb != &null
                         && isa<SubscriptExpr>(rb)
                         && rb->type_ != &null
@@ -2762,7 +2767,7 @@ pub class <T: type> CallTyping {
         var unsafe *fd = unsafe (f as unsafe *Decl)
         var        req = false
         if f->semantic_dc != &null {
-            var unsafe *home = (f->semantic_dc)->owner_decl()
+            var unsafe *home = (unwrap!(f->semantic_dc))->owner_decl()
             req = home != &null && isa<InterfaceDecl>(NameLookup::representative(home))
         }
 
@@ -2824,12 +2829,12 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        var unsafe *dc = f->semantic_dc
-        if !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
+        var *dc? = f->semantic_dc
+        if !unwrap!(dc)->is_type_scope() || unwrap!(dc)->dc_kind == DeclContextKind::Extension {
             return &null
         }
 
-        var unsafe *owner = dc->owner_decl()
+        var unsafe *owner = unwrap!(dc)->owner_decl()
         if owner == &null || isa<InterfaceDecl>(NameLookup::representative(owner)) {
             return &null
         }
@@ -3473,9 +3478,9 @@ pub class <T: type> CallTyping {
             return false
         }
 
-        var cname: string = self.dyn()->tu.decl_name(d)
-        var mname         = self.dyn()->tu.decl_name(pure)
-        var odc           = pure->semantic_dc
+        var cname: string        = self.dyn()->tu.decl_name(d)
+        var mname                = self.dyn()->tu.decl_name(pure)
+        var odc:   *DeclContext? = pure->semantic_dc
         var od = if (odc != &null) => (odc->owner_decl()) else => &null
         var owner = if (od != &null) => (self.dyn()->tu.decl_name(od)) else => cname.copy()
         var b = self.dyn()->sc->diag->report(
@@ -3581,10 +3586,15 @@ pub class <T: type> CallTyping {
             body = self.dyn()->tu.pattern_of(d)
         }
 
-        var dc    = NameLookup::context_of(body)
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var dc:   *DeclContext? = NameLookup::context_of(body)
+        var cands               = cxx::std::vector<unsafe *Decl>()
         if dc != &null {
-            var cell = self.dyn()->sc->lookup.in_context(dc, DeclName::ctor())
+            var scope: *DeclContext = dc
+            var cell = self.dyn()->sc->lookup.in_context(
+                scope,
+                DeclName::ctor(),
+            )
+
             if cell.found() {
                 for var i: usize = 0; i < cell.cell->size(); ++i {
                     cands.push_back(cell.cell->get(i))

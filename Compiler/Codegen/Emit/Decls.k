@@ -186,7 +186,7 @@ extend EmitIR {
             } case DeclKind::InterfaceDecl {
                 return
             } case DeclKind::ModuleDecl {
-                var unsafe *dc = unsafe (cast<ModuleDecl>(d) as unsafe *DeclContext)
+                var *dc = unsafe (cast<ModuleDecl>(d) as *ModuleDecl)
                 for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                     self.emit(*dc->dc_decls.get(i))
                 }
@@ -272,7 +272,7 @@ extend EmitIR {
             self._method(m, d)
         }
 
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc == &null {
             return
         }
@@ -301,7 +301,7 @@ extend EmitIR {
             return
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc != &null && dc->is_type_scope() && dc->dc_owner != &null {
             self._method(f, Speller::rep(dc->dc_owner))
             return
@@ -639,11 +639,11 @@ extend EmitIR {
             self._cg->instances,
         )
 
-        if specs.empty() || f->semantic_dc == &null || f->semantic_dc->dc_owner == &null {
+        if specs.empty() || f->semantic_dc == &null || unwrap!(f->semantic_dc)->dc_owner == &null {
             return
         }
 
-        var unsafe *cls   = Speller::rep(f->semantic_dc->dc_owner)
+        var unsafe *cls   = Speller::rep(unwrap!(f->semantic_dc)->dc_owner)
         var        cgs    = decl_generic_params(cls)
         var        fgs    = f->generic_params
         var        cond_t = cxx::std::vector<string>()

@@ -422,7 +422,7 @@ pub class PanicTypeIds derives PackSetOrder {
     /// sink-less context (TypeExport's pattern): what every TU's C++ calls
     /// it. "" when the decl has no TU or the PP symbols are not wired.
     priv fn _qual(self, d: unsafe *Decl) -> string {
-        var unsafe *tu = Speller::tu_of(d)
+        var *tu? = Speller::tu_of(d)
         if tu == &null || tu->ctx == &null || self.psym == null {
             return ""
         }
@@ -684,7 +684,7 @@ pub class PanicSets {
     /// rehashed (one more 0xFF byte) until it is free. The same location
     /// asked twice is the same site. Registered in the TU's table.
     pub fn site_id(self, loc: SourceLocation) -> u32 {
-        var unsafe *t = self.sc->tu
+        var *t? = self.sc->tu
         if t == &null || self.sc->ctx == &null || self.sc->ctx->sm == &null {
             return 0
         }

@@ -202,7 +202,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
             return
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc != &null && dc->is_type_scope() && dc->dc_kind != DeclContextKind::Extension {
             self.rec(dc->owner_decl(), r)
         }
@@ -252,7 +252,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
             d = self._tu->pattern_of(d)
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         while dc != &null
             && dc->is_type_scope()
             && dc->dc_kind != DeclContextKind::Extension
@@ -442,7 +442,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
 /// answer.
 pub fn field_in_eval_class(sc: *SemaContext, f: unsafe *Declarations::FieldDecl) -> bool {
     var        tu     = TypeUtil(sc)
-    var unsafe *dc    = f->semantic_dc
+    var        *dc?   = f->semantic_dc
     var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
     if owner == &null {
         return false
@@ -514,7 +514,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     fn run(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }
@@ -2127,8 +2127,8 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         self._nd_done.push(item)
-        var        n   = EvalNeeds(unsafe &self.tu)
-        var unsafe *dc = item->semantic_dc
+        var n    = EvalNeeds(unsafe &self.tu)
+        var *dc? = item->semantic_dc
         if dc != &null && dc->is_type_scope() && dc->dc_kind != DeclContextKind::Extension {
             n.rec(dc->owner_decl(), item->range)
         }
@@ -2375,7 +2375,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     priv fn _check_order(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -2393,7 +2393,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     priv fn _own_decls(self,
-                       dc:   unsafe *DeclContext,
+                       dc:   *DeclContext?,
                        recs: unsafe *[unsafe *Decl],
                        vars: unsafe *[unsafe *Declarations::VariableDecl]) {
         if dc == &null {
@@ -2407,7 +2407,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             }
 
             if isa<Declarations::ModuleDecl>(d) {
-                self._own_decls((cast<Declarations::ModuleDecl>(d)), recs, vars)
+                self._own_decls(
+                    unsafe ((cast<Declarations::ModuleDecl>(d)) as *Declarations::ModuleDecl?),
+                    recs,
+                    vars,
+                )
+
                 continue
             }
 
@@ -2438,11 +2443,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 || isa<Declarations::StructDecl>(d)
                 || isa<Declarations::UnionDecl>(d) {
                 recs->push(d)
-                var rdc: unsafe *DeclContext = &null
+                var rdc: *DeclContext? = null
                 if isa<Declarations::ClassDecl>(d) {
-                    rdc = (cast<Declarations::ClassDecl>(d))
+                    rdc = (unsafe (cast<Declarations::ClassDecl>(d) as *Declarations::ClassDecl?))
                 } else if isa<Declarations::StructDecl>(d) {
-                    rdc = (cast<Declarations::StructDecl>(d))
+                    rdc = (unsafe (cast<Declarations::StructDecl>(d) as *Declarations::StructDecl?))
                 }
 
                 if rdc != &null {

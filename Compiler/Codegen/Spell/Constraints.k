@@ -909,11 +909,11 @@ extend Speller {
     /// Empty for anything else, and for a pack's bound (no one argument).
     fn ctor_bound_asserts(self, f: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<string> {
         var out = cxx::std::vector<string>()
-        if f == &null || f->semantic_dc == &null || !f->semantic_dc->is_type_scope() {
+        if f == &null || f->semantic_dc == &null || !unwrap!(f->semantic_dc)->is_type_scope() {
             return out
         }
 
-        var unsafe *d = Speller::rep(f->semantic_dc->dc_owner)
+        var unsafe *d = Speller::rep(unwrap!(f->semantic_dc)->dc_owner)
         if d == &null
             || !Speller::defers_bounds(d)
             || DeclFacts::decl_generic_params(d).size() == 0 {

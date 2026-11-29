@@ -191,7 +191,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     var cur_fn_: unsafe *Declarations::FunctionDecl = &null
     /// Where the walk stands for the enclosing types: the context of the
     /// function, or of the field (or other declaration) outside one.
-    var cur_dc_: unsafe *DeclContext = &null
+    var cur_dc_: *DeclContext? = null
 
     // --- Tables.k ---------------------------------------------------------
 
@@ -268,7 +268,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     pub fn run(self, fid: u32) {
         self.fid = fid
-        var unsafe *tu = unwrap!(self.sc)->tu
+        var *tu? = unwrap!(self.sc)->tu
         if tu == &null || tu->program == &null {
             return
         }
@@ -313,7 +313,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
                 var unsafe *l = self.locals_[i]
                 if isa<Declarations::GenericParamDecl>(l)
                     && (l->semantic_dc != &null)
-                    && l->semantic_dc->is_type_scope() {
+                    && unwrap!(l->semantic_dc)->is_type_scope() {
                     kept.push(l)
                     at.push(self.locals_at_[i])
                 }
@@ -327,7 +327,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// Whether `d` is declared inside a function or a closure (a local
     /// type's member is), not at file, module or type level.
     fn in_function_(self, d: unsafe *Decl) -> bool {
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         while dc != &null {
             if (dc->dc_kind == DeclContextKind::Function)
                 || (dc->dc_kind == DeclContextKind::Lambda) {
@@ -399,7 +399,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
                 return TT_METHOD()
             }
 
-            if (d->semantic_dc != &null) && d->semantic_dc->is_type_scope() {
+            if (d->semantic_dc != &null) && unwrap!(d->semantic_dc)->is_type_scope() {
                 return TT_METHOD()
             }
 
@@ -505,7 +505,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
                 m = m | TM_DISPATCHED()
             }
 
-            if (d->semantic_dc != &null) && d->semantic_dc->is_type_scope() && (!f->is_method()) {
+            if (d->semantic_dc != &null) && unwrap!(d->semantic_dc)->is_type_scope() && (!f->is_method()) {
                 m = m | TM_STATIC()
             }
         } else if isa<Declarations::ClassDecl>(d) {
@@ -732,10 +732,10 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         // starts a scope of its own: the locals of the one before it are
         // not in it. (A type parameter of an enclosing type still is.)
         var outer = (d->semantic_dc == &null)
-            || (d->semantic_dc->dc_kind == DeclContextKind::TranslationUnit)
-            || (d->semantic_dc->dc_kind == DeclContextKind::Module)
-            || (d->semantic_dc->dc_kind == DeclContextKind::Extension)
-            || d->semantic_dc->is_type_scope()
+            || (unwrap!(d->semantic_dc)->dc_kind == DeclContextKind::TranslationUnit)
+            || (unwrap!(d->semantic_dc)->dc_kind == DeclContextKind::Module)
+            || (unwrap!(d->semantic_dc)->dc_kind == DeclContextKind::Extension)
+            || unwrap!(d->semantic_dc)->is_type_scope()
         if isa<Declarations::FunctionDecl>(d) {
             self.cur_fn_ = cast<Declarations::FunctionDecl>(d)
             self.cur_dc_ = d->semantic_dc
@@ -744,7 +744,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
             }
         } else if outer
             && (self.context_of_decl_(d) != &null)
-            && (!d->semantic_dc->is_type_scope()) {
+            && (!unwrap!(d->semantic_dc)->is_type_scope()) {
             self.cur_fn_ = &null
             self.cur_dc_ = d->semantic_dc
             self.leave_locals_(false)

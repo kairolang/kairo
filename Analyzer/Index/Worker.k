@@ -204,7 +204,7 @@ pub class IndexObserver derives SemaObserver {
         if (!named) && (self.root.is_empty() || (!path.starts_with(self.root))) {
             // Outside what is indexed (the library): no rows, but its
             // declarations are what the indexed files name and complete.
-            if (!sc->ctx->syntax_skipped) && (!sc->tu->is_foreign) {
+            if (!sc->ctx->syntax_skipped) && (!unwrap!(sc->tu)->is_foreign) {
                 var tw0 = worker_us()
                 var *tw = @create IndexWalker(sc)
                 tw->run_table(fid)
@@ -229,7 +229,7 @@ pub class IndexObserver derives SemaObserver {
 
         // Checked with the bodies its syntax errors were in dropped: rows
         // for everything else, none inside those bodies.
-        if sc->tu->recovered_bodies.size() > 0 {
+        if unwrap!(sc->tu)->recovered_bodies.size() > 0 {
             var lock = kairo::std::LockGuard(self.mu_)
             self.partial.push(path.copy())
         }

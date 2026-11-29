@@ -568,8 +568,8 @@ extend Speller {
                 var data = ""
                 var two = self._cg != &null
                     && self._cg->tu != &null
-                    && self._cg->tu->global_scope != &null
-                    && self._cg->tu->global_scope->well_known()->two_word()
+                    && unwrap!(self._cg->tu)->global_scope != &null
+                    && unwrap!(self._cg->tu)->global_scope->well_known()->two_word()
                 if two {
                     data = "::" + LowerTargets::lit_str(
                         LowerTargets::eval_str_hash(v->vbytes, n),

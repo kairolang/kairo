@@ -295,7 +295,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     priv fn _walk_items(self) {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -1039,8 +1039,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
-        var unsafe *dc        = d->semantic_dc
-        var        depth: u32 = 0
+        var *dc?       = d->semantic_dc
+        var depth: u32 = 0
         while dc != &null && depth < 64 {
             var unsafe *o = dc->owner_decl()
             if o == &null {
@@ -1069,7 +1069,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// base virtual (a C++ base's included), and a call through the derived
     /// type would carry this method's attribute to a further override.
     priv fn _in_polymorphic(self, f: unsafe *FunctionDecl) -> bool {
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null {
             return false
         }

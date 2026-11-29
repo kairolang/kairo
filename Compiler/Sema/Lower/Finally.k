@@ -258,7 +258,8 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
             return
         }
 
-        ASTWriter<FinallyLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<FinallyLowering>::run(self, run_tu)
     }
 
     /// # scope tracking
@@ -381,7 +382,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
         // The record, homed in the function: EmitPlan skips it and Speller
         // names it by leaf off this scope (Speller::in_function_scope).
-        var unsafe *fdc = unsafe (f as unsafe *DeclContext)
+        var *fdc = unsafe (f as *FunctionDecl)
         var unsafe *rec = StructDecl::create(
             self.ctx,
             at,
@@ -395,8 +396,8 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         // namespace scope (Speller::is_hoisted_local); this one captures
         // the body's locals by address and stays in it.
         rec->is_implicit = true
-        var unsafe *rdc    = unsafe (rec as unsafe *DeclContext)
-        var        no_args = cxx::std::vector<unsafe *Type>()
+        var *rdc    = unsafe (rec as *StructDecl)
+        var no_args = cxx::std::vector<unsafe *Type>()
         var unsafe *rec_ty = self.sc->types->record(
             unsafe (rec as unsafe *Decl),
             unsafe &no_args,
@@ -496,7 +497,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         self._home(unsafe (dtor as unsafe *Decl), rdc)
         self._home(
             unsafe (selfp as unsafe *Decl),
-            unsafe (dtor as unsafe *DeclContext),
+            unsafe (dtor as *FunctionDecl),
         )
 
         dtor->is_operator = true
@@ -549,7 +550,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
     /// # helpers
 
-    priv fn _home(self, d: unsafe *Decl, dc: unsafe *DeclContext) {
+    priv fn _home(self, d: unsafe *Decl, dc: *DeclContext) {
         d->semantic_dc = dc
         d->lexical_dc  = dc
     }
@@ -572,7 +573,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
             return false
         }
 
-        var unsafe *dc = v->semantic_dc
+        var *dc? = v->semantic_dc
         if dc == &null {
             return true
         }

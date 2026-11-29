@@ -252,9 +252,9 @@ pub class LocalScope {
 /// The resolver's state as it was before _enter_type_body; handed back to
 /// _leave_type_body unchanged.
 pub class SavedTypeBody {
-    pub var dc:     unsafe *DeclContext = &null
-    pub var depth:  usize               = 0
-    pub var pushed: bool                = false
+    pub var dc:     *DeclContext? = null
+    pub var depth:  usize         = 0
+    pub var pushed: bool          = false
     fn SavedTypeBody(self) { }
 }
 
@@ -263,10 +263,10 @@ pub class SavedTypeBody {
 /// trace is on: it costs a second lookup per binding, and nothing in
 /// the compiler's behavior depends on the answer.
 pub class ShadowHit {
-    pub var decl:     unsafe *Decl        = &null
-    pub var via:      TraceVia            = TraceVia::None
-    pub var frame:    usize               = usize::MAX
-    pub var found_in: unsafe *DeclContext = &null
+    pub var decl:     unsafe *Decl  = &null
+    pub var via:      TraceVia      = TraceVia::None
+    pub var frame:    usize         = usize::MAX
+    pub var found_in: *DeclContext? = null
 
     fn ShadowHit(self) { }
 
@@ -295,14 +295,14 @@ pub class NameHit {
     /// The TYPE scope that answered, when the answer is a member that a
     /// function body may not name bare (R049). Null for every other hit.
     /// Unlike `found_in` below this one IS binding policy, not trace.
-    pub var member_scope: unsafe *DeclContext = &null
+    pub var member_scope: *DeclContext? = null
 
     /// Provenance, for the `--print-sema` trace ONLY. Binding policy never
     /// reads these: they record WHICH source answered so a reader can see it,
     /// and a pass that branched on them would change behavior under the flag
     /// that exists to explain it.
-    pub var frame:    usize               = usize::MAX ///< answering frame (from_local).
-    pub var found_in: unsafe *DeclContext = &null      ///< answering scope (table hit).
+    pub var frame:    usize         = usize::MAX ///< answering frame (from_local).
+    pub var found_in: *DeclContext? = null       ///< answering scope (table hit).
 
     fn NameHit(self) { }
 
@@ -428,7 +428,7 @@ pub class NameBindingVerifier derives RecursiveASTVisitor<NameBindingVerifier> {
 pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     pub var sc: *SemaContext
 
-    var cur_dc: unsafe *DeclContext = &null ///< table-owning scope cursor.
+    var cur_dc: *DeclContext? = null ///< table-owning scope cursor.
     /// The declaration the innermost DeclStmt holds, while it is walked.
     priv var _stmt_var: unsafe *Decl = &null
     var      locals:    [LocalScope]         ///< executable-scope stack.
@@ -480,12 +480,12 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// `target->canonical` is still null here. A target N cannot name (a
     /// primitive, a structural type, an unresolvable path) leaves this null and
     /// costs nothing, and T reports whatever is wrong with it.
-    priv var _ext_target: unsafe *DeclContext = &null
+    priv var _ext_target: *DeclContext? = null
     /// Where the out-of-line definition being resolved was WRITTEN, while its
     /// owning scope (cur_dc) lives in another TU; null otherwise. Set and
     /// restored by traverse_function_decl; handed to
     /// NameLookup::unqualified_in_body.
-    priv var _ool_lexical: unsafe *DeclContext = &null
+    priv var _ool_lexical: *DeclContext? = null
 
     fn NameResolution(self, sc: *SemaContext) {
         self.sc = sc
@@ -497,7 +497,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// Postcondition (advanced by the DRIVER, not here): NamesResolved.
     fn run(self) {
         self.sc->require_phase(SemaPhase::Verified)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return
         }
@@ -526,7 +526,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
     /// The six things that must be true before N may run. Each one is a
     /// driver-schedule contract, so a failure is an ICE, not a diagnostic.
-    priv fn _assert_entry(self, tu: unsafe *TranslationUnit) {
+    priv fn _assert_entry(self, tu: *TranslationUnit) {
         // 1. phase: already checked by require_phase(Verified) above.
 
         // 2. the overlay exists and is frozen (phase I ran to completion).
@@ -584,13 +584,13 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
     }
 
-    priv fn _assert_frozen(self, dc: unsafe *DeclContext) {
+    priv fn _assert_frozen(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }
 
         if dc->dc_symbols != &null {
-            if dc->dc_symbols != &null && !dc->dc_symbols->is_frozen() {
+            if dc->dc_symbols != &null && !unwrap!(dc->dc_symbols)->is_frozen() {
                 kairo::std::ice_fail(
                     "NameResolution: a dc_symbols table is not frozen (parse did not finish)",
                 )
@@ -609,7 +609,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// nested type scopes (same shape as ConstraintExtraction's
     /// _recurse_members).
 
-    priv fn _validate_decls(self, tu: unsafe *TranslationUnit) {
+    priv fn _validate_decls(self, tu: *TranslationUnit) {
         self._validate_context(tu)
         // After every cell: the walk above links each module's blocks into
         // one ring, and only a linked ring says which blocks to compare.
@@ -641,7 +641,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// RedeclMerge's (they need signatures), and a variable beside a type
     /// is the cross-reopening redefinition question still open at M2
     /// (Compiler/Spec/Imports.md item 13a).
-    priv fn _judge_reopenings(self, dc: unsafe *DeclContext) {
+    priv fn _judge_reopenings(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }
@@ -669,9 +669,9 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return
         }
 
-        var unsafe *own = NameLookup::context_of(d)
+        var *own? = NameLookup::context_of(d)
         if isa<Declarations::ModuleDecl>(d) {
-            var scopes = cxx::std::vector<unsafe *DeclContext>()
+            var scopes = cxx::std::vector<*DeclContext>()
             NameLookup::module_scopes(d, &scopes)
             // Once per ring, from its first block. A nested module's blocks
             // link only here, at the enclosing ring, so the recursion below
@@ -684,11 +684,11 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._judge_reopenings(own)
     }
 
-    priv fn _judge_across(self, const scopes: cxx::std::vector<unsafe *DeclContext>) {
+    priv fn _judge_across(self, const scopes: cxx::std::vector<*DeclContext>) {
         // Tables are keyed by their own TU's imms (hard invariant #2); a ring
         // reaching into a header's namespace is Foreign's, not this file's.
         for var k: usize = 0; k < scopes.size(); ++k {
-            var unsafe *s = (scopes)[k]
+            var *s = (scopes)[k]
             if s->dc_symbols == &null || NameLookup::tu_of(s) != self.sc->tu {
                 return
             }
@@ -696,7 +696,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         for var k: usize = 0; k < scopes.size(); ++k {
             var rows = cxx::std::vector<SymbolTable::Entry>()
-            (scopes)[k]->dc_symbols->collect_entries(&rows)
+            unwrap!(scopes[k]->dc_symbols)->collect_entries(&rows)
             for var r: usize = 0; r < rows.size(); ++r {
                 var e = rows[r]
                 // Judged once, from the first block that declares the name.
@@ -788,7 +788,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return
         }
 
-        var unsafe *root = unsafe (self.sc->tu as unsafe *DeclContext)
+        var *root = unwrap!(self.sc->tu)
         self._bind_lang(root, WellKnownType::Slice)
         self._bind_lang(root, WellKnownType::Vector)
         self._bind_lang(root, WellKnownType::HashSet)
@@ -843,7 +843,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             self.sc->well_known->get(WellKnownType::Expect),
         )
 
-        if xd != &null && (xd->semantic_dc) == self.sc->tu {
+        var tu_dc: *DeclContext? = self.sc->tu
+        if xd != &null && (xd->semantic_dc) == tu_dc {
             xd->lowers_to_expect                   = true
             xd->canonical_decl()->lowers_to_expect = true
         }
@@ -857,7 +858,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             self.sc->well_known->get(WellKnownType::Assume),
         )
 
-        if ad != &null && (ad->semantic_dc) == self.sc->tu {
+        if ad != &null && (ad->semantic_dc) == tu_dc {
             ad->lowers_to_assume                   = true
             ad->canonical_decl()->lowers_to_assume = true
         }
@@ -870,7 +871,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             self.sc->well_known->get(WellKnownType::Unpredictable),
         )
 
-        if ud != &null && (ud->semantic_dc) == self.sc->tu {
+        if ud != &null && (ud->semantic_dc) == tu_dc {
             ud->lowers_to_unpredictable                   = true
             ud->canonical_decl()->lowers_to_unpredictable = true
         }
@@ -896,7 +897,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             self.sc->well_known->get(WellKnownType::DynamicSize),
         )
 
-        if dsz != &null && (dsz->semantic_dc) == self.sc->tu {
+        if dsz != &null && (dsz->semantic_dc) == tu_dc {
             dsz->dynamic_layout = Declarations::DynamicLayout::Size as u8
             dsz->canonical_decl()->dynamic_layout = Declarations::DynamicLayout::Size as u8
         }
@@ -905,7 +906,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             self.sc->well_known->get(WellKnownType::DynamicAlign),
         )
 
-        if dal != &null && (dal->semantic_dc) == self.sc->tu {
+        if dal != &null && (dal->semantic_dc) == tu_dc {
             dal->dynamic_layout = Declarations::DynamicLayout::Align as u8
             dal->canonical_decl()->dynamic_layout = Declarations::DynamicLayout::Align as u8
         }
@@ -953,11 +954,12 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return
         }
 
-        if (sd->semantic_dc) != self.sc->tu {
+        var file_dc: *DeclContext? = self.sc->tu
+        if (sd->semantic_dc) != file_dc {
             return
         }
 
-        var unsafe *dc = NameLookup::context_of(sd)
+        var *dc? = NameLookup::context_of(sd)
         if dc == &null {
             return
         }
@@ -1032,7 +1034,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return
         }
 
-        var unsafe *root = unsafe (self.sc->tu as unsafe *DeclContext)
+        var *root = unwrap!(self.sc->tu)
         self._bind_lang(root, WellKnownType::F8E4M3)
         self._bind_lang(root, WellKnownType::F8E5M2)
         self._spell_builtin_as(BuiltinKind::F8E4M3, WellKnownType::F8E4M3)
@@ -1055,7 +1057,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// (AllocFn), with every overload of each. Bound only by alloc.k's own TU, so no
     /// other builtin file's function of the same name takes a slot; the
     /// lookup reaches alloc_raw.k's names through alloc.k's `pub import`.
-    priv fn _bind_alloc_fns(self, root: unsafe *DeclContext) {
+    priv fn _bind_alloc_fns(self, root: *DeclContext) {
         var leaf = self.sc->ctx->module_leaf_imm
         if leaf == u32::MAX
             || self.sc->ctx->module_base.segments.size() != 3
@@ -1086,7 +1088,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
     }
 
-    priv fn _bind_lang(self, root: unsafe *DeclContext, k: WellKnownType) {
+    priv fn _bind_lang(self, root: *DeclContext, k: WellKnownType) {
         var spelling = to_string(k)
         var im       = self.sc->imm_table()->find_ident(spelling)
         if im == u32::MAX { // never interned here: absent.
@@ -1105,14 +1107,14 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// scope. Pass-through containers (visibility groups, eval blocks, ffi
     /// blocks) are transparent: their members were keyed into THIS table by
     /// the parser, so their nested types are reached from here too.
-    priv fn _validate_context(self, dc: unsafe *DeclContext) {
+    priv fn _validate_context(self, dc: *DeclContext?) {
         if dc == &null {
             return
         }
 
         if dc->dc_symbols != &null {
             var rows = cxx::std::vector<SymbolTable::Entry>()
-            dc->dc_symbols->collect_entries(&rows)
+            unwrap!(dc->dc_symbols)->collect_entries(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
                 self._validate_cell(dc, rows[i])
             }
@@ -1167,7 +1169,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     ///                        error once if two links define.
     ///   anything else     -> redefinition. Sole home: HERE.
     ///
-    priv fn _validate_cell(self, dc: unsafe *DeclContext, e: SymbolTable::Entry) {
+    priv fn _validate_cell(self, dc: *DeclContext, e: SymbolTable::Entry) {
         if e.cell == &null {
             return
         }
@@ -1269,7 +1271,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// (_validate_cell): functions are R's; one redeclarable kind is a
     /// redecl group to link; anything else is a redefinition.
     priv fn _judge_group(self,
-                         dc:    unsafe *DeclContext,
+                         dc:    *DeclContext,
                          e:     SymbolTable::Entry,
                          group: unsafe *[unsafe *Decl]) {
         if group->size() <= 1 {
@@ -1565,7 +1567,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             token_kind_to_readable_string(TokenKind::BiSelf),
         )
 
-        var unsafe *dc = self.cur_dc
+        var *dc? = self.cur_dc
         while dc != &null && !(dc->is_type_scope() && dc->owner_decl() != &null) {
             dc = dc->dc_parent
         }
@@ -1618,7 +1620,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// second decl, one note at the first, every loser poisoned so uses
     /// degrade instead of cascading.
     priv fn _redefinition(self,
-                          dc:          unsafe *DeclContext,
+                          dc:          *DeclContext?,
                           e:           SymbolTable::Entry,
                           const group: [unsafe *Decl],
                           const what:  string) {
@@ -1670,7 +1672,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// The first `<name>N` (N = 2, 3, ...) that names nothing in `dc`: a
     /// spelling never interned is free outright. Empty after a bound no
     /// file reaches, rather than a loop with none.
-    priv fn _free_name(self, dc: unsafe *DeclContext, const name: string) -> string {
+    priv fn _free_name(self, dc: *DeclContext, const name: string) -> string {
         for var n: u32 = 2; n < 1000; ++n {
             var cand = f"{name}{n}"
             var imm  = self.sc->imm_table()->find_ident(cand)
@@ -1697,7 +1699,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// lookup home. Linking the def into the in-class decl's redecl chain
     /// needs signature comparison to pick among overloads and is therefore
     /// part of the deferred FUNCTION-chain work, not this.
-    priv fn _attach_out_of_line(self, tu: unsafe *TranslationUnit) {
+    priv fn _attach_out_of_line(self, tu: *TranslationUnit) {
         for var i: usize = 0; i < tu->out_of_line.size(); ++i {
             var unsafe *d = *tu->out_of_line.get(i)
             var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
@@ -1705,7 +1707,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 continue
             }
 
-            var unsafe *home = self._resolve_qualifier(f)
+            var *home? = self._resolve_qualifier(f)
             if home == &null {
                 f->poison()
                 continue // diagnosed inside _resolve_qualifier
@@ -1760,7 +1762,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// definition belongs to, or null (diagnosed) if any segment misses.
     /// Uses the shared primitives only: unqualified for the head, then
     /// qualified_step per segment.
-    priv fn _resolve_qualifier(self, f: unsafe *Declarations::FunctionDecl) -> unsafe *DeclContext {
+    priv fn _resolve_qualifier(self, f: unsafe *Declarations::FunctionDecl) -> *DeclContext? {
         var unsafe *q = f->qualifier
         if q == &null {
             return &null
@@ -1785,10 +1787,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         var saved_at = self.sc->lookup.use_at
         self.sc->lookup.use_at = head->range.start.id
-        var r = self.sc->lookup.unqualified(
-            unsafe (self.sc->tu as unsafe *DeclContext),
-            DeclName::ident(im),
-        )
+        var file_dc: *DeclContext? = self.sc->tu
+        var r = self.sc->lookup.unqualified(file_dc, DeclName::ident(im))
 
         self.sc->lookup.use_at = saved_at
         if !r.found() {
@@ -1858,8 +1858,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// per TU would fire on every file that never mentions async.
     /// # N(b): binding
 
-    priv fn _bind(self, tu: unsafe *TranslationUnit) {
-        self.cur_dc = unsafe (tu as unsafe *DeclContext)
+    priv fn _bind(self, tu: *TranslationUnit) {
+        self.cur_dc = tu
 
         self.run(tu)
     }
@@ -1910,7 +1910,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         // outside answers does the member hit survive, and then R049 is the
         // helpful "did you mean self.open" diagnostic rather than a wrong bind.
         while h.member_scope != &null && self._needs_qualifier(h) {
-            var unsafe *outer = h.member_scope->parent_context()
+            var *outer? = h.member_scope->parent_context()
             if outer == &null {
                 break
             }
@@ -1988,7 +1988,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return r
         }
 
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->import_overlay == &null {
             return r
         }
@@ -2057,8 +2057,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return n
         }
 
-        var unsafe *saved_dc    = self.cur_dc
-        var        *saved_join? = self._join_block
+        var *saved_dc?   = self.cur_dc
+        var *saved_join? = self._join_block
 
         // An out-of-line def resolves against the type it was written FOR,
         // not the scope it was written IN. N(a) recorded that as semantic_dc.
@@ -2066,20 +2066,20 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         // `home` is that owning scope, kept for the trace: cur_dc becomes the
         // function itself below, so reading it back would label every frame
         // with the function's own name (`bump::bump`).
-        var unsafe *home      = saved_dc
-        var unsafe *saved_ool = self._ool_lexical
+        var *home?      = saved_dc
+        var *saved_ool? = self._ool_lexical
         if n->semantic_dc != &null && n->semantic_dc != n->lexical_dc {
             self.cur_dc = n->semantic_dc
             home        = self.cur_dc
             // Owning scope in ANOTHER TU (an imported record): its tables are
             // keyed by that TU, and the file this body was written in is not
             // on its parent chain. unqualified_in_body bridges both.
-            var unsafe *lex = n->lexical_dc
+            var *lex? = n->lexical_dc
             if lex != &null && NameLookup::tu_of(self.cur_dc) != NameLookup::tu_of(lex) {
                 self._ool_lexical = lex
             }
         } else {
-            self.cur_dc = unsafe (n as unsafe *DeclContext)
+            self.cur_dc = unsafe (n as *Declarations::FunctionDecl)
         }
 
         // Params (and `self`) live in the function frame; the body's own
@@ -2238,7 +2238,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                                 owner: unsafe *Decl,
                                 gps:   FrozenList<unsafe *Declarations::GenericParamDecl>,
                                 at:    SourceRange,
-                                home:  unsafe *DeclContext) -> bool {
+                                home:  *DeclContext?) -> bool {
         if gps.size() == 0 {
             return false
         }
@@ -2276,7 +2276,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// is not executable code.
     priv fn _enter_type_body(self,
                              owner: unsafe *Decl,
-                             dc:    unsafe *DeclContext,
+                             dc:    *DeclContext,
                              gps:   FrozenList<unsafe *Declarations::GenericParamDecl>,
                              at:    SourceRange) -> SavedTypeBody {
         var saved = SavedTypeBody()
@@ -2302,7 +2302,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         var saved = self._enter_type_body(
             n,
-            unsafe (n as unsafe *DeclContext),
+            unsafe (n as *Declarations::ClassDecl),
             n->generic_params,
             n->range,
         )
@@ -2324,7 +2324,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         var saved = self._enter_type_body(
             n,
-            unsafe (n as unsafe *DeclContext),
+            unsafe (n as *Declarations::StructDecl),
             n->generic_params,
             n->range,
         )
@@ -2346,7 +2346,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         var saved = self._enter_type_body(
             n,
-            unsafe (n as unsafe *DeclContext),
+            unsafe (n as *Declarations::UnionDecl),
             n->generic_params,
             n->range,
         )
@@ -2368,7 +2368,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         var saved = self._enter_type_body(
             n,
-            unsafe (n as unsafe *DeclContext),
+            unsafe (n as *Declarations::EnumDecl),
             n->generic_params,
             n->range,
         )
@@ -2390,7 +2390,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         var saved = self._enter_type_body(
             n,
-            unsafe (n as unsafe *DeclContext),
+            unsafe (n as *Declarations::InterfaceDecl),
             n->generic_params,
             n->range,
         )
@@ -2412,12 +2412,12 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         var saved = self._enter_type_body(
             n,
-            unsafe (n as unsafe *DeclContext),
+            unsafe (n as *Declarations::ExtensionDecl),
             n->generic_params,
             n->range,
         )
 
-        var unsafe *saved_ext = self._ext_target
+        var *saved_ext? = self._ext_target
         self._ext_target = self._extension_target_dc(n, saved.dc)
         var unsafe *out = RecursiveASTVisitor<NameResolution>::traverse_extension_decl(
             self,
@@ -2458,11 +2458,11 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return n
         }
 
-        var unsafe *saved = self.cur_dc
+        var *saved? = self.cur_dc
         // An anonymous module owns no table; its decls were keyed into the
         // enclosing scope, so the cursor must NOT move into it.
         if !n->is_anonymous {
-            self.cur_dc = n
+            self.cur_dc = unsafe (n as *Declarations::ModuleDecl?)
         }
 
         var unsafe *out = RecursiveASTVisitor<NameResolution>::traverse_module_decl(
@@ -2645,7 +2645,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// The table/overlay half of the same question, starting the DC walk at
     /// `from`. Used on its own to answer "what did this FIELD hide?" by
     /// resuming from the answering scope's parent.
-    priv fn _shadowed_from_dc(self, imm: u32, from: unsafe *DeclContext) -> ShadowHit {
+    priv fn _shadowed_from_dc(self, imm: u32, from: *DeclContext?) -> ShadowHit {
         var out = ShadowHit()
         if !self.sc->trace.enabled {
             return out
@@ -3419,7 +3419,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// is resolved THERE, not inside the extension body.
     priv fn _extension_target_dc(self,
                                  n:     unsafe *Declarations::ExtensionDecl,
-                                 outer: unsafe *DeclContext) -> unsafe *DeclContext {
+                                 outer: *DeclContext?) -> *DeclContext? {
         if n == &null {
             return &null
         }
@@ -3476,7 +3476,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             cur = NameLookup::representative(sr.first())
         }
 
-        var unsafe *dc = NameLookup::context_of(cur)
+        var *dc? = NameLookup::context_of(cur)
         if dc == &null {
             return &null
         }
@@ -3507,7 +3507,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// use, or the target of the `extend` it is in. Null outside any type
     /// body (and inside `extend i32`, which has no record to name).
     priv fn _self_owner(self) -> unsafe *Decl {
-        var unsafe *dc = self.cur_dc
+        var *dc? = self.cur_dc
         while dc != &null {
             if dc->is_type_scope() {
                 if dc->context_kind() == DeclContextKind::Extension {
@@ -3712,7 +3712,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// file of its own module (AST/VisibilityFacts.k). The visibility is
     /// the decl's, its file's default applied (ImportResolution::_cell_vis).
     priv fn _overlay_access_ok(self, imm: u32) -> bool {
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null {
             return true
         }
@@ -3762,7 +3762,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         return &null
     }
 
-    priv fn _target_tu(self, t: unsafe *OverlayTarget) -> unsafe *TranslationUnit {
+    priv fn _target_tu(self, t: unsafe *OverlayTarget) -> *TranslationUnit? {
         var unsafe *d = self._target_decl(t)
         if d == &null {
             return &null
@@ -3777,10 +3777,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// SC272W chained when a `prot` failed for want of a module.k.
     priv fn _report_overlay_access(self, imm: u32, n: unsafe *NamedIdentExpr) {
         var        nm        = self.sc->ctx->get_spelling(n->name)
-        var unsafe *entry    = self.sc->tu->import_overlay->entry(imm)
+        var unsafe *entry    = unwrap!(self.sc->tu)->import_overlay->entry(imm)
         var unsafe *t        = unsafe &entry->targets[0]
         var unsafe *d        = self._target_decl(t)
-        var unsafe *home     = self._target_tu(t)
+        var        *home?    = self._target_tu(t)
         var        in_module = !tu_module_dir(home).is_empty()
         var        msg       = f"'{nm}' is imported but is declared private in its module"
         var        written   = VisibilityKind::None

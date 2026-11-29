@@ -116,7 +116,8 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
             return
         }
 
-        ASTWriter<LabelLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<LabelLowering>::run(self, run_tu)
     }
 
     fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {

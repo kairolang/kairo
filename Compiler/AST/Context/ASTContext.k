@@ -82,15 +82,15 @@ pub class ASTContext {
     /// --print-stats: the re-export fixpoint rounds an import cycle ran on
     /// this TU (ImportResolution::refold_reexports). One per round of the
     /// group's I; a group resumed past I runs none.
-    pub var refold_rounds: u32                     = 0
+    pub var refold_rounds: u32                    = 0
     pub var sm:            *SourceManager
-    pub var tcm:           *TokenCacheManager              // we can get the imm table from the tcm
+    pub var tcm:           *TokenCacheManager             // we can get the imm table from the tcm
     pub var diags:         *DiagEngine
-    pub var resolver:      unsafe *ImportResolver  = &null
-    pub var hoisted:       unsafe *DisambigTable   = &null
+    pub var resolver:      unsafe *ImportResolver = &null
+    pub var hoisted:       unsafe *DisambigTable  = &null
     pub var ci:            *CompilerInvocation
-    pub var tu:            unsafe *TranslationUnit = &null
-    pub var fid:           u32                             // needed to get the right lexer
+    pub var tu:            *TranslationUnit?      = null
+    pub var fid:           u32                            // needed to get the right lexer
 
     // Arena reset frees the BLOCKS; it does not run destructors. Anything
     // allocated into an arena whose type is not trivially destructible (it

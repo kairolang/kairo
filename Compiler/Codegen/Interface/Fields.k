@@ -293,7 +293,7 @@ extend InterfaceEmitter {
             }
         }
 
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc == &null {
             return false
         }
@@ -719,7 +719,7 @@ extend InterfaceEmitter {
             self._static_def(f, d)
         }
 
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc == &null {
             return
         }
@@ -754,7 +754,7 @@ extend InterfaceEmitter {
             }
         }
 
-        var unsafe *dc = Speller::dc_of(d)
+        var *dc? = Speller::dc_of(d)
         if dc == &null {
             return false
         }

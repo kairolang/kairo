@@ -743,7 +743,7 @@ pub class OperatorFacts {
             return &null
         }
 
-        var unsafe *tu = tu_of(unsafe (f as unsafe *DeclContext))
+        var *tu? = tu_of(unsafe (f as *FunctionDecl))
 
         if tu == &null {
             tu = tu_of(f->semantic_dc)
@@ -943,7 +943,7 @@ pub class OperatorFacts {
             return false
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() {
             dc = f->lexical_dc
         }
@@ -996,7 +996,7 @@ pub class OperatorFacts {
     /// a generic body typed against the primary (`extend <T> [T;]`) calls
     /// that name whichever specialization the instance selects
     /// (`Slice<const T>` declares no `op []=` of its own).
-    priv static fn _primary_splits(dc: unsafe *DeclContext) -> bool {
+    priv static fn _primary_splits(dc: *DeclContext?) -> bool {
         if dc == &null || !dc->is_type_scope() {
             return false
         }
@@ -1014,7 +1014,7 @@ pub class OperatorFacts {
     }
 
     /// `dc`'s own table holds an `op []=`.
-    pub static fn declares_subscript_set(dc: unsafe *DeclContext) -> bool {
+    pub static fn declares_subscript_set(dc: *DeclContext?) -> bool {
         if dc == &null || !dc->is_type_scope() {
             return false
         }

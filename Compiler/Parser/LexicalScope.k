@@ -96,7 +96,7 @@ pub class LexicalScope {
     /// entry is its own allocation, so the *LocalBinding lookup_local hands
     /// out survives a later bind into the same scope.
     pub var bindings: llvm::StringMap<LocalBinding>
-    pub var dc:       unsafe *DeclContext ///< the declaration context (e.g. FunctionDecl) containing this scope.
+    pub var dc:       *DeclContext? ///< the declaration context (e.g. FunctionDecl) containing this scope.
 
     /// initializes a new scope with its hierarchy and context links.
     ///
@@ -104,7 +104,7 @@ pub class LexicalScope {
     /// - `kind`: the classification of this scope (Block, Function, etc).
     /// - `parent`: pointer to the outer scope.
     /// - `dc`: the nearest owning declaration context.
-    fn LexicalScope(self, kind: ScopeKind, parent: unsafe *LexicalScope, dc: unsafe *DeclContext) {
+    fn LexicalScope(self, kind: ScopeKind, parent: unsafe *LexicalScope, dc: *DeclContext?) {
         self.kind   = kind
         self.parent = parent
         self.dc     = dc
@@ -190,7 +190,7 @@ pub class ScopeStack {
     ///
     /// ### Returns
     /// a pointer to the newly allocated and activated scope.
-    fn push(self, kind: ScopeKind, dc: unsafe *DeclContext) -> unsafe *LexicalScope {
+    fn push(self, kind: ScopeKind, dc: *DeclContext?) -> unsafe *LexicalScope {
         var unsafe *s = self.ctx->alloc_init_cleanup<LexicalScope>(
             kind,
             self._top,
@@ -257,7 +257,7 @@ pub class ScopeStack {
     }
 
     /// returns the DeclContext associated with the current top scope.
-    fn current_dc(self) -> unsafe *DeclContext {
+    fn current_dc(self) -> *DeclContext? {
         if self._top == &null {
             return &null
         }

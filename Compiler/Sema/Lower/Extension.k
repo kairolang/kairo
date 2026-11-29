@@ -151,7 +151,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return
         }
 
-        ASTWriter<ExtensionLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<ExtensionLowering>::run(self, run_tu)
     }
 
     /// # the rewrite
@@ -287,7 +288,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return &null
         }
 
-        var unsafe *home = (f->semantic_dc)->owner_decl()
+        var unsafe *home = (unwrap!(f->semantic_dc))->owner_decl()
         if home == &null {
             return &null
         }

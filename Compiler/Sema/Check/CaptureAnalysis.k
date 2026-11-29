@@ -75,7 +75,7 @@ pub fn script_top_var(script_root: bool, d: unsafe *Decl) -> bool {
         return false
     }
 
-    var unsafe *dc = d->semantic_dc
+    var *dc? = d->semantic_dc
     return dc != &null && dc->dc_kind == DeclContextKind::TranslationUnit
 }
 

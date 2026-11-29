@@ -180,7 +180,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
 
         var unsafe *v = dyn_cast<VariableDecl>(d)
         if v != &null && v->is_eval() && v->init != &null && !v->is_poisoned() {
-            var unsafe *dc = v->semantic_dc
+            var *dc? = v->semantic_dc
             if dc != &null
                 && (dc->dc_kind == DeclContextKind::TranslationUnit
                     || dc->dc_kind == DeclContextKind::Module) {
@@ -203,7 +203,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
             return
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc != &null
             && dc->is_type_scope()
             && dc->dc_kind != DeclContextKind::Extension
@@ -470,7 +470,7 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
             return
         }
 
-        var unsafe *dc = d->semantic_dc
+        var *dc? = d->semantic_dc
         if dc == &null || !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
             return
         }

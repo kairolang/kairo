@@ -611,9 +611,9 @@ extend IndexWalker {
         if isa<Declarations::EnumVariantDecl>(d) {
             var s: string = "(variant) " + head
             if (d->semantic_dc != &null)
-                && (d->semantic_dc->dc_owner != &null)
-                && isa<Declarations::EnumDecl>(d->semantic_dc->dc_owner) {
-                s += sema_dump_decl_name(ctx, d->semantic_dc->dc_owner)
+                && (unwrap!(d->semantic_dc)->dc_owner != &null)
+                && isa<Declarations::EnumDecl>(unwrap!(d->semantic_dc)->dc_owner) {
+                s += sema_dump_decl_name(ctx, unwrap!(d->semantic_dc)->dc_owner)
                 s += path_separator()
             }
 
@@ -823,7 +823,7 @@ extend IndexWalker {
                     continue
                 }
 
-                var *decls = &octx->tu->dc_decls
+                var *decls = &unwrap!(octx->tu)->dc_decls
                 for var k: usize = 0; k < decls->size(); ++k {
                     var unsafe *e = *decls->get(k)
                     if (e == &null) || (!isa<Declarations::ExtensionDecl>(e)) {
@@ -1186,8 +1186,8 @@ extend IndexWalker {
 
         // Where it lives, when that is a type or a module: `Foo::bar` reads
         // differently from a free `bar`.
-        if (d->semantic_dc != &null) && (d->semantic_dc->dc_owner != &null) {
-            var unsafe *owner = d->semantic_dc->dc_owner
+        if (d->semantic_dc != &null) && (unwrap!(d->semantic_dc)->dc_owner != &null) {
+            var unsafe *owner = unwrap!(d->semantic_dc)->dc_owner
             var        on     = sema_dump_decl_name(self.ast_(), owner)
             if (!on.is_empty()) && (!isa<Declarations::FunctionDecl>(owner)) {
                 md += "\n\nin `"

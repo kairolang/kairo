@@ -658,7 +658,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
+        var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return
         }
@@ -838,7 +838,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         // A record declared in a function body is emitted at namespace
         // scope, where a split constructor of a generic one is not spelled
         // as a constructor: left as it is.
-        var unsafe *dc = owner->semantic_dc
+        var *dc? = owner->semantic_dc
         if dc != &null
             && (dc->is_function()
                 || dc->dc_kind == DeclContextKind::Block

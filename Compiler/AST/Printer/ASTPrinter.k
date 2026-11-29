@@ -2896,7 +2896,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self.p.paint(Color::Ident, self.tok(md->name))
         }
 
-        var unsafe *dc = unsafe (md as unsafe *DeclContext)
+        var *dc = unsafe (md as *Declarations::ModuleDecl)
         if dc->dc_decls.size() == 0 {
             self.p.paint(Color::Punct, " {}")
             return
@@ -5681,7 +5681,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// fields + methods (flat lists, include grouped members with visibility
     /// stamped) + nested-type decls from dc_decls (skip VisibilityGroupDecl).
     priv fn _collect_type_members(self,
-                                  dc:      unsafe *DeclContext,
+                                  dc:      *DeclContext,
                                   fields:  FrozenList<unsafe *Declarations::FieldDecl>,
                                   methods: FrozenList<unsafe *Declarations::FunctionDecl>,
                                   out:     unsafe *[unsafe *Decl]) {
@@ -5761,7 +5761,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.newline()
         var members: [unsafe *Decl]
         self._collect_type_members(
-            unsafe (sd as unsafe *DeclContext),
+            unsafe (sd as *Declarations::StructDecl),
             sd->fields,
             sd->methods, // operators and constructors
             unsafe &members,
@@ -5785,7 +5785,13 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._inherit_list("impl", cd->implements)
         self.p.newline()
         var members: [unsafe *Decl]
-        self._collect_type_members(cd, cd->fields, cd->methods, unsafe &members)
+        self._collect_type_members(
+            unsafe (cd as *Declarations::ClassDecl),
+            cd->fields,
+            cd->methods,
+            unsafe &members,
+        )
+
         self._dump_members(cd, members, is_last)
     }
 
@@ -5800,7 +5806,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         var empty_fields: FrozenList<unsafe *Declarations::FieldDecl>
         var members:      [unsafe *Decl]
         self._collect_type_members(
-            unsafe (id as unsafe *DeclContext),
+            unsafe (id as *Declarations::InterfaceDecl),
             empty_fields,
             id->methods,
             unsafe &members,
@@ -5821,7 +5827,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         var empty_fields: FrozenList<unsafe *Declarations::FieldDecl>
         var members:      [unsafe *Decl]
         self._collect_type_members(
-            unsafe (ed as unsafe *DeclContext),
+            unsafe (ed as *Declarations::ExtensionDecl),
             empty_fields,
             ed->methods,
             unsafe &members,
@@ -5841,7 +5847,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.newline()
         var members: [unsafe *Decl]
         self._collect_type_members(
-            unsafe (ud as unsafe *DeclContext),
+            unsafe (ud as *Declarations::UnionDecl),
             ud->fields,
             ud->methods, // operators and constructors
             unsafe &members,
@@ -5903,7 +5909,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.newline()
 
-        var unsafe *dc = unsafe (md as unsafe *DeclContext)
+        var *dc       = unsafe (md as *Declarations::ModuleDecl)
         var has_attrs = self._has_annotations(unsafe (md as unsafe *Decl))
         var n         = dc->dc_decls.size()
         if !has_attrs && n == 0 {

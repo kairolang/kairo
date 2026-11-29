@@ -115,7 +115,7 @@ pub class <D: type> RecursiveASTVisitor {
     /// Walks every top-level item of `tu` in source order, each through
     /// the dispatch of its family. Nothing for a null `tu` or one with no
     /// program; ends early once `stop` is set.
-    pub fn run(self, tu: unsafe *TranslationUnit) {
+    pub fn run(self, tu: *TranslationUnit?) {
         if tu == &null || tu->program == &null {
             return
         }

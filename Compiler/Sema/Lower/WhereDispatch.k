@@ -189,7 +189,8 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             return
         }
 
-        ASTWriter<WhereDispatchLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<WhereDispatchLowering>::run(self, run_tu)
         for var i: usize = 0; i < self.sc->where_groups.size(); ++i {
             if self._cand_of(self.sc->where_groups[i]) == &null {
                 kairo::std::ice_fail(

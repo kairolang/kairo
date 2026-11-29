@@ -159,7 +159,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
             return
         }
 
-        self._deep = self.sc->tu->has_alloc_sugar
+        self._deep = unwrap!(self.sc->tu)->has_alloc_sugar
         RecursiveASTVisitor<ScopedArenaMethods>::run(self, self.sc->tu)
     }
 

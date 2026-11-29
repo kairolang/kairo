@@ -494,7 +494,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     fn run(self) {
         self.sc->require_phase(SemaPhase::Checked)
         self.sc->begin_lower(LowerStep::Script)
-        var unsafe *t = self.sc->tu
+        var *t? = self.sc->tu
         if t == &null || t->program == &null {
             return
         }
@@ -845,7 +845,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
         kept.push(TopLevelItem::from_decl(m))
         (items) = kept
         // dc_decls follows the new item list, so EmitPlan sees `main`.
-        self._resync_tu_decls(self.sc->tu)
+        self._resync_tu_decls(unwrap!(self.sc->tu))
     }
 
     /// `g = <init>`, the deferred initializer at its line: walked as main's
@@ -929,7 +929,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// `fn main() -> i32 { body }` at file scope; Speller::is_main makes it
     /// the C++ `int main`.
     priv fn _main(self, at: SourceRange, body: *ListBuilder<*Stmt>) -> unsafe *FunctionDecl {
-        var unsafe *dc = self._tu_dc(self.sc->tu)
+        var *dc? = self._tu_dc(self.sc->tu)
         var unsafe *n = FunctionDecl::create_synth(
             self.ctx,
             at,
@@ -951,7 +951,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
         return n
     }
 
-    priv fn _tu_dc(self, t: unsafe *TranslationUnit) -> unsafe *DeclContext {
+    priv fn _tu_dc(self, t: *TranslationUnit?) -> *DeclContext? {
         return t
     }
 

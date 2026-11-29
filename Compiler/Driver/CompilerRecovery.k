@@ -141,8 +141,8 @@ extend CompilerInstance {
                     continue
                 }
 
-                for var j: usize = 0; j < ctx->tu->import_edges.size(); ++j {
-                    var unsafe *e = ctx->tu->import_edges.get(j)
+                for var j: usize = 0; j < unwrap!(ctx->tu)->import_edges.size(); ++j {
+                    var unsafe *e = unwrap!(ctx->tu)->import_edges.get(j)
                     if e == &null {
                         continue
                     }
@@ -185,8 +185,8 @@ extend CompilerInstance {
                 }
 
                 var *ctx? = gs->get_context(f)
-                for var j: usize = 0; j < unwrap!(ctx)->tu->import_edges.size(); ++j {
-                    var unsafe *e = unwrap!(ctx)->tu->import_edges.get(j)
+                for var j: usize = 0; j < unwrap!(unwrap!(ctx)->tu)->import_edges.size(); ++j {
+                    var unsafe *e = unwrap!(unwrap!(ctx)->tu)->import_edges.get(j)
                     if e != &null && skipped.contains(e->target_fid as u64) {
                         skipped.insert(f as u64)
                         grew = true
@@ -223,10 +223,10 @@ extend CompilerInstance {
     /// `f`'s functions whose bodies hold its syntax errors become their
     /// signatures alone.
     priv fn _drop_recovered_bodies(self, gs: *GlobalDisambigTable, f: u32) {
-        var unsafe *rtu = unwrap!(gs->get_context(f))->tu
-        for var i: usize = 0; i < rtu->recovered_bodies.size(); ++i {
+        var *rtu? = unwrap!(gs->get_context(f))->tu
+        for var i: usize = 0; i < unwrap!(rtu)->recovered_bodies.size(); ++i {
             var unsafe *fd = dyn_cast<FunctionDecl>(
-                *rtu->recovered_bodies.get(i),
+                *unwrap!(rtu)->recovered_bodies.get(i),
             )
 
             if fd == &null {
@@ -309,15 +309,15 @@ extend CompilerInstance {
             return false
         }
 
-        var unsafe *tu = ctx->tu
-        if tu->recovered_bodies.size() == 0
-            || tu->recovered_errors != ctx->diag_sink.error_count() {
+        var *tu? = ctx->tu
+        if unwrap!(tu)->recovered_bodies.size() == 0
+            || unwrap!(tu)->recovered_errors != ctx->diag_sink.error_count() {
             return false
         }
 
-        for var i: usize = 0; i < tu->recovered_bodies.size(); ++i {
+        for var i: usize = 0; i < unwrap!(tu)->recovered_bodies.size(); ++i {
             var unsafe *fd = dyn_cast<FunctionDecl>(
-                *tu->recovered_bodies.get(i),
+                *unwrap!(tu)->recovered_bodies.get(i),
             )
 
             if fd == &null

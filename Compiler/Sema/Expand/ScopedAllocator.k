@@ -157,11 +157,12 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     }
 
     fn run(self) {
-        if self.sc->tu == &null || !self.sc->tu->has_alloc_sugar {
+        if self.sc->tu == &null || !unwrap!(self.sc->tu)->has_alloc_sugar {
             return
         }
 
-        ASTWriter<ScopedAllocatorExpand>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<ScopedAllocatorExpand>::run(self, run_tu)
     }
 
     /// # what the check shares
@@ -595,8 +596,8 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
         var unsafe *cd = dyn_cast<ClassDecl>(d)
         var unsafe *sd = dyn_cast<StructDecl>(d)
-        var unsafe *dc = if (cd != &null) => (unsafe (cd as unsafe *DeclContext))
-                         else => unsafe (sd as unsafe *DeclContext)
+        var *dc = if (cd != &null) => (unsafe ((cd as unsafe *DeclContext) as *DeclContext))
+                  else => unsafe ((sd as unsafe *DeclContext) as *DeclContext)
         var old = if (cd != &null) => (cd->fields) else => sd->fields
         var end = SourceRange::from_bounds(
             d->range.end.with_offset(-1),
@@ -647,7 +648,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// range, so an error about it (an A that is not an ArenaAllocator)
     /// lands there; the field itself is at `at`.
     priv fn _field(self,
-                   dc:         unsafe *DeclContext,
+                   dc:         *DeclContext,
                    e:          unsafe *AnnotationEntry,
                    k:          AllocFn,
                    const name: string,

@@ -39,6 +39,7 @@ ffi "c++" import "vector"
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::SymbolTable::DeclName
+import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::decl_is_imported
 import AST::Kind::DeclKind::{
     DeclKind,
@@ -828,7 +829,7 @@ pub class <T: type> MemberTyping {
                     st->resolved_type = cur
                     n->value_category = Expr::ValueCategory::LValue
                 } case DeclKind::EnumVariantDecl {
-                    var unsafe *edc = d->semantic_dc
+                    var *edc? = d->semantic_dc
                     var unsafe *ed = if (edc != &null) => (edc->owner_decl()) else => &null
                     if ed == &null {
                         self.dyn()->fail(
@@ -1056,7 +1057,7 @@ pub class <T: type> MemberTyping {
             return false
         }
 
-        var tu = self.dyn()->sc->tu
+        var tu: *TranslationUnit? = self.dyn()->sc->tu
         return tu != &null && tu->cxx_module != &null && id->resolved_decl == tu->cxx_module
     }
 
@@ -1132,8 +1133,8 @@ pub class <T: type> MemberTyping {
         // the place as `T&`, and one returning a real `T*` means the
         // pointer: its result is taken as declared. Decided by the
         // declaring TU, not by the result's shape, for that reason.
-        var oc: *ASTContext? = NameLookup::ctx_of(r.decl)
-        var otu              = if (oc != &null) => (oc->tu) else => &null
+        var oc:   *ASTContext? = NameLookup::ctx_of(r.decl)
+        var *otu?              = if (oc != &null) => (oc->tu) else => &null
         if otu != &null && otu->is_foreign {
             // Only a reference result is a place. A by-value result (a
             // const `operator[]` returning a struct, `int operator[]`) is

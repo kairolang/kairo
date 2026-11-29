@@ -2696,7 +2696,7 @@ pub class <D: type> ASTWriter {
 
     /// Drive the transform over a whole file. The top-level item list lives on
     /// the Program; rebuild it (splice-aware) and the imports/attrs lists.
-    fn run(self, tu: unsafe *TranslationUnit) {
+    fn run(self, tu: *TranslationUnit) {
         if tu->program != &null {
             self.dyn()->rebuild_toplevel_items(&tu->program->items)
             self._resync_tu_decls(tu)
@@ -2715,9 +2715,9 @@ pub class <D: type> ASTWriter {
     /// Rebuilt from the items, NOT by running transform_decl over dc_decls:
     /// that would rewrite every top-level decl a second time. A derived
     /// writer that replaces the item list itself calls it afterwards.
-    prot fn _resync_tu_decls(self, tu: unsafe *TranslationUnit) {
-        var unsafe *dc = unsafe (tu as unsafe *DeclContext)
-        var        buf = ArenaList<unsafe *Decl>()
+    prot fn _resync_tu_decls(self, tu: *TranslationUnit) {
+        var *dc = unsafe (tu as *DeclContext)
+        var buf = ArenaList<unsafe *Decl>()
         buf.set_allocator(unsafe &self.ctx->ast_alloc)
         var *items = &tu->program->items
         for var i: usize = 0; i < items->size(); i++ {

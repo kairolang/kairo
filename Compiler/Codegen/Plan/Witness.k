@@ -313,7 +313,7 @@ extend EmitPlan {
             return
         }
 
-        var *gs = self._cg->tu->global_scope
+        var *gs = unwrap!(self._cg->tu)->global_scope
         if gs == &null {
             return
         }

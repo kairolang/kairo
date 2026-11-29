@@ -212,7 +212,7 @@ pub class PPWalker {
     priv var _tracker:          unsafe *ScopeTracker
     priv var _out:              *TokenBuffer<512>?
     priv var _ctx:              *ASTContext
-    priv var _tu:               unsafe *TranslationUnit
+    priv var _tu:               *TranslationUnit
     priv var _macros:           *MacroTable
     priv var _sym:              *PreprocessorSymbolTable
     priv var _sm:               *SourceManager
@@ -322,7 +322,7 @@ pub class PPWalker {
                 fid:         u32,
                 lexer:       *Lexer,
                 ctx:         *ASTContext,
-                tu:          unsafe *TranslationUnit,
+                tu:          *TranslationUnit,
                 macros:      *MacroTable,
                 resolver:    unsafe *ImportResolver,
                 sym:         *PreprocessorSymbolTable,

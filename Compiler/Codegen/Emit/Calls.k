@@ -474,7 +474,7 @@ extend EmitIR {
             var unsafe *qt = n->qualifier
             if qt == &null
                 && Speller::template_params(
-                    Speller::rep((f->semantic_dc)->dc_owner),
+                    Speller::rep((unwrap!(f->semantic_dc))->dc_owner),
                 ).size() > 0 {
                 qt = self._qualifying_instance(n->args[0], f)
             }
@@ -750,7 +750,7 @@ extend EmitIR {
             return f
         }
 
-        var unsafe *dc = f->semantic_dc
+        var *dc? = f->semantic_dc
         for var depth: u32 = 0; dc != &null && depth < 64; ++depth {
             // A record's methods are its own list, not its scope's.
             var unsafe *oc = dyn_cast<ClassDecl>(dc->dc_owner)
@@ -1959,7 +1959,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *home = (d->semantic_dc)->owner_decl()
+        var unsafe *home = (unwrap!(d->semantic_dc))->owner_decl()
         return home != &null && isa<InterfaceDecl>(home)
     }
 }

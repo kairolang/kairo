@@ -123,7 +123,8 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             return
         }
 
-        ASTWriter<TupleLowering>::run(self, self.sc->tu)
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<TupleLowering>::run(self, run_tu)
     }
 
     /// # literals

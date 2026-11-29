@@ -846,7 +846,7 @@ pub class <T: type> DeclParse {
     /// owner->dc_decls for printing fidelity, holding member pointers.
     priv fn _parse_member_vis_group(
         self,
-        owner:              unsafe *DeclContext,
+        owner:              *DeclContext,
         owner_name:         Token,
         @inout fields_out:  llvm::SmallVector<unsafe *Declarations::FieldDecl, 8>,
         @inout methods_out: llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8>,
@@ -1896,7 +1896,7 @@ pub class <T: type> DeclParse {
 
         // capture the enclosing context *before* the function opens its own
         // scope: it tells us whether a `self` receiver is legal here.
-        var enclosing_dc = self.dyn()->scope.current_dc()
+        var enclosing_dc: *DeclContext? = self.dyn()->scope.current_dc()
         var in_type_scope = enclosing_dc != &null && enclosing_dc->is_type_scope()
 
         var fd: *Declarations::FunctionDecl = Declarations::FunctionDecl::create(
@@ -3092,7 +3092,7 @@ pub class <T: type> DeclParse {
             // inputs (FunctionDecl::is_const_fn). A method has no such form:
             // `const self` is its promise, and a static one has no receiver
             // to make that promise about.
-            var unsafe *dc = fd->parent_context()
+            var *dc? = fd->parent_context()
             if dc != &null && dc->is_type_scope() {
                 self.dyn()->diag->report(
                     DiagID::S047E,
@@ -4234,7 +4234,7 @@ pub class <T: type> DeclParse {
     ///   empty Token where the distinction does not apply (extensions).
     priv fn _parse_member_body(
         self,
-        owner:         unsafe *DeclContext,
+        owner:         *DeclContext,
         owner_name:    Token,
         fields_out:    unsafe *llvm::SmallVector<unsafe *Declarations::FieldDecl, 8>,
         methods_out:   unsafe *llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8>,
@@ -4504,7 +4504,7 @@ pub class <T: type> DeclParse {
         var requires_clause: unsafe *(unsafe *Expr) = &null
         var fields:  unsafe *FrozenList<unsafe *Declarations::FieldDecl>    = &null
         var methods: unsafe *FrozenList<unsafe *Declarations::FunctionDecl> = &null
-        var dc:      unsafe *DeclContext                                    = &null
+        var dc:      *DeclContext?                                          = null
     }
 
     /// the record keyword's word, as diagnostics spell it.
@@ -4542,7 +4542,7 @@ pub class <T: type> DeclParse {
                            start: SourceRange,
                            name:  Token,
                            slots: unsafe *Self::RecordSlots) -> unsafe *Decl {
-        var unsafe *parent = self.dyn()->scope.current_dc()
+        var parent: *DeclContext? = self.dyn()->scope.current_dc()
         if kw == TokenKind::KwClass {
             var unsafe *cd = Declarations::ClassDecl::create(
                 self.dyn()->ctx,
@@ -4704,7 +4704,7 @@ pub class <T: type> DeclParse {
         // shallowly into dc_decls for the hoist recursion.
         if self.dyn()->mode == T::ParseMode::Index {
             if self.dyn()->_index_skip_to_body() {
-                self._index_walk_body(unsafe (slots.dc as *DeclContext))
+                self._index_walk_body(unwrap!(slots.dc))
             }
 
             d->range = start | self.dyn()->prev().range
@@ -4745,10 +4745,11 @@ pub class <T: type> DeclParse {
         self._reject_where_on_type(self._record_word(kw))
 
         if self.dyn()->check(TokenKind::OpLBrace) {
-            self.dyn()->enter_scope(ScopeKind::Block, slots.dc)
+            var body_dc: *DeclContext = unwrap!(slots.dc)
+            self.dyn()->enter_scope(ScopeKind::Block, body_dc)
             var fields:  llvm::SmallVector<unsafe *Declarations::FieldDecl, 8>
             var methods: llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8> // a struct's or union's: ctors + operators only
-            self._parse_member_body(slots.dc, name, &fields, &methods, is_class)
+            self._parse_member_body(body_dc, name, &fields, &methods, is_class)
             slots.fields->from_buf(
                 fields.data(),
                 fields.size(),
@@ -4997,7 +4998,7 @@ pub class <T: type> DeclParse {
         var fields:  llvm::SmallVector<unsafe *Declarations::FieldDecl, 8> // not valid in extends; sema rejects
         var methods: llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8>
         self._parse_member_body(
-            unsafe (ed as unsafe *DeclContext),
+            unsafe ((ed as unsafe *DeclContext) as *DeclContext),
             Token(),
             unsafe &fields,
             unsafe &methods,
@@ -5340,9 +5341,9 @@ pub class <T: type> DeclParse {
         // (interfaces.md, "Associated Types"): `=` gives its default and is
         // optional, and `impl X, Y` bounds it. Anywhere else it is an alias,
         // `=` is required and `impl` has no meaning.
-        var cur                   = self.dyn()->scope.current_dc()
-        var in_iface              = cur != &null && cur->dc_kind == DeclContextKind::Interface
-        var bounds:  unsafe *Expr = &null
+        var cur:     *DeclContext? = self.dyn()->scope.current_dc()
+        var in_iface               = cur != &null && cur->dc_kind == DeclContextKind::Interface
+        var bounds:  unsafe *Expr  = &null
         if self.dyn()->check(TokenKind::KwImpl) {
             if !in_iface {
                 var it = self._cur_range()
@@ -5547,7 +5548,9 @@ pub class <T: type> DeclParse {
                 break
             }
 
-            (unsafe (md as unsafe *DeclContext))->add_decl(inner)
+            (unsafe ((md as unsafe *DeclContext) as *DeclContext))->add_decl(
+                inner,
+            )
         }
 
         if self.dyn()->check(TokenKind::OpRBrace) {

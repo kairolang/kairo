@@ -98,7 +98,7 @@ pub class EmitCXXHeader {
     /// The header text, or "" for a TU that has none (a pathless one, which
     /// nothing can import or include by module path: Speller::is_entry_tu).
     pub fn render(self) -> string {
-        var unsafe *tu = self._ctx->tu
+        var *tu? = self._ctx->tu
         self.decl_text = ""
         self.tail_text = ""
         if tu == &null || Speller::is_entry_tu(tu) {
@@ -265,7 +265,7 @@ pub class EmitCXXHeader {
     /// source order; an `ffi "c"` one inside extern "C" as the module's own
     /// TU parsed it. Quoted, so a consumer finds them through the same -I
     /// roots the Kairo build used.
-    priv fn _ffi_lines(self, tu: unsafe *TranslationUnit) -> cxx::std::vector<string> {
+    priv fn _ffi_lines(self, tu: *TranslationUnit) -> cxx::std::vector<string> {
         var out = cxx::std::vector<string>()
         if tu->header_set == &null {
             return out
@@ -292,9 +292,9 @@ pub class EmitCXXHeader {
 
     /// The path under `dir` this TU's header lands at.
     pub fn path_under(self, const dir: string) -> string {
-        var unsafe *tu = self._ctx->tu
-        var cg = CodegenContext(self._ctx, &null, self._psym, self._instances)
-        var sp = Speller(unsafe &cg)
+        var *tu? = self._ctx->tu
+        var cg   = CodegenContext(self._ctx, &null, self._psym, self._instances)
+        var sp   = Speller(unsafe &cg)
         return dir.copy() + "/" + sp.header_path(tu)
     }
 
