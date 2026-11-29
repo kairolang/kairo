@@ -1,0 +1,8 @@
+CONVERT main.k:7:5 c0000 global 'seen': cxx::std::vector<u32>
+CONVERT main.k:10:9 c0001 local 'fresh': (inferred)
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     2         0         0         0         0         0         6
+TOTAL                                      2         0         0         0         0         0         6
+classes: 2 CONVERT, 0 LLVM, 0 KEEP, 0 MANUAL

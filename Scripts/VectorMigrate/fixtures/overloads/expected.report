@@ -1,0 +1,11 @@
+CONVERT main.k:21:32 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:29:13 c0000 field 'v': cxx::std::vector<u32>
+CONVERT parts/Reg.k:8:32 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT parts/Reg.k:4:13 c0001 field 'ids': cxx::std::vector<u32>
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     2         0         0         0         0         0         6
+parts                                      2         0         0         0         0         0         6
+TOTAL                                      4         0         0         0         0         0        12
+classes: 2 CONVERT, 0 LLVM, 0 KEEP, 0 MANUAL

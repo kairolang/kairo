@@ -7,7 +7,9 @@
 // is removed in the same step as its caller's vector (`ids`), whose call
 // then reaches the Kairo overload. `ranks` is sorted through its
 // iterators: C++ takes those, not the vector; it is a temp, and an
-// llvm::SmallVector has the same iterators.
+// llvm::SmallVector has the same iterators. `left` and `right` are
+// compared whole (`==`): a use the walk does not model, so their class is
+// left to a person.
 
 ffi "c++" import "vector"
 ffi "c++" import "algorithm"
@@ -33,6 +35,17 @@ fn join(const v: [u32]) -> [u32] {
     return v.copy()
 }
 
+class Sides {
+    pub var left:  cxx::std::vector<u32>
+    pub var right: cxx::std::vector<u32>
+
+    fn Sides(self) = default
+
+    pub fn same(self) -> bool {
+        return self.left == self.right
+    }
+}
+
 pub fn main() -> i32 {
     var t = Trace()
     t.mark(3)
@@ -50,7 +63,15 @@ pub fn main() -> i32 {
     ranks.push_back(4)
     cxx::std::sort(ranks.begin(), ranks.end())
 
-    var ok = t.events.size() == 1 && both.size() == 1 && same.size() == 1 && ranks[0] == 4
+    var s = Sides()
+    s.left.push_back(1)
+    s.right.push_back(1)
+
+    var ok = t.events.size() == 1
+        && both.size() == 1
+        && same.size() == 1
+        && ranks[0] == 4
+        && s.same()
     if ok {
         return 0
     }

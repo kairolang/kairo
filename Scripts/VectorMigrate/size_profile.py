@@ -130,14 +130,54 @@ def decl_end(stage, k: str):
     return max(ends) if ends else None
 
 
+def site_keys(stage) -> dict:
+    """{declaration key: site name} for every local of a function. The name is
+    'file|function#i|local#j': the innermost named function that holds the local (a
+    closure belongs to the function it is written in), which of the file's functions of
+    that name it is, and which of that function's locals of that name the local is, both
+    counted in source order. An edit elsewhere in the file moves byte offsets and leaves
+    these names alone; adding or removing a function or a local of the same name before
+    one does rename it, and a profile row whose name no declaration has is reported."""
+    m = stage.m
+    named = {f: [(s, e, name) for s, e, _key, kind, name in spans if kind != "closure" and name]
+             for f, spans in stage.fn_spans.items()}
+    order = {}
+    for f, spans in named.items():
+        seen = {}
+        for s, e, name in sorted(spans):
+            seen[name] = seen.get(name, -1) + 1
+            order[(f, s, e)] = seen[name]
+    held = {}
+    for k, n in m.nodes.items():
+        if n.kind != "local":
+            continue
+        inner = None
+        for s, e, name in named.get(n.file, []):
+            if s <= n.off < e and (inner is None or s >= inner[0]):
+                inner = (s, e, name)
+        if inner is not None:
+            held.setdefault((n.file, inner), []).append((n.off, n.name, k))
+    out = {}
+    for (f, inner), locals_ in held.items():
+        seen = {}
+        for _off, name, k in sorted(locals_):
+            seen[name] = seen.get(name, -1) + 1
+            out[k] = f"{f}|{inner[2]}#{order[(f, inner[0], inner[1])]}|{name}#{seen[name]}"
+    return out
+
+
 def sites(stage) -> list:
-    """The temps a probe can follow: each a dict of its declaration and where the probe
-    goes. A temp is skipped when its declaration is not a statement that ends its line."""
+    """The temps a probe can follow (the stack candidates: temps in a class the walk sees
+    every use of): each a dict of its declaration and where the probe goes. A temp is
+    skipped when its declaration is not a statement that ends its line."""
     m, d, out = stage.m, stage.d, []
     for i, c in enumerate(d.classes):
         for k in sorted(c):
             n = m.nodes.get(k)
-            if n is None or not d.in_scope(n.file) or stage.temp_why(k):
+            # A stack candidate, not only a temp by its own edges: a class with a flow the
+            # walk does not see may move the vector away (through an @inout parameter into
+            # a constructor), and a probe would then read a moved-from local.
+            if n is None or not d.in_scope(n.file) or not stage.stack_candidate(i, k).startswith("yes"):
                 continue
             text, end = d.text(n.file), decl_end(stage, k)
             if end is None or end < n.off:
@@ -152,7 +192,10 @@ def sites(stage) -> list:
                 continue
             called = {mem["name"] for x in c for mem in m.members.get(x, [])}
             built = bool(m.ctor_args.get(k))
-            out.append(dict(node=k, file=n.file, line=n.line, name=n.name, fn=stage.fn_at(n.file, n.off)[2],
+            if stage.site_key(k) is None:
+                continue
+            out.append(dict(node=k, site=stage.site_key(k), file=n.file, line=n.line, name=n.name,
+                            fn=stage.fn_at(n.file, n.off)[2],
                             at=eol + 1, indent=head[:len(head) - len(head.lstrip())].decode(),
                             sets=bool(called & SETS_CAPACITY) or built, shrinks=bool(called & SHRINKS),
                             target=stage.cls[i]["target"], elem=stage.element(k)))
@@ -190,7 +233,7 @@ def write(stage, copy: Path, tree: Path) -> list:
     return found
 
 
-SITE_COLUMNS = ["id", "node", "file", "line", "name", "fn", "target", "elem", "sets", "shrinks"]
+SITE_COLUMNS = ["id", "site", "node", "file", "line", "name", "fn", "target", "elem", "sets", "shrinks"]
 
 
 def sites_table(found: list) -> str:
@@ -244,7 +287,8 @@ def read(found: list, dumps: Path, share: float) -> list:
     return out
 
 
-PROFILE_COLUMNS = ["node", "n", "count", "held", "max", "file", "line", "name", "fn", "target", "elem", "measure", "hist"]
+PROFILE_COLUMNS = ["site", "n", "count", "held", "max", "node", "file", "line", "name", "fn", "target", "elem", "measure",
+                   "hist"]
 
 
 def profile_table(rows: list) -> str:
@@ -252,6 +296,84 @@ def profile_table(rows: list) -> str:
     for r in rows:
         out.append("\t".join(" ".join(str(x) for x in r[c]) if c == "hist" else str(r[c]) for c in PROFILE_COLUMNS))
     return "\n".join(out) + "\n"
+
+
+def load_profile_rows(path: Path) -> list:
+    """The rows of a profile file, as profile_table wrote them."""
+    lines = path.read_text().splitlines()
+    out = []
+    for l in lines[1:]:
+        r = dict(zip(lines[0].split("\t"), l.split("\t")))
+        for c in ("n", "count", "held", "max", "line"):
+            r[c] = int(r[c])
+        r["hist"] = [int(x) for x in r["hist"].split()]
+        out.append(r)
+    return out
+
+
+def held_of(hist: list, share: float):
+    """(held, n) of a histogram of high-water sizes: the bucket bound that holds 'share'
+    of the vectors, and the inline size for it (a power of two, at least 2)."""
+    count, held, seen = sum(hist), 0, 0
+    for b, c in enumerate(hist):
+        seen += c
+        if count and seen >= share * count:
+            held = BUCKETS[b] if b < len(BUCKETS) else 2 * BUCKETS[-1]
+            break
+    n = 2
+    while n < held:
+        n *= 2
+    return held, n
+
+
+def adopt(old: list, stage) -> tuple:
+    """A profile measured on an earlier tree, whose rows name a site by byte offset
+    ('node'), as rows of this walk: (rows, how many found no local). A row is given to
+    the local of this walk with its file, its function and its name; where a function
+    has several locals of one name, they pair up in source order when both trees have
+    as many, and are dropped otherwise."""
+    m = stage.m
+    mine = defaultdict(list)
+    for k, n in m.nodes.items():
+        if n.kind == "local" and stage.site_key(k):
+            mine[(n.file, stage.fn_at(n.file, n.off)[2], n.name)].append((n.off, k))
+    theirs = defaultdict(list)
+    for r in old:
+        theirs[(r["file"], r["fn"], r["name"])].append(r)
+    out, lost = [], 0
+    for key, rows in sorted(theirs.items()):
+        here = sorted(mine.get(key, []))
+        rows.sort(key=lambda r: r["line"])
+        if len(here) != len(rows):
+            lost += len(rows)
+            continue
+        for r, (_off, k) in zip(rows, here):
+            n = m.nodes[k]
+            out.append(dict(r, site=stage.site_key(k), node=k, line=n.line))
+    return out, lost
+
+
+def merge(profiles: list, share: float) -> list:
+    """Several profiles of one tree as one: a site's vectors are those of every run."""
+    by, order = {}, []
+    for rows in profiles:
+        for r in rows:
+            if r["site"] not in by:
+                by[r["site"]] = dict(r, hist=list(r["hist"]))
+                order.append(r["site"])
+                continue
+            x = by[r["site"]]
+            width = max(len(x["hist"]), len(r["hist"]))
+            x["hist"] = [(x["hist"][i] if i < len(x["hist"]) else 0) + (r["hist"][i] if i < len(r["hist"]) else 0)
+                         for i in range(width)]
+            x["max"] = max(x["max"], r["max"])
+    out = []
+    for site in order:
+        x = by[site]
+        x["count"] = sum(x["hist"])
+        x["held"], x["n"] = held_of(x["hist"], share)
+        out.append(x)
+    return out
 
 
 def distribution(rows: list, top) -> str:

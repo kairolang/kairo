@@ -1,0 +1,1 @@
+MOVE main.k:16:16 'self.items' is read by value and moves out of a field of self: write .copy(), or move(...) where the source is meant to be left empty

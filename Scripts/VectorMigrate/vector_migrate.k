@@ -25,7 +25,9 @@
 ///     S  a place the type is spelled (a written type, or a construction
 ///        `cxx::std::vector<T>()`), as byte offsets, for its node;
 ///     E  two nodes whose values flow into each other (initialisation,
-///        assignment, argument to parameter, return, element store);
+///        assignment, argument to parameter, return, element store); an
+///        argument's row ends with its call (one more than the call's
+///        offset), which two arguments of one call share;
 ///     P  a pin on a node: `keep` (C++ takes or gives the value), `llvm`
 ///        (an LLVM view of it is taken), `manual` (a use the walk does not
 ///        model);
@@ -35,7 +37,14 @@
 ///     XS a subscript whose index is a `usize` that is no literal; RF  a
 ///        `for` over a node's vector;
 ///     B  a `for *x in v` binder, and whether `v` is const there;
-///     Y  a place read by value where C++ copies the vector today;
+///     Y  a place read by value where C++ copies the vector today, and
+///        whether it is the last read of a local (a move does what the
+///        copy did);
+///     DP the address of an element, `&v[i]`, with the index's range;
+///     MV a by-value read of a place whose type moves and that is not a
+///        local of its function (a field of `self`, a global, an `@inout`
+///        parameter, a pointer's target), with its text: the transfer
+///        empties an object other code still reads;
 ///     A  a local that borrows an element (`var *e = &v[i]`), where the
 ///        block it lives in ends, and the local's own node when the
 ///        element is a vector: a growth of the vector before that end
@@ -68,7 +77,8 @@
 ///     K  a construction with arguments (`cxx::std::vector<T>(n, x)`), as
 ///        byte offsets, for its node;
 ///     L  a loop: its range, its kind and where its header ends;
-///     Z  a function or a closure: its range, name and kind;
+///     Z  a function or a closure: its range, name and kind, and the
+///        record it is a method of;
 ///     D  a Kairo record built in an arena (`plain`: no destructor ever
 ///        runs; `cleanup`: the arena runs it when it is torn down), in
 ///        memory its builder got elsewhere (`placed`: construct_at), or by
@@ -654,6 +664,18 @@ class MoveSite {
     fn MoveSite(self) = default
 }
 
+/// A by-value read of a node's vector that names a plain local: its `Y`
+/// row without the last column, where the read ends, and the local, so
+/// finish() can say whether the local is read again.
+class CopySite {
+    pub var row:      string = ""
+    pub var end:      usize  = 0
+    pub var root:     u64    = 0
+    pub var root_off: usize  = 0
+
+    fn CopySite(self) = default
+}
+
 /// The return values of a function body, without those of the closures
 /// and functions nested in it.
 class ReturnScan derives RecursiveASTVisitor<ReturnScan> {
@@ -716,6 +738,13 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     var refs:  [Ref]
     var based: {u64}
     var moves: [MoveSite]
+    /// The by-value reads of a plain local's vector, which finish() judges
+    /// as it does the moves.
+    var copies: [CopySite]
+    /// One more than the offset of the call whose arguments are being
+    /// read: what edge() writes on a "passed to" row, so that two
+    /// arguments of one call can be told from two calls on one line.
+    var call_at: usize = 0
     /// The `*x` binders and `var *p` locals that point into const
     /// storage. C++ hands such a pointer out as if it were to mutable
     /// storage; a Kairo vector makes it a pointer to const.
@@ -883,8 +912,13 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return
         }
 
+        var call: usize = 0
+        if why.starts_with("passed to") {
+            call = self.call_at
+        }
+
         self.rows.push(
-            f"E\t{a}\t{b}\t{loc_row(self.wctx, at.start)}\t{why}\t{off(self.wctx, at.start)}\t{off(self.wctx, at.end)}",
+            f"E\t{a}\t{b}\t{loc_row(self.wctx, at.start)}\t{why}\t{off(self.wctx, at.start)}\t{off(self.wctx, at.end)}\t{call}",
         )
     }
 
@@ -1299,6 +1333,38 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             self.rows.push(
                 f"V\t{m->key}\t{loc_row(self.wctx, m->call->range.start)}\t{cs}\t{off(self.wctx, m->arg->range.start)}\t{off(self.wctx, m->arg->range.end)}\t{ce}\t{used}\t{why}",
             )
+        }
+
+        // A copy of a local that nothing reads afterwards is the local's
+        // last use: the last column of its row says so. Judged as a move
+        // is: by position, a later read on any path counts, and so does
+        // the next round of a loop the local outlives.
+        for *c in self.copies {
+            var f    = self.innermost(self.fns, c->end)
+            var l    = self.innermost(self.loops, c->end)
+            var last = f.end != 0 && c->root_off >= f.start && c->root_off < f.end
+            if last
+                && l.end != 0
+                && l.start >= f.start
+                && (c->root_off < l.start || c->root_off >= l.end) {
+                last = false
+            }
+
+            if last {
+                for *r in self.refs {
+                    if r->decl == c->root && r->at >= c->end && r->at < f.end {
+                        last = false
+                        break
+                    }
+                }
+            }
+
+            var mark = 0
+            if last {
+                mark = 1
+            }
+
+            self.rows.push(f"{c->row}\t{mark}")
         }
     }
 
@@ -2029,6 +2095,104 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         return vd != &null && !vd->is_static() && vd->pointer_depth == 0 && !vd->is_const()
     }
 
+    /// Where the place `x` is rooted when that is not a local of its
+    /// function or a by-value parameter: "" for those and for a field of
+    /// one, whose moves the compiler follows to the end of the function.
+    priv fn place_root(self, x: unsafe *Expr) -> string {
+        if isa<UnaryOperatorExpr>(x) {
+            return "pointer"
+        }
+
+        if isa<SubscriptExpr>(x) || isa<CallExpr>(x) {
+            return "element"
+        }
+
+        var        root: unsafe *Decl = &null
+        var unsafe *ni                = dyn_cast<NamedIdentExpr>(x)
+        if ni != &null {
+            root = ni->resolved_decl
+        }
+
+        var unsafe *ch = dyn_cast<ChainExpr>(x)
+        if ch != &null {
+            for var i: usize = 0; i < ch->steps.size(); ++i {
+                if ch->steps.get(i)->access_kind == ChainExpr::AccessKind::Arrow {
+                    return "pointer"
+                }
+            }
+
+            var unsafe *bx = strip_parens(ch->base)
+            if bx == &null || !isa<NamedIdentExpr>(bx) {
+                return "other"
+            }
+
+            root = cast<NamedIdentExpr>(bx)->resolved_decl
+        }
+
+        if root == &null {
+            return "other"
+        }
+
+        var unsafe *pd = dyn_cast<ParamDecl>(root)
+        if pd != &null {
+            if pd->is_self {
+                return "self"
+            }
+
+            if pd->mode == ParamMode::Inout {
+                return "inout"
+            }
+
+            if pd->is_const {
+                return "const"
+            }
+
+            if peel(pd->type_, false) != peel(pd->type_, true) {
+                return "pointer"
+            }
+
+            return ""
+        }
+
+        var unsafe *vd = dyn_cast<VariableDecl>(root)
+        if vd != &null {
+            if vd->is_static() {
+                return "global"
+            }
+
+            if vd->pointer_depth > 0 {
+                return "pointer"
+            }
+
+            if vd->is_const() {
+                return "const"
+            }
+
+            return ""
+        }
+
+        return "other"
+    }
+
+    /// A by-value read of a place whose type moves, rooted outside its
+    /// function's own locals: the transfer leaves an object other code
+    /// still reads without its value. A row each; build.py compares those
+    /// of a rewritten tree with those of the tree it was written from.
+    priv fn moved_out(self, x: unsafe *Expr) {
+        if !x->range.is_valid() || !self.here(x->range.start) {
+            return
+        }
+
+        var how = self.place_root(x)
+        if how.size() == 0 {
+            return
+        }
+
+        self.rows.push(
+            f"MV\t{loc_row(self.wctx, x->range.start)}\t{off(self.wctx, x->range.end)}\t{how}\t{one_line(self.wctx->sm->get_text(x->range))}",
+        )
+    }
+
     /// A read of `e` by value. Where C++ copies a vector today (`Y`), a
     /// Kairo vector needs `.copy()`; where a copyable Kairo record is
     /// copied (`C`), the record must stay copyable.
@@ -2062,6 +2226,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         if moves_on_pass(self.sc, t) {
+            self.moved_out(x)
             return
         }
 
@@ -2078,9 +2243,20 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 paren = 1
             }
 
-            self.rows.push(
-                f"Y\t{key}\t{loc_row(self.wctx, x->range.start)}\t{off(self.wctx, x->range.start)}\t{off(self.wctx, x->range.end)}\t{paren}",
-            )
+            var row = f"Y\t{key}\t{loc_row(self.wctx, x->range.start)}\t{off(self.wctx, x->range.start)}\t{off(self.wctx, x->range.end)}\t{paren}"
+            var unsafe *ni = dyn_cast<NamedIdentExpr>(x)
+            if ni != &null && self.is_local(x) && ni->resolved_decl->range.is_valid() {
+                // A plain local: finish() says whether this is its last
+                // read, where a move does what the copy did.
+                var c = CopySite()
+                c.row      = row.copy()
+                c.end      = off(self.wctx, x->range.end)
+                c.root     = ni->resolved_decl as usize as u64
+                c.root_off = off(self.wctx, ni->resolved_decl->range.start)
+                self.copies.push(c)
+            } else {
+                self.rows.push(row + "\t0")
+            }
         }
 
         // The record copied, or the record a copied vector holds.
@@ -2402,7 +2578,40 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             self.writes(n->operand, "address")
         }
 
+        if n->op_token.kind == TokenKind::OpAmp {
+            self.element_address_of(n->operand)
+        }
+
         return true
+    }
+
+    /// `&v[i]`: a row with the index's range. `&v[0]` and `&v[v.size()]`
+    /// are the data pointer and the end of a std::vector that may hold
+    /// nothing; a Kairo vector's subscript traps there, and build.py reads
+    /// the index to tell.
+    priv fn element_address_of(self, e: unsafe *Expr) {
+        var unsafe *x = strip_wrap(e)
+        if x == &null {
+            return
+        }
+
+        var unsafe *s = dyn_cast<SubscriptExpr>(x)
+        if s == &null
+            || s->base == &null
+            || s->index == &null
+            || vector_of(s->base->type_, false) == &null
+            || !self.here(s->index->range.start) {
+            return
+        }
+
+        var o = self.origin_of(s->base)
+        if o.kind != O_NODE {
+            return
+        }
+
+        self.rows.push(
+            f"DP\t{o.key}\t{loc_row(self.wctx, s->index->range.start)}\t{off(self.wctx, s->index->range.start)}\t{off(self.wctx, s->index->range.end)}",
+        )
     }
 
     /// `p == &null` reads the pointer, not the vector.
@@ -2654,6 +2863,15 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         var kind: string = "local"
         if n->is_static() {
+            kind = "global"
+        }
+
+        // A `var` no function or closure holds is at file scope: it lives
+        // as long as the program.
+        if kind == "local"
+            && n->name.range.is_valid()
+            && self.here(n->name.range.start)
+            && self.innermost(self.fns, off(self.wctx, n->name.range.start)).end == 0 {
             kind = "global"
         }
 
@@ -2909,8 +3127,19 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 fkind = "ctor"
             }
 
+            // The record a method belongs to, by its declaration: an
+            // `extend` in another file adds overloads to the same record.
+            var own: string = ""
+            if n->semantic_dc != &null {
+                own = key_of(self.wctx, n->semantic_dc->owner_decl())
+            }
+
+            if own.size() == 0 && n->lexical_dc != &null {
+                own = key_of(self.wctx, n->lexical_dc->owner_decl())
+            }
+
             self.rows.push(
-                f"Z\t{k}\t{self.file}\t{fs.start}\t{fs.end}\t{fkind}\t{decl_name(d)}",
+                f"Z\t{k}\t{self.file}\t{fs.start}\t{fs.end}\t{fkind}\t{decl_name(d)}\t{own}",
             )
         }
 
@@ -3327,6 +3556,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             views = is_range_name(decl_name(made->decl))
         }
 
+        self.call_at = off(self.wctx, c->range.start) + 1
         for var i: usize = 0; i < c->args.size(); ++i {
             var unsafe *a = *c->args.get(i)
             if a == &null {

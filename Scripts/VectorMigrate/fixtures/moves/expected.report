@@ -1,0 +1,9 @@
+CONVERT main.k:13:13 c0000 field 'items': cxx::std::vector<u32>
+CONVERT main.k:17:12 c0000 return 'snapshot': cxx::std::vector<u32>
+CONVERT main.k:23:9 c0000 local 'now': (inferred)
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     3         0         0         0         0         0         6
+TOTAL                                      3         0         0         0         0         0         6
+classes: 1 CONVERT, 0 LLVM, 0 KEEP, 0 MANUAL

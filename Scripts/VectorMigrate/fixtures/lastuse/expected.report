@@ -1,0 +1,12 @@
+CONVERT main.k:14:13 c0000 field 'kept': cxx::std::vector<u32>
+CONVERT main.k:19:13 c0000 local 'fresh': (inferred)
+CONVERT main.k:28:13 c0000 local 'next': (inferred)
+CONVERT main.k:35:13 c0000 local 'seen': (inferred)
+CONVERT main.k:44:13 c0000 local 'named': (inferred)
+CONVERT main.k:46:14 c0000 local 'p': (inferred)
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     6         0         0         0         0         0        18
+TOTAL                                      6         0         0         0         0         0        18
+classes: 1 CONVERT, 0 LLVM, 0 KEEP, 0 MANUAL

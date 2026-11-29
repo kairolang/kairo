@@ -1,0 +1,13 @@
+CONVERT main.k:46:13 c0000 field 'cells': cxx::std::vector<u32>
+MANUAL main.k:70:9 c0001 local 'scratch': (inferred)
+MANUAL main.k:73:40 c0001 because the address of element 0 is taken ('&v[0]'): a std::vector gives its data pointer there even when it holds nothing, a Kairo vector's subscript traps; write data() and test it
+MANUAL main.k:23:13 c0002 field 'cells': cxx::std::vector<u32>
+MANUAL main.k:28:44 c0002 because the address of element 0 is taken ('&v[0]'): a std::vector gives its data pointer there even when it holds nothing, a Kairo vector's subscript traps; write data() and test it
+MANUAL main.k:34:13 c0003 field 'slots': cxx::std::vector<u32>
+MANUAL main.k:40:48 c0003 because the address of the element at size() is taken: a std::vector gives its end there, a Kairo vector's subscript traps; write the end from data() and size()
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     1         0         0         3         0         0         4
+TOTAL                                      1         0         0         3         0         0         4
+classes: 1 CONVERT, 0 LLVM, 0 KEEP, 3 MANUAL
