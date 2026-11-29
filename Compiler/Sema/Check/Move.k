@@ -1300,7 +1300,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// The current body's plain binders whose mode each instance decides
     /// (VariableDecl::borrow_inst): their writes are recorded on the
     /// function when its walk ends (FunctionDecl::binder_write_site).
-    priv var _inst_binders: cxx::std::vector<unsafe *Decl>
+    priv var _inst_binders: [unsafe *Decl]
     /// The derived `a + b` whose left operand moves into the result if
     /// nothing reads it again (_derived_operand), and for each demoted one
     /// the read that followed it (site -> read, as u64).
@@ -1493,7 +1493,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var saved_rs = self._reuse_site
         var saved_rr = self._reuse_read
         var saved_rd = move(self._reuse_decl)
-        var saved_ib = self._inst_binders
+        var saved_ib = self._inst_binders.copy()
         self._reuse_site.clear()
         self._reuse_read.clear()
         self._reuse_decl = []
@@ -1530,7 +1530,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         if self._inst_binders.size() > 0 && n->body_block != &null {
             var scan = BinderWriteScan()
-            scan.binders = self._inst_binders
+            scan.binders = self._inst_binders.copy()
             scan.dyn()->dispatch_stmt(n->body_block)
             if scan.sites.size() > 0 {
                 n->binder_write_site.from_vec(unsafe &scan.sites, self.sc->ctx)
@@ -3226,7 +3226,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         var unsafe *vd = dyn_cast<VariableDecl>(n->decl)
         if vd != &null && vd->borrow_inst {
-            self._inst_binders.push_back(unsafe (vd as unsafe *Decl))
+            self._inst_binders.push(unsafe (vd as unsafe *Decl))
         }
 
         // Each entry into the arm binds it anew: a move out of it on an
@@ -6339,7 +6339,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var unsafe *ib = n->bindings.get(i)->decl
             if ib != &null && ib->borrow_inst {
-                self._inst_binders.push_back(unsafe (ib as unsafe *Decl))
+                self._inst_binders.push(unsafe (ib as unsafe *Decl))
             }
         }
 
@@ -8556,7 +8556,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 /// it read-only, so each of these is an error there
 /// (ConformanceChecking::_check_reuse).
 pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
-    pub var binders: cxx::std::vector<unsafe *Decl>
+    pub var binders: [unsafe *Decl]
     pub var sites:   cxx::std::vector<unsafe *Expr>
     pub var of:      cxx::std::vector<unsafe *Decl>
 

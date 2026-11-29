@@ -87,7 +87,7 @@ pub class ConstraintExtraction {
     pub var sc: *SemaContext
 
     /// Collected sets, one per decl that had a non-empty requires clause
-    pub var sets: cxx::std::vector<ConstraintSet>
+    pub var sets: [ConstraintSet]
 
     fn ConstraintExtraction(self, sc: *SemaContext) {
         self.sc = sc
@@ -207,7 +207,7 @@ pub class ConstraintExtraction {
         self._collect(req, &_set, is_alias)
 
         if !_set.is_empty() {
-            self.sets.push_back(_set)
+            self.sets.push(_set)
             // THE bound table. Keyed by the owner decl so a body resolving
             // `x.draw()` on an `x: T` can ask what T's declaration promised
             // without re-walking anyone's requires clause.

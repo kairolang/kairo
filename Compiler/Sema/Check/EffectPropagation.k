@@ -61,6 +61,7 @@
 
 ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/DenseSet.h"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
@@ -650,7 +651,7 @@ pub fn panic_bind_args(tu: unsafe *TypeUtil,
         return
     }
 
-    var args = cxx::std::vector<unsafe *Type>()
+    var args = llvm::SmallVector<unsafe *Type, 2>()
     var *ie? = c->instance
     if ie != &null {
         for var i: usize = 0; i < ie->args.size(); ++i {
@@ -985,7 +986,7 @@ pub fn overridden_at(tu:       unsafe *TypeUtil,
     var nm = if (m->is_operator) => (OperatorFacts::symbol(m))
              else => tu->decl_name(unsafe (m as unsafe *Decl))
     var seen: [unsafe *Decl]
-    var todo                 = cxx::std::vector<unsafe *Type>()
+    var todo                 = llvm::SmallVector<unsafe *Type, 2>()
     for var i: usize = 0; i < cd->derives_list.size(); ++i {
         var unsafe *e = cd->derives_list.get(i)
         if e == &null || e->base == &null || e->base->canonical == &null {
@@ -1280,16 +1281,16 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     pub var tu: TypeUtil
 
     /// Every site, in walk order. Only kept when `keep_sites`.
-    pub var sites:      cxx::std::vector<PanicSite>
-    pub var keep_sites: bool                        = false
+    pub var sites:      [PanicSite]
+    pub var keep_sites: bool        = false
     /// What leaves the body: the union of every site's `left`.
     pub var escape: cxx::std::vector<unsafe *Type>
     /// Every `try` met, in walk order (a nested one after its parent).
-    pub var tries: cxx::std::vector<PanicTry>
+    pub var tries: [PanicTry]
     /// Calls whose callee's set names a type parameter they do not bind
     /// (PanicKnown::Unbound), and the callee: they add nothing.
-    pub var unbound_at: cxx::std::vector<SourceRange>
-    pub var unbound_fn: cxx::std::vector<unsafe *Declarations::FunctionDecl>
+    pub var unbound_at: [SourceRange]
+    pub var unbound_fn: [unsafe *Declarations::FunctionDecl]
 
     /// The `try`s around the walk, innermost last: indices into `tries`.
     priv var _open: [usize]
@@ -1568,8 +1569,8 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         var s = cxx::std::vector<unsafe *Type>()
         var k = panic_call_set(unsafe &self.tu, f, c, recv, unsafe &s)
         if k == PanicKnown::Unbound {
-            self.unbound_at.push_back(at)
-            self.unbound_fn.push_back(f)
+            self.unbound_at.push(at)
+            self.unbound_fn.push(f)
             return
         }
 
@@ -1646,7 +1647,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
                 ps.via_for = self._via_for
             }
 
-            self.sites.push_back(ps)
+            self.sites.push(ps)
         }
     }
 
@@ -1702,7 +1703,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         }
 
         var idx = self.tries.size()
-        self.tries.push_back(t)
+        self.tries.push(t)
         self._open.push(idx)
         if n->try_body != &null {
             self.dyn()->dispatch_stmt(n->try_body)
@@ -1747,7 +1748,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         }
 
         var idx = self.tries.size()
-        self.tries.push_back(t)
+        self.tries.push(t)
         self._open.push(idx)
         if n->try_expr != &null {
             self.dyn()->dispatch_expr(n->try_expr)

@@ -102,6 +102,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContextKind
@@ -1204,7 +1205,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         // The facts. Fields in declaration order (the mem-initializers'
         // order), then the locals in source order.
         var slots = cxx::std::vector<unsafe *Decl>()
-        var dense = cxx::std::vector<u8>()
+        var dense = llvm::SmallVector<u8, 8>()
         for var i: usize = 0; i < fields.size(); ++i {
             var unsafe *fd = fields[i]
             // A base's field is written in place: the base exists.

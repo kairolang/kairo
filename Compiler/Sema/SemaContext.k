@@ -627,7 +627,7 @@ pub class SemaContext {
 
     /// This TU's unchecked assumptions, in the order the checks made them,
     /// each once; --print-unchecked-assumptions prints them.
-    pub var unchecked: cxx::std::vector<UncheckedAssumption>
+    pub var unchecked: [UncheckedAssumption]
 
     /// Adds `text` at `at` to `unchecked` unless it is there already.
     fn assume(self, at: SourceRange, const text: string) {
@@ -640,7 +640,7 @@ pub class SemaContext {
         var u = UncheckedAssumption()
         u.at   = at
         u.text = text.copy()
-        self.unchecked.push_back(u)
+        self.unchecked.push(u)
     }
 
     /// Default ctor: leaves the context UNWIRED (null handles, Parsed phase).
