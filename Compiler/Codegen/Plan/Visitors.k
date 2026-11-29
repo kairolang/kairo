@@ -941,7 +941,7 @@ pub class GenBodyScan derives RecursiveASTVisitor<GenBodyScan> {
     // Only the loops and the `try` that reach EmitIR as they are, so the
     // answer is the same before and after the body is lowered.
     fn visit_ranged_for_stmt(self, n: unsafe *RangedForStmt) -> bool {
-        if n->is_eval || n->iter_kind == IterKind::Pack || n->cxx_dependent {
+        if n->is_eval || n->iter_kind == IterKind::Pack || n->cxx_dependent || n->inst_range {
             self.blocked = true
         }
 

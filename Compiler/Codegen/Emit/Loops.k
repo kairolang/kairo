@@ -24,6 +24,7 @@ ffi "c++" import "vector"
 import AST::LangItems::LowerTargets
 import AST::Node::Base::{
     Decl,
+    Expr,
     Type,
 }
 import AST::Node::CanonicalNodes::canon_unqual
@@ -36,7 +37,11 @@ import AST::Node::Declarations::{
     ParamDecl,
     VariableDecl,
 }
-import AST::Node::Expressions::BinaryOperatorExpr
+import AST::Node::Expressions::{
+    BinaryOperatorExpr,
+    ParenExpr,
+    RangeExpr,
+}
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Statements::{
     BindingShorthand,
@@ -322,6 +327,120 @@ extend EmitIR {
 
         self._ef_loops = sl
         s->spell(at, "}")
+    }
+
+    /// A counted loop over a range with a bound only the instance can type
+    /// (StmtTyping::_instance_range). The loop variable's type is the other
+    /// bound's own type, or else the instance bound's, read per instance:
+    ///
+    ///   { auto&& __kairo_rb = E; using __kairo_rt = __remove_cvref(decltype(__kairo_rb));
+    ///     static_assert(...); __kairo_rt __kairo_lo{B}; __kairo_rt __kairo_hi{__kairo_rb};
+    ///     __kairo_rt __kairo_cur = __kairo_lo;
+    ///     while (__kairo_cur < __kairo_hi) { __kairo_rt i = __kairo_cur; ++__kairo_cur; BODY } }
+    ///
+    /// Each bound is evaluated once, in source order. The braces make a bound
+    /// of another integer type a narrowing error in that instance, and the
+    /// static_assert a bound that is no integer. `..=` runs to `hi` without
+    /// stepping past it, as IterLowering::_range does.
+    prot fn _inst_range_for(self, n: unsafe *RangedForStmt) {
+        var        at              = n->range
+        var unsafe *s              = self._cg->sink
+        var        x: unsafe *Expr = n->iterable
+        while isa<ParenExpr>(x) {
+            x = cast<ParenExpr>(x)->inner
+        }
+
+        var unsafe *r     = cast<RangeExpr>(x)
+        var        b_inst = r->begin->type_ == &null
+        var        e_inst = r->end->type_ == &null
+        s->spell(at, "{")
+        if n->inst_elem != &null {
+            s->spell(
+                at,
+                "using __kairo_rt = " + self._spell._type(n->inst_elem, &null) + ";",
+            )
+        }
+
+        if b_inst {
+            s->spell(at, "auto&& __kairo_rb = ")
+            self.emit(r->begin)
+            s->spell(at, ";")
+        } else if n->inst_elem != &null {
+            s->spell(at, "__kairo_rt __kairo_lo{")
+            self.emit(r->begin)
+            s->spell(at, "};")
+        }
+
+        if e_inst {
+            s->spell(at, "auto&& __kairo_re = ")
+            self.emit(r->end)
+            s->spell(at, ";")
+        } else if n->inst_elem != &null {
+            s->spell(at, "__kairo_rt __kairo_hi{")
+            self.emit(r->end)
+            s->spell(at, "};")
+        }
+
+        if n->inst_elem == &null {
+            var from = if (b_inst) => ("__kairo_rb") else => "__kairo_re"
+            s->spell(
+                at,
+                "using __kairo_rt = __remove_cvref(decltype(" + from + "));",
+            )
+        }
+
+        s->spell(
+            at,
+            "static_assert(__is_integral(__kairo_rt) && !__is_same(__kairo_rt, bool), \"range bounds must be integers\");",
+        )
+
+        if b_inst {
+            s->spell(at, "__kairo_rt __kairo_lo{__kairo_rb};")
+        } else if n->inst_elem == &null {
+            s->spell(at, "__kairo_rt __kairo_lo{")
+            self.emit(r->begin)
+            s->spell(at, "};")
+        }
+
+        if e_inst {
+            s->spell(at, "__kairo_rt __kairo_hi{__kairo_re};")
+        } else if n->inst_elem == &null {
+            s->spell(at, "__kairo_rt __kairo_hi{")
+            self.emit(r->end)
+            s->spell(at, "};")
+        }
+
+        s->spell(at, "__kairo_rt __kairo_cur = __kairo_lo;")
+        var        bind = ""
+        var unsafe *b   = n->bindings.get(0)
+        if (!b->is_discard) && b->decl != &null {
+            bind = "[[maybe_unused]] __kairo_rt " + self._local_name(
+                unsafe (b->decl as unsafe *Decl),
+            ) + " = __kairo_cur;"
+        }
+
+        if r->is_inclusive {
+            s->spell(at, "bool __kairo_more = __kairo_lo <= __kairo_hi;")
+            s->spell(at, "while (__kairo_more) {" + bind)
+            s->spell(
+                at,
+                "__kairo_more = __kairo_cur != __kairo_hi; if (__kairo_more) { ++__kairo_cur; }",
+            )
+        } else {
+            s->spell(
+                at,
+                "while (__kairo_cur < __kairo_hi) {" + bind + "++__kairo_cur;",
+            )
+        }
+
+        var sl = self._ef_loops
+        self._ef_loops += 1 // its break/continue are this loop's, not an `eval for`'s fold.
+        for var i: usize = 0; i < n->body->body.size(); ++i {
+            self.emit(n->body->body[i])
+        }
+
+        self._ef_loops = sl
+        s->spell(at, "}}")
     }
 
     prot fn _pack_for(self, n: unsafe *RangedForStmt) {

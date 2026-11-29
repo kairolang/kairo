@@ -933,8 +933,8 @@ pub class <T: type> ControlTyping {
         // subscript resolves its operator; the instance converts the bound,
         // and clang rejects one of another type there. An unknown range has
         // no record to be built as, and its subscript no operator to call.
-        var b_inst = n->as_index && bt == &null && self._instance_typed(n->begin)
-        var e_inst = n->as_index && et == &null && self._instance_typed(n->end)
+        var b_inst = n->as_index && bt == &null && self.dyn()->instance_typed(n->begin)
+        var e_inst = n->as_index && et == &null && self.dyn()->instance_typed(n->end)
         if b_inst || e_inst {
             var unsafe *fill = if (bt != &null) => (bt) else => et
             if fill == &null {
@@ -1014,7 +1014,7 @@ pub class <T: type> ControlTyping {
 
     /// `e` is a range bound left untyped for the instance to decide, not
     /// one that failed.
-    priv fn _instance_typed(self, e: unsafe *Expr) -> bool {
+    fn instance_typed(self, e: unsafe *Expr) -> bool {
         return e != &null
             && e->type_ == &null
             && !e->is_poisoned()
