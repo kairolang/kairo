@@ -83,7 +83,7 @@ pub fn inst_key_of(a: *const Inst) -> i64 {
     return a->key()
 }
 
-/// An instrumented element that is also copyable, so `fill` and `to_owned`
+/// An instrumented element that is also copyable, so `fill` and `to_vec`
 /// can be run on it. `COPIES` counts duplications.
 pub static COPIES: i64 = 0
 

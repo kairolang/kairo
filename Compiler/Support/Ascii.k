@@ -240,14 +240,14 @@ pub fn split(const s: string, sep: u8, keep_empty: bool) -> [string] {
         }
 
         if keep_empty || i > start {
-            out.push(s[start..i].to_owned())
+            out.push(s[start..i].copy())
         }
 
         start = i + 1
     }
 
     if start < s.size() {
-        out.push(s[start..].to_owned())
+        out.push(s[start..].copy())
     }
 
     return out
@@ -266,7 +266,7 @@ pub fn trim_start(const s: string) -> string {
         a += 1
     }
 
-    return s[a..].to_owned()
+    return s[a..].copy()
 }
 
 /// `s` without its trailing spaces and tabs.
@@ -276,7 +276,7 @@ pub fn trim_end(const s: string) -> string {
         b -= 1
     }
 
-    return s[..b].to_owned()
+    return s[..b].copy()
 }
 
 /// The value of the decimal digits that start `s`, up to the first byte

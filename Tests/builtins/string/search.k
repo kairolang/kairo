@@ -83,8 +83,8 @@ fn main() -> i32 {
 
     // The same answers whatever the state of either side.
     var hv = hay.view()
-    var hh = hay.to_owned()
-    var nh = "abd".to_owned()
+    var hh = hay.view().copy()
+    var nh = "abd".view().copy()
     ck(at(hv.find("abd")) == 6 && at(hh.find("abd")) == 6, 20)
     ck(at(hay.find(nh)) == 6 && at(hv.find(nh.view())) == 6, 21)
 

@@ -1230,7 +1230,7 @@ pub class Command {
                     var j: usize = 1
                     while j < elen {
                         var        e    = utf8_next(elem, j)
-                        var        ch   = elem[j..e].to_owned()
+                        var        ch   = elem[j..e].copy()
                         var unsafe *def = self._find(ch)
 
                         if def == &null {

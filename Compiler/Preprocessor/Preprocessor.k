@@ -232,7 +232,7 @@ pub class PreProcessor {
                 continue
             }
 
-            self._define_storage.push(value.to_owned())
+            self._define_storage.push(value.copy())
             self._register_define(
                 name,
                 self._define_storage[self._define_storage.size() - 1],
@@ -803,7 +803,7 @@ pub class PreProcessor {
         }
 
         // The same holds for a cycle that stays inside the builtin library:
-        // a slice's `to_owned()` returns the vector whose file imports the
+        // a slice's `to_vec()` returns the vector whose file imports the
         // slice. Told by directory, since a builtin file compiled as the
         // entry has no prelude to be the closure of.
         if !self._opts.builtins_dir.is_empty() {

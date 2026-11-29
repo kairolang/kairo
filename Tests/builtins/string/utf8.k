@@ -424,7 +424,7 @@ fn scans() {
                     fail(f"view {lo}..{hi}, round {round}")
                 }
 
-                var o = v.to_owned()
+                var o = v.view().copy()
                 if o.codepoints() != v.codepoints() || o.is_ascii() != v.is_ascii() {
                     fail(f"owned copy of {lo}..{hi}, round {round}")
                 }

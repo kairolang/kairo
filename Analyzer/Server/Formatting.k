@@ -203,7 +203,7 @@ extend Server {
                 why_end -= 1
             }
 
-            var why: string = text[0..why_end].to_owned()
+            var why: string = text[0..why_end].copy()
 
             if why.starts_with(src) {
                 why = why.subslice(src.size(), why.size() - src.size())

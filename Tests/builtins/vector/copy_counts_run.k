@@ -39,8 +39,8 @@ fn main() -> i32 {
 
         // An element with copy() and no copy constructor still copies.
         var s: [string]
-        s.push("ab".to_owned())
-        s.push("cd".to_owned())
+        s.push("ab".view().copy())
+        s.push("cd".view().copy())
         var t = s.copy()
         if (t.size() != 2) || (t[1] != "cd") || (s[1] != "cd") { return 5 }
     }

@@ -380,18 +380,18 @@ pub class TimeReport {
         // Owned copies: a record outlives the caller's string, which may be a
         // view into a buffer that goes away.
         var unsafe *rec = kairo::std::create<TimeReport::Record>()
-        rec->name   = name.to_owned()
+        rec->name   = name.copy()
         rec->parent = parent
         rec->depth  = if parent != &null => parent->depth + 1 else => 0
         if parent != &null {
-            rec->path = parent->path.to_owned()
+            rec->path = parent->path.copy()
             rec->path += "."
             rec->path += name
         } else {
-            rec->path = name.to_owned()
+            rec->path = name.copy()
         }
 
-        kids->insert(name.to_owned(), rec)
+        kids->insert(name.copy(), rec)
         if parent != &null {
             parent->kid_order.push_back(rec)
         } else {

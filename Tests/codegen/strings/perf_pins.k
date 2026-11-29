@@ -32,8 +32,8 @@ fn main() -> i32 {
 // is returned in rax:rdx.
 //   k_lit    a literal is the static block's address and its meta word: no
 //            call, no allocation.
-//   k_copy   copying a borrowed or literal string returns its two words;
-//            an owned one is copied out of line (to_owned_).
+//   k_copy   copying a literal returns its two words; a view or an owned
+//            string of at least one byte is copied out of line (to_owned_).
 //   k_size / k_empty   one load (and a shift / a compare).
 //   k_index  `s[i]` is the char starting at byte i: a bounds compare, one
 //            load and a sign test; a trap and the multi-byte decode are out
@@ -59,7 +59,9 @@ fn main() -> i32 {
 // PIN-NEXT: retq
 // PIN-LABEL: 6k_copyER{{.*}}>:
 // PIN-NEXT: movq 0x8(%rdi), %rdx
-// PIN-NEXT: testb $0x2, %dl
+// PIN-NEXT: movl %edx, %eax
+// PIN-NEXT: andl $0x3, %eax
+// PIN-NEXT: cmpl $0x1, %eax
 // PIN-NEXT: jne
 // PIN-NEXT: movq (%rdi), %rax
 // PIN-NEXT: retq

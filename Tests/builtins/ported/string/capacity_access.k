@@ -36,7 +36,7 @@ fn mk(kind: i32, const src: string) -> string {
         return src.view()
     }
 
-    return src.to_owned()
+    return src.view().copy()
 }
 
 fn size_and_emptiness() {
@@ -104,7 +104,7 @@ fn reserve_member() {
     var z = "abc"
     z.reserve(0)
     ck(z.is_static(), 29, "reserve 0 leaves a literal alone")
-    var big = "abcdef".to_owned()
+    var big = "abcdef".view().copy()
     big.reserve(2)
     ck(big.capacity() >= 6 && big == "abcdef", 30, "reserve below size")
 }
@@ -130,7 +130,7 @@ fn shrink_to_fit_member() {
     var v = "view".view()
     v.shrink_to_fit()
     ck(v.is_view() && v == "view", 46, "view is untouched")
-    var exact = "abc".to_owned()
+    var exact = "abc".view().copy()
     exact.shrink_to_fit()
     exact.shrink_to_fit()
     ck(exact == "abc", 47, "shrink twice")
@@ -291,18 +291,18 @@ fn bytes_slice() {
     ck(by.size() == 3 && by[0] == 0x61 && by[1] == 0xc3 && by[2] == 0xa9, 80, "bytes of aé")
     var e = string()
     ck(e.bytes().size() == 0, 81, "bytes of empty")
-    var h = "héllo".to_owned()
+    var h = "héllo".view().copy()
     ck(h.bytes().size() == 6 && h.data() == &h.bytes()[0], 82, "bytes points at the data")
     var w = "😀"
     var wb = w.bytes()
     ck(wb[0] == 0xf0 && wb[1] == 0x9f && wb[2] == 0x98 && wb[3] == 0x80, 83, "bytes of a 4 byte char")
-    var v = "abc".to_owned()
+    var v = "abc".view().copy()
     var sub = v[1..].bytes()
     ck(sub.size() == 2 && sub[0] == 0x62, 84, "bytes of a range")
 }
 
 fn c_string_access() {
-    var h = "héllo".to_owned()
+    var h = "héllo".view().copy()
     var t? = h.try_c_str()
     ck(t?, 90, "try_c_str of a heap string")
     var l = "lit"
@@ -333,7 +333,7 @@ fn c_string_access() {
 fn main(argc: i32) -> i32 {
     var kind = argc - 1
     var text = "aé€😀z" // boundaries at 0 1 3 6 10 11
-    var s    = text.to_owned()
+    var s    = text.view().copy()
     var n: usize = 0
     if kind == 0 {
         size_and_emptiness()
@@ -371,7 +371,7 @@ fn main(argc: i32) -> i32 {
     var v = "aé".view()
     if kind == 15 { n += v[2] as usize }              // view, inside a char
     if kind == 16 { var w = string::with_capacity(usize::MAX); n += w.capacity() }   // past MAX_LEN
-    if kind == 17 { var w = "a".to_owned(); w.reserve(usize::MAX) }
+    if kind == 17 { var w = "a".view().copy(); w.reserve(usize::MAX) }
     if kind == 18 { var w = string('x', usize::MAX); n += w.size() }
     if kind == 19 { var w = "a".pad_start(usize::MAX); n += w.size() }
     if kind == 20 { var w = "ab".repeat(usize::MAX / 2); n += w.size() }

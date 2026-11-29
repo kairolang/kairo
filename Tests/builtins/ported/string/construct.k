@@ -1,5 +1,5 @@
 // Construction: the empty string, a literal, a copy of bytes, a char repeated,
-// with_capacity, from_utf8, copy / to_owned / view and the move constructor,
+// with_capacity, from_utf8, copy / view and the move constructor,
 // on ASCII and on text with 2, 3 and 4 byte chars. A byte sequence that is not
 // UTF-8 is rejected by from_utf8 (null) and traps in a constructor.
 // Cases from libc++ test/std/strings/basic.string/string.cons/
@@ -226,20 +226,20 @@ fn copy_to_owned_view() {
     var lit = "aé"
     var c   = lit.copy()
     ck(c == "aé" && c.is_static(), 110, "copy of a literal stays a literal")
-    var o = lit.to_owned()
-    ck(o == "aé" && o.is_owned() && sound(o), 111, "to_owned")
+    var o = lit.view().copy()
+    ck(o == "aé" && o.is_owned() && sound(o), 111, "copy of a view of a literal")
     var v = o.view()
     ck(v == "aé" && v.is_view() && v.data() == o.data(), 112, "view borrows")
     var cv = v.copy()
-    ck(cv.is_view() && cv.data() == o.data(), 113, "copy of a view stays a view")
-    var ov = v.to_owned()
-    ck(ov.is_owned() && ov.data() != o.data() && ov == o, 114, "to_owned of a view allocates")
+    ck(cv.is_owned() && cv.data() != o.data() && cv == o, 113, "copy of a view allocates")
+    var ov = v.copy()
+    ck(ov.is_owned() && ov.data() != o.data() && ov.data() != cv.data() && ov == o, 114, "each copy of a view allocates")
     var co = o.copy()
     ck(co.is_owned() && co.data() != o.data() && co == o, 115, "copy of a heap string allocates")
-    var empty = string().to_owned()
-    ck(empty.is_empty() && empty.is_static(), 116, "to_owned of empty is the empty literal")
-    var e2 = o.view()[0..0].to_owned()
-    ck(e2.is_empty(), 117, "to_owned of an empty view")
+    var empty = string().copy()
+    ck(empty.is_empty() && empty.is_static(), 116, "copy of empty is the empty literal")
+    var e2 = o.view()[0..0].copy()
+    ck(e2.is_empty(), 117, "copy of an empty view")
     // Changing the copy leaves the source alone.
     co.push('!')
     ck(o == "aé" && co == "aé!", 118, "a copy is independent")
@@ -248,7 +248,7 @@ fn copy_to_owned_view() {
 // A moved-from string cannot be named again (checked at compile time), so a
 // move is observed through the block it keeps.
 fn move_construct() {
-    var a = "move me".to_owned()
+    var a = "move me".view().copy()
     var p: *const u8 = a.data()
     var b = a
     ck(b == "move me" && b.data() == p && b.is_owned(), 120, "move keeps the block")
@@ -276,10 +276,10 @@ fn move_assign() {
         }
     }
 
-    var s = "abc".to_owned()
+    var s = "abc".view().copy()
     s = string()
     ck(s.is_empty() && sound(s), 150, "assign the empty string")
-    s = "é€".to_owned()
+    s = "é€".view().copy()
     s = s.concat("!")
     ck(s == "é€!" && sound(s), 151, "assign from an expression of itself")
 }
@@ -294,7 +294,7 @@ fn mk_state(kind: i32, const src: string) -> string {
         return src.view()
     }
 
-    return src.to_owned()
+    return src.view().copy()
 }
 
 fn main(argc: i32) -> i32 {

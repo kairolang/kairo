@@ -13,7 +13,7 @@ fn hash_of(const s: string, seed: u64) -> u64 {
 fn main() -> i32 {
     var bad  = 0
     var lit  = "héllo wörld"
-    var heap = lit.to_owned()
+    var heap = lit.view().copy()
     var view = heap.view()
     var cut  = "xxhéllo wörldxx"[2..15]
     var roomy = string::with_capacity(200)
@@ -32,7 +32,7 @@ fn main() -> i32 {
     var a  = "plain"
     var av = "é plain"[3..]
     if !(a == av) || !av.is_ascii() { bad += 1 }
-    if hash_of(a, 1) != hash_of(av, 1) || hash_of(a, 1) != hash_of(a.to_owned(), 1) { bad += 1 }
+    if hash_of(a, 1) != hash_of(av, 1) || hash_of(a, 1) != hash_of(a.view().copy(), 1) { bad += 1 }
 
     // The length is part of the hash: ("ab", "c") and ("a", "bc") differ.
     var h1 = Hasher(7)

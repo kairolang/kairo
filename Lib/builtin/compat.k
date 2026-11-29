@@ -41,7 +41,7 @@ extend string {
     /// `n` bytes from byte `pos`, both clamped to the string, as a string of
     /// its own. A cut inside a multibyte character traps, where the old
     /// member returned invalid UTF-8.
-    @deprecated("use s[pos..pos + n] (a view; add .to_owned() to keep it)")
+    @deprecated("use s[pos..pos + n] (a view; add .copy() to keep it)")
     pub fn subslice(const self, pos: usize, n: usize) -> string {
         var len = self.size()
         var p   = if pos < len => pos else => len
@@ -50,7 +50,7 @@ extend string {
             return string()
         }
 
-        return self[p..(p + k)].to_owned()
+        return self[p..(p + k)].copy()
     }
 }
 

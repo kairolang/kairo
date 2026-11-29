@@ -1,5 +1,5 @@
 // The string members that read the same on the four-word and the two-word
-// library: a range subscript, `to_owned`, `push` of a character and
+// library: a range subscript, `copy`, `push` of a character and
 // `push_str`. A range is checked: it lies inside the string and cuts no
 // multibyte character. `s.data()[i]` is the byte at offset i on both.
 import std::io::println
@@ -20,7 +20,7 @@ fn main() -> i32 {
     var src = "naïve café"
     println(src[2..4])
     println(src[7..])
-    println(src[..2].to_owned())
+    println(src[..2].copy())
     println(src[0..=1])
     println(f"{src[12..].size()} {src[4..4].size()}")
 

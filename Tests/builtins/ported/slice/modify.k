@@ -2,9 +2,9 @@
 // ends), reverse (every length from 0 to 40, whole slice and sub-ranges),
 // rotate (every length from 0 to 9 and every amount from -2n to 2n, plus the
 // isize extremes; a positive amount rotates left, an amount is taken modulo
-// the length), fill and to_owned. Elements are i32, u8, string, a move-only
+// the length), fill and to_vec. Elements are i32, u8, string, a move-only
 // instrumented class (swap, reverse and rotate move it and the live count
-// returns to zero) and a copyable instrumented class (fill and to_owned
+// returns to zero) and a copyable instrumented class (fill and to_vec
 // count their duplications).
 //
 // Cases from libc++ test/std/algorithms/alg.modifying.operations/alg.reverse/
@@ -288,27 +288,27 @@ fn fills() {
 fn owned() {
     var v: [i32] = [1, 2, 3]
     var s: [i32;] = v
-    var o = s.to_owned()
-    check(o.size() == 3 && o[0] == 1 && o[2] == 3, "to_owned copies the elements", 80)
+    var o = s.to_vec()
+    check(o.size() == 3 && o[0] == 1 && o[2] == 3, "to_vec copies the elements", 80)
     o[0] = 100
     s[1] = 200
-    check(v[0] == 1 && o[1] == 2, "to_owned is independent of the original", 81)
-    var part = s[1..3].to_owned()
-    check(part.size() == 2 && part[0] == 200, "to_owned of a sub-range", 82)
+    check(v[0] == 1 && o[1] == 2, "to_vec is independent of the original", 81)
+    var part = s[1..3].to_vec()
+    check(part.size() == 2 && part[0] == 200, "to_vec of a sub-range", 82)
     var none: [i32]
     var e: [i32;] = none
-    check(e.to_owned().size() == 0, "to_owned of an empty slice", 83)
+    check(e.to_vec().size() == 0, "to_vec of an empty slice", 83)
     var one: [i32] = [5]
     var os: [i32;] = one
-    check(os.to_owned()[0] == 5, "to_owned of one element", 84)
+    check(os.to_vec()[0] == 5, "to_vec of one element", 84)
     const c: [const i32;] = s
-    check(c.to_owned().size() == 3 && c[1..].to_owned()[0] == 200, "to_owned of a const slice", 85)
+    check(c.to_vec().size() == 3 && c[1..].to_vec()[0] == 200, "to_vec of a const slice", 85)
 
     var sv: [string] = ["x", "yy"]
     var ss: [string;] = sv
-    var so = ss.to_owned()
+    var so = ss.to_vec()
     so[0] += "!"
-    check(sv[0] == "x" && so[0] == "x!" && so[1] == "yy", "string to_owned", 86)
+    check(sv[0] == "x" && so[0] == "x!" && so[1] == "yy", "string to_vec", 86)
 
     {
         var d: [Dup]
@@ -319,15 +319,15 @@ fn owned() {
         var ds: [Dup;] = d
         var copies0 = COPIES
         {
-            var out = ds.to_owned()
-            check(out.size() == 3 && out[2].k == 2, "copyable instrumented to_owned", 87)
-            check(COPIES - copies0 == 3 && LIVE == 6, "to_owned makes one copy per element", 88)
+            var out = ds.to_vec()
+            check(out.size() == 3 && out[2].k == 2, "copyable instrumented to_vec", 87)
+            check(COPIES - copies0 == 3 && LIVE == 6, "to_vec makes one copy per element", 88)
         }
 
         check(LIVE == 3, "the owned copy is destroyed with its vector", 89)
     }
 
-    check_clean("modify: to_owned", 90)
+    check_clean("modify: to_vec", 90)
 }
 
 fn main() -> i32 {

@@ -94,7 +94,7 @@ fn path_regex_(const rel: string) -> string {
     var meta        = ".^$|()[]{}*+?\\"
     for var i: usize = 0; i < rel.size(); ++i {
         var e           = utf8_next(rel, i)
-        var one: string = rel[i..e].to_owned()
+        var one: string = rel[i..e].copy()
         i = e - 1
         if find_from(meta, one, 0) != usize::MAX {
             out += "\\"
@@ -112,7 +112,7 @@ fn yaml_word_(const w: string) -> string {
     var out: string = "\x27"
     for var i: usize = 0; i < w.size(); ++i {
         var e           = utf8_next(w, i)
-        var one: string = w[i..e].to_owned()
+        var one: string = w[i..e].copy()
         i = e - 1
         if one == "\x27" {
             out += "\x27"

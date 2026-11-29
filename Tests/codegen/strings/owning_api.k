@@ -79,7 +79,7 @@ fn main() -> i32 {
     if (u != "ñb€") || (u.codepoints() != 3) { return 24 }
     var hs = j[0..5]                        // from an owned string
     if (hs != "héll") || (hs.codepoints() != 4) || !hs.is_view() || (hs.data() != j.data()) { return 25 }
-    var ho = hs.to_owned()
+    var ho = hs.copy()
     if !ho.is_owned() || (ho != "héll") || (ho.data() == hs.data()) { return 26 }
 
     // prefix, suffix, find, rfind

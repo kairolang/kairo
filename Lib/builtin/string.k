@@ -1739,8 +1739,9 @@ pub interface Pattern {
 /// Codepoint count is O(1) for heap, literal and any ASCII view; a view of
 /// non-ASCII text counts when asked, each time it is asked.
 /// MOVE-ONLY: no copy ctor. Duplication is spelled out:
-///   copy()      keeps the state (view -> view, literal -> literal: free; heap allocates)
-///   to_owned()  always heap, except that a copy of the empty string is the empty literal
+///   copy()      the deep copy: a view or a heap string allocates bytes of its own;
+///               a literal stays the literal (its bytes are static and never written)
+///               and the empty string is the empty literal
 ///   view()      borrows, never allocates
 ///
 /// Invariants. The funnel accessors below rest on them, and every member
@@ -2222,10 +2223,10 @@ pub class string {
         return s
     }
 
-    /// `to_owned` of the string of at least one byte whose two words are
-    /// `d` and `m`: a heap copy in a block exactly as long as the text.
+    /// A heap copy of the string of at least one byte whose two words are
+    /// `d` and `m`, in a block exactly as long as the text.
     /// The words are taken by value: a view that exists only to be copied
-    /// (`s[a..b].to_owned()`) is then never stored, and its destructor
+    /// (`s[a..b].copy()`) is then never stored, and its destructor
     /// folds away. The bytes are a string's, so they are copied without a
     /// UTF-8 check.
     ///
@@ -3094,21 +3095,19 @@ extend string {
     }
 
     // state
-    pub inline fn copy(const self) -> string { // keeps the state
+    pub inline fn copy(const self) -> string { // a literal stays the literal
         var m = self.meta
-        if (m & OWN_BIT) != 0 {
-            var n = m >> LEN_SHIFT
-            if n == 0 {
-                return string()
-            }
-
-            return string::to_owned_(self.raw(), m)
+        if (m & STATE_MASK) == ST_LIT {
+            return string::make_(self.raw(), m)
         }
 
-        return string::make_(self.raw(), m)
+        return self.heap_copy_()
     }
 
-    pub inline fn to_owned(const self) -> string {
+    /// A copy with bytes of its own whatever the state, for a caller that
+    /// writes through them or needs them apart from this string's storage;
+    /// the empty string is still the empty literal.
+    priv inline fn heap_copy_(const self) -> string {
         var m = self.meta
         if (m >> LEN_SHIFT) == 0 {
             return string()
@@ -3782,7 +3781,7 @@ extend string {
     }
 
     pub fn to_ascii_upper(const self) -> string {
-        var out = self.to_owned()
+        var out = self.heap_copy_()
         var n   = out.size()
         if n != 0 {
             unsafe {
@@ -3801,7 +3800,7 @@ extend string {
     }
 
     pub fn to_ascii_lower(const self) -> string {
-        var out = self.to_owned()
+        var out = self.heap_copy_()
         var n   = out.size()
         if n != 0 {
             unsafe {
@@ -3822,7 +3821,7 @@ extend string {
     pub fn pad_start(const self, width: usize, fill: char = ' ') -> string {
         var cps = self.codepoints()
         if cps >= width {
-            return self.to_owned()
+            return self.heap_copy_()
         }
 
         var out = string(fill, width - cps)
@@ -3833,7 +3832,7 @@ extend string {
     pub fn pad_end(const self, width: usize, fill: char = ' ') -> string {
         var cps = self.codepoints()
         if cps >= width {
-            return self.to_owned()
+            return self.heap_copy_()
         }
 
         var out = string::with_capacity(
@@ -3940,7 +3939,7 @@ extend string {
         // `s` inside this string: the shift below would move its bytes.
         @unlikely
         if self.offset_in_(s.raw()) != NO_MATCH {
-            var tmp = s.to_owned()
+            var tmp = s.heap_copy_()
             self.insert(at, tmp)
             return
         }

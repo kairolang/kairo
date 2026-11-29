@@ -34,7 +34,7 @@ fn mk(kind: i32, const src: string) -> string {
         return src.view()
     }
 
-    return src.to_owned()
+    return src.view().copy()
 }
 
 fn hash_of(const s: string, seed: u64) -> u64 {
@@ -146,7 +146,7 @@ fn hashing() {
     var lit = "héllo wörld"
     for var seed: u64 = 0; seed < 4; seed += 1 {
         var h = hash_of(lit, seed)
-        ck(hash_of(lit.to_owned(), seed) == h, 60, "heap hash equals literal hash")
+        ck(hash_of(lit.view().copy(), seed) == h, 60, "heap hash equals literal hash")
         ck(hash_of(lit.view(), seed) == h, 61, "view hash equals literal hash")
         var cut = "xxhéllo wörldxx"[2..15]
         ck(hash_of(cut, seed) == h, 62, "cut view hash equals literal hash")
@@ -188,7 +188,7 @@ fn as_map_keys() {
     ck(c? && *c == 3, 73, "lookup of the empty string")
     var *d? = m.get("héll")
     ck(!d?, 74, "a missing key")
-    var old? = m.insert("héllo".to_owned(), 9)
+    var old? = m.insert("héllo".view().copy(), 9)
     ck(old? && old == 1 && m.size() == 4, 75, "an equal heap key replaces")
     ck(m.contains("😀") && !m.contains("😁"), 76, "contains by string")
 }

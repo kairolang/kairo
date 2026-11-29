@@ -16,7 +16,7 @@ fn count(const s: string) -> usize {
 }
 
 fn cut(const s: string, n: usize) -> string {
-    return s[0..n].to_owned()
+    return s[0..n].copy()
 }
 
 fn main() -> i32 {

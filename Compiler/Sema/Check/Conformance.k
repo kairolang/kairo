@@ -123,6 +123,7 @@ import AST::Node::Expressions::{
     ParenExpr,
     SizeOfExpr,
     SubscriptExpr,
+    TypeCastExpr,
     TypeTraitExpr,
     TypeTraitKind,
     UnaryOperatorExpr,
@@ -548,6 +549,27 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
+        if e->kind == ExprKind::TypeCastExpr {
+            // `x as T` through a record's `op as` (`s as [T]` on a slice).
+            var unsafe *tx = cast<TypeCastExpr>(e)
+            var unsafe *of = dyn_cast<Declarations::FunctionDecl>(
+                tx->resolved_op,
+            )
+
+            if of != &null
+                && !tx->op_via_free
+                && tx->operand != &null
+                && tx->operand->type_ != &null {
+                self._check_member_requires_on(
+                    of,
+                    self.tu.strip_nullable(tx->operand->type_),
+                    tx->range,
+                    tx->op_instance,
+                    tx->type_,
+                )
+            }
+        }
+
         if e->kind != ExprKind::CallExpr {
             self._check_fn_value(e)
             self._check_copy_value(e)
@@ -616,12 +638,15 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// _check_member_requires for method `f0` called on a receiver of type
     /// `rt`, reported at `at`. `inst` is the call's own instance (a
     /// generic member's, an extension member's), or null: its arguments
-    /// bind the member's and the extension's parameters.
+    /// bind the member's and the extension's parameters. `cast_to` is the
+    /// target of an `x as T` that calls `f0` as its `op as`: the error then
+    /// names the cast and the bound, and its note the type that misses it.
     priv fn _check_member_requires_on(self,
-                                      f0:   unsafe *Declarations::FunctionDecl,
-                                      rt:   unsafe *Type,
-                                      at:   SourceRange,
-                                      inst: *InstanceEntry?) {
+                                      f0:      unsafe *Declarations::FunctionDecl,
+                                      rt:      unsafe *Type,
+                                      at:      SourceRange,
+                                      inst:    *InstanceEntry?,
+                                      cast_to: unsafe *Type = &null) {
         var unsafe *f = f0
         var unsafe *fr = dyn_cast<Declarations::FunctionDecl>(
             NameLookup::representative(unsafe (f as unsafe *Decl)),
@@ -691,7 +716,36 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return
         }
 
-        var rs    = self.tu.str(rec)
+        var rs  = self.tu.str(rec)
+        var xs  = self.tu.str(ib.x)
+        var ifs = self.tu.str(ib.iface)
+        if cast_to != &null {
+            var cb = self.sc->diag->report(
+                DiagID::SC153E,
+                at.start,
+                f"'as {self.tu.str(cast_to)}' on '{rs}' needs '{xs} impl {ifs}', which its 'op as' requires",
+            )
+
+            cb.first(at)
+            var unsafe *xd = self.tu.record_decl(ib.x)
+            if xd != &null && xd->range.is_valid() {
+                cb.note(
+                    DiagCode(DiagID::SC153N),
+                    xd->range.start,
+                    f"'{xs}' is declared here and does not implement '{ifs}'",
+                )->child_first(xd->range)
+            } else {
+                cb.note(
+                    DiagCode(DiagID::SC153N),
+                    ib.bound->range.start,
+                    f"'{xs}' does not conform to '{ifs}'",
+                )->child_first(ib.bound->range)
+            }
+
+            cb.emit()
+            return
+        }
+
         var fname = self._req_name(f)
         var b = self.sc->diag->report(
             DiagID::SC153E,
@@ -703,7 +757,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         b.note(
             DiagCode(DiagID::SC153N),
             ib.bound->range.start,
-            f"'{self.tu.str(ib.x)}' does not conform to '{self.tu.str(ib.iface)}'",
+            f"'{xs}' does not conform to '{ifs}'",
         )->child_first(ib.bound->range)
         b.emit()
     }

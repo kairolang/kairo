@@ -59,7 +59,7 @@ fn defaults() {
     check(d.size() == 0, "mutators on the default slice do nothing", 5)
     var dc: [const i32;] = d
     check(dc.size() == 0 && sum_of(dc) == 0, "default slice converts to const", 6)
-    check(d.to_owned().size() == 0, "to_owned of the default slice", 7)
+    check(d.to_vec().size() == 0, "to_vec of the default slice", 7)
 
     var e: [string;] = Slice<string>()
     check(e.size() == 0 && e.first() == null, "default string slice", 8)

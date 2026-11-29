@@ -8,7 +8,7 @@
 // of an edited string counts its own bytes.
 
 fn main() -> i32 {
-    var s = "abcd".to_owned()
+    var s = "abcd".view().copy()
     var r = 0
     if s.codepoints() == 4 { r += 1 }
     s.insert(1, "é")                  // "aébcd"

@@ -1,6 +1,6 @@
 // Construction and the three states of a two-word string: what each
-// constructor builds, which state it is in, and how copy(), to_owned(),
-// view(), c_str() and the capacity members move between states.
+// constructor builds, which state it is in, and how copy(), view(),
+// c_str() and the capacity members move between states.
 
 import std::io
 
@@ -77,22 +77,22 @@ fn main() -> i32 {
     var va = ascii.view()
     ck(va.is_ascii() && va.codepoints() == 5, 64)
 
-    // copy(): keeps the state. Only a heap string allocates.
+    // copy(): a literal stays the literal; a view and a heap string allocate.
     var c1 = lit.copy()
     ck(c1.is_static() && c1.data() == lit.data(), 70)
     var c2 = v.copy()
-    ck(c2.is_view() && c2.data() == v.data(), 71)
+    ck(c2.is_owned() && c2.data() != v.data() && c2 == v, 71)
     var c3 = h.copy()
     ck(c3.is_owned() && c3.data() != h.data() && c3 == h && c3.codepoints() == 5, 72)
 
-    // to_owned(): a heap copy; the empty string owns nothing.
-    var o1 = lit.to_owned()
+    // copy() of a view: a heap copy; the empty string owns nothing.
+    var o1 = lit.view().copy()
     ck(o1.is_owned() && o1 == lit && o1.capacity() == 6 && o1.codepoints() == 5, 80)
-    var o2 = v.to_owned()
+    var o2 = v.copy()
     ck(o2.is_owned() && o2 == lit && o2.codepoints() == 5 && !o2.is_ascii(), 81)
-    var o3 = e.to_owned()
+    var o3 = e.copy()
     ck(!o3.is_owned() && o3.is_empty(), 82)
-    var o4 = va.to_owned()
+    var o4 = va.copy()
     ck(o4.is_owned() && o4.is_ascii(), 83)
 
     // c_str(): free on a literal and a heap string; a view is promoted.
@@ -149,7 +149,7 @@ fn main() -> i32 {
     }
 
     // Moving leaves both words in the destination.
-    var src = "moved".to_owned()
+    var src = "moved".view().copy()
     var *p0 = src.data()
     var dst = src
     ck(dst.data() == p0 && dst == "moved" && dst.is_owned(), 120)

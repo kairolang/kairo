@@ -1,10 +1,10 @@
-// A slice is copied into a vector with `[T]::from_slice(s)`, not with a
-// cast: `s as [T]` is SC027E, and the fix-it rewrites the whole cast into
-// that call, keeping the operand as written. A const slice, an expression
-// operand and a nullable target are refused the same way; a vector of
-// other elements is refused with no fix-it, since `from_slice` copies the
-// elements as they are. The call itself, and a vector cast to its own
-// type, are accepted.
+// A slice casts to the vector of its own elements: `s as [T]` is the
+// owning copy `[T]::from_slice(s)` also makes. A slice, a const slice, an
+// expression operand and a nullable target are accepted, as are the call
+// itself and a vector cast to its own type. A vector of other elements is
+// SC027E with no fix-it, naming the vector the slice does convert to.
+// A slice still never becomes a vector without a cast or a call: the
+// conversion allocates.
 
 fn takes_vec(const xs: [i32]) -> usize { return xs.size() }
 
@@ -24,13 +24,5 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only -w 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["
-// DIAG: :11:57: error [SC027E]: a slice does not cast to a vector; copy it with '[i32]::from_slice'
-// DIAG-NEXT: fix-it:"{{.*}}":{11:57-11:67}:"[i32]::from_slice(s)"
-// DIAG: :12:67: error [SC027E]: a slice does not cast to a vector; copy it with '[i32]::from_slice'
-// DIAG-NEXT: fix-it:"{{.*}}":{12:67-12:77}:"[i32]::from_slice(s)"
-// DIAG: :13:58: error [SC027E]: a slice does not cast to a vector; copy it with '[i32]::from_slice'
-// DIAG-NEXT: fix-it:"{{.*}}":{13:58-13:74}:"[i32]::from_slice(v[0..1])"
-// DIAG: :16:48: error [SC027E]: a slice does not cast to a vector; copy it with '[i32]::from_slice'
-// DIAG-NEXT: fix-it:"{{.*}}":{16:48-16:59}:"[i32]::from_slice(s)"
-// DIAG: :17:48: error [SC027E]: a slice does not cast to a vector, and 'const [i32;]' does not hold the elements of '[i64]'
+// DIAG: :17:48: error [SC027E]: no conversion from 'const [i32;]' to '[i64]': a slice converts only to a vector of its own elements, '[i32]'
 // DIAG-NOT: fix-it

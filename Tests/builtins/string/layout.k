@@ -27,7 +27,7 @@ fn main() -> i32 {
         bad += 64
     }
 
-    var a = "moved".to_owned()
+    var a = "moved".view().copy()
     var b = a
     if !b.is_owned() || b != "moved" {
         bad += 128
