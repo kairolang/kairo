@@ -27,6 +27,7 @@ ffi "c++" import "filesystem" // read_link
 ffi "c++" import "vector"
 ffi "c++" import "system_error"
 ffi "c++" import "utility"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import Native::Shims::write_file_exact
 import std
@@ -293,7 +294,7 @@ pub class LinkFS {
     pub static fn write_archive_as(const path:    string,
                                    const objects: cxx::std::vector<string>,
                                    coff:          bool) -> bool {
-        var members: cxx::std::vector<llvm::NewArchiveMember>
+        var members: llvm::SmallVector<llvm::NewArchiveMember, 8>
         for *o in objects {
             var m = llvm::NewArchiveMember::getFile(kairo::sref(*o), true)
             if !(m as bool) {

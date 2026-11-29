@@ -32,6 +32,7 @@ ffi "c++" import "llvm/ToolDrivers/llvm-dlltool/DlltoolDriver.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "algorithm"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import API::FS::LinkFS
 import API::Text::LinkText
@@ -345,7 +346,7 @@ pub class MingwProvider derives SysrootProvider {
     /// llvm-dlltool's main, in-process, over `args` (args[0] the name).
     pub static fn dlltool(@inout args: [string]) -> i32 {
         // Pointers into args' own NUL-terminated bytes; args outlives the call.
-        var cargv: cxx::std::vector<kairo::std::ConstPtr<c_char>>
+        var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         cargv.reserve(args.size())
         for var i: usize = 0; i < args.size(); ++i {
             cargv.push_back(args[i].c_str())
