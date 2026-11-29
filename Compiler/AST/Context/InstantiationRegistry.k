@@ -75,7 +75,6 @@ ffi "c++" import "Native/Placement.hh" // construct_at
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "memory"
-ffi "c++" import "cstring"
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::CanonicalTypes::{
@@ -677,7 +676,10 @@ pub class InstantiationRegistry {
         var unsafe **slot = unsafe &self._partials[primary as usize as u64]
         if *slot == &null {
             var unsafe *v = self._partials_arena.Allocate(1)
-            cxx::std::construct_at(v)
+            __builtin_construct_at<cxx::std::vector<unsafe *Decl>>(
+                unsafe (v as unsafe *u8),
+            )
+
             *slot = v
         }
 
@@ -705,7 +707,10 @@ pub class InstantiationRegistry {
         var unsafe **slot = unsafe &self._fn_specs[primary as usize as u64]
         if *slot == &null {
             var unsafe *v = self._fn_specs_arena.Allocate(1)
-            cxx::std::construct_at(v)
+            __builtin_construct_at<cxx::std::vector<unsafe *Decl>>(
+                unsafe (v as unsafe *u8),
+            )
+
             *slot = v
         }
 
@@ -820,7 +825,7 @@ pub class InstantiationRegistry {
             return &null
         }
 
-        var unsafe *ps  = it->second
+        var unsafe *ps                  = it->second
         var        hits: [unsafe *Decl]
         for var i: usize = 0; i < ps->size(); ++i {
             var binds = cxx::std::vector<unsafe *Type>()
@@ -1872,7 +1877,7 @@ pub class InstantiationRegistry {
         // A retracted file's specializations, and those of a retracted
         // primary, leave the table with their trees.
         for var it = self._fn_specs.begin(); it != self._fn_specs.end(); ++it {
-            var unsafe *v   = it->second
+            var unsafe *v                   = it->second
             var        keep: [unsafe *Decl]
             if !dead->has(unsafe ((it->first as usize) as unsafe *const void)) {
                 for var i: usize = 0; i < v->size(); ++i {
@@ -1898,7 +1903,7 @@ pub class InstantiationRegistry {
 
         // Every row any list holds, once.
         var all: [unsafe *ConformanceRow]
-        var seen = llvm::DenseSet<u64>()
+        var seen                          = llvm::DenseSet<u64>()
         for var it = self._rows.begin(); it != self._rows.end(); ++it {
             for var k: usize = 0; k < it->second.size(); ++k {
                 if seen.insert(it->second[k] as usize as u64).second {
@@ -2661,7 +2666,7 @@ pub class InstantiationRegistry {
 
     priv fn <T> _alloc(self) -> unsafe *T {
         var mem: unsafe *void = self._arena.alloc(sizeof(T), alignof(T))
-        cxx::std::memset(mem, 0, sizeof(T))
+        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T))
         // Constructed after the zeroing: an all-zero string is not a valid
         // string on every builtin library.
         return kairo::construct_at<T>(mem)

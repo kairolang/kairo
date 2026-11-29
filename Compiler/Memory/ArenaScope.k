@@ -15,7 +15,6 @@
 
 ffi "c++" import "Native/Placement.hh" // construct_at
 ffi "c++" import "Native/Types.hh" // ice_fail
-ffi "c++" import "cstring"
 
 import Memory::ArenaAllocator::ArenaAllocator
 import builtin::base::alloc::{
@@ -185,9 +184,9 @@ pub class ArenaRegion {
             return &null
         }
 
-        cxx::std::memcpy(
-            unsafe (n as unsafe *void),
-            unsafe (ptr as unsafe *const void),
+        __builtin_copy(
+            unsafe (n as unsafe *u8),
+            unsafe (ptr as unsafe *const u8),
             old_size,
         )
 
@@ -215,7 +214,7 @@ pub class <eval N: usize> ArenaRegionAlloc impl ScopedFullAllocator {
     pub static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 {
         var unsafe *p = arena_slot_region[N]->alloc(size, align)
         if p != &null {
-            cxx::std::memset(unsafe (p as unsafe *void), 0, size)
+            __builtin_set_mem(unsafe (p as unsafe *u8), 0, size)
         }
 
         return p

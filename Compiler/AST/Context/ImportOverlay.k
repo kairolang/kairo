@@ -223,7 +223,7 @@ pub class ImportOverlay {
         var unsafe **slot = unsafe &self._entries[key]
         if *slot == &null {
             var unsafe *e = self._arena.Allocate(1)
-            cxx::std::construct_at(e)
+            __builtin_construct_at<OverlayEntry>(unsafe (e as unsafe *u8))
             *slot = e
         }
 

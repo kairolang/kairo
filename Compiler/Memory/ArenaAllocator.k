@@ -14,14 +14,11 @@
 ffi "c++" import "Native/AddrRanges.hh"
 ffi "c++" import "Native/Placement.hh" // construct_at
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "cstddef"
-ffi "c++" import "cstring"
-ffi "c++" import "utility"
-ffi "c++" import "algorithm"
-ffi "c++" import "bit"
+ffi "c" import "stddef.h" // max_align_t
 
 import Native::ArenaBlock::ArenaBlock
 import builtin::base::alloc::Global
+import std
 
 /// ArenaAllocator bump-pointer allocator backed by a linked chain of ArenaBlocks.
 ///
@@ -122,7 +119,7 @@ pub class ArenaAllocator {
     pub fn ArenaAllocator(self, blk_sz: usize) {
         self.head       = &null
         self.block_size = (blk_sz as u32)
-        self.grow       = (cxx::std::min(blk_sz, ARENA_FIRST_BLOCK) as u32)
+        self.grow = ((if blk_sz < ARENA_FIRST_BLOCK => blk_sz else => ARENA_FIRST_BLOCK) as u32)
         // The first expand counts the first block, the same as init() does.
         self.stats.slab_count = 0
     }
@@ -170,7 +167,7 @@ pub class ArenaAllocator {
         self._lock = mu
     }
 
-    pub fn alloc(self, sz: usize, align: usize = alignof(cxx::std::max_align_t)) -> unsafe *void {
+    pub fn alloc(self, sz: usize, align: usize = alignof(max_align_t)) -> unsafe *void {
         if self._lock == &null {
             return self._alloc_impl(sz, align)
         }
@@ -209,16 +206,12 @@ pub class ArenaAllocator {
 
     pub fn <T, A0> alloc_init(self, a0: A0) -> unsafe *T {
         var mem: unsafe *void = self.alloc(sizeof(T), alignof(T))
-        return kairo::construct_at<T>(mem, cxx::std::move(a0))
+        return kairo::construct_at<T>(mem, std::move(a0))
     }
 
     pub fn <T, A0, A1> alloc_init(self, a0: A0, a1: A1) -> unsafe *T {
         var mem: unsafe *void = self.alloc(sizeof(T), alignof(T))
-        return kairo::construct_at<T>(
-            mem,
-            cxx::std::move(a0),
-            cxx::std::move(a1),
-        )
+        return kairo::construct_at<T>(mem, std::move(a0), std::move(a1))
     }
 
     /// Every block's address range, into `out` under `label` (a live
@@ -244,9 +237,9 @@ pub class ArenaAllocator {
     /// live check's quarantine), and whatever still reads it reads this.
     pub fn poison(self, fill: u8) {
         for var unsafe *b = self.head; b != &null; b = b->next {
-            cxx::std::memset(
-                unsafe (b->ptr as unsafe *void),
-                fill as i32,
+            __builtin_set_mem(
+                unsafe (b->ptr as unsafe *u8),
+                fill as byte,
                 b->capacity,
             )
         }
@@ -334,7 +327,13 @@ pub class ArenaAllocator {
             self.grow = if (self.grow * 2 >= self.block_size) => (0) else => self.grow * 2
         }
 
-        var        req  = cxx::std::max(step, cxx::std::bit_ceil(sz))
+        // The smallest power of two that holds sz (sz >= 1).
+        var pow2: usize = 1
+        while pow2 < sz {
+            pow2 = pow2 << 1
+        }
+
+        var        req  = if step > pow2 => step else => pow2
         var unsafe *blk = unsafe (@create(in: Global) ArenaBlock(req) as unsafe *ArenaBlock)
 
         // prepend new block becomes head, old chain reachable via next

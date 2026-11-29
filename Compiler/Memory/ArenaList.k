@@ -14,12 +14,10 @@
 ffi "c++" import "Native/Placement.hh" // construct_at
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
-ffi "c++" import "cstddef"
-ffi "c++" import "utility"
-ffi "c++" import "cstring"
-ffi "c++" import "memory"
+ffi "c" import "stddef.h" // max_align_t
 
 import Memory::ArenaAllocator::ArenaAllocator
+import std
 
 /// Initial capacity of an ArenaList's chunk-descriptor table. Module scope
 /// rather than a static member: Kairo has no class-level constant.
@@ -108,7 +106,7 @@ pub class <T> ArenaList {
         var slab_size: usize = 256
         self._slab_size = if slab_size > 0 => slab_size else => 256
 
-        var padding = 2 * (alignof(cxx::std::max_align_t) - 1)
+        var padding = 2 * (alignof(max_align_t) - 1)
         var arena_sz = self._slab_size * sizeof(T) + ARENA_LIST_DESCRIPTOR_INIT * sizeof(Self::Chunk) + padding
 
         // Lazily: the first push makes the block. Every AST node's annotation
@@ -123,7 +121,7 @@ pub class <T> ArenaList {
     fn ArenaList(self, slab_size: usize) {
         self._slab_size = if slab_size > 0 => slab_size else => 256
 
-        var padding = 2 * (alignof(cxx::std::max_align_t) - 1)
+        var padding = 2 * (alignof(max_align_t) - 1)
         var arena_sz = self._slab_size * sizeof(T) + ARENA_LIST_DESCRIPTOR_INIT * sizeof(Self::Chunk) + padding
 
         // Lazily: the first push makes the block. Every AST node's annotation
@@ -174,10 +172,7 @@ pub class <T> ArenaList {
         self.ensure_space()
         var unsafe *chunk = unsafe &self._chunks[self._chunk_count - 1]
         var        dst    = unsafe &chunk->base[chunk->count]
-        kairo::construct_at<T>(
-            unsafe (dst as unsafe *void),
-            cxx::std::move(val),
-        )
+        kairo::construct_at<T>(unsafe (dst as unsafe *void), std::move(val))
 
         chunk->count += 1
         self._total += 1
@@ -221,9 +216,9 @@ pub class <T> ArenaList {
         // alive and never destroyed, and a move-only T (IntData and the other
         // Immediate payloads own a pointer) cannot be copied at all.
         var unsafe *slot = unsafe &chunk->base[chunk->count]
-        var        val   = cxx::std::move(*slot)
+        var        val   = std::move(*slot)
         eval if !is_trivially_destructible!(T) {
-            cxx::std::destroy_at(slot)
+            __builtin_destruct_at<T>(unsafe (slot as *T))
         }
 
         if chunk->count == 0 && self._chunk_count > 1 {
@@ -293,11 +288,10 @@ pub class <T> ArenaList {
         var dst: usize = 0
         for var c: usize = 0; c < self._chunk_count; ++c {
             var unsafe *chunk = unsafe &self._chunks[c]
-            cxx::std::memcpy(
-                arr + dst,
-                chunk->base,
-                chunk->count * sizeof(T)
-                ,
+            __builtin_copy(
+                unsafe ((arr + dst) as unsafe *u8),
+                unsafe (chunk->base as unsafe *const u8),
+                chunk->count * sizeof(T),
             )
 
             dst += chunk->count
@@ -325,7 +319,9 @@ pub class <T> ArenaList {
         eval if !is_trivially_destructible!(T) {
             for var c: usize = 0; c < self._chunk_count; ++c {
                 for var i: usize = 0; i < self._chunks[c].count; ++i {
-                    cxx::std::destroy_at(unsafe &self._chunks[c].base[i])
+                    __builtin_destruct_at<T>(
+                        unsafe (unsafe &self._chunks[c].base[i] as *T),
+                    )
                 }
             }
         }
@@ -347,7 +343,9 @@ pub class <T> ArenaList {
         eval if !is_trivially_destructible!(T) {
             for var c: usize = 0; c < self._chunk_count; ++c {
                 for var i: usize = 0; i < self._chunks[c].count; ++i {
-                    cxx::std::destroy_at(unsafe &self._chunks[c].base[i])
+                    __builtin_destruct_at<T>(
+                        unsafe (unsafe &self._chunks[c].base[i] as *T),
+                    )
                 }
             }
         }
@@ -410,9 +408,9 @@ pub class <T> ArenaList {
             var unsafe *new_table = unsafe (self._arena->alloc(new_cap * sizeof(Self::Chunk), alignof(Self::Chunk)) as unsafe *Self::Chunk)
 
             if self._chunks != &null {
-                cxx::std::memcpy(
-                    new_table,
-                    self._chunks,
+                __builtin_copy(
+                    unsafe (new_table as unsafe *u8),
+                    unsafe (self._chunks as unsafe *const u8),
                     self._chunk_count * sizeof(Self::Chunk),
                 )
             }

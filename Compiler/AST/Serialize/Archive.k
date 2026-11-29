@@ -36,7 +36,6 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "cstring"
 ffi "c++" import "Native/Placement.hh"
 ffi "c++" import "Native/Types.hh"
 
@@ -464,26 +463,26 @@ pub class ASTArchive {
         if !self.reading() {
             if sizeof(E) == 1 {
                 var b: u8 = 0
-                cxx::std::memcpy(
-                    unsafe ((unsafe &b) as unsafe *void),
-                    unsafe ((unsafe &e) as unsafe *const void),
+                __builtin_copy(
+                    unsafe ((unsafe &b) as unsafe *u8),
+                    unsafe ((unsafe &e) as unsafe *const u8),
                     1,
                 )
 
                 v = b as u32
             } else if sizeof(E) == 2 {
                 var h: u16 = 0
-                cxx::std::memcpy(
-                    unsafe ((unsafe &h) as unsafe *void),
-                    unsafe ((unsafe &e) as unsafe *const void),
+                __builtin_copy(
+                    unsafe ((unsafe &h) as unsafe *u8),
+                    unsafe ((unsafe &e) as unsafe *const u8),
                     2,
                 )
 
                 v = h as u32
             } else {
-                cxx::std::memcpy(
-                    unsafe ((unsafe &v) as unsafe *void),
-                    unsafe ((unsafe &e) as unsafe *const void),
+                __builtin_copy(
+                    unsafe ((unsafe &v) as unsafe *u8),
+                    unsafe ((unsafe &e) as unsafe *const u8),
                     4,
                 )
             }
@@ -495,22 +494,22 @@ pub class ASTArchive {
         v = self.get() as u32
         if sizeof(E) == 1 {
             var b = v as u8
-            cxx::std::memcpy(
-                unsafe ((unsafe &e) as unsafe *void),
-                unsafe ((unsafe &b) as unsafe *const void),
+            __builtin_copy(
+                unsafe ((unsafe &e) as unsafe *u8),
+                unsafe ((unsafe &b) as unsafe *const u8),
                 1,
             )
         } else if sizeof(E) == 2 {
             var h = v as u16
-            cxx::std::memcpy(
-                unsafe ((unsafe &e) as unsafe *void),
-                unsafe ((unsafe &h) as unsafe *const void),
+            __builtin_copy(
+                unsafe ((unsafe &e) as unsafe *u8),
+                unsafe ((unsafe &h) as unsafe *const u8),
                 2,
             )
         } else {
-            cxx::std::memcpy(
-                unsafe ((unsafe &e) as unsafe *void),
-                unsafe ((unsafe &v) as unsafe *const void),
+            __builtin_copy(
+                unsafe ((unsafe &e) as unsafe *u8),
+                unsafe ((unsafe &v) as unsafe *const u8),
                 4,
             )
         }
@@ -883,9 +882,9 @@ pub class ASTArchive {
                 }
 
                 if (d->len as usize) == s.size()
-                    && cxx::std::memcmp(
-                        unsafe (d->ptr as unsafe *const void),
-                        unsafe (raw as unsafe *const void),
+                    && __builtin_compare_mem(
+                        unsafe (d->ptr as unsafe *const u8),
+                        unsafe (raw as unsafe *const u8),
                         s.size(),
                     ) == 0 {
                     return at
@@ -1121,15 +1120,15 @@ pub class ASTArchive {
         var hi: u64 = 0
         if !self.reading() {
             var unsafe *src = unsafe ((unsafe &d->value_ieee) as unsafe *const u8)
-            cxx::std::memcpy(
-                unsafe ((unsafe &lo) as unsafe *void),
-                unsafe (src as unsafe *const void),
+            __builtin_copy(
+                unsafe ((unsafe &lo) as unsafe *u8),
+                unsafe (src as unsafe *const u8),
                 8,
             )
 
-            cxx::std::memcpy(
-                unsafe ((unsafe &hi) as unsafe *void),
-                unsafe ((src + 8) as unsafe *const void),
+            __builtin_copy(
+                unsafe ((unsafe &hi) as unsafe *u8),
+                unsafe ((src + 8) as unsafe *const u8),
                 8,
             )
         }
@@ -1138,15 +1137,15 @@ pub class ASTArchive {
         self.num64(&hi)
         if self.reading() {
             var unsafe *dst = unsafe ((unsafe &d->value_ieee) as unsafe *u8)
-            cxx::std::memcpy(
-                unsafe (dst as unsafe *void),
-                unsafe ((unsafe &lo) as unsafe *const void),
+            __builtin_copy(
+                unsafe (dst as unsafe *u8),
+                unsafe ((unsafe &lo) as unsafe *const u8),
                 8,
             )
 
-            cxx::std::memcpy(
-                unsafe ((dst + 8) as unsafe *void),
-                unsafe ((unsafe &hi) as unsafe *const void),
+            __builtin_copy(
+                unsafe ((dst + 8) as unsafe *u8),
+                unsafe ((unsafe &hi) as unsafe *const u8),
                 8,
             )
         }
@@ -1778,7 +1777,7 @@ pub class ASTArchive {
 
         l.items = self.ctx->alloc_array<T>(n)
         l.count = n
-        cxx::std::memset(unsafe (l.items as unsafe *void), 0, sizeof(T) * n)
+        __builtin_set_mem(unsafe (l.items as unsafe *u8), 0, sizeof(T) * n)
         for var i: usize = 0; i < n; ++i {
             kairo::construct_at<T>(unsafe ((l.items + i) as unsafe *void))
         }

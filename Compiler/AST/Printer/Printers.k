@@ -15,7 +15,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "Native/Shims.hh" // std_out
-ffi "c++" import "cstdio"
+ffi "c" import "stdio.h"
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::TranslationUnit::TranslationUnit
@@ -131,7 +131,7 @@ pub class ASTPrinter {
 
     pub static fn print(tu: unsafe *TranslationUnit, opts: PrintOptions) {
         io::println(f"{ASTPrinter::render(tu, opts)}")
-        cxx::std::fflush(kairo::std_out())
+        fflush(kairo::std_out())
     }
 
     /// What print() writes, as a string: the form a comparison of two trees

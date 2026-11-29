@@ -69,7 +69,6 @@ ffi "c++" import "Native/AddrRanges.hh"
 ffi "c++" import "Native/Placement.hh" // construct_at
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
-ffi "c++" import "cstring"
 
 import AST::DeclFacts::{
     PackSetOrder,
@@ -1278,7 +1277,7 @@ pub class CanonicalTypeStore {
 
     priv fn <T> _alloc(self) -> unsafe *T {
         var mem: unsafe *void = self._arena.alloc(sizeof(T), alignof(T))
-        cxx::std::memset(mem, 0, sizeof(T))
+        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T))
         // Constructed after the zeroing: an all-zero string is not a valid
         // string on every builtin library.
         return kairo::construct_at<T>(mem)
@@ -1290,7 +1289,7 @@ pub class CanonicalTypeStore {
         }
 
         var mem: unsafe *void = self._arena.alloc(sizeof(T) * n, alignof(T))
-        cxx::std::memset(mem, 0, sizeof(T) * n)
+        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T) * n)
         return unsafe (mem as unsafe *T)
     }
 

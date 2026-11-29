@@ -54,9 +54,9 @@ pub class GlobalDisambigTable {
 
     /// One page of the lock-free fid mirror (_dir): 4096 fids.
     class DirPage {
-        pub var ctx: cxx::std::array<kairo::std::Atomic<unsafe *ASTContext>, 4096> = cxx::std::array<kairo::std::Atomic<unsafe *ASTContext>, 4096>()
-        pub var hoisted: cxx::std::array<kairo::std::Atomic<unsafe *DisambigTable>, 4096> = cxx::std::array<kairo::std::Atomic<unsafe *DisambigTable>, 4096>()
-        pub var builtin: cxx::std::array<kairo::std::Atomic<bool>, 4096> = cxx::std::array<kairo::std::Atomic<bool>, 4096>()
+        pub var ctx:     [kairo::std::Atomic<unsafe *ASTContext>; 4096]
+        pub var hoisted: [kairo::std::Atomic<unsafe *DisambigTable>; 4096]
+        pub var builtin: [kairo::std::Atomic<bool>; 4096]
     }
 
     /// THE canonical type store for the whole build. Deliberately NOT per-fid:
@@ -85,7 +85,7 @@ pub class GlobalDisambigTable {
     /// changes (_publish); 1024 pages x 4096 fids, a page allocated on first
     /// use and freed with the table. _by_fid stays the owner (delete, dump,
     /// all_fids).
-    priv var _dir: cxx::std::array<kairo::std::Atomic<unsafe *Self::DirPage>, 1024> = cxx::std::array<kairo::std::Atomic<unsafe *Self::DirPage>, 1024>()
+    priv var _dir:       [kairo::std::Atomic<unsafe *Self::DirPage>; 1024]
     priv var _instances: InstantiationRegistry
 
     /// The lang items, ONE table for the build. Per-TU storage cannot serve: every TU re-bound them by unqualified name from its own root,
