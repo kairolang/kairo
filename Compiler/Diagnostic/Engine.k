@@ -904,11 +904,11 @@ pub class DiagEngine derives DiagEngineVBase {
     }
 
     /// The poison scopes, for begin_recheck's caller to judge by file.
-    pub fn poison_scopes(self) -> cxx::std::vector<SourceRange> {
-        var lock = kairo::std::LockGuard(self._mu)
-        var out  = cxx::std::vector<SourceRange>()
+    pub fn poison_scopes(self) -> [SourceRange] {
+        var lock               = kairo::std::LockGuard(self._mu)
+        var out: [SourceRange]
         for var i: usize = 0; i < self._poisoned.size(); ++i {
-            out.push_back(self._poisoned[i].scope)
+            out.push(self._poisoned[i].scope)
         }
 
         return out

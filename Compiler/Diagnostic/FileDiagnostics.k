@@ -62,11 +62,11 @@ pub class FileDiagConsumer derives DiagConsumer {
     }
 
     /// The diagnostics `path` owns, in delivery order.
-    pub fn of(self, const path: string) -> cxx::std::vector<*Diagnostic> {
-        var out = cxx::std::vector<*Diagnostic>()
+    pub fn of(self, const path: string) -> [*Diagnostic] {
+        var out: [*Diagnostic]
         for var i: usize = 0; i < self.diags.size(); ++i {
             if self.owners[i] == path {
-                out.push_back(self.diags[i])
+                out.push(self.diags[i])
             }
         }
 

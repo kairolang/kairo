@@ -158,8 +158,8 @@ pub class FrontendOptions {
     /// --emit items the driver rejects: not a kind at all, or a kind that is
     /// accepted by the flag but not produced yet. Diagnosed in _plan_outputs,
     /// where there is a diag engine.
-    pub var emit_unknown:     cxx::std::vector<string>
-    pub var emit_unsupported: cxx::std::vector<string>
+    pub var emit_unknown:     [string]
+    pub var emit_unsupported: [string]
     // verbosity / timing
     pub var time_trace: string = ""
     pub var stats_file: string = ""
@@ -343,7 +343,7 @@ pub class FrontendOptions {
         o.emit_llvm_ir = emit.emit_llvm_ir
         o.emit_llvm_bc = emit.emit_llvm_bc
         for it in emit.unknown {
-            o.emit_unknown.push_back(it.copy())
+            o.emit_unknown.push(it.copy())
         }
 
         o.verbose           = args.get_bool("verbose")

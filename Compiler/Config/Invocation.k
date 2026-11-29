@@ -64,7 +64,7 @@ pub class CompilerInvocation {
     /// Parallel to input_files: the -x language each was given under ("" =
     /// classify by extension). May be SHORTER than input_files on the
     /// programmatic path; input_lang() treats a missing entry as "".
-    pub var input_langs:   cxx::std::vector<string>
+    pub var input_langs:   [string]
     pub var include_dirs:  cxx::std::vector<string>
     pub var ffi_includes:  cxx::std::vector<string>
     pub var cxx_includes:  cxx::std::vector<string>
@@ -155,7 +155,7 @@ pub class CompilerInvocation {
 
         for *a in args.inputs {
             inv.input_files.push_back(a->path.copy())
-            inv.input_langs.push_back(a->lang.copy())
+            inv.input_langs.push(a->lang.copy())
         }
 
         inv.working_dir    = args.get_string("working-dir")

@@ -167,12 +167,12 @@ pub class CodeGenOptions {
 
     /// # LLVM pass control
 
-    pub var pass_plugins:    cxx::std::vector<string> ///< --pass-plugin (repeatable)
-    pub var disabled_passes: cxx::std::vector<string> ///< --disable-llvm-pass (repeatable)
+    pub var pass_plugins:    [string] ///< --pass-plugin (repeatable)
+    pub var disabled_passes: [string] ///< --disable-llvm-pass (repeatable)
     /// --disable-kairo-pass (repeatable): Kairo's own LLVM passes turned
     /// off, by name (Optimize/PassRegistry.k).
     pub var kairo_pass_off: cxx::std::vector<string>
-    pub var mllvm_flags:    cxx::std::vector<string> ///< --mllvm (repeatable)
+    pub var mllvm_flags:    [string]                 ///< --mllvm (repeatable)
     /// --cxx-flags: clang DRIVER words for C/C++ inputs, verbatim and last,
     /// so they win. Kairo's own TUs never see them (they are driver
     /// spellings, and that line is cc1). What kcc's clang-only words become.
@@ -197,16 +197,16 @@ pub class CodeGenOptions {
 
     /// # reproducible builds
 
-    pub var source_date_epoch: string                   = ""
-    pub var remap_path_prefix: cxx::std::vector<string> ///< --remap-path-prefix (repeatable)
-    pub var debug_prefix_map:  cxx::std::vector<string> ///< --debug-prefix-map (repeatable)
-    pub var no_timestamps:     bool                     = false
+    pub var source_date_epoch: string   = ""
+    pub var remap_path_prefix: [string]         ///< --remap-path-prefix (repeatable)
+    pub var debug_prefix_map:  [string]         ///< --debug-prefix-map (repeatable)
+    pub var no_timestamps:     bool     = false
 
     /// # PGO / coverage config
 
-    pub var profile_use:         string                   = ""
-    pub var coverage_format:     string                   = "llvm"
-    pub var coverage_prefix_map: cxx::std::vector<string> ///< --coverage-prefix-map (repeatable)
+    pub var profile_use:         string   = ""
+    pub var coverage_format:     string   = "llvm"
+    pub var coverage_prefix_map: [string]          ///< --coverage-prefix-map (repeatable)
 
     pub static fn from_args(@inout args: ParsedArgs) -> CodeGenOptions {
         var o = CodeGenOptions()
@@ -336,11 +336,11 @@ pub class CodeGenOptions {
 
         /// ## LLVM pass control
         for s in *args.get_list("pass-plugin") {
-            o.pass_plugins.push_back(s.copy())
+            o.pass_plugins.push(s.copy())
         }
 
         for s in *args.get_list("disable-llvm-pass") {
-            o.disabled_passes.push_back(s.copy())
+            o.disabled_passes.push(s.copy())
         }
 
         for s in *args.get_list("disable-kairo-pass") {
@@ -348,7 +348,7 @@ pub class CodeGenOptions {
         }
 
         for s in *args.get_list("mllvm") {
-            o.mllvm_flags.push_back(s.copy())
+            o.mllvm_flags.push(s.copy())
         }
 
         for s in *args.get_list("cxx-flags") {
@@ -373,18 +373,18 @@ pub class CodeGenOptions {
         o.source_date_epoch = args.get_string("source-date-epoch")
         o.no_timestamps     = args.get_bool("no-timestamps")
         for s in *args.get_list("remap-path-prefix") {
-            o.remap_path_prefix.push_back(s.copy())
+            o.remap_path_prefix.push(s.copy())
         }
 
         for s in *args.get_list("debug-prefix-map") {
-            o.debug_prefix_map.push_back(s.copy())
+            o.debug_prefix_map.push(s.copy())
         }
 
         /// ## PGO / coverage config
         o.profile_use     = args.get_string("profile-use")
         o.coverage_format = args.get_string("coverage-format")
         for s in *args.get_list("coverage-prefix-map") {
-            o.coverage_prefix_map.push_back(s.copy())
+            o.coverage_prefix_map.push(s.copy())
         }
 
         return o

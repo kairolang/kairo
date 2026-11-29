@@ -46,7 +46,7 @@ pub class LangOptions {
 
     /// # config flags (--cfg)
 
-    pub var cfg_flags: cxx::std::vector<string> ///< --cfg name or --cfg name=value
+    pub var cfg_flags: [string] ///< --cfg name or --cfg name=value
 
     /// # -f / -fno- feature toggles
     /// -1 = unset (profile default applies), 0 = disabled, 1 = enabled
@@ -160,7 +160,7 @@ pub class LangOptions {
 
         /// ## config flags
         for s in *args.get_list("cfg") {
-            o.cfg_flags.push_back(s.copy())
+            o.cfg_flags.push(s.copy())
         }
 
         /// ## hard kill-switches
