@@ -124,10 +124,10 @@ class NsTops {
     priv var _mu: kairo::std::Mutex
     /// _from.size(): read without the lock, so a build with no renames (the
     /// common case) never takes it on the hot path (_ns_from runs per name).
-    priv var _n:       kairo::std::Atomic<u32>  = kairo::std::Atomic<u32>(0)
-    priv var _from:    cxx::std::vector<string> ///< renamed top segments, as cxx_segment spells them.
-    priv var _to:      cxx::std::vector<string> ///< parallel: their C++ spelling.
-    priv var _decided: cxx::std::vector<string> ///< every segment decided, renamed or not.
+    priv var _n:       kairo::std::Atomic<u32> = kairo::std::Atomic<u32>(0)
+    priv var _from:    [string] ///< renamed top segments, as cxx_segment spells them.
+    priv var _to:      [string] ///< parallel: their C++ spelling.
+    priv var _decided: [string] ///< every segment decided, renamed or not.
 
     fn NsTops(self) { }
 
@@ -196,13 +196,13 @@ class NsTops {
 
     fn record(self, const s: string, const c: string) {
         var lock = kairo::std::LockGuard(self._mu)
-        self._decided.push_back(s.copy())
+        self._decided.push(s.copy())
         if c == s {
             return
         }
 
-        self._from.push_back(s.copy())
-        self._to.push_back(c.copy())
+        self._from.push(s.copy())
+        self._to.push(c.copy())
         self._n.store((self._from.size() as u32))
     }
 }
@@ -262,8 +262,8 @@ pub class Speller {
     /// rename_tparams's parameters (template_params), filled on first use:
     /// a parameter is matched by entity, so a default-argument thunk spelling
     /// its function's parameters is renamed with them.
-    prot var _renamed:     cxx::std::vector<unsafe *Declarations::GenericParamDecl>
-    prot var _renamed_for: unsafe *Decl                                             = &null
+    prot var _renamed:     [unsafe *Declarations::GenericParamDecl]
+    prot var _renamed_for: unsafe *Decl                             = &null
     /// While set (EmitPlan::dump): a top namespace segment is spelled as
     /// the Kairo module names it, not as its renamed C++ form (NsTops),
     /// so a dump shows `::main::f` for the module the source calls `main`.

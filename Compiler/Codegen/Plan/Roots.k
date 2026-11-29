@@ -17,6 +17,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::DeclContext::DeclContext
 import AST::DeclFacts
@@ -444,8 +445,8 @@ extend EmitPlan {
                 continue
             }
 
-            self._scopes[k].members.push_back(c)
-            self._scopes[k].exts.push_back(x)
+            self._scopes[k].members.push(c)
+            self._scopes[k].exts.push(x)
         }
     }
 
@@ -577,7 +578,7 @@ extend EmitPlan {
             }
         }
 
-        self._scopes[k].deps.push_back(d)
+        self._scopes[k].deps.push(d)
     }
 
     /// # Roots: uses (preamble only)
@@ -597,9 +598,9 @@ extend EmitPlan {
         // that type's template bodies become visible in turn. In a header the
         // same walk is what declares the priv helpers and types an own inline
         // body names: _collect_own left them out, _admit does not.
-        var walked      = cxx::std::vector<unsafe *Declarations::FunctionDecl>()
-        var walked_vars = cxx::std::vector<unsafe *Declarations::VariableDecl>()
-        var progressed  = true
+        var walked: [unsafe *Declarations::FunctionDecl]
+        var walked_vars = llvm::SmallVector<unsafe *Declarations::VariableDecl, 64>()
+        var progressed = true
         while progressed {
             progressed = false
             var vis = self.visible_bodies()
@@ -616,7 +617,7 @@ extend EmitPlan {
                     continue
                 }
 
-                walked.push_back(vis[i])
+                walked.push(vis[i])
                 self._walk_body(vis[i])
                 progressed = true
             }
@@ -674,7 +675,7 @@ extend EmitPlan {
     /// their own. A cycle is not a constant at all; C++ reports it.
     priv fn _eval_vars(self,
                        want_own: bool) -> cxx::std::vector<unsafe *Declarations::VariableDecl> {
-        var pick = cxx::std::vector<unsafe *Declarations::VariableDecl>()
+        var pick: [unsafe *Declarations::VariableDecl]
         for var i: usize = 0; i < self._set.size(); ++i {
             var unsafe *v = dyn_cast<Declarations::VariableDecl>(self._set[i])
             if v == &null || !v->is_eval() || v->init == &null || v->is_poisoned() {
@@ -685,13 +686,13 @@ extend EmitPlan {
                 continue
             }
 
-            pick.push_back(v)
+            pick.push(v)
         }
 
-        var out   = cxx::std::vector<unsafe *Declarations::VariableDecl>()
-        var state = cxx::std::vector<u8>() // 0 new, 1 on the path, 2 placed; parallel to pick.
+        var out         = cxx::std::vector<unsafe *Declarations::VariableDecl>()
+        var state: [u8] // 0 new, 1 on the path, 2 placed; parallel to pick.
         for var i: usize = 0; i < pick.size(); ++i {
-            state.push_back(0 as u8)
+            state.push(0 as u8)
         }
 
         for var i: usize = 0; i < pick.size(); ++i {
@@ -703,8 +704,8 @@ extend EmitPlan {
 
     priv fn _place_eval_var(self,
                             i:     usize,
-                            pick:  unsafe *cxx::std::vector<unsafe *Declarations::VariableDecl>,
-                            state: unsafe *cxx::std::vector<u8>,
+                            pick:  unsafe *[unsafe *Declarations::VariableDecl],
+                            state: unsafe *[u8],
                             out:   unsafe *cxx::std::vector<unsafe *Declarations::VariableDecl>) {
         if (*state)[i] != (0 as u8) {
             return

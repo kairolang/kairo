@@ -209,12 +209,12 @@ pub class ExtScope {
     /// The first extend block in source order: where the scope sits.
     pub var anchor: unsafe *Declarations::ExtensionDecl = &null
     /// Every member, in source order, parallel to the block it was written in.
-    pub var members: cxx::std::vector<unsafe *Declarations::FunctionDecl>
-    pub var exts:    cxx::std::vector<unsafe *Declarations::ExtensionDecl>
+    pub var members: [unsafe *Declarations::FunctionDecl]
+    pub var exts:    [unsafe *Declarations::ExtensionDecl]
     /// What the definition and its operator forwarders need complete: the
     /// target, and every by-value record a forwarder's signature names (a
     /// forwarder is an inline DEFINITION, and a definition lays them out).
-    pub var deps: cxx::std::vector<unsafe *Decl>
+    pub var deps: [unsafe *Decl]
     /// A member is reachable from the plan's roots. Header mode defines only
     /// reachable scopes; an unreachable one is declared for a friend line.
     pub var reachable: bool = false
@@ -236,26 +236,26 @@ pub class FileFriends {
     /// Every other outermost record of the file, and every hoisted local
     /// one (`friend ::ns::X;`, `template <...> friend class ::ns::G;`): a
     /// friend class covers its members and nested classes.
-    pub var records: cxx::std::vector<unsafe *Decl>
+    pub var records: [unsafe *Decl]
     /// The file's free functions in the record's namespace, generic ones
     /// and hoisted locals included (unqualified `friend R f(P);`).
-    pub var fns: cxx::std::vector<unsafe *Declarations::FunctionDecl>
+    pub var fns: [unsafe *Declarations::FunctionDecl]
     /// Parallel to `fns`: befriended by its qualified name, after its own
     /// declaration ahead of every record (EmitPlan::friend_early).
-    pub var far: cxx::std::vector<u8>
+    pub var far: [u8]
     /// One extension of each scope struct in the record's namespace whose
     /// target is another type (unqualified `friend struct __kairo_ext_X;`);
     /// the record's own scopes are friend_scopes_of's.
-    pub var scopes: cxx::std::vector<unsafe *Declarations::ExtensionDecl>
+    pub var scopes: [unsafe *Declarations::ExtensionDecl]
     /// The interfaces the file declares the record implements, with what
     /// they derive: their witness primaries forward to its members.
-    pub var ifaces: cxx::std::vector<unsafe *Decl>
+    pub var ifaces: [unsafe *Decl]
     /// The program's `main`, when it is in this file.
     pub var main: unsafe *Declarations::FunctionDecl = &null
     /// The file's namespace-scope variables in the record's namespace
     /// initialized through a thunk (GlobalInitReach): the thunk is the
     /// friend (`friend T __kairo_ginit_x();`).
-    pub var globals: cxx::std::vector<unsafe *Declarations::VariableDecl>
+    pub var globals: [unsafe *Declarations::VariableDecl]
 
     fn FileFriends(self) { }
 }
@@ -336,13 +336,13 @@ pub struct VpNames {
 /// fid -> its rank in the build's files sorted by module path (set_file_ranks);
 /// u32::MAX, or past the end, for a file that has none (it sorts after every
 /// ranked file, by fid).
-var _FILE_RANK: cxx::std::vector<u32> = cxx::std::vector<u32>()
+var _FILE_RANK: [u32] = Vector<u32>()
 /// The import graph (set_graph): per Kairo module fid, its import edge
 /// targets in declaration order (empty for any other file), and the
 /// prelude's fid (0: none).
 var _G_EDGES: cxx::std::vector<cxx::std::vector<u32>> = cxx::std::vector<cxx::std::vector<u32>>()
-var _G_IS_MOD:  cxx::std::vector<u8> = cxx::std::vector<u8>()
-var _G_PRELUDE: u32                  = 0
+var _G_IS_MOD:  [u8] = Vector<u8>()
+var _G_PRELUDE: u32  = 0
 /// InstanceEntry (by address) -> the fid of its codegen home (assign_homes).
 /// An instance not in it keeps InstanceEntry::home_fid.
 var _HOMES: llvm::DenseMap<u64, u32> = llvm::DenseMap<u64, u32>()
@@ -372,15 +372,15 @@ var _G_PHASE: GraphPhase = GraphPhase::Unset
 /// once`, with the linkage the module's own object gives them. Filled by
 /// note_borrowed on the driver thread before any header is made, read-only
 /// after; cleared by clear_borrowed.
-var _BORROWED: cxx::std::vector<unsafe *Decl> = cxx::std::vector<unsafe *Decl>()
+var _BORROWED: [unsafe *Decl] = Vector<unsafe *Decl>()
 
 /// The headers of this `--emit-headers` run that sit in an include cycle
 /// (modules that import each other, the builtin library's among them), by header
 /// path, each with the index of its cycle group (strongly connected
 /// component, from 1). Filled by note_header_cycles on the driver thread
 /// before any header is made, read-only after; cleared by clear_borrowed.
-var _HDR_CYCLE_PATH: cxx::std::vector<string> = cxx::std::vector<string>()
-var _HDR_CYCLE_SCC:  cxx::std::vector<u32>    = cxx::std::vector<u32>()
+var _HDR_CYCLE_PATH: [string] = Vector<string>()
+var _HDR_CYCLE_SCC:  [u32]    = Vector<u32>()
 
 pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _cg:    unsafe *CodegenContext
@@ -388,26 +388,26 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _mode:  PlanMode               = PlanMode::Preamble
     prot var _home:  u32                    = 0
 
-    prot var _set:  cxx::std::vector<unsafe *Decl>
-    prot var _need: cxx::std::vector<PlanNeed>
+    prot var _set:  [unsafe *Decl]
+    prot var _need: [PlanNeed]
     /// Per _set entry, the strongest need reached from the declarations
     /// rather than from a body walk (_walk_visible), as a PlanNeed's value;
     /// u8::MAX when only bodies reach it. A header in an include cycle reads
     /// it to split its includes (decl_complete).
-    prot var _decl_need: cxx::std::vector<u8>
+    prot var _decl_need: [u8]
     /// The admission in progress comes from a body walk, or from the
     /// expansion of an entry only bodies reach at its strength.
-    prot var _in_body: bool                             = false
-    prot var _queue:   cxx::std::vector<usize>
-    prot var _insts:   cxx::std::vector<*InstanceEntry>
+    prot var _in_body: bool             = false
+    prot var _queue:   [usize]
+    prot var _insts:   [*InstanceEntry]
     /// _insts' members by address: what _insts already holds.
     prot var _inst_seen: llvm::DenseSet<u64>
     /// _rank_of's walk: fid -> this TU's order (u32::MAX: not met).
-    prot var _rank:   cxx::std::vector<u32>
-    prot var _ranked: bool                  = false
+    prot var _rank:   [u32]
+    prot var _ranked: bool  = false
     /// Member-template instances admitted (no tier-3 line, so not _insts):
     /// their reach is followed once.
-    prot var _members: cxx::std::vector<*InstanceEntry>
+    prot var _members: [*InstanceEntry]
     /// Every extension scope the plan touches. Indexed while the closure
     /// runs (it grows); PlanEntry::scope points in only once it is done.
     prot var _scopes: cxx::std::vector<ExtScope>
@@ -415,15 +415,15 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// specializations. Index-based while the closure runs, as _scopes.
     prot var _witnesses: cxx::std::vector<WitnessPiece>
     /// Rows whose ConformanceRow::assoc_rows _witness_row has followed.
-    prot var _assoc_seen: cxx::std::vector<unsafe *ConformanceRow>
+    prot var _assoc_seen: [unsafe *ConformanceRow]
 
     /// Memo for param_by_value: (primary, index) -> answer. Pairs, linear
     /// scan; a build has tens of generic primaries, not thousands.
-    prot var _pbv_key: cxx::std::vector<u64>
+    prot var _pbv_key: [u64]
     /// Records _duck_reach has walked, once each.
-    prot var _duck_seen: cxx::std::vector<unsafe *Decl>
-    prot var _pbv_val:   cxx::std::vector<u8>
-    prot var _pbv_depth: usize                          = 0
+    prot var _duck_seen: [unsafe *Decl]
+    prot var _pbv_val:   [u8]
+    prot var _pbv_depth: usize          = 0
 
     pub var entries: cxx::std::vector<PlanEntry>
 
@@ -481,7 +481,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// (LowerTargets::eval_str_inline_max, Compiler/Spec/Eval.md#value-nodes), once each by
     /// content: InterfaceEmitter defines each as a named `inline constexpr`
     /// array at global scope, ahead of every body and type that spells it.
-    pub var big_strs: cxx::std::vector<BigStr>
+    pub var big_strs: [BigStr]
     /// A type the plan admits holds a string value node (a string literal
     /// in an eval class's value argument, Compiler/Spec/Eval.md#eval-classes): its bytes are
     /// `__kairo_estr<...>`, so the eval helpers are written.
@@ -493,7 +493,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// Functions a friend line names qualified (FileFriends::far): each is
     /// declared in its own namespace ahead of the records, by its own
     /// declaration's text.
-    pub var friend_early: cxx::std::vector<unsafe *Declarations::FunctionDecl>
+    pub var friend_early: [unsafe *Declarations::FunctionDecl]
 
     /// Nothing of this TU's own to define. Written once, at the end of run().
     prot var _empty: bool = true
@@ -515,11 +515,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     pub var early: cxx::std::vector<unsafe *Decl>
     /// Order edges among tier-1 entries that involve an early item:
     /// _eo_who[i] is written after _eo_dep[i].
-    prot var _eo_who: cxx::std::vector<unsafe *Decl>
-    prot var _eo_dep: cxx::std::vector<unsafe *Decl>
+    prot var _eo_who: [unsafe *Decl]
+    prot var _eo_dep: [unsafe *Decl]
     /// EarlyNeeds per item, flattened: one row per thing an item needs.
-    prot var _en_done: cxx::std::vector<unsafe *Decl>
-    prot var _en:      cxx::std::vector<EarlyNeed>
+    prot var _en_done: [unsafe *Decl]
+    prot var _en:      [EarlyNeed]
     /// _set's index by decl address: _admit asked _index_of for every
     /// use, a linear scan of the set. _set only grows, at one push site.
     prot var _set_at: llvm::DenseMap<u64, u64>
@@ -527,9 +527,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// value-parameter template (vp) or as the owner of a nested type
     /// (nest), from one walk, as _needs_complete asks per pair.
     prot var _vp_memo:   llvm::DenseMap<u64, u64>
-    prot var _vp_rows:   cxx::std::vector<VpNames>
+    prot var _vp_rows:   [VpNames]
     prot var _need_memo: llvm::DenseMap<u64, u64>
-    prot var _need_rows: cxx::std::vector<NeedRow>
+    prot var _need_rows: [NeedRow]
 
     /// An Include plan for a C++ TU inside this TU's module (IncludeEmitter):
     /// `prot` declarations are its to see (AST/VisibilityFacts.k). A Header
@@ -561,7 +561,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     }
 
     /// The tier-3 instances the plan admitted (run() first).
-    pub fn instances(self) -> unsafe *cxx::std::vector<*InstanceEntry> {
+    pub fn instances(self) -> unsafe *[*InstanceEntry] {
         return unsafe &self._insts
     }
 

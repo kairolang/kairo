@@ -16,6 +16,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::DeclContext::{
     DeclContext,
@@ -522,7 +523,7 @@ extend Speller {
     }
 
     priv fn _ns_from(self, home: *DeclContext?) -> cxx::std::vector<string> {
-        var mods = cxx::std::vector<string>()
+        var mods = llvm::SmallVector<string, 2>()
         var *dc? = home
         while dc != &null {
             if dc->dc_kind == DeclContextKind::TranslationUnit {
@@ -686,15 +687,15 @@ extend Speller {
 
     /// Enclosing TYPE names for a nested decl, outermost first. An extension
     /// member's one owner is its scope struct.
-    pub fn owner_types(self, d: unsafe *Decl) -> cxx::std::vector<string> {
+    pub fn owner_types(self, d: unsafe *Decl) -> [string] {
         var unsafe *x = DeclFacts::decl_extension_of(d)
         if x != &null {
-            var one = cxx::std::vector<string>()
-            one.push_back(self.ext_scope_name(x))
+            var one: [string]
+            one.push(self.ext_scope_name(x))
             return one
         }
 
-        var rev  = cxx::std::vector<string>()
+        var rev  = llvm::SmallVector<string, 2>()
         var *dc? = self._home_dc(d)
         while dc != &null && dc->is_type_scope() {
             if dc->dc_kind != DeclContextKind::Extension {
@@ -704,9 +705,9 @@ extend Speller {
             dc = dc->dc_parent
         }
 
-        var out = cxx::std::vector<string>()
+        var out: [string]
         for var i: usize = 0; i < rev.size(); ++i {
-            out.push_back(rev[rev.size() - 1 - i].copy())
+            out.push(rev[rev.size() - 1 - i].copy())
         }
 
         return out

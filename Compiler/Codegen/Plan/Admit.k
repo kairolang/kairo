@@ -160,13 +160,13 @@ extend EmitPlan {
         var at = self._index_of(c)
         if at == usize::MAX {
             self._set_at.try_emplace(c as usize as u64, (self._set.size() as u64))
-            self._set.push_back(c)
-            self._need.push_back(need)
-            self._decl_need.push_back(
+            self._set.push(c)
+            self._need.push(need)
+            self._decl_need.push(
                 if (self._in_body) => (u8::MAX) else => (need as u8),
             )
 
-            self._queue.push_back(self._set.size() - 1)
+            self._queue.push(self._set.size() - 1)
             self._admit_specs(c, need)
             return
         }
@@ -181,10 +181,10 @@ extend EmitPlan {
 
         if (need as u8) > (self._need[at] as u8) {
             self._need[at] = need
-            self._queue.push_back(at)
+            self._queue.push(at)
             self._admit_specs(c, need)
         } else if by_decl {
-            self._queue.push_back(at)
+            self._queue.push(at)
         }
     }
 
@@ -361,7 +361,7 @@ extend EmitPlan {
             }
 
             if !mseen {
-                self._members.push_back(e)
+                self._members.push(e)
                 self._admit_reached(e)
                 for var i: usize = 0; i < e->panic_types.size(); ++i {
                     self._admit_type(e->panic_types[i], PlanNeed::Complete)
@@ -383,7 +383,7 @@ extend EmitPlan {
         }
 
         if self._inst_seen.insert(e as usize as u64).second {
-            self._insts.push_back(e)
+            self._insts.push(e)
             self._admit_reached(e)
             // The panic results its body names at these arguments (Compiler/Spec/Panic.md,
             // InstanceEntry::panic_types): C++ forms them only when it
@@ -611,7 +611,7 @@ extend EmitPlan {
         var outer = self._in_body
         while self._queue.size() > 0 {
             var at = self._queue[self._queue.size() - 1]
-            self._queue.pop_back()
+            self._queue.pop()
             self._in_body = outer
                 || self._decl_need[at] == u8::MAX
                 || self._decl_need[at] < (self._need[at] as u8)

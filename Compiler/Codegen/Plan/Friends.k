@@ -18,6 +18,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::{
@@ -106,8 +107,8 @@ extend EmitPlan {
     /// `part`: 0 all of them; 1 those the declarations need (an entry the
     /// declarations reach at Complete, or a function they name); 2 the rest,
     /// which only the bodies need.
-    pub fn header_includes(self, part: u8) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    pub fn header_includes(self, part: u8) -> [string] {
+        var out: [string]
         for var i: usize = 0; i < self.entries.size(); ++i {
             var *e = &self.entries[i]
             if e->own || e->tier == PlanTier::Instantiations {
@@ -137,7 +138,7 @@ extend EmitPlan {
             }
 
             if !dup {
-                out.push_back(p)
+                out.push(p)
             }
         }
 
@@ -268,7 +269,7 @@ extend EmitPlan {
         _HDR_CYCLE_SCC.clear()
         var n = paths.size()
         // reach[i * n + j]: header i includes header j, directly or not.
-        var reach = cxx::std::vector<u8>()
+        var reach: [u8]
         reach.resize(n * n, 0 as u8)
         for var k: usize = 0; k < from.size(); ++k {
             for var j: usize = 0; j < n; ++j {
@@ -293,7 +294,7 @@ extend EmitPlan {
             }
         }
 
-        var group = cxx::std::vector<u32>()
+        var group = llvm::SmallVector<u32, 64>()
         group.resize(n, 0 as u32)
         var next: u32 = 1
         for var i: usize = 0; i < n; ++i {
@@ -312,8 +313,8 @@ extend EmitPlan {
 
         for var i: usize = 0; i < n; ++i {
             if group[i] != 0 {
-                _HDR_CYCLE_PATH.push_back(paths[i].copy())
-                _HDR_CYCLE_SCC.push_back(group[i])
+                _HDR_CYCLE_PATH.push(paths[i].copy())
+                _HDR_CYCLE_SCC.push(group[i])
             }
         }
     }
@@ -349,7 +350,7 @@ extend EmitPlan {
                 continue
             }
 
-            _BORROWED.push_back(e->decl)
+            _BORROWED.push(e->decl)
             added = true
         }
 
@@ -596,7 +597,7 @@ extend EmitPlan {
 
                 var vns = self._spell.ns_segments(v)
                 if self._same_ns_vec(vns, ns) {
-                    out->globals.push_back(v)
+                    out->globals.push(v)
                 }
 
                 continue
@@ -699,7 +700,7 @@ extend EmitPlan {
                 }
             }
 
-            out->scopes.push_back(e)
+            out->scopes.push(e)
             return
         }
 
@@ -755,8 +756,8 @@ extend EmitPlan {
             }
         }
 
-        out->fns.push_back(f)
-        out->far.push_back((k == 2) as u8)
+        out->fns.push(f)
+        out->far.push((k == 2) as u8)
     }
 
     priv fn _ff_record(self, r: unsafe *Decl, out: unsafe *FileFriends) {
@@ -766,7 +767,7 @@ extend EmitPlan {
             }
         }
 
-        out->records.push_back(r)
+        out->records.push(r)
     }
 
     /// How `f` is befriended: 0 not at all; 1 unqualified, which names (or
@@ -925,7 +926,7 @@ extend EmitPlan {
             }
         }
 
-        out->ifaces.push_back(idd)
+        out->ifaces.push(idd)
         for var i: usize = 0; i < id->derives_list.size(); ++i {
             var unsafe *e = id->derives_list.get(i)
             if e != &null {
@@ -1010,7 +1011,7 @@ extend EmitPlan {
                 }
 
                 if !have {
-                    self.friend_early.push_back(f)
+                    self.friend_early.push(f)
                 }
             }
 

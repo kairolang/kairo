@@ -18,6 +18,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::DeclContext::DeclContextKind
 import AST::Context::InstantiationRegistry::{
@@ -357,8 +358,8 @@ extend Speller {
     }
 
     /// Type owners from outermost to `owner` inclusive.
-    fn owner_chain(self, owner: unsafe *Decl) -> cxx::std::vector<unsafe *Decl> {
-        var rev = cxx::std::vector<unsafe *Decl>()
+    fn owner_chain(self, owner: unsafe *Decl) -> [unsafe *Decl] {
+        var rev = llvm::SmallVector<unsafe *Decl, 2>()
         rev.push_back(Speller::rep(owner))
         var *dc? = owner->semantic_dc
         while dc != &null && dc->is_type_scope() && dc->dc_kind != DeclContextKind::Extension {
@@ -366,9 +367,9 @@ extend Speller {
             dc = dc->dc_parent
         }
 
-        var out = cxx::std::vector<unsafe *Decl>()
+        var out: [unsafe *Decl]
         for var i: usize = 0; i < rev.size(); ++i {
-            out.push_back(rev[rev.size() - 1 - i])
+            out.push(rev[rev.size() - 1 - i])
         }
 
         return out
@@ -645,7 +646,7 @@ extend Speller {
     /// a dependent type and takes `template`, as dependent_member_type
     /// spells it.
     prot fn _generic_owner_qual(self, d: unsafe *Decl) -> string {
-        var rev  = cxx::std::vector<unsafe *Decl>()
+        var rev  = llvm::SmallVector<unsafe *Decl, 2>()
         var *dc? = self._home_dc(d)
         while dc != &null && dc->is_type_scope() {
             if dc->dc_kind != DeclContextKind::Extension {
