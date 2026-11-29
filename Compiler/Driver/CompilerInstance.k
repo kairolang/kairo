@@ -316,7 +316,7 @@ pub class CompilerInstance {
     /// last input's are those of the whole compile: a header's text depends
     /// on what other files' headers borrow from it and on which headers
     /// include each other (FrontendAction).
-    pub var header_graph: cxx::std::vector<u32>
+    pub var header_graph: [u32]
     /// The sysroot generator refused (or failed) for this --target
     /// (_sysroot_from_generator): the run exits 2 (3 on a failed build)
     /// rather than 1, as `ksys ensure` would (Compiler/Spec/SysRoot.md 8).

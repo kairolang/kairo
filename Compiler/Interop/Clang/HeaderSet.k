@@ -303,7 +303,7 @@ pub class HeaderSet {
     /// importer exists, so they buffer here and the driver drains them into
     /// its engine once the build has joined (drain_diags).
     pub var  diag_buf:   BufferedDiagSink
-    priv var _clients:   cxx::std::vector<unsafe *clang::DiagnosticConsumer> ///< begin_diag's saved clients, innermost last.
+    priv var _clients:   [unsafe *clang::DiagnosticConsumer] ///< begin_diag's saved clients, innermost last.
     priv var _diag_opts: clang::DiagnosticOptions
     priv var _main:      string ///< the injected buffer; must outlive the parse.
     /// <injected> line - 1 -> the .k import that line includes; invalid for
@@ -313,7 +313,7 @@ pub class HeaderSet {
     /// The Kairo files the headers include, in include order; reported and
     /// emptied by drain_diags. Written by the first build only (pool thread,
     /// before the build group joins), so it needs no lock.
-    pub var kairo_includes: cxx::std::vector<KairoIncludeHit>
+    pub var kairo_includes: [KairoIncludeHit]
     /// The backend's host system dirs and named include roots, taken
     /// before the first build's parse, and the includes that build found
     /// only in a host dir (record_host_include); reported and emptied by
@@ -1151,7 +1151,7 @@ pub class HeaderSet {
         a->fidmap    = unsafe &self.cfid_to_kfid
         a->main_locs = unsafe &self._main_locs
         var *de = &self._ci->getDiagnostics()
-        self._clients.push_back(de->getClient())
+        self._clients.push(de->getClient())
         de->setClient(a, false)
         a->BeginSourceFile(self._ci->getLangOpts(), &null)
         return a
@@ -1167,9 +1167,9 @@ pub class HeaderSet {
         a->EndSourceFile()
         a->finish()
         var prev: unsafe *clang::DiagnosticConsumer = self._printer
-        if !self._clients.empty() {
+        if !self._clients.is_empty() {
             prev = self._clients[self._clients.size() - 1]
-            self._clients.pop_back()
+            self._clients.pop()
         }
 
         self._ci->getDiagnostics().setClient(prev, false)
@@ -1239,7 +1239,7 @@ pub class HeaderSet {
             }
         }
 
-        self.kairo_includes.push_back(hit)
+        self.kairo_includes.push(hit)
     }
 
     /// where the include at `hash_loc` sits: the header holding the

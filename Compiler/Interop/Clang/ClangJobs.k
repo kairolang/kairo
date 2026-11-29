@@ -66,6 +66,8 @@ ffi "c++" import "optional"
 ffi "c++" import "string"
 ffi "c++" import "vector"
 ffi "c++" import "memory"
+ffi "c++" import "llvm/ADT/SmallVector.h"
+ffi "c++" import "llvm/ADT/ArrayRef.h"
 
 import API::EnvNames::EnvNames
 import API::HostSystem::HostSystem
@@ -85,7 +87,7 @@ pub class ClangJobs {
     /// install dir from it (its resource dir is given explicitly).
     priv var _clang_exe: string
     /// The cc1 lines of the last plan(), for --print-clang-args.
-    pub var planned: cxx::std::vector<string>
+    pub var planned: [string]
     /// Why the last run()/plan() failed when clang itself said nothing (an
     /// external tool, an empty plan); "" when clang's own diagnostics,
     /// already printed, are the reason.
@@ -140,7 +142,7 @@ pub class ClangJobs {
         }
 
         var owned: llvm::BumpPtrAllocator ///< argv bytes; see ClangBackend::_owned
-        var argv:  cxx::std::vector<kairo::std::ConstPtr<c_char>>
+        var argv:  llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>
         argv.push_back(
             llvm::StringSaver(&owned).save(kairo::sref(self._clang_exe)).data(),
         )
@@ -194,7 +196,7 @@ pub class ClangJobs {
             var unsafe *cmd = (*jobs)[j].get()
             // Copied: the job's list is const, and the bytes stay owned by
             // the Compilation, which outlives this loop.
-            var cc1: cxx::std::vector<kairo::std::ConstPtr<c_char>>
+            var cc1: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
             var n = cmd->getArguments().size()
             var first = if (n > 0) => (string(
                             unsafe ((cmd->getArguments()[0] as unsafe *const u8) as *const u8),
@@ -217,7 +219,7 @@ pub class ClangJobs {
                         )
                     }
 
-                    self.planned.push_back(ext)
+                    self.planned.push(ext)
                     continue
                 }
 
@@ -245,19 +247,21 @@ pub class ClangJobs {
                     )
                 }
 
-                self.planned.push_back(line)
+                self.planned.push(line)
                 continue
             }
 
             if is_cc1as {
-                if !self._cc1as(cc1) {
+                if !self._cc1as(
+                    llvm::ArrayRef<kairo::std::ConstPtr<c_char>>(cc1),
+                ) {
                     return false
                 }
 
                 continue
             }
 
-            if !self._cc1(cc1) {
+            if !self._cc1(llvm::ArrayRef<kairo::std::ConstPtr<c_char>>(cc1)) {
                 return false
             }
         }
@@ -269,7 +273,7 @@ pub class ClangJobs {
     /// through clang's own cc1as_main (Native/Cc1As.hh). `args` excludes
     /// "-cc1as", as clang's driver passes them. Its diagnostics go to stderr
     /// with the "clang -cc1as" prefix, as clang prints them.
-    priv fn _cc1as(self, const args: cxx::std::vector<kairo::std::ConstPtr<c_char>>) -> bool {
+    priv fn _cc1as(self, const args: llvm::ArrayRef<kairo::std::ConstPtr<c_char>>) -> bool {
         var owned: llvm::BumpPtrAllocator ///< a NUL-terminated argv0
         var unsafe *argv0 = llvm::StringSaver(&owned).save(
             kairo::sref(self._clang_exe),
@@ -382,7 +386,7 @@ pub class ClangJobs {
     }
 
     /// One `clang -cc1` job, in-process.
-    priv fn _cc1(self, const cc1: cxx::std::vector<kairo::std::ConstPtr<c_char>>) -> bool {
+    priv fn _cc1(self, const cc1: llvm::ArrayRef<kairo::std::ConstPtr<c_char>>) -> bool {
         var inv = cxx::std::make_shared<clang::CompilerInvocation>()
         if !clang::CompilerInvocation::CreateFromArgs(
             &*inv.get(),

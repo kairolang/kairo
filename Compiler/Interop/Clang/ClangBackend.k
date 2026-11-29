@@ -81,6 +81,7 @@ ffi "c++" import "Native/UnmappedFS.hh" // unmapped_real_fs
 ffi "c++" import "vector"
 ffi "c++" import "memory"
 ffi "c++" import "string"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import Command::FlagTranslator::{
     ClangSpelling,
@@ -253,10 +254,10 @@ pub enum MountState derives u8 {
 ///          drops it (Native/SharedVFS.k), and freeze() sets the layer's
 ///          working directory once, to what pushOverlay would have copied.
 pub class CodegenMounts {
-    pub var pch_paths:  cxx::std::vector<string>
-    pub var pch_data:   cxx::std::vector<unsafe *llvm::SmallVector<c_char, 0>> ///< owned by the set / CodegenPCH
-    pub var text_paths: cxx::std::vector<string>
-    pub var texts:      cxx::std::vector<string>
+    pub var pch_paths:  [string]
+    pub var pch_data:   [unsafe *llvm::SmallVector<c_char, 0>] ///< owned by the set / CodegenPCH
+    pub var text_paths: [string]
+    pub var texts:      [string]
     /// The layer every TU shares while Frozen; null otherwise.
     priv var _shared: llvm::IntrusiveRefCntPtr<llvm::vfs::InMemoryFileSystem>
     priv var _state:  MountState                                              = MountState::Open
@@ -272,8 +273,8 @@ pub class CodegenMounts {
             }
         }
 
-        self.pch_paths.push_back(path.copy())
-        self.pch_data.push_back(data)
+        self.pch_paths.push(path.copy())
+        self.pch_data.push(data)
     }
 
     pub fn add_text(self, const path: string, const text: string) {
@@ -287,8 +288,8 @@ pub class CodegenMounts {
             }
         }
 
-        self.text_paths.push_back(path.copy())
-        self.texts.push_back(text.copy())
+        self.text_paths.push(path.copy())
+        self.texts.push(text.copy())
     }
 
     /// Driver thread, after the last add_* and before the fan-out: the one
@@ -564,7 +565,7 @@ pub class ClangBackend {
             return none
         }
 
-        var argv: cxx::std::vector<kairo::std::ConstPtr<c_char>>
+        var argv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>
         // Lib/rt is C/C++ source: it keeps clang's C/C++ FP defaults.
         self._cc1_common(unsafe &argv, is_c, false)
         // The runtime is the allocator (mimalloc) and every program's hot
@@ -773,7 +774,7 @@ pub class ClangBackend {
     /// The cc1 argv of the shared invocation, which every compile copies.
     /// One builder for _startup_locked and invocation_args, so what
     /// --print-clang-args shows is what runs.
-    priv fn _shared_argv(self, argv: unsafe *cxx::std::vector<kairo::std::ConstPtr<c_char>>) {
+    priv fn _shared_argv(self, argv: unsafe *llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>) {
         self._cc1_common(argv, false, true)
         self._arg(&*argv, f"-std={self._cfg.cxx_std}")
 
@@ -790,7 +791,7 @@ pub class ClangBackend {
     /// -include, which the backend hands to the preprocessor options
     /// directly and cc1 would take as the flag. Nothing is started.
     pub fn invocation_args(self) -> cxx::std::vector<string> {
-        var argv: cxx::std::vector<kairo::std::ConstPtr<c_char>>
+        var argv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>
         self._shared_argv(unsafe &argv)
         var out = cxx::std::vector<string>()
         for var i: usize = 0; i < argv.size(); ++i {
@@ -811,7 +812,7 @@ pub class ClangBackend {
     }
 
     priv fn _arg(self,
-                 @inout argv: cxx::std::vector<kairo::std::ConstPtr<c_char>>,
+                 @inout argv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>,
                  const s:     string) {
         argv.push_back(
             llvm::StringSaver(&self._owned).save(kairo::sref(s)).data(),
@@ -849,7 +850,7 @@ pub class ClangBackend {
     /// Empty when the driver gives none.
     priv fn _probe_cc1(self) -> cxx::std::vector<string> {
         var owned: llvm::BumpPtrAllocator ///< argv bytes, for this call (see _owned).
-        var dargv: cxx::std::vector<kairo::std::ConstPtr<c_char>>
+        var dargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         var words: [string]
         words.push("clang")
         words.push("--target=" + self._clang_triple())
@@ -1097,62 +1098,62 @@ pub class ClangBackend {
     ///          The sysroot's -D macros are here, not per TU: every compile
     ///          copies this invocation, and the header-set PCH reader rejects
     ///          a predefines mismatch.
-    pub fn sysroot_words(self, is_c: bool, sp: ClangSpelling) -> cxx::std::vector<string> {
-        var o   = cxx::std::vector<string>()
-        var cc1 = sp == ClangSpelling::CC1
-        var sr  = self._cfg.sysroot.copy()
-        var rd  = self._cfg.resource_dir.copy()
-        o.push_back(if (cc1) => ("-nostdsysteminc") else => "-nostdlibinc")
-        o.push_back("-nostdinc++")
+    pub fn sysroot_words(self, is_c: bool, sp: ClangSpelling) -> [string] {
+        var o:  [string]
+        var cc1          = sp == ClangSpelling::CC1
+        var sr           = self._cfg.sysroot.copy()
+        var rd           = self._cfg.resource_dir.copy()
+        o.push(if (cc1) => ("-nostdsysteminc") else => "-nostdlibinc")
+        o.push("-nostdinc++")
         if !rd.is_empty() {
-            o.push_back("-resource-dir")
-            o.push_back(rd.copy())
+            o.push("-resource-dir")
+            o.push(rd.copy())
         }
 
         var kinds: [u8]
         var roots       = self._system_roots(is_c, &kinds)
         for *d in roots {
-            o.push_back("-isystem")
-            o.push_back(d->copy())
+            o.push("-isystem")
+            o.push(d->copy())
         }
 
         for *d in self._cfg.after_dirs {
-            o.push_back("-idirafter")
-            o.push_back(d->copy())
+            o.push("-idirafter")
+            o.push(d->copy())
         }
 
         // Those dirs sit beside a sysroot on purpose; clang reads any
         // /usr/include next to a --sysroot as a cross-compile accident and
         // says so under -Weverything (-Wpoison-system-directories).
         if !self._cfg.after_dirs.empty() {
-            o.push_back("-Wno-poison-system-directories")
+            o.push("-Wno-poison-system-directories")
         }
 
         for *d in self._cfg.framework_dirs {
-            o.push_back("-iframework")
-            o.push_back(d->copy())
+            o.push("-iframework")
+            o.push(d->copy())
         }
 
         if !sr.is_empty() {
-            o.push_back("-isysroot")
-            o.push_back(sr.copy())
+            o.push("-isysroot")
+            o.push(sr.copy())
         }
 
         // The driver also anchors its toolchain search (crt, gcc install
         // detection) on --sysroot; without it that search is the host's.
         if !cc1 && !sr.is_empty() {
-            o.push_back(f"--sysroot={sr}")
+            o.push(f"--sysroot={sr}")
         }
 
         // The driver adds the builtin directory itself, as an internal
         // system root; cc1 has to be told (builtin <stdint.h> -> uintptr_t).
         if cc1 && !rd.is_empty() {
-            o.push_back("-internal-isystem")
-            o.push_back(f"{rd}/include")
+            o.push("-internal-isystem")
+            o.push(f"{rd}/include")
         }
 
         for *d in self._cfg.defines {
-            o.push_back(f"-D{(*d)}")
+            o.push(f"-D{(*d)}")
         }
 
         return o
@@ -1208,18 +1209,18 @@ pub class ClangBackend {
     /// so none counts. MoveCheck exempts a function with no visible
     /// body declared under one of these (Compiler/Spec/
     /// Ownership.md, "C++ bodies").
-    pub fn library_roots(self, cxx_lib: bool) -> cxx::std::vector<string> {
+    pub fn library_roots(self, cxx_lib: bool) -> [string] {
         var kinds: [u8]
-        var all         = self._system_roots(false, &kinds)
-        var o           = cxx::std::vector<string>()
+        var all             = self._system_roots(false, &kinds)
+        var o:     [string]
         for var i: usize = 0; i < all.size(); ++i {
             var k = kinds[i]
             if cxx_lib && k == ROOT_CXX_LIB {
-                o.push_back(all[i].copy())
+                o.push(all[i].copy())
             } else if !cxx_lib && k == ROOT_BUILTINS {
-                o.push_back(all[i].copy())
+                o.push(all[i].copy())
             } else if !cxx_lib && k == ROOT_C_LIB && !self._cfg.sysroot.is_empty() {
-                o.push_back(all[i].copy())
+                o.push(all[i].copy())
             }
         }
 
@@ -1282,7 +1283,7 @@ pub class ClangBackend {
     /// `kairo`: the line Kairo's own code compiles with (and every header
     /// set, whose PCH must match it), as opposed to Lib/rt's C/C++.
     priv fn _cc1_common(self,
-                        argv:    unsafe *cxx::std::vector<kairo::std::ConstPtr<c_char>>,
+                        argv:    unsafe *llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>,
                         is_c:    bool,
                         kairo_v: bool) {
         self._arg(&*argv, "-triple")
@@ -1460,7 +1461,7 @@ pub class ClangBackend {
         // cc1 argv: mirrors what `clang --target=<triple> -###` emits for the
         // configured sysroot target setup, predefines, header search all
         // come from CreateFromArgs instead of hand-set option fields.
-        var argv: cxx::std::vector<kairo::std::ConstPtr<c_char>>
+        var argv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>
 
         self._shared_argv(unsafe &argv)
 

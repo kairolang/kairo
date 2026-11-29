@@ -35,6 +35,7 @@ ffi "c++" import "llvm/Support/VirtualFileSystem.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "vector"
 ffi "c++" import "string"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import std
 import std::c_char
@@ -116,7 +117,7 @@ pub fn parse_llvm_args(const words: cxx::std::vector<cxx::std::string>,
     // The argv lives only for the parse, as under cc1: LLVM copies the
     // program name, and each option parses its value into its own storage.
     var a0 = kairo::std::to_std_string(argv0)
-    var argv: cxx::std::vector<kairo::std::ConstPtr<c_char>>
+    var argv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
     argv.push_back(a0.c_str())
     for var i: usize = 0; i < words.size(); ++i {
         argv.push_back(words[i].c_str())

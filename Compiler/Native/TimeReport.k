@@ -70,6 +70,7 @@ ffi "c++" import "shared_mutex"
 ffi "c++" import "vector"
 ffi "c" import "stdio.h"
 ffi "c" import "string.h"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import std::c_char
 
@@ -1112,7 +1113,7 @@ pub class TimeReport {
 
     static fn print_hot(out: unsafe *FILE, wall: u64) {
         var unsafe *r = TimeReport::reg()
-        var v: cxx::std::vector<unsafe *TimeReport::Record>
+        var v: llvm::SmallVector<unsafe *TimeReport::Record, 8>
         for rec in r->all {
             if rec->idle.load(kairo::std::MemoryOrder::relaxed) {
                 continue
