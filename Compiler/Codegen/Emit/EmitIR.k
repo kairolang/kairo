@@ -602,9 +602,9 @@ pub class EmitIR {
     /// the allocator the second installs. Every TU writes one, so an object
     /// that predates it is the only Kairo object without.
     priv fn _abi_note(self, tu: unsafe *TranslationUnit) {
-        var        at  = self._cg->ctx->sm->get_range(tu->fid, 0, 1)
-        var        sec = LowerTargets::abi_note_section()
-        var unsafe *ci = self._cg->ctx->ci
+        var at  = self._cg->ctx->sm->get_range(tu->fid, 0, 1)
+        var sec = LowerTargets::abi_note_section()
+        var *ci = self._cg->ctx->ci
         if ci != &null && ci->target.object_format_kind == ObjectFormat::MachO {
             sec = LowerTargets::abi_note_section_macho()
         }
@@ -671,10 +671,10 @@ pub class EmitIR {
             return
         }
 
-        var        at  = self._cg->ctx->sm->get_range(tu->fid, 0, 1) // a TU with a site has a byte 0.
-        var        st  = LowerTargets::panic_site_type() // InterfaceEmitter defines it.
-        var        sec = LowerTargets::panic_sites_section()
-        var unsafe *ci = self._cg->ctx->ci
+        var at  = self._cg->ctx->sm->get_range(tu->fid, 0, 1) // a TU with a site has a byte 0.
+        var st  = LowerTargets::panic_site_type()             // InterfaceEmitter defines it.
+        var sec = LowerTargets::panic_sites_section()
+        var *ci = self._cg->ctx->ci
         if ci != &null && ci->target.object_format_kind == ObjectFormat::MachO {
             sec = LowerTargets::panic_sites_section_macho()
         }

@@ -30,7 +30,7 @@ pub class DiagConsumer {
 
     virtual fn op finally(self) { }
     /// Called once per diagnostic in emission order.
-    virtual fn handle(self, diag: unsafe *Diagnostic) {
+    virtual fn handle(self, diag: *Diagnostic) {
         0
     }
 

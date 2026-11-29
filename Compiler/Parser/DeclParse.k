@@ -72,7 +72,10 @@ import AST::Node::Types::{
 import AST::ParamMode::ParamMode
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
-import Lexer::Immediate::Immediate
+import Lexer::Immediate::{
+    Immediate,
+    ImmediateTable,
+}
 import Location::SourceRange::SourceRange
 import Parser::LexicalScope::ScopeKind
 import Parser::Shared::ImportGrammar::ImportSpec
@@ -5913,9 +5916,9 @@ pub class <T: type> DeclParse {
             return
         }
 
-        var unsafe *d = self.dyn()->ctx->get_payload_table(raw)->get<Immediate::StringData>(
-            tok.imm,
-        )
+        var ptbl: *ImmediateTable? = self.dyn()->ctx->get_payload_table(raw)
+        var tbl: *ImmediateTable = unwrap!(ptbl)
+        var unsafe *d = tbl->get<Immediate::StringData>(tok.imm)
 
         if d != &null && d->suffix.range.is_valid() {
             self.dyn()->diag->report(

@@ -226,9 +226,9 @@ pub class ASTParse
 
     /// # Token state
 
-    pub var span:  TokenSpan                  ///< the full token stream from the lexer.
-    pub var c_idx: usize                  = 0 ///< index of the `_current` token in `span`.
-    pub var imm:   unsafe *ImmediateTable     ///< table for resolving macro expansion metadata.
+    pub var span:  TokenSpan            ///< the full token stream from the lexer.
+    pub var c_idx: usize            = 0 ///< index of the `_current` token in `span`.
+    pub var imm:   *ImmediateTable?     ///< table for resolving macro expansion metadata.
 
     // Source-of-truth pointers into span private
     priv var _prev:    unsafe *Token = &null ///< the token immediately preceding the cursor.
@@ -2650,7 +2650,7 @@ pub class ASTParse
             return
         }
 
-        var unsafe *info = self.imm->get<Immediate::MacroExpansionInfo>(
+        var unsafe *info = unwrap!(self.imm)->get<Immediate::MacroExpansionInfo>(
             tok->imm,
         )
 
@@ -3162,7 +3162,7 @@ pub class ASTParse
             return
         }
 
-        var unsafe *imms = self.ctx->get_imm_table()
+        var *imms? = self.ctx->get_imm_table()
         if imms == &null {
             return
         }

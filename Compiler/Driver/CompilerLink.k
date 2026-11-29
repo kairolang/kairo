@@ -601,7 +601,7 @@ extend CompilerInstance {
         var prev1_tok: Token
         var depth:     i64   = 0
         var tok:       Token
-        while stream.lexer->next(&tok) && tok.kind != TokenKind::TkEof {
+        while unwrap!(stream.lexer)->next(&tok) && tok.kind != TokenKind::TkEof {
             var k = tok.kind
             if k == TokenKind::AtComment || k == TokenKind::TkNewLine {
                 continue

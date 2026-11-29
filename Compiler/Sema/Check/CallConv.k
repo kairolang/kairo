@@ -429,7 +429,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// x86-64 and AArch64, any OS: the archs LLVM implements all three
     /// conventions on. `arm64` is Darwin's spelling of AArch64.
     priv fn _target_supports(self) -> bool {
-        var unsafe *ci = self.sc->ctx->ci
+        var *ci = self.sc->ctx->ci
         if ci == &null {
             return true
         }
@@ -448,7 +448,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     }
 
     priv fn _triple(self) -> string {
-        var unsafe *ci = self.sc->ctx->ci
+        var *ci = self.sc->ctx->ci
         if ci == &null {
             return "this target"
         }

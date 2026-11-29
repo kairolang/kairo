@@ -70,13 +70,13 @@ pub class AttrFacts {
     /// variable has no semantic_dc): the caller knows the file it is in.
     pub static fn find(d:          unsafe *Decl,
                        const name: string,
-                       local:      unsafe *ImmediateTable = &null) -> unsafe *AnnotationEntry {
+                       local:      *ImmediateTable? = null) -> unsafe *AnnotationEntry {
         if d == &null || !d->has_attribute() {
             return &null
         }
 
-        var unsafe *tbl = local
-        var unsafe *tu  = tu_of(d->semantic_dc)
+        var        *tbl? = local
+        var unsafe *tu   = tu_of(d->semantic_dc)
         if tu == &null {
             tu = tu_of(d->lexical_dc)
         }
@@ -254,7 +254,7 @@ pub class AttrFacts {
     }
 
     /// The N of `d`'s `@align(N)`, or 0 when it has none (or an invalid one).
-    pub static fn align_of(d: unsafe *Decl, local: unsafe *ImmediateTable = &null) -> u64 {
+    pub static fn align_of(d: unsafe *Decl, local: *ImmediateTable? = null) -> u64 {
         return AttrFacts::align_value(
             AttrFacts::find(d, LangAttrs::align(), local),
         )
@@ -305,8 +305,7 @@ pub class AttrFacts {
 
     /// The C++ attribute leading a field or variable declaration, with its
     /// trailing space, or "". GNU `aligned` for the reason record_attr gives.
-    pub static fn decl_align_attr(d:     unsafe *Decl,
-                                  local: unsafe *ImmediateTable = &null) -> string {
+    pub static fn decl_align_attr(d: unsafe *Decl, local: *ImmediateTable? = null) -> string {
         var n = AttrFacts::align_of(d, local)
         if n == 0 {
             return ""

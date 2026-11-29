@@ -68,10 +68,10 @@ import std
 
 pub class HeaderIndex {
     priv var _sm:   *SourceManager
-    priv var _tcm:  unsafe *TokenCacheManager
+    priv var _tcm:  *TokenCacheManager
     priv var _diag: *DiagEngine
     priv var _res:  *ImportResolver
-    priv var _inv:  unsafe *CompilerInvocation
+    priv var _inv:  *CompilerInvocation
     priv var _g:    *GlobalDisambigTable
     priv var _reg:  unsafe *ForeignRegistry
 
@@ -80,10 +80,10 @@ pub class HeaderIndex {
 
     fn HeaderIndex(self,
                    sm:   *SourceManager,
-                   tcm:  unsafe *TokenCacheManager,
+                   tcm:  *TokenCacheManager,
                    diag: *DiagEngine,
                    res:  *ImportResolver,
-                   inv:  unsafe *CompilerInvocation,
+                   inv:  *CompilerInvocation,
                    g:    *GlobalDisambigTable,
                    reg:  unsafe *ForeignRegistry) {
         self._sm   = sm
@@ -151,7 +151,7 @@ pub class HeaderIndex {
         di.cctx      = hs->ast()
         di.csm       = hs->csm()
         di.targets   = unsafe &self._targets
-        di.diag      = unsafe (self._diag as unsafe *DiagEngine)
+        di.diag      = self._diag
         return di
     }
 

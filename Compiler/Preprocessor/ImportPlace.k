@@ -81,7 +81,7 @@ pub fn resolve_import_place(res:        *ImportResolver,
                             const segs: cxx::std::vector<string>,
                             const dir:  Path,
                             has_dir:    bool,
-                            diag:       unsafe *DiagEngine,
+                            diag:       *DiagEngine?,
                             at:         SourceRange) -> ImportPlace {
     var out = ImportPlace()
     if segs.size() == 0 {
@@ -142,7 +142,7 @@ priv fn _import_place_greedy(res:            *ImportResolver,
                              const dir:      Path,
                              const from_dir: Path,
                              has_from:       bool,
-                             diag:           unsafe *DiagEngine,
+                             diag:           *DiagEngine?,
                              at:             SourceRange) -> ImportPlace {
     var out     = ImportPlace()
     var try_len = segs.size()
@@ -180,7 +180,7 @@ priv fn _import_place_greedy(res:            *ImportResolver,
     return out
 }
 
-priv fn _report_ambiguous_place(diag:           unsafe *DiagEngine,
+priv fn _report_ambiguous_place(diag:           *DiagEngine,
                                 at:             SourceRange,
                                 const try_segs: cxx::std::vector<string>,
                                 const rr:       ModuleResolution) {

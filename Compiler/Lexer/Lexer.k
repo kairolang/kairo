@@ -79,7 +79,7 @@ import std::io
 /// handles the later segments itself (kals' tokens colour each apart,
 /// kfmt keeps them in the gap after the head) takes the head's own
 /// length from here.
-pub fn chain_head_len(imm: unsafe *ImmediateTable, t: Token, len: u32) -> u32 {
+pub fn chain_head_len(imm: *ImmediateTable?, t: Token, len: u32) -> u32 {
     if t.kind != TokenKind::LitString || imm == &null {
         return len
     }
@@ -144,12 +144,12 @@ pub class Lexer {
         Exhausted, ///< TkEof emitted, next() returns false forever
     }
 
-    priv var _imm_tbl:     unsafe *ImmediateTable   = &null //< a pointer to another lexers imm table for calling lex_slice() on a sub-lexer.
+    priv var _imm_tbl:     *ImmediateTable?         = null //< a pointer to another lexers imm table for calling lex_slice() on a sub-lexer.
     priv var _file_buffer: MemoryBuffer
     priv var _sm:          *SourceManager
     var      cached_data:  kairo::std::ConstPtr<u8> = &null // used for lex_slice to avoid repeated file_data() calls
-    priv var _pool:        unsafe *ThreadPool       = &null
-    priv var _diag:        unsafe *DiagEngine       = &null
+    priv var _pool:        *ThreadPool?             = null
+    priv var _diag:        *DiagEngine
     priv var _cursor:      usize                    = 0 // last pos is always file_size - 1
     priv var _size:        usize                    = 0 ///< effective end of the stream: the
     ///  sub-range for a lex_slice sub-lexer,
@@ -163,7 +163,7 @@ pub class Lexer {
     priv var _state:     Self::StreamState = Self::StreamState::Closed
     // ideally this should be gated to test runner only but fine for now stage2 problems
     // PORT(stage2)
-    priv var _test_buff: unsafe *TokenBuffer<512> = &null
+    priv var _test_buff: *TokenBuffer<512>? = null
 
     /// kind of the most recent symbol token, when `_last_kind == Symbol`.
     /// `_last_kind` collapses `)` `]` `+` `,` into one bucket, but the
@@ -342,8 +342,8 @@ pub class Lexer {
         return self._test_buff != &null
     }
 
-    fn tokens(self) -> unsafe *TokenBuffer<512> {
-        return self._test_buff
+    fn tokens(self) -> *TokenBuffer<512> {
+        return unwrap!(self._test_buff)
     }
 
     /// # LEXER API
@@ -515,9 +515,9 @@ pub class Lexer {
         return true
     }
 
-    fn drain(self) -> unsafe *TokenBuffer<512> {
-        var unsafe *buf       = unsafe (@create TokenBuffer<512>() as unsafe *TokenBuffer<512>)
-        var        tok: Token
+    fn drain(self) -> *TokenBuffer<512> {
+        var *buf       = @create TokenBuffer<512>()
+        var tok: Token
         while self.next(&tok) {
             buf->append(tok)
         }
@@ -540,7 +540,7 @@ pub class Lexer {
     /// ### Returns
     /// token buffer containing lexed tokens
     /// \template N TokenBuffer chunk size
-    pub fn <eval N: usize> lex_slice(self, start: u32, end: u32) -> unsafe *TokenBuffer<N> {
+    pub fn <eval N: usize> lex_slice(self, start: u32, end: u32) -> *TokenBuffer<N> {
         var sub = Lexer(self._sm, self._pool, self._diag, self._imm_tbl)
         sub._fid         = self._fid
         sub._file_buffer = self._file_buffer
@@ -550,7 +550,7 @@ pub class Lexer {
         sub._size        = (end as usize)
         sub._state       = Self::StreamState::Streaming
 
-        var tokens       = unsafe (@create TokenBuffer<N>() as unsafe *TokenBuffer<N>)
+        var tokens       = @create TokenBuffer<N>()
         var tok:   Token
 
         while sub.next(&tok) {
@@ -575,9 +575,9 @@ pub class Lexer {
     /// initialized lexer
     fn Lexer(self,
              sm:      *SourceManager,
-             pool:    unsafe *ThreadPool,
-             diag:    unsafe *DiagEngine,
-             imm_tbl: unsafe *ImmediateTable = &null) {
+             pool:    *ThreadPool?,
+             diag:    *DiagEngine,
+             imm_tbl: *ImmediateTable? = null) {
         self._sm      = sm
         self._pool    = pool
         self._diag    = diag
@@ -3093,7 +3093,7 @@ pub class Lexer {
         return self.get_imm_tbl()->create<T>()
     }
 
-    pub fn get_imm_tbl(self) -> unsafe *ImmediateTable {
+    pub fn get_imm_tbl(self) -> *ImmediateTable {
         if self._imm_tbl == &null {
             kairo::std::ice_fail("lexer has no imm table owner must supply one")
         }
@@ -3122,38 +3122,38 @@ pub fn Test(bench: bool = false) -> i32 {
     var test_diag = DiagEngine()
     // The test lambdas below capture by copy (stage1 semantics), and a
     // DiagEngine is not copyable: they share the engine through this pointer.
-    var unsafe *test_diag_p = unsafe &test_diag
-    var unsafe *pool        = unsafe (@create ThreadPool(4) as unsafe *ThreadPool)
-    var unsafe *vfm = unsafe (@create VirtualFileManager(unsafe (test_diag_p as *DiagEngine)) as unsafe *VirtualFileManager)
+    var *test_diag_p = &test_diag
+    var *pool        = @create ThreadPool(4)
+    var *vfm         = @create VirtualFileManager(test_diag_p)
     // the engine is shared across every test case and error-case tests run at
     // ~1000 iterations each; past _error_limit errors go to suppressed_count
     // instead of error_count, which would zero the per-lex deltas the tests
     // assert on. effectively unlimited for the suite.
     test_diag.set_error_limit(u32::MAX)
     var *sm = @create SourceManager(
-        unsafe (pool as *ThreadPool),
-        unsafe (vfm as *VirtualFileManager),
-        unsafe (test_diag_p as *DiagEngine),
+        pool,
+        vfm,
+        test_diag_p,
     )
 
     var suite = Assert("Lexer Tests")
 
     // HELPER: Create a lexer from string content
     static data:     string
-    static test_imm: unsafe *ImmediateTable = &null
+    static test_imm: *ImmediateTable? = null
 
     finally {
         if test_imm != &null {
-            @destroy unsafe (test_imm as *ImmediateTable)
+            @destroy test_imm
             test_imm = &null
         }
 
         @destroy sm
-        @destroy unsafe (vfm as *VirtualFileManager)
-        @destroy unsafe (pool as *ThreadPool)
+        @destroy vfm
+        @destroy pool
     }
 
-    var create_lexer_from_string_with_diag = fn (content: string, lsm: *SourceManager, lpool: unsafe *ThreadPool, diag: unsafe *DiagEngine) -> (unsafe *Lexer, u32) {
+    var create_lexer_from_string_with_diag = fn (content: string, lsm: *SourceManager, lpool: *ThreadPool, diag: *DiagEngine) -> (*Lexer, u32) {
         var temp_path = Path::temp_dir().join("hlx_lexer_test.k")
         lsm->reset()
         var temp_data = content.copy()
@@ -3167,18 +3167,18 @@ pub fn Test(bench: bool = false) -> i32 {
         // one itself. rebuilt per call so interner state does not bleed between
         // tests: several assert on first-intern behavior.
         if test_imm != &null {
-            @destroy unsafe (test_imm as *ImmediateTable)
+            @destroy test_imm
         }
 
-        test_imm = unsafe (@create ImmediateTable() as unsafe *ImmediateTable)
+        test_imm = @create ImmediateTable()
         test_imm->initialize(lsm)
 
-        var unsafe *lexer = unsafe (@create Lexer(
+        var *lexer = @create Lexer(
             lsm,
             lpool,
             diag,
             test_imm,
-        ) as unsafe *Lexer)
+        )
 
         return (lexer, fid)
     }
@@ -3190,7 +3190,7 @@ pub fn Test(bench: bool = false) -> i32 {
     /// in profiles as string_to_nstring + wcslen. Neither has anything to do
     /// with lexing   the lexer only ever sees the narrow bytes   but both were
     /// being attributed to the lex run. Take the bytes already narrow.
-    var create_lexer_from_bytes = fn (@move bytes: string, lsm: *SourceManager, lpool: unsafe *ThreadPool, diag: unsafe *DiagEngine) -> (unsafe *Lexer, u32) {
+    var create_lexer_from_bytes = fn (@move bytes: string, lsm: *SourceManager, lpool: *ThreadPool, diag: *DiagEngine) -> (*Lexer, u32) {
         var temp_path = Path::temp_dir().join("hlx_lexer_test.k")
         lsm->reset()
         data = bytes
@@ -3200,25 +3200,25 @@ pub fn Test(bench: bool = false) -> i32 {
         var        fid  = lsm->load_virtual(path, ptr, data.size())
 
         if test_imm != &null {
-            @destroy unsafe (test_imm as *ImmediateTable)
+            @destroy test_imm
         }
 
-        test_imm = unsafe (@create ImmediateTable() as unsafe *ImmediateTable)
+        test_imm = @create ImmediateTable()
         test_imm->initialize(lsm)
 
-        var unsafe *lexer = unsafe (@create Lexer(
+        var *lexer = @create Lexer(
             lsm,
             lpool,
             diag,
             test_imm,
-        ) as unsafe *Lexer)
+        )
 
         return (lexer, fid)
     }
 
     // HELPER: Dump tokens for debugging
 
-    var dump_tokens = fn (tokens: unsafe *(TokenBuffer<512>), expected_count: usize, text: string = "none provided") -> string {
+    var dump_tokens = fn (tokens: *(TokenBuffer<512>), expected_count: usize, text: string = "none provided") -> string {
         var ret = ""
         for var i: usize = 0; i < tokens->size(); ++i {
             ret += f"\t{(*(tokens->get(i))) as string}, text: '{sm->get_text(tokens->get(i)->range)}'\n"
@@ -3232,7 +3232,7 @@ pub fn Test(bench: bool = false) -> i32 {
 
     // the lexer appends a trailing TkEof to every stream; test expectations
     // count CONTENT tokens, so compare against this instead of size().
-    var content_count = fn (tokens: unsafe *(TokenBuffer<512>)) -> usize {
+    var content_count = fn (tokens: *(TokenBuffer<512>)) -> usize {
         var n = tokens->size()
         if n > 0 && tokens->get(n - 1)->kind == TokenKind::TkEof {
             return n - 1
@@ -3254,18 +3254,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 0 {
                 return f"expected 0 tokens for empty file, got {tokens->size()}"
             }
@@ -3290,18 +3290,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -3335,19 +3335,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            var        expected: [TokenKind]
+            var *tokens               = lexer->tokens()
+            var expected: [TokenKind]
             expected.push(TokenKind::KwFn)
             expected.push(TokenKind::KwVar)
             expected.push(TokenKind::KwConst)
@@ -3388,19 +3388,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            var        expected: [TokenKind]
+            var *tokens               = lexer->tokens()
+            var expected: [TokenKind]
             expected.push(TokenKind::AtVoid)
             expected.push(TokenKind::AtBool)
             expected.push(TokenKind::AtI8)
@@ -3448,18 +3448,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 2 {
                 return dump_tokens(tokens, 2)
             }
@@ -3494,19 +3494,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            var        expected: [TokenKind]
+            var *tokens               = lexer->tokens()
+            var expected: [TokenKind]
             expected.push(TokenKind::OpPlus)
             expected.push(TokenKind::OpMinus)
             expected.push(TokenKind::OpStar)
@@ -3557,19 +3557,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            var        expected: [TokenKind]
+            var *tokens               = lexer->tokens()
+            var expected: [TokenKind]
             expected.push(TokenKind::OpPlusPlus)
             expected.push(TokenKind::OpMinusMinus)
             expected.push(TokenKind::OpArrow)
@@ -3621,18 +3621,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 6 {
                 return dump_tokens(tokens, 6)
             }
@@ -3681,18 +3681,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             // note: there are no '!->' / '!->*' compound tokens: bang lexes
             // separately, so '!->' is OpExclaim + OpArrow (8 content tokens).
             if content_count(tokens) != 8 {
@@ -3734,18 +3734,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             // note: there are no '!.' / '!.*' compound tokens: bang lexes
             // separately, so '!.' is OpExclaim + OpDot (8 content tokens).
             if content_count(tokens) != 8 {
@@ -3791,18 +3791,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 8 {
                 return dump_tokens(tokens, 8)
             }
@@ -3844,19 +3844,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (5)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (5)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -3914,19 +3914,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (4)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (4)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -3982,19 +3982,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (4)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (4)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4046,19 +4046,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (4)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (4)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4110,19 +4110,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (4)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (4)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4179,19 +4179,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (3)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (3)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4260,19 +4260,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (1)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (1)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4319,19 +4319,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (1)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (1)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4378,19 +4378,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (1)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (1)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4436,19 +4436,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (1)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (1)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4522,19 +4522,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (6)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (6)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4581,19 +4581,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (4)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (4)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4659,18 +4659,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             // A `.` + digit is a leading-dot float only where a value starts
             // (after a value it is member access, `t.0`), so commas separate them.
             const expected_count: usize = (3)
@@ -4726,19 +4726,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (5)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (5)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4795,19 +4795,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (3)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (3)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4872,19 +4872,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (2)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (2)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -4934,19 +4934,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (3)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (3)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -5012,18 +5012,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 3 {
                 return dump_tokens(tokens, 3)
             }
@@ -5068,18 +5068,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             // `bar .5` would be member access (`t .0`): the float follows a comma.
             const expected_count: usize = (5)
             if content_count(tokens) != expected_count {
@@ -5141,19 +5141,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (4)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (4)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -5204,18 +5204,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             // 0..10 -> LitInt OpRange LitInt
             // 0.5   -> LitFloat
             // 1..2  -> LitInt OpRange LitInt
@@ -5310,19 +5310,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens               = lexer->tokens()
-            const      expected_count: usize = (2)
+            var   *tokens               = lexer->tokens()
+            const expected_count: usize = (2)
             if content_count(tokens) != expected_count {
                 return dump_tokens(tokens, expected_count)
             }
@@ -5381,18 +5381,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5421,18 +5421,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5461,18 +5461,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5501,18 +5501,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5541,18 +5541,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5581,18 +5581,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5621,18 +5621,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5673,18 +5673,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5721,18 +5721,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5761,18 +5761,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5813,18 +5813,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5853,18 +5853,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -5907,18 +5907,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 3 {
                 return dump_tokens(tokens, 3)
             }
@@ -5949,18 +5949,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 4 {
                 return dump_tokens(tokens, 4)
             }
@@ -5993,18 +5993,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
 
             var found_comment = false
             var found_foo     = false
@@ -6060,18 +6060,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
 
             var found_comment = false
             var found_foo     = false
@@ -6127,18 +6127,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
 
             var found_comment = false
             var found_foo     = false
@@ -6194,18 +6194,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
 
             var found_error = false
             for var i: usize = 0; i < tokens->size(); ++i {
@@ -6418,18 +6418,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 3 {
                 return dump_tokens(tokens, 3)
             }
@@ -6460,18 +6460,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 4 {
                 return dump_tokens(tokens, 4)
             }
@@ -6512,18 +6512,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 5 {
                 return dump_tokens(tokens, 5)
             }
@@ -6568,18 +6568,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 6 {
                 return dump_tokens(tokens, 6)
             }
@@ -6628,18 +6628,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 3 {
                 return dump_tokens(tokens, 3)
             }
@@ -6676,18 +6676,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 3 {
                 return dump_tokens(tokens, 3)
             }
@@ -6716,18 +6716,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 3 {
                 return dump_tokens(tokens, 3)
             }
@@ -6756,18 +6756,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 7 {
                 return dump_tokens(tokens, 7)
             }
@@ -6820,18 +6820,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 5 {
                 return dump_tokens(tokens, 5)
             }
@@ -6876,18 +6876,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -6916,18 +6916,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 2 {
                 return dump_tokens(tokens, 2)
             }
@@ -6967,18 +6967,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 3 {
                 return dump_tokens(tokens, 3)
             }
@@ -6996,7 +6996,7 @@ pub fn Test(bench: bool = false) -> i32 {
             }
 
             // synthesized spelling must collapse onto the lexed one
-            var unsafe *tbl = lexer->get_imm_tbl()
+            var *tbl = lexer->get_imm_tbl()
             if tbl == &null {
                 return "lexer has no imm table"
             }
@@ -7036,19 +7036,19 @@ pub fn Test(bench: bool = false) -> i32 {
                 "\"hello\\qworld\"",
                 sm,
                 pool,
-                unsafe &diag,
+                &diag,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             lexer->lex(fid)
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if tokens->size() < 1 {
                 return "expected at least 1 token (the string with error recovery)"
             }
@@ -7075,18 +7075,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if content_count(tokens) != 1 {
                 return dump_tokens(tokens, 1)
             }
@@ -7124,14 +7124,14 @@ pub fn Test(bench: bool = false) -> i32 {
                 "b\"\\u0041\"",
                 sm,
                 pool,
-                unsafe &diag,
+                &diag,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             lexer->lex(fid)
@@ -7156,14 +7156,14 @@ pub fn Test(bench: bool = false) -> i32 {
                 "\"\\uD800\"",
                 sm,
                 pool,
-                unsafe &diag,
+                &diag,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             lexer->lex(fid)
@@ -7192,18 +7192,18 @@ pub fn Test(bench: bool = false) -> i32 {
                 test_diag_p,
             )
 
-            var unsafe *lexer = res.0
-            var        fid    = res.1
+            var *lexer = res.0
+            var fid    = res.1
 
             finally {
-                @destroy unsafe (lexer as *Lexer)
+                @destroy lexer
             }
 
             if !lexer->lex(fid) {
                 return "lexer failed to lex realistic code"
             }
 
-            var unsafe *tokens = lexer->tokens()
+            var *tokens = lexer->tokens()
             if tokens->size() < 50 {
                 return f"expected at least 50 tokens for realistic code, got {tokens->size()}"
             }
@@ -7297,8 +7297,8 @@ pub fn Test(bench: bool = false) -> i32 {
         var hot_size = hot_code.size()
         var hot_res  = create_lexer_from_bytes(hot_code, sm, pool, test_diag_p)
 
-        var unsafe *hot_lexer = hot_res.0
-        var        hot_fid    = hot_res.1
+        var *hot_lexer = hot_res.0
+        var hot_fid    = hot_res.1
 
         io::println(
             f"\n[{label}] buffer: {hot_size} bytes ({(hot_size as f64) / (1024.0 * 1024.0):.1} MiB)\n",
@@ -7356,7 +7356,7 @@ pub fn Test(bench: bool = false) -> i32 {
         }
 
         if hot_lexer != &null {
-            @destroy unsafe (hot_lexer as *Lexer)
+            @destroy hot_lexer
         }
     }
 

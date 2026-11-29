@@ -173,7 +173,7 @@ pub class DeclName {
                     return "<ident?>"
                 }
 
-                var unsafe *tbl = ctx->get_imm_table()
+                var *tbl? = ctx->get_imm_table()
                 if tbl == &null {
                     return "<ident?>"
                 }
@@ -206,7 +206,7 @@ pub class DeclName {
 /// Redeclarable chain linking, and overload validation are N(a)'s
 /// job, nowhere else).
 pub class OverloadCell {
-    pub var first: unsafe *Decl ///< first decl appended; non-null once the cell exists.
+    pub var first: unsafe *Decl   ///< first decl appended; non-null once the cell exists.
     pub var rest:  [unsafe *Decl] ///< 2nd+ decls; empty in the common case.
 
     pub fn OverloadCell(self) {
@@ -395,7 +395,7 @@ pub class SymbolTable {
     /// ### Returns
     /// the matching OverloadCell in `tbl`, or null (absent/foreign).
     pub static fn lookup_foreign(tbl:            unsafe *SymbolTable,
-                                 src_imms:       unsafe *ImmediateTable,
+                                 src_imms:       *ImmediateTable?,
                                  const spelling: string) -> unsafe *OverloadCell {
         if tbl == &null || src_imms == &null {
             return &null

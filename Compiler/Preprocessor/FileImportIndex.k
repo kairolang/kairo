@@ -58,7 +58,7 @@ pub class FileImportIndex {
     /// alias-name -> resolved macro entry (bare-name macro imports). Both
     /// maps are keyed `sym as u64` (a u32 key would reserve two SymbolIDs as
     /// DenseMap's empty/tombstone) and are only probed, never iterated.
-    pub var named: llvm::DenseMap<u64, unsafe *MacroEntry>
+    pub var named: llvm::DenseMap<u64, *MacroEntry>
 
     /// resolved source scopes for wildcard imports (`import Foo::*`)
     pub var wildcards: [ModulePath]
@@ -81,7 +81,7 @@ pub class FileImportIndex {
 
     priv var _sym:  *PreprocessorSymbolTable
     priv var _sm:   *SourceManager
-    priv var _tcm:  unsafe *TokenCacheManager
+    priv var _tcm:  *TokenCacheManager
     priv var _res:  *ImportResolver
     priv var _tbl:  *MacroTable
     priv var _diag: *DiagEngine
@@ -95,7 +95,7 @@ pub class FileImportIndex {
     fn FileImportIndex(self,
                        sym:  *PreprocessorSymbolTable,
                        sm:   *SourceManager,
-                       tcm:  unsafe *TokenCacheManager,
+                       tcm:  *TokenCacheManager,
                        res:  *ImportResolver,
                        tbl:  *MacroTable,
                        diag: *DiagEngine,
@@ -313,11 +313,11 @@ pub class FileImportIndex {
                           name:        SymbolID,
                           alias:       SymbolID,
                           loc:         SourceRange) {
-        var unsafe *entry = self._tbl->find(scope, name, self._fid)
+        var *entry? = self._tbl->find(scope, name, self._fid)
         if entry == &null {
             // could be unresolved OR a visibility violation find() returns
             // null for both. Distinguish for a good message:
-            var unsafe *raw = self._tbl->find_ignoring_visibility(scope, name)
+            var *raw? = self._tbl->find_ignoring_visibility(scope, name)
             if raw != &null {
                 self._diag->report(
                     DiagCode(DiagID::R011E),
@@ -379,7 +379,7 @@ pub class FileImportIndex {
             segs,
             self._dir,
             self._has_dir,
-            unsafe (self._diag as unsafe *DiagEngine),
+            self._diag,
             id->range,
         )
 

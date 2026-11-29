@@ -845,7 +845,7 @@ pub class OverloadResolution {
     /// target.usize_is_fixed / isize_is_fixed; true for a hand-built
     /// invocation, which never filled them.
     priv fn _size_is_fixed(self, sgn: bool) -> bool {
-        var unsafe *ci = self.sc->ctx->ci
+        var *ci = self.sc->ctx->ci
         if ci == &null {
             return true
         }

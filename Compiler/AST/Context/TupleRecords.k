@@ -160,7 +160,7 @@ pub class TupleRecords {
         var t = Token()
         t.kind  = TokenKind::LitIdentifier
         t.range = at
-        t.imm   = ctx->get_imm_table()->intern_ident_copy(spelling)
+        t.imm   = unwrap!(ctx->get_imm_table())->intern_ident_copy(spelling)
         return t
     }
 

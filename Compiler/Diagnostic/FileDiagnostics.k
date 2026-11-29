@@ -28,7 +28,7 @@ import Diagnostic::Consumer::DiagConsumer
 import Diagnostic::Diagnostic::Diagnostic
 
 pub class FileDiagConsumer derives DiagConsumer {
-    pub var diags:  cxx::std::vector<unsafe *Diagnostic>
+    pub var diags:  cxx::std::vector<*Diagnostic>
     pub var owners: cxx::std::vector<string> ///< parallel: the owning file's path, "" for the driver
     /// The file whose sink is being drained; "" between drains.
     pub var current: string = ""
@@ -40,7 +40,7 @@ pub class FileDiagConsumer derives DiagConsumer {
     pub fn FileDiagConsumer(self) = default
 
     /* OVERRIDE */
-    fn handle(self, diag: unsafe *Diagnostic) {
+    fn handle(self, diag: *Diagnostic) {
         if diag == &null {
             return
         }
@@ -62,8 +62,8 @@ pub class FileDiagConsumer derives DiagConsumer {
     }
 
     /// The diagnostics `path` owns, in delivery order.
-    pub fn of(self, const path: string) -> cxx::std::vector<unsafe *Diagnostic> {
-        var out = cxx::std::vector<unsafe *Diagnostic>()
+    pub fn of(self, const path: string) -> cxx::std::vector<*Diagnostic> {
+        var out = cxx::std::vector<*Diagnostic>()
         for var i: usize = 0; i < self.diags.size(); ++i {
             if self.owners[i] == path {
                 out.push_back(self.diags[i])

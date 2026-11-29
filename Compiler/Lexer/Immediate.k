@@ -277,7 +277,7 @@ pub module Immediate {
         ///
         /// ### Parameters
         /// - `tbl`: the owning table, whose in-flight counter brackets the run.
-        fn evaluate(self, sm: *SourceManager, tbl: unsafe *ImmediateTable) {
+        fn evaluate(self, sm: *SourceManager, tbl: *ImmediateTable) {
             tbl->begin_evaluation()
 
             // reset values
@@ -545,7 +545,7 @@ pub module Immediate {
         ///
         /// ### Parameters
         /// - `tbl`: the owning table, whose in-flight counter brackets the run.
-        fn evaluate(self, sm: *SourceManager, tbl: unsafe *ImmediateTable) {
+        fn evaluate(self, sm: *SourceManager, tbl: *ImmediateTable) {
             tbl->begin_evaluation()
 
             self.value_ieee = 0.0
@@ -1001,8 +1001,8 @@ pub module Immediate {
         /// Each f-string hole's expression tokens, with the range from `{` to
         /// `}`. The literal owns the TokenBuffers, wherever they were
         /// allocated, and frees them.
-        pub var exprs: llvm::SmallVector<(unsafe *TokenBuffer<16>, SourceRange), 4>
-        pub var holes: llvm::SmallVector<HoleSpec, 4> ///< parallel to exprs
+        pub var exprs: llvm::SmallVector<(*TokenBuffer<16>, SourceRange), 4>
+        pub var holes: llvm::SmallVector<HoleSpec, 4>                        ///< parallel to exprs
 
         pub var body:        SourceRange ///< the text between the quotes
         pub var prefix:      Token
@@ -1016,7 +1016,7 @@ pub module Immediate {
         // `exprs`, so a copy would free them twice. The source's `exprs` is
         // cleared so its destructor frees nothing.
         @move fn TextData(self, other: Self) {
-            self.exprs       = cxx::std::move(other.exprs)
+            self.exprs.swap(&other.exprs)
             self.holes       = cxx::std::move(other.holes)
             self.body        = other.body
             self.prefix      = other.prefix
@@ -1030,7 +1030,7 @@ pub module Immediate {
         fn op finally (self) {
             for var i: usize = 0; i < self.exprs.size(); ++i {
                 if self.exprs[i].0 != &null {
-                    @destroy unsafe (self.exprs[i].0 as *TokenBuffer<16>)
+                    @destroy self.exprs[i].0
                 }
             }
         }
@@ -1903,7 +1903,7 @@ pub class ImmediateTable {
 /// - `tbl`: the table that holds `seg`: for a literal from an imported
 ///   macro's body that is the defining file's, not the file being
 ///   compiled.
-pub fn next_string_segment(tbl: unsafe *ImmediateTable,
+pub fn next_string_segment(tbl: *ImmediateTable?,
                            seg: unsafe *Immediate::StringData) -> unsafe *Immediate::StringData {
     if seg == &null || tbl == &null || seg->next == u32::MAX {
         return &null
@@ -1925,7 +1925,7 @@ pub fn next_string_segment(tbl: unsafe *ImmediateTable,
 /// ### Parameters
 /// - `tbl`: the table that holds the chain (see next_string_segment);
 ///   null reads `head` alone.
-pub fn string_chain_bytes(tbl:  unsafe *ImmediateTable,
+pub fn string_chain_bytes(tbl:  *ImmediateTable,
                           sm:   *SourceManager,
                           head: unsafe *Immediate::StringData,
                           out:  unsafe *cxx::std::vector<u8>) -> bool {

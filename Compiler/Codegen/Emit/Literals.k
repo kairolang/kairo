@@ -227,7 +227,7 @@ extend EmitIR {
         if wrapped {
             d = n->imm
         } else {
-            var unsafe *tbl = self._cg->ctx->tcm->get_imm_table_for_fid(
+            var *tbl? = self._cg->ctx->tcm->get_imm_table_for_fid(
                 self._owning_fid(),
             )
 
@@ -238,7 +238,7 @@ extend EmitIR {
                 )
             }
 
-            d = tbl->get<Immediate::IntData>(t.imm)
+            d = unwrap!(tbl)->get<Immediate::IntData>(t.imm)
         }
 
         if d == &null && wrapped {
@@ -459,7 +459,7 @@ extend EmitIR {
                 )
             }
         } else {
-            var unsafe *tbl = self._cg->ctx->tcm->get_imm_table_for_fid(
+            var *tbl? = self._cg->ctx->tcm->get_imm_table_for_fid(
                 self._owning_fid(),
             )
 

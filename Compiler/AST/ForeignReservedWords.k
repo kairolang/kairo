@@ -111,7 +111,7 @@ pub class CxxKeywordSet {
     /// Probe every C++ keyword spelling against `imms`. Misses are the
     /// common case (a file uses a handful of names that happen to be C++
     /// keywords, if any) and cost one open-addressed probe each.
-    pub fn build(self, imms: unsafe *ImmediateTable) {
+    pub fn build(self, imms: *ImmediateTable?) {
         if self._built {
             return
         }

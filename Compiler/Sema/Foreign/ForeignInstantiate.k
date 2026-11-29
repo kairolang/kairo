@@ -252,7 +252,7 @@ pub class ForeignInstantiate {
     /// set cannot spell the arguments (see _fill_locked); null for none.
     fn fill(self,
             shell: unsafe *Decl,
-            sink:  unsafe *BufferedDiagSink = &null,
+            sink:  *BufferedDiagSink? = null,
             fid:   i64 = -1,
             alt:   unsafe *HeaderSet = &null) -> bool {
         if shell == &null {
@@ -376,7 +376,7 @@ pub class ForeignInstantiate {
 
     priv fn _fill_locked(self,
                          shell: unsafe *Decl,
-                         sink:  unsafe *BufferedDiagSink,
+                         sink:  *BufferedDiagSink?,
                          fid:   i64,
                          alt:   unsafe *HeaderSet,
                          why:   unsafe *string) -> FillResult {
@@ -486,7 +486,7 @@ pub class ForeignInstantiate {
     /// reason goes to `why`, the caller's own.
     priv fn _fill_in(self,
                      shell: unsafe *Decl,
-                     sink:  unsafe *BufferedDiagSink,
+                     sink:  *BufferedDiagSink?,
                      home:  i64,
                      hs:    unsafe *HeaderSet,
                      ct:    unsafe *clang::ClassTemplateDecl,
@@ -796,7 +796,7 @@ pub class ForeignInstantiate {
                    explicit_args:   unsafe *cxx::std::vector<unsafe *Type>,
                    arg_tys:         unsafe *cxx::std::vector<unsafe *Type>,
                    arg_cats:        unsafe *cxx::std::vector<Expr::ValueCategory>,
-                   sink:            unsafe *BufferedDiagSink,
+                   sink:            *BufferedDiagSink,
                    why:             unsafe *string,
                    want_ret:        bool,
                    @inout ret:      unsafe *Type,
@@ -944,7 +944,7 @@ pub class ForeignInstantiate {
                        const explicit_args: cxx::std::vector<unsafe *Type>,
                        const arg_tys:       cxx::std::vector<unsafe *Type>,
                        const arg_cats:      cxx::std::vector<Expr::ValueCategory>,
-                       sink:                unsafe *BufferedDiagSink,
+                       sink:                *BufferedDiagSink?,
                        @inout why:          string,
                        want_ret:            bool,
                        @inout ret:          unsafe *Type,

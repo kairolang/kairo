@@ -670,12 +670,12 @@ extend Speller {
             return "<?>"
         }
 
-        var unsafe *tcm = self._cg->ctx->tcm
+        var *tcm = self._cg->ctx->tcm
         if tcm == &null {
             return "<?>"
         }
 
-        var unsafe *tbl = tcm->get_imm_table_for_fid(fid)
+        var *tbl? = tcm->get_imm_table_for_fid(fid)
         if tbl == &null {
             return "<?>"
         }

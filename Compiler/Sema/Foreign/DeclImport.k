@@ -205,7 +205,7 @@ pub class DeclImport {
     priv var _redirect_scope: unsafe *clang::DeclContext = &null
 
     /// Index mode's diagnostics (_conflicting_definition); null in a fill.
-    pub var diag: unsafe *DiagEngine = &null
+    pub var diag: *DiagEngine? = null
     /// Entities already reported by _conflicting_definition.
     priv var _conflicts: [unsafe *DeclContext]
 
@@ -577,7 +577,7 @@ pub class DeclImport {
         }
 
         var mn = if (name.is_ident()) => (name.describe(kctx)) else => self._clang_name_of(d)
-        var b = self.diag->report(
+        var b = unwrap!(self.diag)->report(
             DiagID::R001E,
             d->range.start,
             f"'{on}' is defined differently by two imported headers: Kairo keeps one '{on}', so '{mn}' of this definition is not imported",
@@ -1513,7 +1513,7 @@ pub class DeclImport {
             ctx = tu->ctx
         }
 
-        return DeclName::ident(ctx->get_imm_table()->intern_ident_copy(s))
+        return DeclName::ident(unwrap!(ctx->get_imm_table())->intern_ident_copy(s))
     }
 
     /// C++ overloaded operator -> the Kairo `fn op` token pair. False for an

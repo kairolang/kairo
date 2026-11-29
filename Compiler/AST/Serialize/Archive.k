@@ -142,8 +142,8 @@ pub class ASTArchive {
     priv var _mode: ArchiveMode                 = ArchiveMode::Unbound
     pub var  ctx:   unsafe *ASTContext          = &null
     pub var  tu:    unsafe *TranslationUnit     = &null
-    pub var  sm:    unsafe *SourceManager       = &null
-    pub var  tcm:   unsafe *TokenCacheManager   = &null
+    pub var  sm:    *SourceManager?             = null
+    pub var  tcm:   *TokenCacheManager?         = null
     pub var  psym:  *PreprocessorSymbolTable?   = null
     pub var  gs:    unsafe *GlobalDisambigTable = &null
     pub var  fid:   u32                         = 0
@@ -262,7 +262,7 @@ pub class ASTArchive {
                 psym: *PreprocessorSymbolTable?,
                 gs:   unsafe *GlobalDisambigTable) {
         self.ctx          = ctx
-        self.sm           = unsafe (ctx->sm as unsafe *SourceManager)
+        self.sm           = ctx->sm
         self.tcm          = ctx->tcm
         self.psym         = psym
         self.gs           = gs
@@ -572,7 +572,7 @@ pub class ASTArchive {
     }
 
     priv fn _file_hash(self, f: u32) -> string {
-        var buf? = self.sm->get_buffer(f)
+        var buf? = unwrap!(self.sm)->get_buffer(f)
         if buf != null && buf.is_valid() {
             return objcache_hash128_bytes(buf.data(), buf.size())
         }
@@ -599,8 +599,8 @@ pub class ASTArchive {
 
         var e = FileEntry{}
         e.name = self._module_name(f)
-        e.base = Path::filename_of(self.sm->get_filename(f))
-        e.size = self.sm->get_file_size(f) as u64
+        e.base = Path::filename_of(unwrap!(self.sm)->get_filename(f))
+        e.size = unwrap!(self.sm)->get_file_size(f) as u64
         e.hash = self._file_hash(f)
         e.fid  = f
 
@@ -624,14 +624,14 @@ pub class ASTArchive {
             return self.files[idx as usize].fid
         }
 
-        var n = self.sm->file_count()
+        var n = unwrap!(self.sm)->file_count()
         for var f: usize = 0; f < n; ++f {
             var cand = f as u32
-            if (self.sm->get_file_size(cand) as u64) != self.files[idx as usize].size {
+            if (unwrap!(self.sm)->get_file_size(cand) as u64) != self.files[idx as usize].size {
                 continue
             }
 
-            if Path::filename_of(self.sm->get_filename(cand)) != self.files[idx as usize].base {
+            if Path::filename_of(unwrap!(self.sm)->get_filename(cand)) != self.files[idx as usize].base {
                 continue
             }
 
@@ -663,7 +663,7 @@ pub class ASTArchive {
             return self.fid
         }
 
-        var res = self.sm->resolve(loc)
+        var res = unwrap!(self.sm)->resolve(loc)
         if res.fid == usize::MAX {
             return self.fid
         }
@@ -690,7 +690,7 @@ pub class ASTArchive {
         }
 
         if !self._in_self(id) {
-            var res = self.sm->resolve(loc)
+            var res = unwrap!(self.sm)->resolve(loc)
             if res.fid != usize::MAX && (res.fid as u32) != self.fid {
                 self.put(3)
                 self.put(self.file_ref(res.fid as u32) as u64)
@@ -726,12 +726,12 @@ pub class ASTArchive {
         if cls == 3 {
             var f   = self.file_fid(self.get() as u32)
             var off = self.get() as usize
-            if self.failed || off > self.sm->get_file_size(f) {
+            if self.failed || off > unwrap!(self.sm)->get_file_size(f) {
                 self.fail("location outside its file")
                 return SourceLocation::from_raw(0)
             }
 
-            return self.sm->get_loc(f, off)
+            return unwrap!(self.sm)->get_loc(f, off)
         }
 
         self.fail("unknown location class")
@@ -777,7 +777,7 @@ pub class ASTArchive {
                 var f   = self.file_fid((v >> 2) as u32)
                 var off = self.get() as usize
                 var len = self.get()
-                if self.failed || off > self.sm->get_file_size(f) {
+                if self.failed || off > unwrap!(self.sm)->get_file_size(f) {
                     self.fail("range outside its file")
                     r = SourceRange(
                         SourceLocation::from_raw(0),
@@ -787,7 +787,7 @@ pub class ASTArchive {
                     return
                 }
 
-                var s = self.sm->get_loc(f, off).raw()
+                var s = unwrap!(self.sm)->get_loc(f, off).raw()
                 r = SourceRange(
                     SourceLocation::from_raw(s),
                     SourceLocation::from_raw(s + (len as u32)),
@@ -815,7 +815,7 @@ pub class ASTArchive {
             var other         = u32::MAX
             var offset: usize = 0
             if !mine {
-                var res = self.sm->resolve(r.start)
+                var res = unwrap!(self.sm)->resolve(r.start)
                 if res.fid != usize::MAX && (res.fid as u32) != self.fid {
                     other  = res.fid as u32
                     offset = res.offset
@@ -845,12 +845,12 @@ pub class ASTArchive {
 
     //  tokens
 
-    pub fn table_of(self, f: u32) -> unsafe *ImmediateTable {
-        return self.tcm->get_imm_table_for_fid(f)
+    pub fn table_of(self, f: u32) -> *ImmediateTable? {
+        return unwrap!(self.tcm)->get_imm_table_for_fid(f)
     }
 
     priv fn _intern_in(self, f: u32, const s: string) -> u32 {
-        var unsafe *tbl = self.table_of(f)
+        var *tbl? = self.table_of(f)
         if tbl == &null {
             self.fail("no immediate table for a file the serialized AST names")
             return u32::MAX
@@ -1016,7 +1016,7 @@ pub class ASTArchive {
 
         var home = self._home_of(t.range.start)
         if t.kind == TokenKind::LitIdentifier {
-            var unsafe *tbl = self.table_of(home)
+            var *tbl? = self.table_of(home)
             if tbl == &null {
                 self.fail("identifier token in a file with no immediate table")
                 self.put(TOK_NONE as u64)
@@ -1061,7 +1061,7 @@ pub class ASTArchive {
         var has = imm != u32::MAX
         self.flag(&has)
         if has {
-            var s = self.ctx->get_imm_table()->get_ident(imm)
+            var s = unwrap!(self.ctx->get_imm_table())->get_ident(imm)
             self.str(&s)
         }
     }
@@ -1167,25 +1167,25 @@ pub class ASTArchive {
 
     /// The token run of one f-string hole: its tokens and the range of the
     /// braces around it.
-    priv fn _io_hole_runs(
-        self,
-        @inout exprs: llvm::SmallVector<(unsafe *TokenBuffer<16>, SourceRange), 4>,
-        @inout holes: llvm::SmallVector<Immediate::HoleSpec, 4>,
-    ) {
+    priv fn _io_hole_runs(self,
+                          @inout exprs: llvm::SmallVector<(*TokenBuffer<16>, SourceRange), 4>,
+                          @inout holes: llvm::SmallVector<Immediate::HoleSpec, 4>) {
         var n = self.len_(exprs.size() as usize)
         for var i: usize = 0; i < n; ++i {
             var rng: SourceRange
-            var buf: unsafe *TokenBuffer<16> = &null
+            var src: *TokenBuffer<16>? = null
             if !self.reading() {
-                buf = exprs[i].0
+                src = exprs[i].0
                 rng = exprs[i].1
             } else {
-                buf = unsafe (@create TokenBuffer<16>() as unsafe *TokenBuffer<16>)
+                src = @create TokenBuffer<16>()
             }
+
+            var buf: *TokenBuffer<16> = unwrap!(src)
 
             self.range(&rng)
             var have: usize = 0
-            if buf != &null && !self.reading() {
+            if !self.reading() {
                 have = buf->size()
             }
 
@@ -1363,7 +1363,7 @@ pub class ASTArchive {
             return *hit
         }
 
-        var unsafe *tbl = self.table_of(home)
+        var *tbl? = self.table_of(home)
         if tbl == &null {
             self.fail("literal token in a file with no immediate table")
             return 0
@@ -1443,9 +1443,9 @@ pub class ASTArchive {
             }
 
             self.last_off = 0
-            var        cls  = self.get() as u8
-            var        home = self.file_fid(self.get() as u32)
-            var unsafe *tbl = self.table_of(home)
+            var cls   = self.get() as u8
+            var home  = self.file_fid(self.get() as u32)
+            var *tbl? = self.table_of(home)
             if tbl == &null {
                 self.fail("no immediate table for a payload's file")
                 return

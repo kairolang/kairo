@@ -156,14 +156,14 @@ pub struct ImportInfo {
 
 /// Lexes `fid` on its own, comments and newlines included.
 pub fn lex_file(ci: unsafe *CompilerInstance, fid: u32, out: *[RawTok]) -> bool {
-    var unsafe *imm = unsafe (@create ImmediateTable() as unsafe *ImmediateTable)
+    var *imm = @create ImmediateTable()
     imm->initialize(ci->sm())
     // No thread pool: a whole-file lex of one file needs none (the pool only
     // serves sub-lexers of nested inputs, which kfmt never opens).
-    var unsafe *lx = unsafe (@create Lexer(ci->sm(), &null, ci->diag(), imm) as unsafe *Lexer)
+    var *lx = @create Lexer(ci->sm(), &null, ci->diag(), imm)
     finally {
-        @destroy unsafe (lx as *Lexer)
-        @destroy unsafe (imm as *ImmediateTable)
+        @destroy lx
+        @destroy imm
     }
 
     if !lx->open(fid) {

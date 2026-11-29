@@ -561,7 +561,7 @@ pub fn parse_string(ci:          unsafe *CompilerInstance,
 /// - `stop_at`: last stage to run. Parsing for syntax tools, Sema if you
 ///   need types resolved.
 pub fn parse_once(const path: Path, inv: *CompilerInvocation, stop_at: TUStage) -> OwnedUnit {
-    var unsafe *ci = unsafe (@create CompilerInstance(unsafe (inv as unsafe *CompilerInvocation)) as unsafe *CompilerInstance)
+    var unsafe *ci = unsafe (@create CompilerInstance(inv) as unsafe *CompilerInstance)
 
     if !ci->args_ok() {
         @destroy unsafe (ci as *CompilerInstance)
@@ -597,8 +597,8 @@ pub fn parse_once(const path: Path,
                   argc:       i32,
                   argv:       unsafe *(unsafe *c_char),
                   stop_at:    TUStage) -> OwnedUnit {
-    var unsafe *diag                  = unsafe (@create DiagEngine() as unsafe *DiagEngine)
-    var        no_sm: *SourceManager? = null
+    var *diag                  = @create DiagEngine()
+    var no_sm: *SourceManager? = null
     var unsafe *sink = unsafe (@create ToolDiagConsumer(no_sm) as unsafe *ToolDiagConsumer) // no SM yet; flag errors carry no loc
     diag->add_consumer(sink)
 
@@ -608,7 +608,7 @@ pub fn parse_once(const path: Path,
     diag->remove_consumer(sink)
     diag->clear_retained()
     @destroy unsafe (sink as *ToolDiagConsumer)
-    @destroy unsafe (diag as *DiagEngine)
+    @destroy diag
 
     if !inv.ok {
         var bad = OwnedUnit::failure(TUStage::Failed)

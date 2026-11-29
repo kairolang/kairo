@@ -375,7 +375,7 @@ pub class CompilerInstance {
         // Kept for print_help() alone: it needs the flag table and argv[0] for
         // the USAGE line. It is never parsed; from_args below owns that, and
         // parsing here as well would double-report every flag error.
-        self._cmd = unsafe (@create Command(argc, argv, unsafe (self._diag as unsafe *DiagEngine)) as unsafe *Command)
+        self._cmd = unsafe (@create Command(argc, argv, self._diag) as unsafe *Command)
         register_kairo_flags(self._cmd)
         for var i: i32 = 0; i < argc; ++i {
             self.incr_words.push(
@@ -386,13 +386,9 @@ pub class CompilerInstance {
             )
         }
 
-        var inv = CompilerInvocation::from_args(
-            argc,
-            argv,
-            unsafe (self._diag as unsafe *DiagEngine),
-        )
+        var inv = CompilerInvocation::from_args(argc, argv, self._diag)
 
-        self._adopt(unsafe &inv)
+        self._adopt(&inv)
     }
 
     /// constructs from kairo CLI words that did not come from main's
@@ -402,7 +398,7 @@ pub class CompilerInstance {
     /// flush_errors() behave as they do for `kairo`.
     fn CompilerInstance(self, words: cxx::std::vector<string>) {
         self._boot_diagnostics()
-        self._cmd = unsafe (@create Command(0, &null, unsafe (self._diag as unsafe *DiagEngine)) as unsafe *Command)
+        self._cmd = unsafe (@create Command(0, &null, self._diag) as unsafe *Command)
         register_kairo_flags(self._cmd)
         // A leading placeholder: setup() skips word 0, argv's program name.
         self.incr_words.push("kcc")
@@ -420,7 +416,7 @@ pub class CompilerInstance {
             inv.ok     = false
         }
 
-        self._adopt(unsafe &inv)
+        self._adopt(&inv)
     }
 
     /// constructs from a caller-built invocation. Reads no argv.
@@ -452,7 +448,7 @@ pub class CompilerInstance {
     ///
     /// **Note:** `print_help()` is a no-op here: there is no flag table and no
     /// argv[0] to name in the USAGE line.
-    fn CompilerInstance(self, inv: unsafe *CompilerInvocation) {
+    fn CompilerInstance(self, inv: *CompilerInvocation) {
         self._boot_diagnostics()
         self._cmd = &null
         self._adopt(inv)
@@ -476,7 +472,7 @@ pub class CompilerInstance {
     /// Takes ownership of `inv` (by move: `*inv` is left moved-from) and
     /// stands up everything whose construction depends on it. Shared tail of
     /// both constructors.
-    priv fn _adopt(self, inv: unsafe *CompilerInvocation) {
+    priv fn _adopt(self, inv: *CompilerInvocation?) {
         if inv != &null {
             *self.invocation() = std::move(*inv)
         } else {
@@ -556,10 +552,7 @@ pub class CompilerInstance {
             self._pool->wait_group(CODEGEN_PCH_GROUP)
             // Early-exit paths skip both Sema's drain and release_all's.
             if self._diag != &null {
-                self._headers->drain_all(
-                    unsafe (self._diag as unsafe *DiagEngine),
-                    self._sm,
-                )
+                self._headers->drain_all(self._diag, self._sm)
             }
 
             @destroy unsafe (self._headers as *HeaderSetCache)
@@ -664,20 +657,20 @@ pub class CompilerInstance {
 
     /// # Accessors
 
-    pub fn diag(self) -> unsafe *DiagEngine {
-        return unsafe (self._diag as unsafe *DiagEngine)
+    pub fn diag(self) -> *DiagEngine {
+        return self._diag
     }
 
     pub fn sm(self) -> *SourceManager {
         return self._sm
     }
 
-    pub fn tcm(self) -> unsafe *TokenCacheManager {
-        return unsafe (self._tcm as unsafe *TokenCacheManager)
+    pub fn tcm(self) -> *TokenCacheManager {
+        return self._tcm
     }
 
-    fn pool(self) -> unsafe *ThreadPool {
-        return unsafe (self._pool as unsafe *ThreadPool)
+    fn pool(self) -> *ThreadPool {
+        return self._pool
     }
 
     pub fn global_scope(self) -> unsafe *GlobalDisambigTable {
@@ -692,7 +685,7 @@ pub class CompilerInstance {
     /// as given, else <resource-dir>/builtin (ResourceLayout) made
     /// absolute; "" with neither.
     prot fn _builtin_root(self) -> string {
-        var root = ResourceLayout::builtin_root_of(unsafe &self._inv)
+        var root = ResourceLayout::builtin_root_of(&self._inv)
         if root.is_empty() || !self.invocation()->pp.builtins_dir.is_empty() {
             return root
         }
@@ -703,7 +696,7 @@ pub class CompilerInstance {
     /// the std root, as _builtin_root: --std-dir as given, else
     /// <resource-dir>/std made absolute; "" with neither.
     priv fn _std_root(self) -> string {
-        var root = ResourceLayout::std_root_of(unsafe &self._inv)
+        var root = ResourceLayout::std_root_of(&self._inv)
         if root.is_empty() || !self.invocation()->pp.std_dir.is_empty() {
             return root
         }
@@ -885,15 +878,13 @@ pub class CompilerInstance {
         if cap != &null {
             *diag_capture() = &null
             (unsafe (cap as unsafe *BufferedDiagSink))->drain_into(
-                unsafe (self_->_diag as unsafe *DiagEngine),
+                self_->_diag,
                 self_->_sm,
             )
         }
 
         if self_->_g_scope != &null {
-            self_->_g_scope->drain_sinks_for_ice(
-                unsafe (self_->_diag as unsafe *DiagEngine),
-            )
+            self_->_g_scope->drain_sinks_for_ice(self_->_diag)
         }
 
         self_->_diag->flush_consumers_for_ice()
@@ -1115,7 +1106,7 @@ pub class CompilerInstance {
                 }
             }
 
-            self._imp = rb.create_ptr(unsafe (self._pool as unsafe *ThreadPool))
+            self._imp = rb.create_ptr(self._pool)
             self._report_root_collisions()
         }
 
@@ -1159,10 +1150,10 @@ pub class CompilerInstance {
         self._freg->well_known = self._g_scope->well_known()
         self._hindex = unsafe (@create HeaderIndex(
             self._sm,
-            unsafe (self._tcm as unsafe *TokenCacheManager),
+            self._tcm,
             self._diag,
             unsafe (self._imp as *ImportResolver),
-            unsafe &*self.invocation(),
+            &*self.invocation(),
             self._g_scope,
             self._freg,
         ) as unsafe *HeaderIndex)
@@ -1177,12 +1168,12 @@ pub class CompilerInstance {
 
         self._pp = unsafe (@create PreProcessor(
             self._sm,
-            unsafe (self._tcm as unsafe *TokenCacheManager),
+            self._tcm,
             unsafe (self._imp as *ImportResolver),
             self._pool,
             self._diag,
             self._g_scope,
-            unsafe &*self.invocation(),
+            &*self.invocation(),
             self.invocation()->pp.copy(),
             self._headers,
         ) as unsafe *PreProcessor)
@@ -1385,7 +1376,7 @@ pub class CompilerInstance {
     }
 
     /// One diagnostic and its notes as the basic consumer prints them.
-    pub fn incr_render(self, d: unsafe *Diagnostic) -> string {
+    pub fn incr_render(self, d: *Diagnostic) -> string {
         return self._basic->render(d)
     }
 
@@ -1819,10 +1810,7 @@ pub class CompilerInstance {
         // Releasing each set once its last importer passes Checked is the
         // refinement; the PCH bytes and include tree outlive the release.
         if self._headers != &null {
-            self._headers->drain_all(
-                unsafe (self._diag as unsafe *DiagEngine),
-                self._sm,
-            )
+            self._headers->drain_all(self._diag, self._sm)
 
             self._headers->release_all()
         }

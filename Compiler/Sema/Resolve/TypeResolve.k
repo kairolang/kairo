@@ -1465,9 +1465,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                              out: unsafe *cxx::std::vector<u8>) -> bool {
         // The writing file's table: sl->range is the invocation for a
         // literal from a macro body, which may be another file's.
-        var unsafe *tbl = self.sc->imm_table()
+        var *tbl = self.sc->imm_table()
         if sl->ctx != &null {
-            tbl = sl->ctx->get_payload_table(sl->token)
+            tbl = unwrap!(sl->ctx->get_payload_table(sl->token))
         }
 
         return string_chain_bytes(tbl, self.sc->ctx->sm, sl->imm, out)
@@ -6879,8 +6879,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var        r    = SemaLookupResult::not_found()
         var unsafe *lex = d->lexical_dc
         if lex != &null && NameLookup::tu_of(scope) != NameLookup::tu_of(lex) {
-            var unsafe *imms = self.sc->ctx->get_imm_table()
-            var sp = if (imms != &null) => (imms->get_ident(imm)) else => ""
+            var *imms? = self.sc->ctx->get_imm_table()
+            var sp     = if (imms != &null) => (imms->get_ident(imm)) else => ""
             r = self.sc->lookup.unqualified_out_of_line(
                 scope,
                 DeclName::ident(imm),

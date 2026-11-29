@@ -788,7 +788,7 @@ pub class FrontendAction {
             var done = cxx::std::vector<kairo::std::Atomic<bool>>(N)
             var unsafe *done_data = done.data()
 
-            var unsafe *engine    = self._ci->diag()
+            var        *engine    = self._ci->diag()
             var unsafe *fids_data = parse_fids.data()
             var unsafe *gs        = self._global_scope
 
@@ -3079,7 +3079,7 @@ pub class FrontendAction {
     /// byte-identical gate). The dumps that print as each TU finishes keep one
     /// thread, as --print-cg does for codegen; so does a one-thread pool.
     priv fn _sema_workers(self) -> usize {
-        var unsafe *pool = self._ci->pool()
+        var *pool = self._ci->pool()
         if pool == &null {
             return 1
         }
@@ -4710,7 +4710,7 @@ pub class FrontendAction {
     // Post-stage dump helpers
 
     priv fn _dump_tokens(self) {
-        var unsafe *tokens = self._ci->tcm()->get_tokens(self._file_id)
+        var *tokens? = self._ci->tcm()->get_tokens(self._file_id)
         if tokens == &null {
             io::println(f"-- token stream: {self.path.full_path()} (none) --")
             return
@@ -4745,7 +4745,7 @@ pub class FrontendAction {
     ///        one-character punctuation ("( )" instead of "()") but stays
     ///        readable, matching the eyeball-aid framing for this flag.
     priv fn _dump_preprocessed_source(self) {
-        var unsafe *tokens = self._ci->tcm()->get_tokens(self._file_id)
+        var *tokens? = self._ci->tcm()->get_tokens(self._file_id)
         if tokens == &null {
             io::println(
                 f"-- preprocessed source: {self.path.full_path()} (none) --",
@@ -4754,9 +4754,9 @@ pub class FrontendAction {
             return
         }
 
-        var unsafe *tcm                 = self._ci->tcm()
-        var        out:          string = ""
-        var        at_line_start        = true
+        var *tcm                 = self._ci->tcm()
+        var out:          string = ""
+        var at_line_start        = true
         for var i: usize = 0; i < tokens->size(); ++i {
             var unsafe *tok = tokens->get(i)
             if tok->kind == TokenKind::TkNewLine {
@@ -4799,8 +4799,8 @@ pub class FrontendAction {
             return
         }
 
-        var unsafe *mt = pp->get_macro_table()
-        var        *st = pp->get_symbol_table()
+        var *mt = pp->get_macro_table()
+        var *st = pp->get_symbol_table()
         if mt == &null || st == &null {
             return
         }
@@ -4813,7 +4813,7 @@ pub class FrontendAction {
         for var fid: u32 in self._fids {
             var entries = mt->entries_of_fid(fid)
             for var i: usize = 0; i < entries.size(); ++i {
-                var unsafe *e = entries[i]
+                var *e = entries[i]
                 if e->decl == &null {
                     continue
                 }
@@ -4949,8 +4949,8 @@ pub class FrontendAction {
                 )
             }
 
-            var unsafe *imms = ctx->get_imm_table()
-            var        rows  = cxx::std::vector<ImportOverlay::Row>()
+            var *imms? = ctx->get_imm_table()
+            var rows   = cxx::std::vector<ImportOverlay::Row>()
             ov->collect_rows(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
                 var row = rows[i]
@@ -5008,7 +5008,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var unsafe *imms = ctx->get_imm_table()
+            var *imms? = ctx->get_imm_table()
             if imms == &null {
                 continue
             }

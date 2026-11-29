@@ -638,7 +638,7 @@ pub class CodegenBackend derives TokenFiller {
         inj->kfid   = self._kfid
         inj->ksize  = self._ksize
         inj->arena  = self._arena
-        var unsafe *ci = self._ctx->ci
+        var *ci = self._ctx->ci
         if ci != &null {
             inj->agree_start(
                 ci->codegen.sema_agreement,
@@ -793,12 +793,12 @@ pub class CodegenJob {
         // diagnostic.
         var unsafe *locmap = unsafe (@create ClangLocMap(be->ksm()) as unsafe *ClangLocMap)
         var unsafe *a      = kairo::std::create<ClangDiagAdapter>()
-        a->sink     = unsafe &self.sink
+        a->sink     = &self.sink
         a->ksm      = be->ksm()
         a->kfid     = self.fid
         a->locmap   = locmap
         a->reanchor = true
-        var unsafe *ci = self.ctx->ci
+        var *ci = self.ctx->ci
         if ci != &null {
             a->cxx_chain = ci->diag.cxx_chain
             // The library's own files are never the anchor: its root as the

@@ -304,9 +304,9 @@ pub class StringLowering derives ASTWriter<StringLowering> {
         // wrote the literal, which for an imported macro's body is not this
         // one (the parser found it through get_payload_table). Following
         // `next` in ours read some other literal, or past the end (null).
-        var unsafe *tbl = self.sc->imm_table()
+        var *tbl = self.sc->imm_table()
         if n->ctx != &null {
-            tbl = n->ctx->get_payload_table(n->token)
+            tbl = unwrap!(n->ctx->get_payload_table(n->token))
         }
 
         if !string_chain_bytes(tbl, self.sc->ctx->sm, n->imm, out) {

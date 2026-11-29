@@ -81,7 +81,7 @@ pub class ToolDiagConsumer derives DiagConsumer {
     }
 
     /* OVERRIDE */
-    fn handle(self, diag: unsafe *Diagnostic) {
+    fn handle(self, diag: *Diagnostic) {
         if diag == &null {
             return
         }
@@ -92,7 +92,7 @@ pub class ToolDiagConsumer derives DiagConsumer {
     /// Notes are children of their parent, and a tool that only prints the
     /// parents loses the "declared here" half of most diagnostics. Flatten the
     /// whole tree in emission order.
-    priv fn _collect(self, diag: unsafe *Diagnostic) {
+    priv fn _collect(self, diag: *Diagnostic) {
         var d = ToolDiag()
         d.message  = diag->message.copy()
         d.code     = diag->code as string
@@ -110,7 +110,7 @@ pub class ToolDiagConsumer derives DiagConsumer {
         self.diags.push_back(d)
 
         for var i: usize = 0; i < diag->children.size(); ++i {
-            var unsafe *c = diag->children[i]
+            var *c = diag->children[i]
             if c != &null {
                 self._collect(c)
             }

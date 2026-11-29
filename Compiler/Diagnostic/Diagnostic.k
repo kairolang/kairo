@@ -79,9 +79,9 @@ pub struct FixIt {
 /// on the common path.
 pub class Diagnostic {
     pub var message:  string
-    pub var children: [unsafe *Diagnostic] ///< Attached notes, owned by this diagnostic.
-    pub var labels:   [DiagLabel]          ///< Source annotations, in source order.
-    pub var fixits:   [FixIt]              ///< Suggested edits.
+    pub var children: [*Diagnostic]  ///< Attached notes, owned by this diagnostic.
+    pub var labels:   [DiagLabel]    ///< Source annotations, in source order.
+    pub var fixits:   [FixIt]        ///< Suggested edits.
     pub var loc:      SourceLocation
     pub var code:     DiagCode
     pub var has_loc:  bool
@@ -138,7 +138,7 @@ pub class Diagnostic {
     fn op finally (self) {
         for var i: usize = 0; i < self.children.size(); ++i {
             if self.children[i] != &null {
-                @destroy unsafe (self.children[i] as *Diagnostic)
+                @destroy self.children[i]
             }
         }
     }

@@ -248,7 +248,7 @@ pub class InterfacePCH {
         var unsafe *ci = @cxx::new clang::CompilerInstance(inv)
         self._locmap = unsafe (@create ClangLocMap(be->ksm()) as unsafe *ClangLocMap)
         var unsafe *a = kairo::std::create<ClangDiagAdapter>()
-        a->sink   = unsafe &self.diag
+        a->sink   = &self.diag
         a->ksm    = be->ksm()
         a->kfid   = self._fids[0]
         a->locmap = self._locmap

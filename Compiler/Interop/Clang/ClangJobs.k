@@ -406,7 +406,7 @@ pub class ClangJobs {
         // errors into every later input. No locmap and no fidmap: it loads
         // each file clang names by path.
         var unsafe *a = kairo::std::create<ClangDiagAdapter>()
-        a->sink = unsafe &self.diags
+        a->sink = &self.diags
         a->ksm  = self._be->ksm()
         a->kfid = (u32::MAX)
         var unsafe *ci = @cxx::new clang::CompilerInstance(inv)

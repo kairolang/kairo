@@ -292,7 +292,7 @@ pub class LiveCheck {
         // to no body.
         var errors: u32 = 0
         for var i: usize = n0; i < self._fd->diags.size(); ++i {
-            var unsafe *d = self._fd->diags[i]
+            var *d = self._fd->diags[i]
             if !d->has_loc {
                 return "a diagnostic from before Sema"
             }
@@ -442,7 +442,7 @@ pub class LiveCheck {
         }
 
         for var i: usize = 0; i < self._fd->diags.size(); ++i {
-            var unsafe *d = self._fd->diags[i]
+            var *d = self._fd->diags[i]
             if !d->has_loc {
                 continue
             }
@@ -541,7 +541,7 @@ pub class LiveCheck {
         }
 
         // The files' diagnostics go with their trees.
-        var kd = cxx::std::vector<unsafe *Diagnostic>()
+        var kd = cxx::std::vector<*Diagnostic>()
         var ko = cxx::std::vector<string>()
         for var i: usize = 0; i < self._fd->diags.size(); ++i {
             var owner: string = self._fd->owners[i].copy()

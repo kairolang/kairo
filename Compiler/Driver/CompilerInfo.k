@@ -753,7 +753,7 @@ extend CompilerInstance {
 
         io::println(f"{cline}")
 
-        var unsafe *cmd = unsafe (@create Command(0, &null, unsafe &*self._diag) as unsafe *Command)
+        var unsafe *cmd = unsafe (@create Command(0, &null, &*self._diag) as unsafe *Command)
         finally {
             @destroy unsafe (cmd as *Command)
         }

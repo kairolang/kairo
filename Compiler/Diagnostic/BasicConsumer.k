@@ -83,11 +83,11 @@ import std::io
 /// A fix that carries only a message prints nothing extra.
 pub class BasicDiagConsumer derives DiagConsumer {
     /// Pre-rendered text written before the buffer (ModuleRecords' replay).
-    pub var  replay:     string               = ""
-    priv var _diags:     [unsafe *Diagnostic]
+    pub var  replay:     string          = ""
+    priv var _diags:     [*Diagnostic]
     priv var _sm:        *SourceManager?
-    priv var _abs_paths: bool                 = false ///< --diag-absolute-paths
-    priv var _json:      bool                 = false ///< --error-format=json: one object per line
+    priv var _abs_paths: bool            = false ///< --diag-absolute-paths
+    priv var _json:      bool            = false ///< --error-format=json: one object per line
 
     fn BasicDiagConsumer(self, sm: *SourceManager) {
         self._diags.reserve(32)
@@ -102,7 +102,7 @@ pub class BasicDiagConsumer derives DiagConsumer {
 
     /// # DiagConsumer interface
 
-    fn handle(self, diag: unsafe *Diagnostic) {
+    fn handle(self, diag: *Diagnostic) {
         self._diags.push(diag)
     }
 
@@ -206,7 +206,7 @@ pub class BasicDiagConsumer derives DiagConsumer {
     }
 
     /// One `fix-it:` line per ranged edit of `diag`; see the class comment.
-    priv fn render_fixits(self, diag: unsafe *Diagnostic) -> string {
+    priv fn render_fixits(self, diag: *Diagnostic) -> string {
         if self._sm == null {
             return ""
         }
@@ -235,7 +235,7 @@ pub class BasicDiagConsumer derives DiagConsumer {
 
     /// One JSON object for `diag`, its strings escaped as RFC 8259 asks
     /// (a control byte in a message, from quoted source text, included).
-    priv fn render_json(self, diag: unsafe *Diagnostic) -> string {
+    priv fn render_json(self, diag: *Diagnostic) -> string {
         var file: string = ""
         var line: u32    = 0
         var col:  u32    = 0
@@ -254,7 +254,7 @@ pub class BasicDiagConsumer derives DiagConsumer {
         return f"\x7B\"file\":{f2},\"line\":{line},\"col\":{col},\"severity\":\"{sev}\",\"code\":\"{code}\",\"message\":{msg}\x7D\n"
     }
 
-    priv fn render_one(self, diag: unsafe *Diagnostic) -> string {
+    priv fn render_one(self, diag: *Diagnostic) -> string {
         if self._json {
             return self.render_json(diag)
         }
@@ -265,13 +265,13 @@ pub class BasicDiagConsumer derives DiagConsumer {
         return f"{loc_prefix}{sev} [{code}]: {diag->message}\n"
     }
 
-    priv fn emit_diag(self, diag: unsafe *Diagnostic) {
+    priv fn emit_diag(self, diag: *Diagnostic) {
         io::eprint(f"{self.stderr_text(diag)}")
     }
 
     /// `diag` and its notes, one line each, every ranged fix-it after the
     /// line it belongs to: what each finalize_* writes for it.
-    priv fn stderr_text(self, diag: unsafe *Diagnostic) -> string {
+    priv fn stderr_text(self, diag: *Diagnostic) -> string {
         var out = self.render_one(diag) + self.render_fixits(diag)
         for var i: usize = 0; i < diag->children.size(); ++i {
             out += self.render_one(diag->children[i]) + self.render_fixits(
@@ -284,7 +284,7 @@ pub class BasicDiagConsumer derives DiagConsumer {
 
     /// What finalize_to_stderr would write for `diag`, for a tool that
     /// keeps the diagnostics itself (Tooling/LiveCheck.k).
-    pub fn render(self, diag: unsafe *Diagnostic) -> string {
+    pub fn render(self, diag: *Diagnostic) -> string {
         return self.stderr_text(diag)
     }
 

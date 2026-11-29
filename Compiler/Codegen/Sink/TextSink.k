@@ -38,12 +38,12 @@ pub class TextSink derives EmitSink {
     pub var out: string = ""
 
     priv var _sm:            *SourceManager
-    priv var _tcm:           unsafe *TokenCacheManager
-    priv var _depth:         usize                     = 0
-    priv var _at_line_start: bool                      = true
-    priv var _glue_next:     bool                      = false ///< suppress the space before the next token
-    priv var _pending_brk:   bool                      = false ///< a `}` was written; break unless `;` follows
-    priv var _after_op_kw:   bool                      = false ///< the last token was `operator`: glue a punctuator to it
+    priv var _tcm:           *TokenCacheManager
+    priv var _depth:         usize              = 0
+    priv var _at_line_start: bool               = true
+    priv var _glue_next:     bool               = false ///< suppress the space before the next token
+    priv var _pending_brk:   bool               = false ///< a `}` was written; break unless `;` follows
+    priv var _after_op_kw:   bool               = false ///< the last token was `operator`: glue a punctuator to it
 
     /// Line mode (EmitCXXHeader::line_directives, kals only): each line is
     /// built in `_line` and written at its break, under a `#line` naming the
@@ -129,7 +129,7 @@ pub class TextSink derives EmitSink {
     pub var docs_prelude: usize = 0
     pub var docs_dropped: usize = 0
 
-    pub fn TextSink(self, sm: *SourceManager, tcm: unsafe *TokenCacheManager) {
+    pub fn TextSink(self, sm: *SourceManager, tcm: *TokenCacheManager) {
         self._sm  = sm
         self._tcm = tcm
     }

@@ -115,7 +115,7 @@ pub class DeclaredQuery {
     /// The file spells the query's name at all. The passes ask this first:
     /// a file that never wrote it has no call to find.
     fn spelled(self) -> bool {
-        var unsafe *imms = self.sc->ctx->get_imm_table()
+        var *imms? = self.sc->ctx->get_imm_table()
         return imms != &null && imms->find_ident(declared_query_name()) != u32::MAX
     }
 
@@ -150,10 +150,7 @@ pub class DeclaredQuery {
     /// with one path P of plain names. `primitive` is set when P is a
     /// primitive type's keyword, which names no declaration and is always
     /// there (`segs` is then empty).
-    fn path_of(self,
-               c:                unsafe *CallExpr,
-               segs:             unsafe *[string],
-               @inout primitive: bool) -> bool {
+    fn path_of(self, c: unsafe *CallExpr, segs: unsafe *[string], @inout primitive: bool) -> bool {
         primitive = false
         var unsafe *n = cast<NamedIdentExpr>(c->callee)
         if c->args.size() != 0 || n->generic_args.size() != 1 {
@@ -247,10 +244,10 @@ pub class DeclaredQuery {
         // another file's extension) is interned first: the lookup then runs
         // and misses like any other, and the miss is in the dependency log,
         // so an import that comes to supply the name re-checks this file.
-        var imm = home->ctx->get_imm_table()->intern_ident_copy(segs[0])
+        var imm = unwrap!(home->ctx->get_imm_table())->intern_ident_copy(segs[0])
 
         var cur: [unsafe *Decl]
-        var r   = self.sc->lookup.unqualified(from, DeclName::ident(imm))
+        var r = self.sc->lookup.unqualified(from, DeclName::ident(imm))
         if !r.found() || !self._live(r.cell, dropped, unsafe &cur) {
             return false
         }
@@ -288,8 +285,8 @@ pub class DeclaredQuery {
                 }
             }
 
-            var next: [unsafe *Decl]
-            var waiting = false
+            var next:   [unsafe *Decl]
+            var waiting                = false
             for var k: usize = 0; k < scopes.size(); ++k {
                 var unsafe *cell = self._in(scopes[k], segs[i])
                 if cell == &null || cell->size() == 0 {
@@ -394,7 +391,7 @@ pub class DeclaredQuery {
         // A spelling the owning file never interned is in none of its
         // tables. lookup_foreign says so and logs the question, which a
         // later declaration of the name in that scope must invalidate.
-        var imm = owner->ctx->get_imm_table()->find_ident(nm)
+        var imm = unwrap!(owner->ctx->get_imm_table())->find_ident(nm)
         if imm == u32::MAX {
             return SymbolTable::lookup_foreign(
                 dc->dc_symbols,
@@ -476,9 +473,7 @@ pub class DeclaredQuery {
     /// folds it into the importing file's scope. Header declarations are
     /// one per entity build-wide (ForeignRegistry), so a path that resolves
     /// in two files' scopes resolves to the same declarations here.
-    fn resolve_in_headers(self,
-                          const segs: [string],
-                          out:        unsafe *[unsafe *Decl]) -> bool {
+    fn resolve_in_headers(self, const segs: [string], out: unsafe *[unsafe *Decl]) -> bool {
         self.pending = false
         out->clear()
         if segs.size() == 0 || self.sc->g == &null || self.sc->ctx->tcm == &null {
@@ -490,9 +485,9 @@ pub class DeclaredQuery {
             return false
         }
 
-        var head  = if (is_cxx) => (cxx_std_name()) else => segs[0].copy()
+        var head = if (is_cxx) => (cxx_std_name()) else => segs[0].copy()
         var heads: [unsafe *Decl]
-        var fids  = self.sc->g->all_fids()
+        var fids                  = self.sc->g->all_fids()
         for var i: usize = 0; i < fids.size(); ++i {
             var unsafe *ctx = self.sc->g->get_context(fids[i])
             if ctx == &null || ctx->tu == &null || !ctx->tu->is_foreign {
@@ -570,7 +565,7 @@ pub class DeclaredQuery {
 
         var from: usize = 0
         for var i: usize = 0; i < g->paths.size(); ++i {
-            var segs  = DeclaredQuery::split(g->paths[i])
+            var segs                  = DeclaredQuery::split(g->paths[i])
             var found: [unsafe *Decl]
             if !self.resolve(
                 unsafe (self.sc->tu as unsafe *DeclContext),
@@ -606,8 +601,8 @@ pub class DeclaredQuery {
     /// `a::b::C` as its steps.
     static fn split(const path: string) -> [string] {
         var out: [string]
-        var i:   usize = 0
-        var run: usize = 0
+        var i:   usize    = 0
+        var run: usize    = 0
         while i < path.size() {
             if path.data()[i] == (':' as u8)
                 && i + 1 < path.size()
@@ -752,8 +747,8 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         var leaves: [unsafe *Expr]
         self._conjuncts(n->requires_clause, unsafe &leaves)
         var gates: [unsafe *CallExpr]
-        var rest: usize = 0
-        var bad         = false
+        var rest:  usize              = 0
+        var bad                       = false
         for var i: usize = 0; i < leaves.size(); ++i {
             var unsafe *c = self._q.call_of(leaves[i])
             if c != &null {
@@ -798,11 +793,11 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         }
 
         var unsafe *g = self.ctx->alloc_init_cleanup<Declarations::ExtensionGate>()
-        var bound: [[string]] // paths to bind in the block's scope.
+        var bound: [[string]]       // paths to bind in the block's scope.
         var bdecl: [[unsafe *Decl]]
         for var i: usize = 0; i < gates.size(); ++i {
-            var segs: [string]
-            var primitive = false
+            var segs:     [string]
+            var primitive          = false
             if !self._q.path_of(gates[i], unsafe &segs, &primitive) {
                 return none
             }
@@ -1044,9 +1039,9 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             return BooleanLiteralExpr::create(self.ctx, n->range, true)
         }
 
-        var segs: [string]
-        var primitive = false
-        var value     = false
+        var segs:     [string]
+        var primitive          = false
+        var value              = false
         if self._q.path_of(c, unsafe &segs, &primitive) {
             if primitive {
                 value = true

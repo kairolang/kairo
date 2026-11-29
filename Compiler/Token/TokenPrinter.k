@@ -117,17 +117,17 @@ pub class Sgr {
 }
 
 pub class TokenPrinter {
-    priv var _tcm:   unsafe *TokenCacheManager
+    priv var _tcm:   *TokenCacheManager
     priv var _sm:    *SourceManager
     priv var _sgr:   Sgr
-    priv var _color: bool                      = false
+    priv var _color: bool               = false
 
     /// ### Parameters
     /// - `tcm`: token cache; supplies the source manager and each token's
     ///   immediate table
     /// - `no_color`: honors DiagnosticOptions.no_color; when false, still
     ///   requires a TTY before emitting escapes.
-    pub fn TokenPrinter(self, tcm: unsafe *TokenCacheManager, no_color: bool) {
+    pub fn TokenPrinter(self, tcm: *TokenCacheManager, no_color: bool) {
         self._tcm   = tcm
         self._sm    = tcm->get_source_manager()
         self._color = !no_color && self._detect_tty()
@@ -153,7 +153,7 @@ pub class TokenPrinter {
     }
 
     /// prints the whole stream with a header.
-    pub fn print_stream(self, tokens: unsafe *(TokenBuffer<512>), const path: string) {
+    pub fn print_stream(self, tokens: *(TokenBuffer<512>), const path: string) {
         var *s = &self._sgr
 
         var header: string
@@ -179,11 +179,11 @@ pub class TokenPrinter {
         var pad = self._indent(depth)
 
         /// # resolve display kind / imm / range, unwrapping macro expansion
-        var        kind      = tok->kind
-        var        imm       = tok->imm
-        var        tok_range = tok->range
-        var unsafe *tbl      = self._tcm->get_imm_table_for_token(*tok)
-        var        is_macro  = false
+        var kind      = tok->kind
+        var imm       = tok->imm
+        var tok_range = tok->range
+        var *tbl?     = self._tcm->get_imm_table_for_token(*tok)
+        var is_macro  = false
 
         if tok->kind == TokenKind::TkMacroExpand
             && tok->imm < (MacroSentinel::Threshold as u32)
@@ -192,8 +192,8 @@ pub class TokenPrinter {
             kind      = u.kind
             imm       = u.imm
             tok_range = u.def_range
-            tbl       = u.tbl
-            is_macro  = u.depth > 0
+            tbl       = unwrap!(u.tbl)
+            is_macro = u.depth > 0
         }
 
         /// # gutter: [N]
@@ -341,9 +341,9 @@ pub class TokenPrinter {
     /// emits an indented detail line for tokens that own an
     /// immediate-table entry. no-op for everything else.
     priv fn _print_imm_detail(self, tok: Token, depth: usize) {
-        var        kind = tok.kind
-        var        imm  = tok.imm
-        var unsafe *tbl = self._tcm->get_imm_table_for_token(tok)
+        var kind  = tok.kind
+        var imm   = tok.imm
+        var *tbl? = self._tcm->get_imm_table_for_token(tok)
         if tbl == &null {
             return
         }
@@ -377,7 +377,7 @@ pub class TokenPrinter {
         return out
     }
 
-    priv fn _print_int_detail(self, imm: u32, tbl: unsafe *ImmediateTable, depth: usize) {
+    priv fn _print_int_detail(self, imm: u32, tbl: *ImmediateTable, depth: usize) {
         var unsafe *d = tbl->get<Immediate::IntData>(imm)
         var        *s = &self._sgr
 
@@ -429,7 +429,7 @@ pub class TokenPrinter {
         io::println(f"{line}")
     }
 
-    priv fn _print_float_detail(self, imm: u32, tbl: unsafe *ImmediateTable, depth: usize) {
+    priv fn _print_float_detail(self, imm: u32, tbl: *ImmediateTable, depth: usize) {
         var unsafe *d = tbl->get<Immediate::FloatData>(imm)
         var        *s = &self._sgr
 
@@ -472,7 +472,7 @@ pub class TokenPrinter {
         io::println(f"{line}")
     }
 
-    priv fn _print_string_detail(self, imm: u32, tbl: unsafe *ImmediateTable, depth: usize) {
+    priv fn _print_string_detail(self, imm: u32, tbl: *ImmediateTable, depth: usize) {
         var unsafe *d = tbl->get<Immediate::StringData>(imm)
         var        *s = &self._sgr
 
@@ -498,7 +498,7 @@ pub class TokenPrinter {
         self._print_interp_exprs(d->exprs, depth)
     }
 
-    priv fn _print_char_detail(self, imm: u32, tbl: unsafe *ImmediateTable, depth: usize) {
+    priv fn _print_char_detail(self, imm: u32, tbl: *ImmediateTable, depth: usize) {
         var unsafe *d = tbl->get<Immediate::CharData>(imm)
         var        *s = &self._sgr
 
@@ -522,16 +522,14 @@ pub class TokenPrinter {
 
     /// prints each f-string interpolation hole as a nested token stream,
     /// one nesting level deeper than the owning string/char.
-    priv fn _print_interp_exprs(
-        self,
-        const exprs: llvm::SmallVector<(unsafe *TokenBuffer<16>, SourceRange), 4>,
-        depth:       usize,
-    ) {
+    priv fn _print_interp_exprs(self,
+                                const exprs: llvm::SmallVector<(*TokenBuffer<16>, SourceRange), 4>,
+                                depth:       usize) {
         var *s = &self._sgr
 
         for var e: usize = 0; e < exprs.size(); ++e {
-            var unsafe *buf       = exprs[e].0
-            var        hole_range = exprs[e].1
+            var *buf       = exprs[e].0
+            var hole_range = exprs[e].1
 
             var head: string
             head += self._field_line(f"expr[{e}]", depth)

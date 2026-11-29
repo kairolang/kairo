@@ -347,7 +347,7 @@ pub class ImportResolver {
         ///
         /// ### Returns
         /// heap-allocated resolver; caller assumes ownership
-        pub fn create_ptr(self, pool: unsafe *ThreadPool = &null) -> unsafe *ImportResolver {
+        pub fn create_ptr(self, pool: *ThreadPool? = null) -> unsafe *ImportResolver {
             var cwd_path = Path::cwd()
             if self._cwd? {
                 cwd_path = unwrap!(self._cwd).copy()

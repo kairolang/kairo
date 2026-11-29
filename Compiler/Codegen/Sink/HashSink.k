@@ -55,9 +55,9 @@ import Token::TokenText::TokenText
 
 pub class HashSink derives EmitSink {
     priv var _sm:         *SourceManager
-    priv var _tcm:        unsafe *TokenCacheManager
-    priv var _locs:       bool                      = false
-    priv var _unanchored: bool                      = false
+    priv var _tcm:        *TokenCacheManager
+    priv var _locs:       bool               = false
+    priv var _unanchored: bool               = false
     /// Bytes not folded into _acc yet; folded every MiB, so a TU's stream
     /// never sits in memory whole (the compiler's largest is tens of MiB of
     /// text, times every worker).
@@ -75,7 +75,7 @@ pub class HashSink derives EmitSink {
     /// which header files the TU's key holds (ObjectCache::tu_headers).
     priv var _seen: cxx::std::vector<u8>
 
-    pub fn HashSink(self, sm: *SourceManager, tcm: unsafe *TokenCacheManager, with_locs: bool) {
+    pub fn HashSink(self, sm: *SourceManager, tcm: *TokenCacheManager, with_locs: bool) {
         self._sm   = sm
         self._tcm  = tcm
         self._locs = with_locs

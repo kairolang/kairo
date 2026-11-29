@@ -540,10 +540,7 @@ extend CompilerInstance {
             var unsafe *ctx = self._kincludes->agree_ctx[i]
             if says && ctx != &null {
                 agree_emit(ctx, self._kincludes->agree_found[i])
-                ctx->diag_sink.drain_into(
-                    unsafe (self._diag as unsafe *DiagEngine),
-                    self._sm,
-                )
+                ctx->diag_sink.drain_into(self._diag, self._sm)
             }
         }
 
@@ -556,12 +553,9 @@ extend CompilerInstance {
     priv fn _run_native(self, const k: InputKind, @inout words: cxx::std::vector<string>) -> bool {
         var unsafe *jobs = self._native_jobs()
         var        ok    = jobs->run(words)
-        jobs->diags.drain_into(
-            unsafe (self._diag as unsafe *DiagEngine),
-            self._sm,
-        )
+        jobs->diags.drain_into(self._diag, self._sm)
 
-        jobs->host.report(unsafe (self._diag as unsafe *DiagEngine), self._sm)
+        jobs->host.report(self._diag, self._sm)
 
         self._report_include_agreement()
 

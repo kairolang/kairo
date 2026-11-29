@@ -434,7 +434,7 @@ pub class IntegerLiteralExpr derives Expr {
         // A literal from a macro body (or a literal argument substituted
         // into one) is wrapped: its imm is the expansion record, and its
         // payload sits in the table of the file that wrote it.
-        node->imm = ctx->get_payload_table(token)->get<Immediate::IntData>(
+        node->imm = unwrap!(ctx->get_payload_table(token))->get<Immediate::IntData>(
             ctx->unwrap_token(token).imm,
         )
 
@@ -728,7 +728,7 @@ pub class FloatingLiteralExpr derives Expr {
         // Same as the integer literal above: every get_* accessor on this
         // node asserts on a null imm, so the table entry is attached at
         // construction, not on first use.
-        node->imm = ctx->get_payload_table(token)->get<Immediate::FloatData>(
+        node->imm = unwrap!(ctx->get_payload_table(token))->get<Immediate::FloatData>(
             ctx->unwrap_token(token).imm,
         )
 
@@ -1182,7 +1182,7 @@ pub class StringLiteralExpr derives Expr {
         return self.imm->exprs.size() > 0
     }
 
-    fn get_exprs(self) -> unsafe *llvm::SmallVector<(unsafe *TokenBuffer<16>, SourceRange), 4> {
+    fn get_exprs(self) -> unsafe *llvm::SmallVector<(*TokenBuffer<16>, SourceRange), 4> {
         eval if defined!(DEBUG) {
             if !(self.imm != &null) {
                 kairo::std::ice_fail(
@@ -1249,7 +1249,7 @@ pub class StringLiteralExpr derives Expr {
             return &null
         }
 
-        var unsafe *tbl = self.ctx->get_payload_table(self.token)
+        var *tbl? = self.ctx->get_payload_table(self.token)
         if tbl == &null {
             return &null
         }
@@ -1463,7 +1463,7 @@ pub class CharacterLiteralExpr derives Expr {
         return self.imm->exprs.size() > 0
     }
 
-    fn get_exprs(self) -> unsafe *llvm::SmallVector<(unsafe *TokenBuffer<16>, SourceRange), 4> {
+    fn get_exprs(self) -> unsafe *llvm::SmallVector<(*TokenBuffer<16>, SourceRange), 4> {
         eval if defined!(DEBUG) {
             if !(self.imm != &null) {
                 kairo::std::ice_fail(

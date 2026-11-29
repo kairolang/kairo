@@ -90,7 +90,7 @@ priv fn _is_lib_tu(tu: unsafe *TranslationUnit) -> bool {
         return true
     }
 
-    var unsafe *ci = tu->ctx->ci
+    var *ci = tu->ctx->ci
     if ci == &null || tu->ctx->sm == &null {
         return false
     }
@@ -195,7 +195,7 @@ pub fn tu_default_vis(tu: unsafe *TranslationUnit) -> VisibilityKind {
         return VisibilityKind::Public
     }
 
-    var unsafe *ci = tu->ctx->ci
+    var *ci = tu->ctx->ci
     // No invocation is a tool driving the AST on its own (ParseAPI): no
     // flag was given either way, and refusing nothing is the safe answer.
     if ci == &null || ci->lang.default_vis_pub {

@@ -2699,7 +2699,7 @@ pub class RedeclMerge {
     /// filled them and keeps the default (true), matching _pointer_width's
     /// "treat unfilled as the 64-bit host".
     priv fn _size_is_fixed(self, sgn: bool) -> bool {
-        var unsafe *ci = self.sc->ctx->ci
+        var *ci = self.sc->ctx->ci
         if ci == &null {
             return true
         }
@@ -2711,7 +2711,7 @@ pub class RedeclMerge {
     /// reads as 64: the fallback SemaContext gives the store, so the two
     /// cannot disagree about what `usize` is.
     priv fn _pointer_width(self) -> usize {
-        var unsafe *ci = self.sc->ctx->ci
+        var *ci = self.sc->ctx->ci
         if ci == &null || ci->target.pointer_width == 0 {
             return 64
         }

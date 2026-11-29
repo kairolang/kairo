@@ -341,7 +341,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
     }
 
     priv fn _int(self, range: SourceRange, rk: BuiltinKind, v: PrimLimitInt) -> unsafe *Expr {
-        var unsafe *tbl = self.sc->imm_table()
+        var        *tbl = self.sc->imm_table()
         var        idx  = tbl->create<Immediate::IntData>()
         var unsafe *d   = tbl->get<Immediate::IntData>(idx)
         d->value_lo = v.lo
@@ -388,7 +388,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
     }
 
     priv fn _float(self, range: SourceRange, b: BuiltinKind, k: PrimLimit) -> unsafe *Expr {
-        var unsafe *tbl = self.sc->imm_table()
+        var        *tbl = self.sc->imm_table()
         var        idx  = tbl->create<Immediate::FloatData>()
         var unsafe *d   = tbl->get<Immediate::FloatData>(idx)
         d->bits = (builtin_info(b)->bits as u32)

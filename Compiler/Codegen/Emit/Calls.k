@@ -1368,7 +1368,7 @@ extend EmitIR {
 
         // Where size_t is the natural type of its width, the conversion to
         // the parameter's Kairo type already spells it.
-        var unsafe *ci = self._cg->ctx->ci
+        var *ci = self._cg->ctx->ci
         if ci == &null
             || (if (k == BuiltinKind::ISize) => (ci->target.isize_is_fixed)
                 else => ci->target.usize_is_fixed) {

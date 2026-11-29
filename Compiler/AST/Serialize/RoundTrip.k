@@ -334,7 +334,7 @@ pub class ASTRoundTrip {
     priv static fn _count(w: unsafe *ASTBinWriter, @inout stats: RoundTripStats) {
         stats.files += 1
         stats.bytes += w->out.size() as u64
-        stats.source += w->ar.sm->get_file_size(w->ar.fid) as u64
+        stats.source += unwrap!(w->ar.sm)->get_file_size(w->ar.fid) as u64
         stats.nodes += w->ar.nodes.size() as u64
         stats.tokens += w->ar.stat_tokens
         stats.payloads += w->ar.stat_payloads

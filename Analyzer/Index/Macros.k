@@ -146,8 +146,8 @@ extend IndexWalker {
             return
         }
 
-        var unsafe *tcm = self.ast_()->tcm
-        var unsafe *tb  = tcm->get_tokens(self.fid)
+        var *tcm = self.ast_()->tcm
+        var *tb? = tcm->get_tokens(self.fid)
         if tb == &null {
             w->end_array()
             return
