@@ -787,9 +787,9 @@ pub class <T: type> PatternTyping {
 
         // A pack-expanded variant: which element this pattern matches is its
         // payload's type, written on a binder of the pack field.
-        var ve        = VariadicEnum(self.dyn()->sc)
-        var pick: i32 = -1
-        var pes       = cxx::std::vector<unsafe *Type>()
+        var ve                   = VariadicEnum(self.dyn()->sc)
+        var pick: i32            = -1
+        var pes:  [unsafe *Type]
         if v != &null && v->is_pack_expansion {
             pick = self._pat_pick_element(
                 p,
@@ -899,7 +899,7 @@ pub class <T: type> PatternTyping {
                               subs:        FrozenList<unsafe *AstPattern>,
                               st:          unsafe *Type,
                               ve:          *VariadicEnum,
-                              pes:         unsafe *cxx::std::vector<unsafe *Type>) -> i32 {
+                              pes:         unsafe *[unsafe *Type]) -> i32 {
         var stn = self.dyn()->tu.str(st)
         if !ve->elems(st, pes) {
             self.dyn()->sc->diag->report(

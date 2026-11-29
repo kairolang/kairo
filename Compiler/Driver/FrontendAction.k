@@ -259,15 +259,15 @@ pub class FrontendAction {
     priv var _resolver:     *ImportResolver ///< non-owning borrow from execute()
     priv var _global_scope: *GlobalDisambigTable ///< non-owning borrow from CompilerInstance
     priv var _file_id:      u32
-    priv var _fids:         cxx::std::vector<u32> ///< the graph's fids this action claimed (claim_fid)
+    priv var _fids:         [u32] ///< the graph's fids this action claimed (claim_fid)
     /// Each Kairo TU's interface facts, taken at Checked under
     /// --dump-interface / --dump-deps and written at the end of _sema. Only
     /// the driver thread appends (_sema_finish runs there).
     priv var _incr: cxx::std::vector<FileFacts>
     /// Registry entries the last retract() re-armed (refresh() checks that
     /// its Sema made each live again).
-    priv var _rearmed:     cxx::std::vector<*InstanceEntry>
-    priv var _rearmed_was: [string] ///< parallel: what each was, for the reason
+    priv var _rearmed:     [*InstanceEntry]
+    priv var _rearmed_was: [string]         ///< parallel: what each was, for the reason
     /// More about the last refresh()'s refusal (which instance), for a log.
     pub var refresh_detail: string = ""
 
@@ -282,8 +282,8 @@ pub class FrontendAction {
     ///  - an adopted stand-in's record is compared with the layout it had
     ///    before the first retraction since the last tier_finish
     ///    (`_tt_old_i`), whichever slice re-reads it.
-    pub var  tiered:     bool                                    = false
-    priv var _tt_sets:   cxx::std::vector<cxx::std::vector<u32>>
+    pub var  tiered:     bool                 = false
+    priv var _tt_sets:   [[u32]]
     priv var _rearm_set: [u64] ///< parallel to _rearmed: its retraction's set
     priv var _rearm_ok:  [u8] ///< parallel: used again by that set, or dropped
     priv var _tt_old_i:  llvm::StringMap<u32>
@@ -389,7 +389,7 @@ pub class FrontendAction {
             return
         }
 
-        if self._fids.empty() {
+        if self._fids.is_empty() {
             self._stage = TUStage::Done
             return
         }
@@ -486,8 +486,8 @@ pub class FrontendAction {
         return self._file_id
     }
 
-    pub fn fids(self) -> cxx::std::vector<u32> {
-        return self._fids
+    pub fn fids(self) -> [u32] {
+        return self._fids.copy()
     }
 
     fn ok(self) -> bool {
@@ -514,7 +514,7 @@ pub class FrontendAction {
             return
         }
 
-        var all = cxx::std::vector<*InstanceEntry>()
+        var all: [*InstanceEntry]
         self._global_scope->instances()->collect(&all)
         var rows: [string]
         for var i: usize = 0; i < all.size(); ++i {
@@ -619,7 +619,7 @@ pub class FrontendAction {
         for var f: u32 in pp_res.fids {
             var mine = self._ci->claim_fid(f)
             if mine || syntax_only && f == self._file_id {
-                self._fids.push_back(f)
+                self._fids.push(f)
             }
         }
 
@@ -1136,8 +1136,8 @@ pub class FrontendAction {
         // are joined and before any stand-in (TypeExport) or TU is spelled. Not
         // only under `hc`: a build with no C++ headers still renames `main`.
         {
-            var tsets = self._graph_header_sets()
-            var tops  = cxx::std::vector<string>()
+            var tsets          = self._graph_header_sets()
+            var tops: [string]
             for var tf: u32 in self._graph {
                 var *tctx? = self._global_scope->get_context(tf)
                 if tctx == &null || tctx->tu == &null {
@@ -1152,7 +1152,7 @@ pub class FrontendAction {
                 )
 
                 var tsp = Speller(unsafe &tcg)
-                tops.push_back(tsp.top_segment(tctx->tu))
+                tops.push(tsp.top_segment(tctx->tu))
             }
 
             Speller::decide_tops(
@@ -1609,9 +1609,9 @@ pub class FrontendAction {
             // import each other; the builtin library's do): such a header is
             // written as two files (EmitCXXHeader), and every header of the
             // cycle has to know the others.
-            var hpaths = cxx::std::vector<string>()
-            var hfrom  = cxx::std::vector<usize>()
-            var hto    = cxx::std::vector<string>()
+            var hpaths: [string]
+            var hfrom:  [usize]
+            var hto:    [string]
             for var i: usize = 0; i < hn; ++i {
                 var *bctx? = self._global_scope->get_context((*hg)[i])
                 if bctx == &null || bctx->tu == &null || Speller::is_entry_tu(bctx->tu) {
@@ -1629,11 +1629,11 @@ pub class FrontendAction {
                 bplan.run()
                 var incs = bplan.header_includes(0 as u8)
                 for var k: usize = 0; k < incs.size(); ++k {
-                    hfrom.push_back(hpaths.size())
-                    hto.push_back(incs[k].copy())
+                    hfrom.push(hpaths.size())
+                    hto.push(incs[k].copy())
                 }
 
-                hpaths.push_back(bplan.own_header_path())
+                hpaths.push(bplan.own_header_path())
             }
 
             EmitPlan::note_header_cycles(hpaths, hfrom, hto)
@@ -1743,7 +1743,7 @@ pub class FrontendAction {
     ///
     /// **Precondition:** `fids` is closed under "imports one of them": no file left out
     /// points into one that is in.
-    pub fn refresh(self, const fids: cxx::std::vector<u32>) -> string {
+    pub fn refresh(self, fids: [const u32;]) -> string {
         self.refresh_detail = ""
         var        *fe       = &self._ci->invocation()->frontend
         var        sema_opts = PrintOptions::diag()
@@ -1834,12 +1834,12 @@ pub class FrontendAction {
 
         var groups = ImportGroups()
         groups.build(order, self._global_scope)
-        var        effects:  EffectTable
-        var        ngroups               = ((groups.starts.size() - 1) as u64)
-        var unsafe *reg                  = self._global_scope->instances()
-        var        rank_base             = reg->reserve_ranks(ngroups)
-        var        relive                = cxx::std::vector<*InstanceEntry>()
-        var        relive_at             = cxx::std::vector<SourceRange>()
+        var effects: EffectTable
+        var ngroups = ((groups.starts.size() - 1) as u64)
+        var unsafe *reg                        = self._global_scope->instances()
+        var        rank_base                   = reg->reserve_ranks(ngroups)
+        var        relive:    [*InstanceEntry]
+        var        relive_at: [SourceRange]
         reg->relive_log = unsafe &relive
         reg->relive_at  = unsafe &relive_at
         for var g: usize = 0; g + 1 < groups.starts.size(); ++g {
@@ -2078,10 +2078,10 @@ pub class FrontendAction {
     /// still judge every first use afterwards; a miss here is a
     /// full check there, not a wrong result.
     pub fn prefer_first_users(self,
-                              ahead:  cxx::std::vector<u32>,
-                              queued: cxx::std::vector<u32>,
-                              edited: cxx::std::vector<u32>,
-                              first:  *cxx::std::vector<u32>) -> bool {
+                              ahead:  [u32],
+                              queued: [u32],
+                              edited: [u32],
+                              first:  *[u32]) -> bool {
         var bodies = llvm::DenseSet<u64>()
         for var f: u32 in ahead {
             self._bodies_of(f, unsafe &bodies)
@@ -2099,7 +2099,7 @@ pub class FrontendAction {
 
             if _fid_in(&queued, fid) {
                 if !_fid_in(first, fid) {
-                    first->push_back(fid)
+                    first->push(fid)
                 }
 
                 continue
@@ -2137,7 +2137,7 @@ pub class FrontendAction {
     /// file, which then stands BEFORE files outside the cycle that it
     /// imports; in this order the first file's group imports nothing else
     /// of the list.
-    pub fn group_order_of(self, const fids: cxx::std::vector<u32>) -> cxx::std::vector<u32> {
+    pub fn group_order_of(self, fids: [const u32;]) -> [u32] {
         var order: [u32]
         for *f in self.order_of(fids) {
             order.push(*f)
@@ -2145,9 +2145,9 @@ pub class FrontendAction {
 
         var groups = ImportGroups()
         groups.build(order, self._global_scope)
-        var out = cxx::std::vector<u32>()
+        var out: [u32]
         for *f in groups.fids {
-            out.push_back(*f)
+            out.push(*f)
         }
 
         return out
@@ -2200,7 +2200,7 @@ pub class FrontendAction {
     /// the old text (a witness that was renamed away still
     /// conforms), and the file's own re-check adds nothing, the
     /// row being there.
-    priv fn _retract_rows(self, const set: cxx::std::vector<u32>) {
+    priv fn _retract_rows(self, const set: [u32]) {
         var dead = kairo::AddrRanges()
         dead.label(kairo::std::to_std_string("a file being re-read"))
         for var f: u32 in set {
@@ -2226,16 +2226,16 @@ pub class FrontendAction {
     }
 
     /// `fids` in the order their Sema runs (import order over the graph).
-    pub fn order_of(self, const fids: cxx::std::vector<u32>) -> cxx::std::vector<u32> {
+    pub fn order_of(self, fids: [const u32;]) -> [u32] {
         var want = llvm::DenseSet<u64>()
         for var f: u32 in fids {
             want.insert(f as u64)
         }
 
-        var out = cxx::std::vector<u32>()
+        var out: [u32]
         for var f: u32 in self._import_order() {
             if want.contains(f as u64) {
-                out.push_back(f)
+                out.push(f)
             }
         }
 
@@ -2249,7 +2249,7 @@ pub class FrontendAction {
     /// Each reason is something a file of the set wrote into
     /// state that outlives its tree and that nothing takes back
     /// out: such an edit is a full check.
-    pub fn refresh_blocker(self, const set: cxx::std::vector<u32>) -> string {
+    pub fn refresh_blocker(self, const set: [u32]) -> string {
         for var fid: u32 in set {
             var *ctx? = self._global_scope->get_context(fid)
             if ctx == &null || ctx->tu == &null {
@@ -2312,7 +2312,7 @@ pub class FrontendAction {
 
     /// before `set` is re-read: its files are taken out of the
     /// build-wide stores that outlive a tree.
-    pub fn retract(self, const set: cxx::std::vector<u32>) -> RetractStats {
+    pub fn retract(self, const set: [u32]) -> RetractStats {
         // The layouts the set's records have, while its facts are the old
         // ones: a slice compares against them whenever it runs.
         if self.tiered {
@@ -2344,7 +2344,7 @@ pub class FrontendAction {
 
         self._retract_rows(set)
         if !self.tiered {
-            self._rearmed = st.rearmed_list
+            self._rearmed = st.rearmed_list.copy()
             self._rearmed_was.clear()
             for var i: usize = 0; i < st.rearmed_was.size(); ++i {
                 self._rearmed_was.push(st.rearmed_was[i].copy())
@@ -2372,9 +2372,9 @@ pub class FrontendAction {
             self._tt_first_entry.push(st.first_entry[i])
         }
 
-        self._tt_sets.push_back(set)
+        self._tt_sets.push(set.copy())
         for var i: usize = 0; i < st.rearmed_list.size(); ++i {
-            self._rearmed.push_back(st.rearmed_list[i])
+            self._rearmed.push(st.rearmed_list[i])
             self._rearmed_was.push(st.rearmed_was[i].copy())
             self._rearm_set.push((self._tt_sets.size() - 1) as u64)
             self._rearm_ok.push(0 as u8)
@@ -2408,7 +2408,7 @@ pub class FrontendAction {
     /// not (MemberLookup's visibility rule), so that file reads the
     /// set and is re-checked with it. Appended to `out`, each once;
     /// the caller adds their importers and asks again.
-    pub fn refresh_extends(self, const set: cxx::std::vector<u32>, out: *cxx::std::vector<u32>) {
+    pub fn refresh_extends(self, set: [const u32;], out: *[u32]) {
         for var fid: u32 in set {
             var *ctx? = self._global_scope->get_context(fid)
             if ctx == &null || ctx->tu == &null {
@@ -2458,7 +2458,7 @@ pub class FrontendAction {
                 }
 
                 if !have {
-                    out->push_back(home->fid)
+                    out->push(home->fid)
                 }
             }
         }
@@ -2973,7 +2973,7 @@ pub class FrontendAction {
             var rec_diag       = has_facts && self._ci->incr.on
             var d0:      usize = 0
             if rec_diag {
-                var named = cxx::std::vector<u32>()
+                var named: [u32]
                 ctx->diag_sink.named_fids(ctx->sm, unsafe &named)
                 var *ff = &self._incr[self._incr.size() - 1]
                 for var ni: usize = 0; ni < named.size(); ++ni {
@@ -3636,7 +3636,7 @@ pub class FrontendAction {
         crun.instances = insts
         crun.merged    = merged
         var jobs: [unsafe *CodegenJob]
-        var all_sets             = cxx::std::vector<unsafe *HeaderSet>()
+        var all_sets             = llvm::SmallVector<unsafe *HeaderSet, 2>()
         var used_stems: [string]
         for var fid: u32 in own {
             var *ctx? = self._global_scope->get_context(fid)
@@ -3733,8 +3733,8 @@ pub class FrontendAction {
                 }
 
                 self._ensure_parent_dir(out)
-                job->kinds.push_back(kinds[k])
-                job->outs.push_back(out)
+                job->kinds.push(kinds[k])
+                job->outs.push(out)
             }
 
             // Phase B loads phase A's PCHs instead of re-parsing the headers:
@@ -3811,16 +3811,18 @@ pub class FrontendAction {
 
         // Everything any TU's VFS will hold, mounted (well, listed) before the
         // first TU starts: nothing is added once workers read.
-        crun.mount(all_sets)
+        crun.mount(
+            Slice<const unsafe *HeaderSet>(all_sets.data(), all_sets.size()),
+        )
 
         // The graph-independent facts every plan below reads (EmitPlan::
         // set_file_ranks, assign_homes; Compiler/Spec/Incremental.md#shared-across-graphs):
         // a TU's stream, and so its object, must be the same in every graph
         // that holds it, or kairo, kcc and kfmt could not share one cache.
         // Always, cache or not: a reused object is what a clean compile writes.
-        var jkeys  = cxx::std::vector<string>()
-        var gmods  = cxx::std::vector<u32>()
-        var gedges = cxx::std::vector<cxx::std::vector<u32>>()
+        var jkeys           = cxx::std::vector<string>()
+        var gmods:  [u32]
+        var gedges: [[u32]]
         finally {
             EmitPlan::reset_graph_facts()
         }
@@ -3869,16 +3871,16 @@ pub class FrontendAction {
                     continue
                 }
 
-                var ts = cxx::std::vector<u32>()
+                var ts: [u32]
                 for var k: usize = 0; k < unwrap!(gctx->tu)->import_edges.size(); ++k {
                     var unsafe *e = unwrap!(gctx->tu)->import_edges.get(k)
                     if e != &null && e->target_fid != 0 {
-                        ts.push_back(e->target_fid)
+                        ts.push(e->target_fid)
                     }
                 }
 
-                gmods.push_back(gf)
-                gedges.push_back(ts)
+                gmods.push(gf)
+                gedges.push(ts)
             }
 
             var prelude: u32 = 0
@@ -3891,7 +3893,7 @@ pub class FrontendAction {
 
             EmitPlan::set_graph(gmods, gedges, prelude)
 
-            var plans = cxx::std::vector<unsafe *EmitPlan>()
+            var plans: [unsafe *EmitPlan]
             for var j: unsafe *CodegenJob in jobs {
                 var kcg = CodegenContext(j->ctx, &null, psym, insts)
                 var ksp = Speller(unsafe &kcg)
@@ -3917,7 +3919,7 @@ pub class FrontendAction {
             }
 
             for var j: unsafe *CodegenJob in jobs {
-                plans.push_back(j->plan)
+                plans.push(j->plan)
             }
 
             EmitPlan::assign_homes(plans, jkeys)
@@ -4154,7 +4156,7 @@ pub class FrontendAction {
                 if hit && !found.is_empty() {
                     if agree_decode(self._ci->sm(), found, &j->agree_found) {
                         if agree_says {
-                            for *f in j->agree_found {
+                            for const *f in j->agree_found {
                                 agree_emit(j->ctx, *f)
                             }
                         }
@@ -4168,7 +4170,7 @@ pub class FrontendAction {
                 if hit {
                     j->reused = true
                     j->ok     = true
-                    j->written.push_back(j->outs[0].copy())
+                    j->written.push(j->outs[0].copy())
                     ocache.reused += 1
                     kairo::Logger::info(
                         kairo::Logger::Stage::Driver,
@@ -4336,7 +4338,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                mine[hi]->agree_found.push_back(_copy_agree_finding(f))
+                mine[hi]->agree_found.push(_copy_agree_finding(f))
                 if isays {
                     agree_emit(mine[hi]->ctx, *f)
                 }
@@ -4948,8 +4950,8 @@ pub class FrontendAction {
                 )
             }
 
-            var *imms? = ctx->get_imm_table()
-            var rows   = cxx::std::vector<ImportOverlay::Row>()
+            var *imms?                      = ctx->get_imm_table()
+            var rows:  [ImportOverlay::Row]
             ov->collect_rows(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
                 var row = rows[i]
@@ -5414,11 +5416,11 @@ pub class FrontendAction {
                 for var k: usize = 0; k < rows.size(); ++k {
                     if rows[k] != plast {
                         plast = rows[k].copy()
-                        pm.rows.push_back(plast.copy())
+                        pm.rows.push(plast.copy())
                     }
                 }
 
-                self._ci->incr.mod_plan.push_back(pm)
+                self._ci->incr.mod_plan.push(pm)
                 self._ci->incr.mod_names.push(name)
                 self._ci->incr.mod_hash.push(f->hash.copy())
                 self._ci->incr.mod_json.push(
@@ -5482,7 +5484,7 @@ pub class FrontendAction {
 
             p.newline()
 
-            var entries: cxx::std::vector<SymbolTable::Entry>
+            var entries: [SymbolTable::Entry]
             unwrap!(tbl)->collect_entries(&entries)
             for var ei: usize = 0; ei < entries.size(); ++ei {
                 var unsafe *cell = entries[ei].cell
@@ -6306,7 +6308,7 @@ priv fn _decl_refresh_specs(d: unsafe *Decl, exts: unsafe *[unsafe *Decl]) -> bo
 
 /// DeclId -> the interface hashes under it (joined), from `f`'s plan
 /// lines (`id, scope, name, I, ...`), added to `at` / `vals`.
-priv fn _fid_in(set: *cxx::std::vector<u32>, fid: u32) -> bool {
+priv fn _fid_in(set: *[u32], fid: u32) -> bool {
     for var i: usize = 0; i < set->size(); ++i {
         if (*set)[i] == fid {
             return true
@@ -6328,7 +6330,7 @@ priv fn _copy_agree_finding(const f: *AgreeFinding) -> AgreeFinding {
         c.at       = n->at
         c.labelled = n->labelled
         c.text     = n->text.copy()
-        r.notes.push_back(c)
+        r.notes.push(c)
     }
 
     return r

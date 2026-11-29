@@ -495,8 +495,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
-        var unsafe *me  = NameLookup::representative(f)
-        var        rows = cxx::std::vector<unsafe *ConformanceRow>()
+        var unsafe *me = NameLookup::representative(f)
+        var rows: [unsafe *ConformanceRow]
         for var i: usize = 0; i < by.size(); ++i {
             self.sc->instances->declared_rows(by[i], unsafe &rows)
         }
@@ -602,7 +602,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return r
         }
 
-        var links = cxx::std::vector<unsafe *Decl>()
+        var links: [unsafe *Decl]
         NameLookup::collect_chain(unsafe (f as unsafe *Decl), &links)
         for var i: usize = 0; i < links.size(); ++i {
             var unsafe *g = cast<FunctionDecl>(links[i])
@@ -2651,7 +2651,7 @@ pub class PanicInstances {
             return false
         }
 
-        var all = cxx::std::vector<*InstanceEntry>()
+        var all: [*InstanceEntry]
         self.sc->instances->collect(&all)
         for var i: usize = 0; i < all.size(); ++i {
             var *e = all[i]

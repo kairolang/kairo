@@ -730,7 +730,7 @@ fn syntax_answer(const file:   string,
 
     var fid = ci->sm()->load_file(Path(file))
     if fid == u32::MAX {
-        ci->diag()->restore_consumers(saved)
+        ci->diag()->restore_consumers(saved.copy())
         return fail_json("cannot read " + file)
     }
 

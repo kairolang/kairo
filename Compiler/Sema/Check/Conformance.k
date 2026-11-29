@@ -883,7 +883,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// The value conjuncts of clause `e` (not `impl` / `derives`).
     priv fn _value_preds(self, e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
-        var leaves = cxx::std::vector<unsafe *Expr>()
+        var leaves: [unsafe *Expr]
         conjuncts(e, unsafe &leaves)
         for var i: usize = 0; i < leaves.size(); ++i {
             if !isa<ConstraintExpr>(leaves[i]) {
@@ -1231,7 +1231,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            var bs = cxx::std::vector<unsafe *ConstraintExpr>()
+            var bs: [unsafe *ConstraintExpr]
             self.tu.assoc_param_bounds(ta, k, &bs)
             for var i: usize = 0; i < bs.size(); ++i {
                 var unsafe *c = bs[i]
@@ -1476,12 +1476,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// reason, naming both. Imported classes are not read: C++ hides by
     /// name, and what it calls there is clang's to say.
     priv fn _hides_bound(self, arg: unsafe *Type, bound: unsafe *Type) -> string {
-        var sub   = Substitution(self.sc)
-        var below = cxx::std::vector<unsafe *Type>()
-        var above = cxx::std::vector<unsafe *Type>()
-        below.push_back(canon_unqual(arg))
+        var sub                   = Substitution(self.sc)
+        var below: [unsafe *Type]
+        var above: [unsafe *Type]
+        below.push(canon_unqual(arg))
         sub.base_records(arg, &below)
-        above.push_back(canon_unqual(bound))
+        above.push(canon_unqual(bound))
         sub.base_records(bound, &above)
         for var i: usize = 0; i < below.size(); ++i {
             var unsafe *bd = self.sc->record_body(below[i])
@@ -1739,8 +1739,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            var unsafe *dflt  = canon_unqual(ta->aliased->canonical)
-            var        bounds = cxx::std::vector<unsafe *ConstraintExpr>()
+            var unsafe *dflt = canon_unqual(ta->aliased->canonical)
+            var bounds: [unsafe *ConstraintExpr]
             self.tu.assoc_own_bounds(ta, &bounds)
             for var i: usize = 0; i < bounds.size(); ++i {
                 var unsafe *c = bounds[i]
@@ -3715,8 +3715,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                          f:   unsafe *Declarations::FunctionDecl,
                          req: unsafe *Expr,
                          d:   unsafe *Deduction) -> ClauseFalse {
-        var out = ClauseFalse{}
-        var cs  = cxx::std::vector<unsafe *Expr>()
+        var out                = ClauseFalse{}
+        var cs: [unsafe *Expr]
         conjuncts(req, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var unsafe *c = cs[i]
@@ -4312,7 +4312,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// Every conjunct of `req` known true under `d`; no clause holds.
     priv fn _clause_holds_at(self, req: unsafe *Expr, d: unsafe *Deduction, depth: u32) -> bool {
-        var cs = cxx::std::vector<unsafe *Expr>()
+        var cs: [unsafe *Expr]
         conjuncts(req, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var unsafe *e = self.tu.strip_parens(cs[i])
@@ -4588,7 +4588,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                           f:   unsafe *Declarations::FunctionDecl,
                           d:   unsafe *Deduction,
                           out: unsafe *cxx::std::vector<unsafe *Expr>) {
-        var cs = cxx::std::vector<unsafe *Expr>()
+        var cs: [unsafe *Expr]
         conjuncts(self._clause_of(f), unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var v = self._conjunct_vp(cs[i], d)
@@ -4613,7 +4613,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                               req:  unsafe *Expr,
                               d:    unsafe *Deduction,
                               open: unsafe *(unsafe *GenericParamType)) -> unsafe *Expr {
-        var cs = cxx::std::vector<unsafe *Expr>()
+        var cs: [unsafe *Expr]
         conjuncts(req, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if cs[i] == &null || isa<ConstraintExpr>(cs[i]) {
@@ -4702,7 +4702,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     pub fn clause_decided_true(self,
                                f: unsafe *Declarations::FunctionDecl,
                                d: unsafe *Deduction) -> bool {
-        var cs = cxx::std::vector<unsafe *Expr>()
+        var cs: [unsafe *Expr]
         conjuncts(self._clause_of(f), unsafe &cs)
         conjuncts(self._ext_clause_of(f), unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
@@ -5145,7 +5145,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// Every `derives` conjunct of `e`, in clause order (_impl_bounds' other
     /// half).
     priv fn _derives_bounds(self, e: unsafe *Expr, out: unsafe *[unsafe *ConstraintExpr]) {
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         constraint_conjuncts(e, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if cs[i]->is_derives() {
@@ -5311,7 +5311,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return
         }
 
-        var batch = cxx::std::vector<*InstanceEntry>()
+        var batch: [*InstanceEntry]
         reg->drain(unsafe &batch)
         // M1's pass is a fresh one: a row's member lookup needs the
         // extension index run() builds.
@@ -6670,7 +6670,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // extension's members directly, or the miss reads as a signature
         // mismatch instead of "import its module here".
         if self._hidden == &null {
-            var hid = cxx::std::vector<unsafe *Decl>()
+            var hid: [unsafe *Decl]
             self.ml.hidden_extension_members(x, self._name_of(m), unsafe &hid)
             for var j: usize = 0; j < hid.size(); ++j {
                 var unsafe *hf = dyn_cast<Declarations::FunctionDecl>(hid[j])
@@ -7032,8 +7032,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return true
         }
 
-        var ready = true
-        var none  = cxx::std::vector<unsafe *Type>()
+        var ready                = true
+        var none: [unsafe *Type]
         var bs = Substitution(self.sc).clause_bounds(
             ta,
             x,
@@ -7488,7 +7488,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// Every `impl` conjunct of `e`, in clause order (RequiresDesugar hoisted
     /// the inline bounds in; ConstraintExtraction splits it the same way).
     priv fn _impl_bounds(self, e: unsafe *Expr, out: unsafe *[unsafe *ConstraintExpr]) {
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         constraint_conjuncts(e, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if !cs[i]->is_derives() {
@@ -7758,9 +7758,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             // default, and they differ: which one applies would depend on the
             // path (interfaces.md, Associated types and inheritance), so none
             // does. x has to say.
-            var dtys   = cxx::std::vector<unsafe *Type>()
-            var dnodes = cxx::std::vector<unsafe *Type>()
-            var dins   = cxx::std::vector<unsafe *Decl>()
+            var dtys:   [unsafe *Type]
+            var dnodes: [unsafe *Type]
+            var dins:   [unsafe *Decl]
             dd.derived_defaults(x, areq, unsafe &self.ml, &dtys, &dnodes, &dins)
             if dtys.size() > 1 {
                 var d0 = self.tu.str(dtys[0])

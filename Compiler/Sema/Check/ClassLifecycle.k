@@ -1777,7 +1777,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 // A field naming the pack of a pack-expanded variant is one
                 // field per element at an instance, so each element is
                 // folded: the pack substitutes as no single type.
-                var pes = cxx::std::vector<unsafe *Type>()
+                var pes: [unsafe *Type]
                 if v->is_pack_expansion && self._pack_elems(fd, unsafe &pes) {
                     for var k: usize = 0; k < pes.size(); ++k {
                         var ef = self.facts_of_type(pes[k])
@@ -1845,9 +1845,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// The elements, in `out`, of the type pack payload field `fd` names
     /// bare (`error: E`) at the instance being computed; false outside an
     /// instance or for any other field.
-    priv fn _pack_elems(self,
-                        fd:  unsafe *FieldDecl,
-                        out: unsafe *cxx::std::vector<unsafe *Type>) -> bool {
+    priv fn _pack_elems(self, fd: unsafe *FieldDecl, out: unsafe *[unsafe *Type]) -> bool {
         if self._sub == &null {
             return false
         }

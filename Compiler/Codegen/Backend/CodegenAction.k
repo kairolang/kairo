@@ -193,7 +193,7 @@ pub fn agree_finding(t:       unsafe *kairo::SemaAgreeTable,
         f.msg = f"internal: clang found '{cn}' for this call by argument-dependent lookup, but Kairo's Sema found '{kn}' by its name alone; this is a compiler bug, please report it with the source that triggered it"
         f.label = "the call is written unqualified, so the function it reaches follows the namespaces of its arguments' types"
         if s.name.is_valid() {
-            f.notes.push_back(
+            f.notes.push(
                 AgreeNote { at: s.name, labelled: true, text: "both reached this declaration" },
             )
         }
@@ -202,11 +202,11 @@ pub fn agree_finding(t:       unsafe *kairo::SemaAgreeTable,
     }
 
     if s.name.is_valid() {
-        f.notes.push_back(
+        f.notes.push(
             AgreeNote { at: s.name, labelled: true, text: "Kairo's Sema chose this declaration" },
         )
     } else if s.decl.is_valid() {
-        f.notes.push_back(
+        f.notes.push(
             AgreeNote {
                 at:       SourceRange::single(s.decl.start),
                 labelled: false,
@@ -220,7 +220,7 @@ pub fn agree_finding(t:       unsafe *kairo::SemaAgreeTable,
     )
 
     if cl.is_valid() {
-        f.notes.push_back(
+        f.notes.push(
             AgreeNote {
                 at:       SourceRange::from_bounds(cl, t->finding_clang_len(i)),
                 labelled: true,

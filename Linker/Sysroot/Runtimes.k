@@ -50,6 +50,7 @@ ffi "c++" import "llvm/TargetParser/Triple.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "algorithm"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import API::FS::LinkFS
 import API::SysrootManifest::SysrootManifest
@@ -687,7 +688,7 @@ pub class SysRuntimes {
                             const dest: string,
                             const to:   string,
                             @inout out: SysOutcome) -> bool {
-        var objs = cxx::std::vector<string>()
+        var objs = llvm::SmallVector<string, 8>()
         for *m in env->target.list("archives", dest) {
             var o = SysRuntimes::_obj(env, *m)
             if !LinkFS::is_file(o) {
@@ -704,7 +705,11 @@ pub class SysRuntimes {
         var tt   = llvm::Triple(norm)
         var coff = tt.isOSBinFormatCOFF()
         LinkFS::make_dirs(LinkFS::parent(to))
-        if !LinkFS::write_archive_as(to, objs, coff) {
+        if !LinkFS::write_archive_as(
+            to,
+            Slice<const string>(objs.data(), objs.size()),
+            coff,
+        ) {
             return out.fail(f"cannot write {to}", "")
         }
 
@@ -772,6 +777,7 @@ pub class SysRuntimes {
         }
 
         var lines = LinkText::split_lines(text.copy())
-        return if (lines.empty()) => ("compile failed (no output)") else => LinkText::trim(lines[0])
+        return if (lines.is_empty()) => ("compile failed (no output)")
+               else => LinkText::trim(lines[0])
     }
 }

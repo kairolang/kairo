@@ -165,8 +165,8 @@ pub fn _kcc_words(argc:       i32,
         clang.push_back(a)
     }
 
-    var kw = cxx::std::vector<string>()
-    var cw = cxx::std::vector<string>()
+    var kw           = cxx::std::vector<string>()
+    var cw: [string]
     // clang compiles for the target's default CPU unless -march or -mcpu
     // says otherwise, and so does kcc: kairo's host CPU default is turned
     // off first, where a translated -mcpu= still replaces it.
@@ -177,13 +177,13 @@ pub fn _kcc_words(argc:       i32,
 
     // -emit-llvm is clang's modifier on -S / -c: IR text or bitcode
     // instead of assembly or an object, which kairo spells --emit.
-    var emit_llvm = false
-    var kept      = cxx::std::vector<string>()
+    var emit_llvm          = false
+    var kept:     [string]
     for *w in cw {
         if *w == "-emit-llvm" {
             emit_llvm = true
         } else {
-            kept.push_back(w->copy())
+            kept.push(w->copy())
         }
     }
 

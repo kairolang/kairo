@@ -246,7 +246,7 @@ pub class DiagEngine derives DiagEngineVBase {
     priv var _ice_flushed: bool              = false ///< flush_consumers_for_ice ran.
 
     priv var _poisoned:  [Self::PoisonEntry]
-    priv var _consumers: cxx::std::vector<unsafe *DiagConsumer>
+    priv var _consumers: [unsafe *DiagConsumer]
     /// Owns every DELIVERED diagnostic, so consumers can take a borrowed
     /// *Diagnostic in handle() without a lifetime question.
     ///
@@ -314,7 +314,7 @@ pub class DiagEngine derives DiagEngineVBase {
     /// Registers `consumer` to receive future diagnostics. Not owned.
     pub fn add_consumer(self, consumer: unsafe *DiagConsumer) {
         var lock = kairo::std::LockGuard(self._mu)
-        self._consumers.push_back(consumer)
+        self._consumers.push(consumer)
     }
 
     /// detaches every consumer and hands the list back to the caller.
@@ -324,16 +324,16 @@ pub class DiagEngine derives DiagEngineVBase {
     /// setup. Snapshot with this, install a collector, restore with
     /// restore_consumers(). Consumers are non-owning observers here,
     /// so moving the list around frees nothing.
-    pub fn take_consumers(self) -> cxx::std::vector<unsafe *DiagConsumer> {
+    pub fn take_consumers(self) -> [unsafe *DiagConsumer] {
         var lock = kairo::std::LockGuard(self._mu)
-        var out  = self._consumers
+        var out  = self._consumers.copy()
         self._consumers.clear()
         return out
     }
 
     /// restores a list captured by take_consumers(), dropping whatever
     /// is currently attached.
-    pub fn restore_consumers(self, cs: cxx::std::vector<unsafe *DiagConsumer>) {
+    pub fn restore_consumers(self, cs: [unsafe *DiagConsumer]) {
         var lock = kairo::std::LockGuard(self._mu)
         self._consumers = cs
     }
@@ -353,7 +353,7 @@ pub class DiagEngine derives DiagEngineVBase {
         }
 
         while self._consumers.size() > j {
-            self._consumers.pop_back()
+            self._consumers.pop()
         }
     }
 
@@ -857,9 +857,7 @@ pub class DiagEngine derives DiagEngineVBase {
     /// duplicate of its own previous report and is dropped, an
     /// old error's poison scope silences offsets that now hold
     /// other text, and the limits count reports that are gone.
-    pub fn begin_recheck(self,
-                         kept:        *cxx::std::vector<*Diagnostic>,
-                         keep_poison: *cxx::std::vector<u8>) {
+    pub fn begin_recheck(self, kept: *[*Diagnostic], keep_poison: *[u8]) {
         var lock = kairo::std::LockGuard(self._mu)
         self._delivered.clear()
         self._error_count       = 0

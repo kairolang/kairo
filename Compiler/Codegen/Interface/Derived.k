@@ -94,7 +94,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            self.estr_seen.push_back(h)
+            self.estr_seen.push(h)
             var g = LowerTargets::eval_str_hashed_guard(h, len)
             if header {
                 self._cg->sink->directive(self._tu_at(), "#ifndef " + g)
@@ -144,10 +144,10 @@ extend InterfaceEmitter {
             }
         }
 
-        self.estr_seen.push_back(h)
+        self.estr_seen.push(h)
         var sz = "decltype(sizeof(0))"
         if !typed {
-            self.estr_seen.push_back(LowerTargets::lit_str_type_key())
+            self.estr_seen.push(LowerTargets::lit_str_type_key())
             if header {
                 self._cg->sink->directive(
                     self._tu_at(),

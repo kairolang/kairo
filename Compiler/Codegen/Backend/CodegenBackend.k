@@ -292,7 +292,7 @@ pub class CodegenBackend derives TokenFiller {
         // their dynamic statics (InterfaceEmitter::keep_pch_statics).
         var pch_defs: [unsafe *Decl]
         if pch != &null {
-            var kept = cxx::std::vector<PlanEntry>()
+            var kept: [PlanEntry]
             for var i: usize = 0; i < plan->entries.size(); ++i {
                 var unsafe *e = unsafe &plan->entries[i]
                 if e->tier != PlanTier::Instantiations {
@@ -313,7 +313,7 @@ pub class CodegenBackend derives TokenFiller {
                     strays += 1
                 }
 
-                kept.push_back(plan->entries[i])
+                kept.push(plan->entries[i])
             }
 
             plan->entries = kept
@@ -686,7 +686,7 @@ pub class CodegenRun {
     /// mounted (the flags CodegenBackend::run checks). Driver thread, before
     /// the fan-out: after it nothing is mounted or flagged, so the workers
     /// only ever read.
-    pub fn mount(self, const sets: cxx::std::vector<unsafe *HeaderSet>) {
+    pub fn mount(self, sets: [const unsafe *HeaderSet;]) {
         if codegen_main_is_file(self.be->invocation()) {
             self.mounts.add_text(codegen_main_path(), "")
         }
@@ -701,8 +701,8 @@ pub class CodegenRun {
             return
         }
 
-        var fp_open  = cxx::std::vector<string>()
-        var fp_close = cxx::std::vector<string>()
+        var fp_open:  [string]
+        var fp_close: [string]
         self.be->header_fp_pragmas(unsafe &fp_open, unsafe &fp_close)
         for var i: usize = 0; i < sets.size(); ++i {
             var unsafe *s = sets[i]
@@ -746,12 +746,12 @@ pub class CodegenJob {
     /// The TU's Preamble plan and its context, run on the pool before the
     /// interface PCH's stream (InterfacePCH::plan_all), which runs it first;
     /// the TU's fill() reuses it. Owned; null when no PCH is built.
-    pub var pcg:     unsafe *CodegenContext     = &null
-    pub var plan:    unsafe *EmitPlan           = &null
-    pub var kinds:   cxx::std::vector<EmitKind>
-    pub var outs:    cxx::std::vector<string> ///< one per kind
-    pub var written: cxx::std::vector<string> ///< the outs that were written, in kind order
-    pub var ok:      bool                       = false
+    pub var pcg:     unsafe *CodegenContext = &null
+    pub var plan:    unsafe *EmitPlan       = &null
+    pub var kinds:   [EmitKind]
+    pub var outs:    [string]                       ///< one per kind
+    pub var written: [string]                       ///< the outs that were written, in kind order
+    pub var ok:      bool                   = false
     /// The TU's clang diagnostics, in Kairo terms. Drained by the driver.
     pub var sink: BufferedDiagSink
     /// The incremental cache (Driver/ObjectCache.k): the stream's hash
@@ -761,10 +761,10 @@ pub class CodegenJob {
     pub var stream: string = ""
     /// The files the stream's anchored tokens came from (HashSink::files):
     /// the modules and headers the TU draws on, for its key's headers.
-    pub var stream_files: cxx::std::vector<u32>
-    pub var key:          string                = ""
-    pub var record:       string                = ""
-    pub var reused:       bool                  = false
+    pub var stream_files: [u32]
+    pub var key:          string = ""
+    pub var record:       string = ""
+    pub var reused:       bool   = false
     /// Whether this TU compiles under an interface PCH when it compiles:
     /// what clang loads differs, so the key says which.
     pub var iface_on: bool = false
@@ -782,7 +782,7 @@ pub class CodegenJob {
     /// walk's when the TU compiled, the ones stored beside its object when
     /// the object is reused (ObjectCache::fetch). The driver stores them
     /// with the object, and the run that reuses it reports them again.
-    pub var agree_found: cxx::std::vector<AgreeFinding>
+    pub var agree_found: [AgreeFinding]
 
     pub fn run(self, r: *CodegenRun) {
         // The Kairo side of the TU's setup; CodegenBackend::run bills clang's.
@@ -842,7 +842,7 @@ pub class CodegenJob {
         // file here; this run's findings are appended after them.
         var unsafe *found = cg.agree_found()
         for var i: usize = 0; i < found->size(); ++i {
-            self.agree_found.push_back(agree_finding_copy((*found)[i]))
+            self.agree_found.push(agree_finding_copy((*found)[i]))
         }
 
         self.iface_used = self.iface != &null && self.iface->ok
@@ -943,7 +943,7 @@ pub class CodegenJob {
                 break
             }
 
-            self.written.push_back(self.outs[k].copy())
+            self.written.push(self.outs[k].copy())
         }
 
         // Flush any builder still open BEFORE the sink is read or drained,

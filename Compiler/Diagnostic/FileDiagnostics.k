@@ -28,8 +28,8 @@ import Diagnostic::Consumer::DiagConsumer
 import Diagnostic::Diagnostic::Diagnostic
 
 pub class FileDiagConsumer derives DiagConsumer {
-    pub var diags:  cxx::std::vector<*Diagnostic>
-    pub var owners: cxx::std::vector<string> ///< parallel: the owning file's path, "" for the driver
+    pub var diags:  [*Diagnostic]
+    pub var owners: [string]      ///< parallel: the owning file's path, "" for the driver
     /// The file whose sink is being drained; "" between drains.
     pub var current: string = ""
     /// The files in the order their sinks were first drained: the order a
@@ -45,8 +45,8 @@ pub class FileDiagConsumer derives DiagConsumer {
             return
         }
 
-        self.diags.push_back(diag)
-        self.owners.push_back(self.current.copy())
+        self.diags.push(diag)
+        self.owners.push(self.current.copy())
     }
 
     /// The driver is about to drain `path`'s sink.

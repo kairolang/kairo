@@ -56,7 +56,7 @@ extend CompilerInstance {
     ///          saying so: the run fails as today rather than guess.
     prot fn admit_past_syntax_errors(self,
                                      gs:              *GlobalDisambigTable,
-                                     const fids:      cxx::std::vector<u32>,
+                                     const fids:      [u32],
                                      errors_at_start: u32) -> bool {
         if !self.invocation()->frontend.check_past_syntax {
             return false
@@ -267,10 +267,10 @@ extend CompilerInstance {
     /// engine was handed. The builtin root and --prelude /
     /// --force-include never get here: LiveCheck refuses both.
     pub fn admit_bodies_in_place(self,
-                                 gs:         *GlobalDisambigTable,
-                                 const fids: cxx::std::vector<u32>,
-                                 broken:     *cxx::std::vector<u32>,
-                                 errors:     *u32) -> bool {
+                                 gs:     *GlobalDisambigTable,
+                                 fids:   [const u32;],
+                                 broken: *[u32],
+                                 errors: *u32) -> bool {
         *errors = 0
         for var f: u32 in fids {
             var *ctx? = gs->get_context(f)
@@ -287,7 +287,7 @@ extend CompilerInstance {
                 return false
             }
 
-            broken->push_back(f)
+            broken->push(f)
             *errors += n
         }
 

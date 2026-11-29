@@ -205,7 +205,7 @@ pub class InterfaceEmitter {
     prot var _spell: unsafe *Speller
     /// Header mode: the module's own ffi includes, as directive lines, from
     /// EmitCXXHeader (which may see the HeaderSet; this file may not).
-    priv var _ffi_lines: cxx::std::vector<string>
+    priv var _ffi_lines: [string]
 
     /// The host C++ TU already holds the lowering helpers / the const-field
     /// constructor helpers: an earlier `#include "*.k"` in it wrote them
@@ -221,10 +221,10 @@ pub class InterfaceEmitter {
     /// The `__kairo_tid` specializations already written into this C++ TU
     /// (their keys): a token stream carries no guard, so a kcc include
     /// chain carries this from one include to the next (IncludedDecls).
-    pub var tid_seen: cxx::std::vector<u64>
+    pub var tid_seen: [u64]
     /// The long compile-time strings (EmitPlan::big_strs, Compiler/Spec/Eval.md
     /// §11) already defined in this C++ TU, for the same reason.
-    pub var estr_seen: cxx::std::vector<u64>
+    pub var estr_seen: [u64]
     /// The body emitter the caller runs after this one (EmitPlan::early,
     /// Compiler/Spec/Eval.md#value-nodes): tier 1 hands it each early item to define in place, and
     /// it skips them later. Null (`--print-cxx`'s preamble dump): a local
@@ -244,7 +244,7 @@ pub class InterfaceEmitter {
     /// The instances a kcc include's plan named but does not instantiate
     /// (IncludeEmitter prunes tier 3): their type-id specializations are
     /// still the host's to see.
-    pub var pruned_insts: cxx::std::vector<*InstanceEntry>
+    pub var pruned_insts: [*InstanceEntry]
     /// This is the interface PCH's stream (IncludeEmitter in program
     /// mode): the static definitions clang would emit into every TU that
     /// loads the PCH are left out (_dynamic_static).
@@ -272,7 +272,7 @@ pub class InterfaceEmitter {
         }
     }
 
-    fn set_ffi_lines(self, lines: cxx::std::vector<string>) {
+    fn set_ffi_lines(self, lines: [string]) {
         self._ffi_lines = lines
     }
 

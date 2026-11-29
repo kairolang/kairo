@@ -335,7 +335,7 @@ pub class RedeclMerge {
         var type_body = dc->is_type_scope()
 
         if dc->dc_symbols != &null {
-            var rows = cxx::std::vector<SymbolTable::Entry>()
+            var rows: [SymbolTable::Entry]
             unwrap!(dc->dc_symbols)->collect_entries(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
                 self._merge_cell(rows[i], type_body)
@@ -631,7 +631,7 @@ pub class RedeclMerge {
             return
         }
 
-        var rows = cxx::std::vector<SymbolTable::Entry>()
+        var rows: [SymbolTable::Entry]
         unwrap!(eb->dc_symbols)->collect_entries(&rows)
         for var i: usize = 0; i < rows.size(); ++i {
             if rows[i].cell == &null {
@@ -899,7 +899,7 @@ pub class RedeclMerge {
 
         var type_body = dc->is_type_scope()
         if dc->dc_symbols != &null {
-            var rows = cxx::std::vector<SymbolTable::Entry>()
+            var rows: [SymbolTable::Entry]
             unwrap!(dc->dc_symbols)->collect_entries(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
                 self._pair_specs(rows[i], type_body)
@@ -1326,7 +1326,7 @@ pub class RedeclMerge {
             sub.bind(cls, i as u32, (*xs)[i])
         }
 
-        var links = cxx::std::vector<unsafe *Decl>()
+        var links: [unsafe *Decl]
         NameLookup::collect_chain(unsafe (m as unsafe *Decl), &links)
         for var l: usize = 0; l < links.size(); ++l {
             var unsafe *cur = cast<Declarations::FunctionDecl>(links[l])
@@ -1722,7 +1722,7 @@ pub class RedeclMerge {
         }
 
         self._spec_sub = Substitution(self.sc)
-        var links = cxx::std::vector<unsafe *Decl>()
+        var links: [unsafe *Decl]
         NameLookup::collect_chain(unsafe (p as unsafe *Decl), &links)
         for var l: usize = 0; l < links.size(); ++l {
             var unsafe *cur = cast<Declarations::FunctionDecl>(links[l])
@@ -2290,8 +2290,8 @@ pub class RedeclMerge {
             return ""
         }
 
-        var ca = cxx::std::vector<unsafe *ConstraintExpr>()
-        var cb = cxx::std::vector<unsafe *ConstraintExpr>()
+        var ca: [unsafe *ConstraintExpr]
+        var cb: [unsafe *ConstraintExpr]
         constraint_conjuncts(prev->requires_clause, unsafe &ca)
         constraint_conjuncts(cur->requires_clause, unsafe &cb)
         for var i: usize = 0; i < n; ++i {
@@ -2318,7 +2318,7 @@ pub class RedeclMerge {
     /// a `derives` bound. False when one did not resolve: it was diagnosed,
     /// and comparing around it would only add a second error.
     priv fn _param_bounds(self,
-                          const cs:   cxx::std::vector<unsafe *ConstraintExpr>,
+                          cs:         [const unsafe *ConstraintExpr;],
                           gp:         unsafe *Declarations::GenericParamDecl,
                           sub:        unsafe *Substitution,
                           @inout out: [ParamBound]) -> bool {

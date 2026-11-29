@@ -30,7 +30,7 @@ pub class LinkerOptions {
     /// # output shape and inputs
 
     pub var lib_dirs:        cxx::std::vector<string> ///< -L (repeatable)
-    pub var link_libs:       cxx::std::vector<string> ///< -l [static:|dynamic:]name (repeatable)
+    pub var link_libs:       [string] ///< -l [static:|dynamic:]name (repeatable)
     pub var shared:          bool                     = false ///< --shared, or --dll
     pub var static_link:     bool                     = false ///< --static
     pub var no_entry:        bool                     = false ///< --no-entry: no crt, no -e
@@ -53,26 +53,26 @@ pub class LinkerOptions {
     pub var heaplib:         string                   = "" ///< --heaplib: "" = kairo with Kairo code in the link, else libc
     /// The sanitizers the objects were instrumented for, by runtime name
     /// ("address", "thread"): each one's compiler-rt runtime is linked.
-    pub var sanitizers:            cxx::std::vector<string>
-    pub var sanitizer_runtime_dir: string                   = "" ///< --sanitizer-runtime-dir: "" = the resource dir
-    pub var f_pie:                 i32                      = -1 ///< -1 unset: on for Linux executables
+    pub var sanitizers:            [string]
+    pub var sanitizer_runtime_dir: string   = "" ///< --sanitizer-runtime-dir: "" = the resource dir
+    pub var f_pie:                 i32      = -1 ///< -1 unset: on for Linux executables
 
     /// # general linking
 
-    pub var linker_script:  string                   = ""
-    pub var version_script: string                   = ""
-    pub var map_file:       string                   = ""
-    pub var build_id:       string                   = "fast"
-    pub var hash_style:     string                   = "gnu"
-    pub var dynamic_linker: string                   = ""
-    pub var emulation:      string                   = ""
-    pub var compress_debug: string                   = "none"
-    pub var rpath:          cxx::std::vector<string>          ///< --rpath (repeatable)
-    pub var rpath_link:     cxx::std::vector<string>          ///< --rpath-link (repeatable)
-    pub var ld_flags:       cxx::std::vector<string>          ///< --ld-flags (repeatable)
-    pub var export_dynamic: bool                     = false
-    pub var now:            bool                     = false  ///< -z now (full RELRO)
-    pub var z_noexecstack:  bool                     = false
+    pub var linker_script:  string   = ""
+    pub var version_script: string   = ""
+    pub var map_file:       string   = ""
+    pub var build_id:       string   = "fast"
+    pub var hash_style:     string   = "gnu"
+    pub var dynamic_linker: string   = ""
+    pub var emulation:      string   = ""
+    pub var compress_debug: string   = "none"
+    pub var rpath:          [string]          ///< --rpath (repeatable)
+    pub var rpath_link:     [string]          ///< --rpath-link (repeatable)
+    pub var ld_flags:       [string]          ///< --ld-flags (repeatable)
+    pub var export_dynamic: bool     = false
+    pub var now:            bool     = false  ///< -z now (full RELRO)
+    pub var z_noexecstack:  bool     = false
 
     /// # ELF/Linux feature toggles
 
@@ -82,15 +82,15 @@ pub class LinkerOptions {
 
     /// # macOS / Darwin
 
-    pub var macos_version_min: string                   = ""
-    pub var ios_version_min:   string                   = ""
-    pub var macos_sdk:         string                   = ""
-    pub var install_name:      string                   = ""
-    pub var rpath_origin:      string                   = ""
-    pub var force_load:        cxx::std::vector<string>      ///< --force-load (repeatable)
-    pub var headerpad:         i32                      = 0
-    pub var f_dead_strip:      i32                      = -1
-    pub var f_bitcode:         i32                      = -1
+    pub var macos_version_min: string   = ""
+    pub var ios_version_min:   string   = ""
+    pub var macos_sdk:         string   = ""
+    pub var install_name:      string   = ""
+    pub var rpath_origin:      string   = ""
+    pub var force_load:        [string]      ///< --force-load (repeatable)
+    pub var headerpad:         i32      = 0
+    pub var f_dead_strip:      i32      = -1
+    pub var f_bitcode:         i32      = -1
 
     /// # Windows / PE-COFF
 
@@ -157,7 +157,7 @@ pub class LinkerOptions {
         }
 
         for s in *args.get_list("link-libs") {
-            o.link_libs.push_back(s.copy())
+            o.link_libs.push(s.copy())
         }
 
         o.shared          = args.get_bool("shared") || args.get_bool("dll")
@@ -194,11 +194,11 @@ pub class LinkerOptions {
         o.heaplib   = args.get_string("heaplib")
         o.f_pie     = args.get_feature("pie")
         if args.get_feature("sanitize-address") == 1 {
-            o.sanitizers.push_back("address")
+            o.sanitizers.push("address")
         }
 
         if args.get_feature("sanitize-thread") == 1 {
-            o.sanitizers.push_back("thread")
+            o.sanitizers.push("thread")
         }
 
         o.sanitizer_runtime_dir = args.get_string("sanitizer-runtime-dir")
@@ -216,15 +216,15 @@ pub class LinkerOptions {
         o.now            = args.get_bool("now")
         o.z_noexecstack  = args.get_bool("z-noexecstack")
         for s in *args.get_list("rpath") {
-            o.rpath.push_back(s.copy())
+            o.rpath.push(s.copy())
         }
 
         for s in *args.get_list("rpath-link") {
-            o.rpath_link.push_back(s.copy())
+            o.rpath_link.push(s.copy())
         }
 
         for s in *args.get_list("ld-flags") {
-            o.ld_flags.push_back(s.copy())
+            o.ld_flags.push(s.copy())
         }
 
         /// ## ELF/Linux feature toggles
@@ -242,7 +242,7 @@ pub class LinkerOptions {
         o.f_dead_strip      = args.get_feature("dead-strip")
         o.f_bitcode         = args.get_feature("bitcode")
         for s in *args.get_list("force-load") {
-            o.force_load.push_back(s.copy())
+            o.force_load.push(s.copy())
         }
 
         /// ## Windows / PE-COFF

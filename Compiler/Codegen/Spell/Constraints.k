@@ -255,7 +255,7 @@ extend Speller {
             return &null
         }
 
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         Speller::impl_bounds(
             DeclFacts::decl_requires_clause(Speller::rep(g->owner)),
             unsafe &cs,
@@ -373,7 +373,7 @@ extend Speller {
             return ""
         }
 
-        var        cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         var unsafe *x = DeclFacts::decl_extension_of(d)
         if x != &null {
             Speller::impl_bounds(
@@ -465,7 +465,7 @@ extend Speller {
             || isa<Declarations::StructDecl>(d)
             || isa<Declarations::UnionDecl>(d)
             || isa<Declarations::EnumDecl>(d) {
-            var vps = cxx::std::vector<unsafe *Expr>()
+            var vps: [unsafe *Expr]
             Speller::value_predicates(
                 DeclFacts::decl_requires_clause(d),
                 unsafe &vps,
@@ -511,7 +511,7 @@ extend Speller {
         }
 
         if fd != &null && self.fn_preds_in_head(fd) {
-            var vps = cxx::std::vector<unsafe *Expr>()
+            var vps: [unsafe *Expr]
             Speller::value_predicates(fd->requires_clause, unsafe &vps)
             for var i: usize = 0; i < vps.size(); ++i {
                 s += if (s.size() == 0) => (" requires (") else => " && "
@@ -732,8 +732,8 @@ extend Speller {
             return out
         }
 
-        var unsafe *d = Speller::rep(d0)
-        var        cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var unsafe *d                           = Speller::rep(d0)
+        var        cs: [unsafe *ConstraintExpr]
         Speller::impl_bounds(DeclFacts::decl_requires_clause(d), unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var unsafe *c = cs[i]
@@ -919,7 +919,7 @@ extend Speller {
             return out
         }
 
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         Speller::impl_bounds(DeclFacts::decl_requires_clause(d), unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var unsafe *c = cs[i]
@@ -966,7 +966,7 @@ extend Speller {
 
     /// Every VALUE predicate of requires clause `e` (conjuncts that are not
     /// `T impl I` / `T derives B`), in clause order.
-    static fn value_predicates(e: unsafe *Expr, out: unsafe *cxx::std::vector<unsafe *Expr>) {
+    static fn value_predicates(e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
         if e == &null {
             return
         }
@@ -983,7 +983,7 @@ extend Speller {
             return
         }
 
-        out->push_back(e)
+        out->push(e)
     }
 
     /// The value predicates of generic record `d`'s `requires` that its
@@ -1008,7 +1008,7 @@ extend Speller {
             return out
         }
 
-        var vps = cxx::std::vector<unsafe *Expr>()
+        var vps: [unsafe *Expr]
         Speller::value_predicates(
             DeclFacts::decl_requires_clause(d),
             unsafe &vps,
@@ -1055,7 +1055,7 @@ extend Speller {
             return ""
         }
 
-        var vps = cxx::std::vector<unsafe *Expr>()
+        var vps: [unsafe *Expr]
         Speller::value_predicates(m->requires_clause, unsafe &vps)
         var s = self._owner_impl_conjuncts(m, owner)
         for var i: usize = 0; i < vps.size(); ++i {
@@ -1079,7 +1079,7 @@ extend Speller {
                                   m:     unsafe *Declarations::FunctionDecl,
                                   owner: unsafe *Decl) -> string {
         var tps = Speller::template_params(Speller::rep(owner))
-        var cs  = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         Speller::impl_bounds(m->requires_clause, unsafe &cs)
         var s = ""
         for var i: usize = 0; i < cs.size(); ++i {
@@ -1313,7 +1313,7 @@ extend Speller {
             return false
         }
 
-        var vps = cxx::std::vector<unsafe *Expr>()
+        var vps: [unsafe *Expr]
         Speller::value_predicates(f->requires_clause, unsafe &vps)
         if vps.size() == 0 {
             return false
@@ -1522,7 +1522,7 @@ extend Speller {
     }
 
     /// Every `impl` conjunct of requires clause `e`, in clause order.
-    static fn impl_bounds(e: unsafe *Expr, out: unsafe *cxx::std::vector<unsafe *ConstraintExpr>) {
+    static fn impl_bounds(e: unsafe *Expr, out: unsafe *[unsafe *ConstraintExpr]) {
         if e == &null {
             return
         }
@@ -1537,7 +1537,7 @@ extend Speller {
 
         var unsafe *c = dyn_cast<ConstraintExpr>(e)
         if c != &null && !c->is_derives() {
-            out->push_back(c)
+            out->push(c)
         }
     }
 

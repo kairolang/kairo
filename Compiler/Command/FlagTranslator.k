@@ -477,8 +477,8 @@ pub class FlagTranslator {
                                     const kairo_default: string,
                                     const user_cc1:      cxx::std::vector<string>,
                                     float_control:       bool,
-                                    @inout open:         cxx::std::vector<string>,
-                                    @inout close:        cxx::std::vector<string>) {
+                                    @inout open:         [string],
+                                    @inout close:        [string]) {
         var contract       = cxx_contract.copy()
         var kairo_contract = kairo_default.copy()
         var fast           = false
@@ -519,8 +519,8 @@ pub class FlagTranslator {
 
         if !float_control {
             if contract != kairo_contract {
-                open.push_back(f"#pragma clang fp contract({contract})")
-                close.push_back(f"#pragma clang fp contract({kairo_contract})")
+                open.push(f"#pragma clang fp contract({contract})")
+                close.push(f"#pragma clang fp contract({kairo_contract})")
             }
 
             return
@@ -541,12 +541,12 @@ pub class FlagTranslator {
             return
         }
 
-        open.push_back("#pragma float_control(push)")
+        open.push("#pragma float_control(push)")
         for *l in body {
-            open.push_back(l->copy())
+            open.push(l->copy())
         }
 
-        close.push_back("#pragma float_control(pop)")
+        close.push("#pragma float_control(pop)")
     }
 
     /// the triple as clang is handed it, which is not always the
@@ -597,7 +597,7 @@ pub class FlagTranslator {
     pub static fn codegen(@inout inv:      CompilerInvocation,
                           const triple:    string,
                           sp:              ClangSpelling,
-                          missing_plugins: unsafe *cxx::std::vector<string>) -> [string] {
+                          missing_plugins: unsafe *[string]) -> [string] {
         var o:   [string]
         var *cgo          = &inv.codegen
         var *tgt          = &inv.target
@@ -1033,7 +1033,7 @@ pub class FlagTranslator {
         /// ### LLVM pass control
         for *pl in cgo->pass_plugins {
             if !llvm::sys::fs::is_regular_file(llvm::Twine(kairo::sref(*pl))) {
-                missing_plugins->push_back(pl->copy())
+                missing_plugins->push(pl->copy())
             } else {
                 _fx_push(&o, f"-fpass-plugin={(*pl)}")
             }
@@ -1353,7 +1353,7 @@ pub class FlagTranslator {
                             const triple:    string,
                             const clang_tri: string,
                             const lang:      string,
-                            missing_plugins: unsafe *cxx::std::vector<string>) -> [string] {
+                            missing_plugins: unsafe *[string]) -> [string] {
         var o:   [string]
         var *cgo          = &inv.codegen
         var *tgt          = &inv.target
@@ -1474,10 +1474,10 @@ pub class FlagTranslator {
     /// a kairo word the user's words also decide would win over them: the
     /// level (-O, against /O1 /O2 /Od /Ox ...) and the standard (-std=,
     /// against /std:) are left to the user's words when there are any.
-    pub static fn cl_line(mine: [const string;], const user: cxx::std::vector<string>) -> [string] {
+    pub static fn cl_line(mine: [const string;], const user: [string]) -> [string] {
         var user_opt = false
         var user_std = false
-        for *u in user {
+        for const *u in user {
             if u->size() < 2 || (u->data()[0] != ('/' as u8) && u->data()[0] != ('-' as u8)) {
                 continue
             }
@@ -1504,7 +1504,7 @@ pub class FlagTranslator {
             o.push(FlagTranslator::cl_word(*w))
         }
 
-        for *u in user {
+        for const *u in user {
             o.push(u->copy())
         }
 
@@ -1551,7 +1551,7 @@ pub class FlagTranslator {
             out.push_back("-fexperimental-max-bitint-width=512")
         }
 
-        for *c in d.allow_list {
+        for const *c in d.allow_list {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
@@ -1560,7 +1560,7 @@ pub class FlagTranslator {
             }
         }
 
-        for *c in d.warn_list {
+        for const *c in d.warn_list {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
@@ -1569,7 +1569,7 @@ pub class FlagTranslator {
             }
         }
 
-        for *c in d.deny_list {
+        for const *c in d.deny_list {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
@@ -1578,7 +1578,7 @@ pub class FlagTranslator {
             }
         }
 
-        for *c in d.forbid_list {
+        for const *c in d.forbid_list {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
@@ -1601,7 +1601,7 @@ pub class FlagTranslator {
     /// no defaults of its own for any of these, and a table here
     /// would drift from clang. See ClangBackend::_driver_target_args
     /// for why each group is taken.
-    pub static fn probe_filter(const cc1: cxx::std::vector<string>) -> [string] {
+    pub static fn probe_filter(cc1: [const string;]) -> [string] {
         var out: [string]
         // Flags taking their value as the next word.
         var paired = llvm::SmallVector<string, 8>()
@@ -1702,7 +1702,7 @@ pub class FlagTranslator {
     /// form kcc cannot honour; `error` says which.
     pub static fn from_driver(@inout argv:       cxx::std::vector<string>,
                               @inout kairo_out:  cxx::std::vector<string>,
-                              @inout clang_only: cxx::std::vector<string>,
+                              @inout clang_only: [string],
                               @inout error:      string,
                               cl:                bool = false) -> bool {
         var rows = _fx_reverse_rows()
@@ -1847,7 +1847,7 @@ pub class FlagTranslator {
                 } else if !is_cxx && _fx_known_c_std(v) {
                     kairo_out.push_back(f"--c-std={v}")
                 } else {
-                    clang_only.push_back(f"-std={v}")
+                    clang_only.push(f"-std={v}")
                 }
 
                 ++it
@@ -1943,7 +1943,7 @@ pub class FlagTranslator {
                 }
 
                 for var k: usize = 0; k < rendered.size(); ++k {
-                    clang_only.push_back(
+                    clang_only.push(
                         string(
                             unsafe ((rendered[k] as unsafe *const u8) as *const u8),
                         ),

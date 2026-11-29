@@ -415,10 +415,7 @@ pub class Substitution {
 
     /// The elements of pack (owner, index), appended to `out` in order;
     /// false when the pack was never opened.
-    fn pack_elems(self,
-                  owner: unsafe *Decl,
-                  index: u32,
-                  out:   unsafe *cxx::std::vector<unsafe *Type>) -> bool {
+    fn pack_elems(self, owner: unsafe *Decl, index: u32, out: unsafe *[unsafe *Type]) -> bool {
         if !self.pack_open(owner, index) {
             return false
         }
@@ -426,7 +423,7 @@ pub class Substitution {
         for var i: usize = 0; i < self.packs.size(); ++i {
             var unsafe *b = unsafe &self.packs[i]
             if b->owner == owner && b->index == index && b->ty != &null {
-                out->push_back(b->ty)
+                out->push(b->ty)
             }
         }
 
@@ -701,17 +698,17 @@ pub class Substitution {
 
                 return self.sc->types->array(e, a->size_bits as u64)
             } case TypeKind::FunctionPointerType {
-                var unsafe *f = cast<FunctionPointerType>(t)
-                var        ps = cxx::std::vector<unsafe *Type>()
-                var        ms = cxx::std::vector<ParamMode>()
+                var unsafe *f                 = cast<FunctionPointerType>(t)
+                var        ps: [unsafe *Type]
+                var        ms: [ParamMode]
                 for var i: usize = 0; i < f->params.size(); ++i {
                     var unsafe *p = self.substitute(f->params[i])
                     if p == &null {
                         return &null
                     }
 
-                    ps.push_back(p)
-                    ms.push_back(f->modes[i]) // modes survive substitution unchanged.
+                    ps.push(p)
+                    ms.push(f->modes[i]) // modes survive substitution unchanged.
                 }
 
                 var r: unsafe *Type = &null
@@ -779,7 +776,7 @@ pub class Substitution {
                     // bound pack splices its elements in, none included.
                     var unsafe *pg = dyn_cast<GenericParamType>(r->args[i])
                     if pg != &null && pg->is_pack {
-                        var els = cxx::std::vector<unsafe *Type>()
+                        var els: [unsafe *Type]
                         if !self.pack_elems(
                             pg->owner,
                             pg->param_index,
@@ -859,14 +856,14 @@ pub class Substitution {
                     return t
                 }
 
-                var ops = cxx::std::vector<unsafe *Type>()
+                var ops: [unsafe *Type]
                 for var i: usize = 0; i < v->vops.size(); ++i {
                     var unsafe *o = self.substitute(v->vops[i])
                     if o == &null {
                         return &null
                     }
 
-                    ops.push_back(o)
+                    ops.push(o)
                 }
 
                 var ce = ConstEval(self.sc)
@@ -1068,10 +1065,10 @@ pub class Substitution {
                 var unsafe *i = self.replace_self(q->inner, iface, with, own)
                 return if (i == q->inner) => (t) else => self.sc->types->qualified(i, q->quals)
             } case TypeKind::FunctionPointerType {
-                var unsafe *f      = cast<FunctionPointerType>(t)
-                var        ps      = cxx::std::vector<unsafe *Type>()
-                var        ms      = cxx::std::vector<ParamMode>()
-                var        changed = false
+                var unsafe *f                     = cast<FunctionPointerType>(t)
+                var        ps:     [unsafe *Type]
+                var        ms:     [ParamMode]
+                var        changed                = false
                 for var i: usize = 0; i < f->params.size(); ++i {
                     var unsafe *p = self.replace_self(
                         f->params[i],
@@ -1084,8 +1081,8 @@ pub class Substitution {
                         changed = true
                     }
 
-                    ps.push_back(p)
-                    ms.push_back(f->modes[i])
+                    ps.push(p)
+                    ms.push(f->modes[i])
                 }
 
                 var r: unsafe *Type = &null
@@ -1481,9 +1478,9 @@ pub class Substitution {
         }
 
         self.sc->assoc_busy.insert(key)
-        var args = cxx::std::vector<unsafe *Type>()
+        var args: [unsafe *Type]
         for var i: usize = 0; i < a->args.size(); ++i {
-            args.push_back(a->args[i])
+            args.push(a->args[i])
         }
 
         var ready = true
@@ -1536,10 +1533,10 @@ pub class Substitution {
                      ta:    unsafe *TypeAliasDecl,
                      base:  unsafe *Type,
                      iface: unsafe *Type,
-                     args:  unsafe *cxx::std::vector<unsafe *Type>,
+                     args:  unsafe *[unsafe *Type],
                      ready: unsafe *bool) -> cxx::std::vector<unsafe *Type> {
-        var out = cxx::std::vector<unsafe *Type>()
-        var cs  = cxx::std::vector<unsafe *ConstraintExpr>()
+        var out                          = cxx::std::vector<unsafe *Type>()
+        var cs: [unsafe *ConstraintExpr]
         self.tu.assoc_own_bounds(ta, &cs)
         if cs.size() == 0 {
             return out
@@ -1789,9 +1786,9 @@ pub class Substitution {
                              req:   unsafe *Decl,
                              ml:    unsafe *MemberLookup,
                              homes: unsafe *[unsafe *Decl]) -> unsafe *Type {
-        var tys   = cxx::std::vector<unsafe *Type>()
-        var nodes = cxx::std::vector<unsafe *Type>()
-        var ins   = cxx::std::vector<unsafe *Decl>()
+        var tys:   [unsafe *Type]
+        var nodes: [unsafe *Type]
+        var ins:   [unsafe *Decl]
         self.derived_defaults(x, req, ml, &tys, &nodes, &ins)
         if tys.size() != 1 {
             return &null
@@ -1811,9 +1808,9 @@ pub class Substitution {
                         x:            unsafe *Type,
                         req:          unsafe *Decl,
                         ml:           unsafe *MemberLookup,
-                        @inout tys:   cxx::std::vector<unsafe *Type>,
-                        @inout nodes: cxx::std::vector<unsafe *Type>,
-                        @inout ins:   cxx::std::vector<unsafe *Decl>) {
+                        @inout tys:   [unsafe *Type],
+                        @inout nodes: [unsafe *Type],
+                        @inout ins:   [unsafe *Decl]) {
         var        ifaces: [unsafe *Type]
         var unsafe *xd                    = self.tu.record_decl(x)
         if xd != &null {
@@ -1878,9 +1875,9 @@ pub class Substitution {
                     continue
                 }
 
-                tys.push_back(c)
-                nodes.push_back(r->default_ty)
-                ins.push_back(id)
+                tys.push(c)
+                nodes.push(r->default_ty)
+                ins.push(id)
             }
         }
     }
@@ -2307,7 +2304,7 @@ pub class Substitution {
     /// nearest first. For deduction from a derived argument
     /// ([temp.deduct.call]/4.3): `getline(basic_istream<C, T>&, ...)` with
     /// an ifstream finds `basic_istream<char, char_traits<char>>` here.
-    fn base_records(self, d: unsafe *Type, @inout out: cxx::std::vector<unsafe *Type>) {
+    fn base_records(self, d: unsafe *Type, @inout out: [unsafe *Type]) {
         var unsafe *start = canon_unqual(d)
         if start == &null || !isa<RecordType>(start) {
             return
@@ -2344,7 +2341,7 @@ pub class Substitution {
                 }
 
                 work.push_back(c)
-                out.push_back(c)
+                out.push(c)
             }
         }
     }

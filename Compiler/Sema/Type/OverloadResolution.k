@@ -2625,9 +2625,9 @@ pub class OverloadResolution {
             }
         }
 
-        var tys     = cxx::std::vector<unsafe *Type>()
-        var cats    = cxx::std::vector<Expr::ValueCategory>()
-        var conv_at = cxx::std::vector<usize>()
+        var tys:     [unsafe *Type]
+        var cats:    [Expr::ValueCategory]
+        var conv_at: [usize]
         for var j: usize = 0; j < order.size(); ++j {
             var *a              = &(*args)[order[j]]
             var t: unsafe *Type = &null
@@ -2645,7 +2645,7 @@ pub class OverloadResolution {
             }
 
             if to_clang {
-                conv_at.push_back(j)
+                conv_at.push(j)
             }
 
             if self.tu.c_string_literal(a->expr) != &null
@@ -2700,8 +2700,8 @@ pub class OverloadResolution {
                 return
             }
 
-            tys.push_back(t)
-            cats.push_back(
+            tys.push(t)
+            cats.push(
                      if (marked_ref) => (Expr::ValueCategory::LValue)
                 else if (a->lit != LitKind::None) => (Expr::ValueCategory::RValue)
                 else => a->cat,

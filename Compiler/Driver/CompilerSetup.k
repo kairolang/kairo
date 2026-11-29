@@ -749,7 +749,7 @@ extend CompilerInstance {
             bcfg.extra_cc1.push_back(a->copy())
         }
 
-        var missing_plugins = cxx::std::vector<string>()
+        var missing_plugins: [string]
         for *a in FlagTranslator::codegen(&*self.invocation(), bcfg.triple, ClangSpelling::CC1, unsafe &missing_plugins) {
             bcfg.extra_cc1.push_back(a->copy())
         }
@@ -1421,8 +1421,8 @@ extend CompilerInstance {
 
             var is64 = eff.isArch64Bit()
 
-            var inc  = cxx::std::vector<string>()
-            var seen = cxx::std::vector<string>()
+            var inc:  [string]
+            var seen: [string]
             var nixc = HostSystem::split_words(
                 LinkFS::env(EnvNames::nix_cflags_compile()),
             )
@@ -1440,8 +1440,8 @@ extend CompilerInstance {
 
             tg->host_include_dirs = inc
 
-            var libs  = cxx::std::vector<string>()
-            var seenl = cxx::std::vector<string>()
+            var libs:  [string]
+            var seenl: [string]
             var nixl = HostSystem::split_words(
                 LinkFS::env(EnvNames::nix_ldflags()),
             )
@@ -1452,7 +1452,7 @@ extend CompilerInstance {
                     if w == "-L" {
                         HostSystem::add_dir(&libs, &seenl, nixl[i + 1])
                     } else {
-                        inv->linker.rpath.push_back(nixl[i + 1].copy())
+                        inv->linker.rpath.push(nixl[i + 1].copy())
                     }
 
                     i += 1
@@ -1484,7 +1484,7 @@ extend CompilerInstance {
             }
         }
 
-        if tg->pkg_config.empty() {
+        if tg->pkg_config.is_empty() {
             return true
         }
 
@@ -1504,7 +1504,7 @@ extend CompilerInstance {
 
         var ok = true
         for *name in tg->pkg_config {
-            var words = cxx::std::vector<string>()
+            var words: [string]
             try {
                 HostSystem::pkg_config(*name, &words)
             } catch e: PkgConfigError {
@@ -1528,7 +1528,7 @@ extend CompilerInstance {
     /// -I or -L naming a host system dir is dropped: those are already
     /// searched after the sysroot, and as a -I/-L they would come before it
     /// (-I/usr/include ahead of libc++ is how <cstring> breaks).
-    priv fn _apply_pkg_words(self, const name: string, const words: cxx::std::vector<string>) {
+    priv fn _apply_pkg_words(self, const name: string, words: [const string;]) {
         var *inv       = self.invocation()
         var *tg        = &inv->target
         var i:   usize = 0
@@ -1619,7 +1619,7 @@ extend CompilerInstance {
                 }
 
                 if !sys {
-                    tg->pkg_config_includes.push_back(val.copy())
+                    tg->pkg_config_includes.push(val.copy())
                     inv->ffi_includes.push_back(val)
                 }
             } else if kind == "L" {
@@ -1635,18 +1635,18 @@ extend CompilerInstance {
                     inv->linker.lib_dirs.push_back(val)
                 }
             } else if kind == "D" {
-                inv->cxx_defines.push_back(val)
+                inv->cxx_defines.push(val)
             } else if kind == "U" {
-                inv->cxx_undefines.push_back(val)
+                inv->cxx_undefines.push(val)
             } else if kind == "l" {
-                inv->linker.link_libs.push_back(val)
+                inv->linker.link_libs.push(val)
             } else {
                 var b: usize = 0
                 for var k: usize = 0; k <= val.size(); ++k {
                     if k == val.size() || val.data()[k] == (',' as u8) {
                         var part = LinkText::slice(val, b, k)
                         if !part.is_empty() {
-                            inv->linker.ld_flags.push_back(part)
+                            inv->linker.ld_flags.push(part)
                         }
 
                         b = k + 1

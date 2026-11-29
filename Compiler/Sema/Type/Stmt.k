@@ -1220,7 +1220,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var no_at: unsafe *FunctionDecl = &null
         var un_at: unsafe *FunctionDecl = &null
-        var ring                        = cxx::std::vector<unsafe *Decl>()
+        var ring:  [unsafe *Decl]
         NameLookup::collect_chain(unsafe (n as unsafe *Decl), &ring)
         for var i: usize = 0; i < ring.size(); ++i {
             var unsafe *cur = cast<FunctionDecl>(ring[i])
@@ -2434,9 +2434,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var v: unsafe *Type = &null
         if self.dyn()->tu.map_key_value(t, unsafe &k, unsafe &v) {
             *kind = Statements::IterKind::Map
-            var e = cxx::std::vector<unsafe *Type>()
-            e.push_back(k)
-            e.push_back(v)
+            var e: [unsafe *Type]
+            e.push(k)
+            e.push(v)
             return self.dyn()->tu.tuple_of(unsafe &e)
         }
 
@@ -2611,7 +2611,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
             ef = self._cxx_member(at, obj, unsafe &me, ke, unsafe &et, &ei)
         } else {
-            var scopes = cxx::std::vector<*DeclContext>()
+            var scopes: [*DeclContext]
             self.dyn()->ml.associated_scopes(obj, &scopes)
             var fb = hb
             var fe = he

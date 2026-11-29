@@ -265,8 +265,8 @@ pub class EmitCXXHeader {
     /// source order; an `ffi "c"` one inside extern "C" as the module's own
     /// TU parsed it. Quoted, so a consumer finds them through the same -I
     /// roots the Kairo build used.
-    priv fn _ffi_lines(self, tu: *TranslationUnit) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    priv fn _ffi_lines(self, tu: *TranslationUnit) -> [string] {
+        var out: [string]
         if tu->header_set == &null {
             return out
         }
@@ -278,12 +278,12 @@ pub class EmitCXXHeader {
             line += hs->headers[i]
             line += "\""
             if c {
-                out.push_back("extern \"C\" {")
+                out.push("extern \"C\" {")
             }
 
-            out.push_back(line)
+            out.push(line)
             if c {
-                out.push_back("}")
+                out.push("}")
             }
         }
 

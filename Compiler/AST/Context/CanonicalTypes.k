@@ -725,7 +725,7 @@ pub class CanonicalTypeStore {
                       vk:   ValueOp,
                       tok:  TokenKind,
                       decl: unsafe *Decl,
-                      ops:  unsafe *cxx::std::vector<unsafe *Type>,
+                      ops:  unsafe *[unsafe *Type],
                       ty:   unsafe *Type) -> unsafe *Type {
         var n: usize = 0
         if ops != &null {
@@ -916,8 +916,8 @@ pub class CanonicalTypeStore {
     /// canonicals, because the C++ spelling (an ABI) differs; a raw one
     /// widens to the value implicitly, never back (Conversion's fn rung).
     pub fn func(self,
-                params: unsafe *cxx::std::vector<unsafe *Type>,
-                modes:  unsafe *cxx::std::vector<ParamMode>,
+                params: unsafe *[unsafe *Type],
+                modes:  unsafe *[ParamMode],
                 ret:    unsafe *Type,
                 panics: bool = false,
                 pset:   unsafe *cxx::std::vector<unsafe *Type> = &null,
@@ -1028,7 +1028,7 @@ pub class CanonicalTypeStore {
         return ty
     }
 
-    priv fn _mode_at(self, modes: unsafe *cxx::std::vector<ParamMode>, i: usize) -> ParamMode {
+    priv fn _mode_at(self, modes: unsafe *[ParamMode], i: usize) -> ParamMode {
         if modes == &null {
             return ParamMode::Value
         }
@@ -1593,11 +1593,11 @@ pub class CanonicalTypeStore {
             return t
         }
 
-        var ps = cxx::std::vector<unsafe *Type>()
-        var ms = cxx::std::vector<ParamMode>()
+        var ps: [unsafe *Type]
+        var ms: [ParamMode]
         for var i: usize = 0; i < f->params.size(); ++i {
-            ps.push_back(f->params[i])
-            ms.push_back(f->modes[i])
+            ps.push(f->params[i])
+            ms.push(f->modes[i])
         }
 
         var pset = cxx::std::vector<unsafe *Type>()
@@ -1618,8 +1618,8 @@ pub class CanonicalTypeStore {
 
     priv fn _probe_func(self,
                         h:      u64,
-                        params: unsafe *cxx::std::vector<unsafe *Type>,
-                        modes:  unsafe *cxx::std::vector<ParamMode>,
+                        params: unsafe *[unsafe *Type],
+                        modes:  unsafe *[ParamMode],
                         n:      usize,
                         ret:    unsafe *Type,
                         panics: bool,

@@ -257,10 +257,10 @@ pub class ObjectCache {
     /// By content and spelling, never by mtime: a copied checkout
     /// hashes the same, a touched header does not invalidate.
     pub fn begin_run(self,
-                     const sets:  cxx::std::vector<unsafe *HeaderSet>,
-                     merged_ok:   bool,
-                     const mods:  cxx::std::vector<u32>,
-                     const edges: cxx::std::vector<cxx::std::vector<u32>>) {
+                     const sets: cxx::std::vector<unsafe *HeaderSet>,
+                     merged_ok:  bool,
+                     mods:       [const u32;],
+                     edges:      [const [u32];]) {
         // Each header file once, by path, in path order: the key's lines
         // must not follow which set or which graph listed a file first.
         var paths: [string]
@@ -371,9 +371,9 @@ pub class ObjectCache {
         }
 
         self._edges.clear()
-        for *row in edges {
+        for const *row in edges {
             var r: [u32]
-            for *t in *row {
+            for const *t in *row {
                 r.push(*t)
             }
 
@@ -410,14 +410,14 @@ pub class ObjectCache {
     /// imported as C. A header no such module reaches is not in the
     /// key even though the merged PCH holds it
     /// (Compiler/Spec/Incremental.md, deviation 3).
-    pub fn tu_headers(self, fid: u32, const files: cxx::std::vector<u32>) -> string {
+    pub fn tu_headers(self, fid: u32, const files: [u32]) -> string {
         var hmark: [u8]
         hmark.resize(self._hdr_path.size(), 0 as u8)
         var mmark: [u8]
         mmark.resize(self._edges.size(), 0 as u8)
         var work: [usize]
-        var start         = files
-        start.push_back(fid)
+        var start         = files.copy()
+        start.push(fid)
         for var f: u32 in start {
             var mi = self._mod_of.find(f as u64)
             if mi != self._mod_of.end() {
@@ -899,9 +899,7 @@ pub class ObjectCache {
     ///          object only through the headers they find (hashed by
     ///          content) or through debug info. With -g they stay, since the
     ///          object records them.
-    priv fn _fingerprint(self,
-                         be:   unsafe *ClangBackend,
-                         args: *cxx::std::vector<string>) -> string {
+    priv fn _fingerprint(self, be: unsafe *ClangBackend, args: *[string]) -> string {
         var ver = string(
             unsafe ((kairo::version_string() as unsafe *const u8) as *const u8),
         )

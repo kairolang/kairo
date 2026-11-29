@@ -2728,8 +2728,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             }
         }
 
-        self.sc->duck_member_params.push_back(gp)
-        self.sc->duck_member_at.push_back(at)
+        self.sc->duck_member_params.push(gp)
+        self.sc->duck_member_at.push(at)
     }
 
     priv fn _record(self,

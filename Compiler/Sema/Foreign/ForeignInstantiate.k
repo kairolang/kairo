@@ -794,8 +794,8 @@ pub class ForeignInstantiate {
     fn deduce_call(self,
                    f:               unsafe *Decl,
                    explicit_args:   unsafe *cxx::std::vector<unsafe *Type>,
-                   arg_tys:         unsafe *cxx::std::vector<unsafe *Type>,
-                   arg_cats:        unsafe *cxx::std::vector<Expr::ValueCategory>,
+                   arg_tys:         unsafe *[unsafe *Type],
+                   arg_cats:        unsafe *[Expr::ValueCategory],
                    sink:            *BufferedDiagSink,
                    why:             unsafe *string,
                    want_ret:        bool,
@@ -804,7 +804,7 @@ pub class ForeignInstantiate {
                    @inout spec_set: unsafe *void,
                    fid:             i64 = -1,
                    alt_set:         unsafe *void = &null,
-                   conv_at:         unsafe *cxx::std::vector<usize> = &null) -> i8 {
+                   conv_at:         unsafe *[usize] = &null) -> i8 {
         var unsafe *cd = unsafe (decl_clang(f) as unsafe *clang::Decl)
         if cd == &null {
             return CxxDeduce::NoAnswer as i8
@@ -942,15 +942,15 @@ pub class ForeignInstantiate {
                        ftd:                 unsafe *clang::FunctionTemplateDecl,
                        hs:                  unsafe *HeaderSet,
                        const explicit_args: cxx::std::vector<unsafe *Type>,
-                       const arg_tys:       cxx::std::vector<unsafe *Type>,
-                       const arg_cats:      cxx::std::vector<Expr::ValueCategory>,
+                       const arg_tys:       [unsafe *Type],
+                       const arg_cats:      [Expr::ValueCategory],
                        sink:                *BufferedDiagSink?,
                        @inout why:          string,
                        want_ret:            bool,
                        @inout ret:          unsafe *Type,
                        fid:                 i64,
                        @inout opaque:       bool,
-                       conv_at:             unsafe *cxx::std::vector<usize>,
+                       conv_at:             unsafe *[usize],
                        @inout found:        unsafe *void) -> CxxDeduce {
         var unsafe *cctx  = hs->ast()
         var unsafe *csema = hs->sema()

@@ -691,8 +691,8 @@ extend CompilerInstance {
     /// Resolves the link toolchain for the effective target and sysroot and
     /// prints where everything was found. Exit 1 if resolution failed.
     fn print_dirs(self) -> i32 {
-        var tc   = Toolchain()
-        var msgs = cxx::std::vector<LinkMessage>()
+        var tc                  = Toolchain()
+        var msgs: [LinkMessage]
         var ok = tc.resolve(
             &self.invocation()->target,
             &self.invocation()->linker,
@@ -730,10 +730,10 @@ extend CompilerInstance {
     ///   clang-only: <clang words>
     /// Exit 1 if clang's table or kairo's parser rejected a word.
     fn print_from_clang(self) -> i32 {
-        var clang_argv = copy_strings(self.invocation()->input_files)
-        var kw         = cxx::std::vector<string>()
-        var cw         = cxx::std::vector<string>()
-        var err        = ""
+        var clang_argv          = copy_strings(self.invocation()->input_files)
+        var kw                  = cxx::std::vector<string>()
+        var cw:        [string]
+        var err                 = ""
         if !FlagTranslator::from_driver(&clang_argv, &kw, &cw, &err) {
             self._diag->report(DiagID::U014E, err.copy()).emit()
             self.flush_errors()
@@ -790,7 +790,7 @@ extend CompilerInstance {
             @destroy unsafe (be as *ClangBackend)
         }
 
-        var w = cxx::std::vector<string>()
+        var w: [string]
         if !self.invocation()->target.resource_dir.is_empty() {
             self._native_arg(
                 &w,
@@ -799,7 +799,7 @@ extend CompilerInstance {
         }
 
         for *s in *self.invocation()->args.get_list("cxx-flags") {
-            w.push_back(s->copy())
+            w.push(s->copy())
         }
 
         var exe  = Path::join_str(Path::parent_of(env::exe_path()), "clang")
@@ -917,13 +917,13 @@ extend CompilerInstance {
             }
 
             if lk->kairo_lib {
-                job.lazy_objects.push_back("<kairo-library>/*.o")
+                job.lazy_objects.push("<kairo-library>/*.o")
             }
 
-            var tc   = Toolchain()
-            var argv = cxx::std::vector<string>()
-            var msgs = cxx::std::vector<LinkMessage>()
-            var ok   = Link::plan(&job, &tc, &argv, &msgs)
+            var tc                  = Toolchain()
+            var argv: [string]
+            var msgs: [LinkMessage]
+            var ok                  = Link::plan(&job, &tc, &argv, &msgs)
             self._report_link(msgs)
             if ok {
                 io::println(f"{Link::render(argv)}")

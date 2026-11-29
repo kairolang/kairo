@@ -679,18 +679,16 @@ extend CompilerInstance {
     /// The objects are named as kld names them (LinkDiag::definers), and
     /// each as its source file when this run compiled it. Every other
     /// message passes through unchanged.
-    priv fn _global_alloc_clash(self,
-                                const result: BatchResult,
-                                @inout msgs:  cxx::std::vector<LinkMessage>) {
-        var out  = cxx::std::vector<LinkMessage>()
-        var said = false
-        var sym  = LowerTargets::global_alloc_symbol_prefix()
+    priv fn _global_alloc_clash(self, const result: BatchResult, @inout msgs: [LinkMessage]) {
+        var out: [LinkMessage]
+        var said               = false
+        var sym                = LowerTargets::global_alloc_symbol_prefix()
         for *m in msgs {
             var hit = m->severity == LinkSeverity::Error
                 && LinkText::find(m->text.copy(), "duplicate symbol: ", 0) < m->text.size()
                 && LinkText::find(m->text.copy(), sym.copy(), 0) < m->text.size()
             if !hit {
-                out.push_back(LinkDiag::make(m->severity, m->text))
+                out.push(LinkDiag::make(m->severity, m->text))
                 continue
             }
 
@@ -711,7 +709,7 @@ extend CompilerInstance {
             }
 
             text = text + "; a program has one, so exactly one linked file may set it"
-            out.push_back(LinkDiag::make(LinkSeverity::Error, text))
+            out.push(LinkDiag::make(LinkSeverity::Error, text))
         }
 
         msgs = out
@@ -786,7 +784,7 @@ extend CompilerInstance {
                 }
 
                 if !have {
-                    lk_eff->link_libs.push_back("winpthread")
+                    lk_eff->link_libs.push("winpthread")
                 }
             }
         }
@@ -827,7 +825,7 @@ extend CompilerInstance {
         }
 
         for *obj in self._lib_lazy {
-            job.lazy_objects.push_back(obj->copy())
+            job.lazy_objects.push(obj->copy())
         }
 
         job.lazy_archive = self._lib_archive.copy()
@@ -858,10 +856,10 @@ extend CompilerInstance {
             progress_finish()
         }
 
-        var tc      = Toolchain()
-        var argv    = cxx::std::vector<string>()
-        var msgs    = cxx::std::vector<LinkMessage>()
-        var planned = Link::plan(&job, &tc, &argv, &msgs)
+        var tc                    = Toolchain()
+        var argv:   [string]
+        var msgs:   [LinkMessage]
+        var planned               = Link::plan(&job, &tc, &argv, &msgs)
         self._report_link(msgs)
         if !planned {
             return
@@ -894,9 +892,9 @@ extend CompilerInstance {
 
     /// LinkMessage -> the L002 codes. Verbose and Debug only
     /// under -v.
-    prot fn _report_link(self, const msgs: cxx::std::vector<LinkMessage>) {
+    prot fn _report_link(self, const msgs: [LinkMessage]) {
         var verbose = self.invocation()->frontend.verbose
-        for *m in msgs {
+        for const *m in msgs {
             if m->severity == LinkSeverity::Fatal {
                 self._diag->report(DiagID::L002F, m->text.copy()).emit()
             } else if m->severity == LinkSeverity::Error {

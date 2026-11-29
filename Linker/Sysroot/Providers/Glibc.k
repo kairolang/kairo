@@ -46,6 +46,7 @@
 
 ffi "c++" import "algorithm"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import API::FS::LinkFS
 import API::SysrootManifest::{
@@ -680,12 +681,15 @@ pub class GlibcProvider derives SysrootProvider {
             }
         }
 
-        var members = cxx::std::vector<string>()
+        var members = llvm::SmallVector<string, 8>()
         for *m in t.nonshared {
             members.push_back(work.copy() + "/" + *m)
         }
 
-        if !LinkFS::write_archive(lib.copy() + "/libc_nonshared.a", members) {
+        if !LinkFS::write_archive(
+            lib.copy() + "/libc_nonshared.a",
+            Slice<const string>(members.data(), members.size()),
+        ) {
             return out.fail(f"cannot write {lib}/libc_nonshared.a", "")
         }
 

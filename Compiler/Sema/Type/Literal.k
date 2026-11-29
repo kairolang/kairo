@@ -2535,9 +2535,9 @@ pub class <T: type> LiteralTyping {
         // ListLiteralLowering builds the entries as `(K, V)` tuples: mint the
         // Tuple2 instance here, while instances are still being registered.
         if n->entries.size() > 0 {
-            var kv = cxx::std::vector<unsafe *Type>()
-            kv.push_back(k)
-            kv.push_back(v)
+            var kv: [unsafe *Type]
+            kv.push(k)
+            kv.push(v)
             self.dyn()->tu.tuple_of(unsafe &kv)
         }
 
@@ -2586,7 +2586,7 @@ pub class <T: type> LiteralTyping {
             && self.dyn()->tu.is_tuple(ex)
             && self.dyn()->tu.tuple_arity(ex) == n->elements.size()
         var ex_elems              = self.dyn()->tu.tuple_elems(ex)
-        var elems                 = cxx::std::vector<*Type>()
+        var elems:   [*Type]
         var hole:    unsafe *Expr = &null
         // Every element converted to the expected tuple's: the literal is a
         // value of that tuple, element by element (`(&k, &v)` against
@@ -2630,7 +2630,7 @@ pub class <T: type> LiteralTyping {
                 t = ec
             }
 
-            elems.push_back(t)
+            elems.push(t)
         }
 
         if hole != &null {

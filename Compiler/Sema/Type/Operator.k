@@ -662,7 +662,7 @@ pub class <T: type> OperatorTyping {
             }
         }
 
-        var scopes = cxx::std::vector<*DeclContext>()
+        var scopes: [*DeclContext]
         if recv_ty != &null {
             self.dyn()->ml.associated_scopes(recv_ty, &scopes)
             self.dyn()->ml.declaring_scope(recv_ty, &scopes)

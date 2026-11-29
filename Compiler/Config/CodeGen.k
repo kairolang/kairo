@@ -176,7 +176,7 @@ pub class CodeGenOptions {
     /// --cxx-flags: clang DRIVER words for C/C++ inputs, verbatim and last,
     /// so they win. Kairo's own TUs never see them (they are driver
     /// spellings, and that line is cc1). What kcc's clang-only words become.
-    pub var cxx_flags: cxx::std::vector<string>
+    pub var cxx_flags: [string]
 
     /// # XRay instrumentation
 
@@ -352,7 +352,7 @@ pub class CodeGenOptions {
         }
 
         for s in *args.get_list("cxx-flags") {
-            o.cxx_flags.push_back(s.copy())
+            o.cxx_flags.push(s.copy())
         }
 
         /// ## XRay

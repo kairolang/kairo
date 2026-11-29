@@ -1383,7 +1383,7 @@ pub class <T: type> CallTyping {
             )
         }
 
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         constraint_conjuncts(req, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if !cs[i]->is_derives() {
@@ -1477,7 +1477,7 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         constraint_conjuncts(req, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var k = cs[i]
@@ -1495,7 +1495,7 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            var xs = cxx::std::vector<unsafe *Type>()
+            var xs: [unsafe *Type]
             if gp->is_pack {
                 if !ded->pack_elems(owner, gp->index, unsafe &xs) {
                     continue
@@ -1503,7 +1503,7 @@ pub class <T: type> CallTyping {
             } else {
                 var b = ded->lookup(owner, gp->index)
                 if b != &null {
-                    xs.push_back(b)
+                    xs.push(b)
                 }
             }
 
@@ -2057,7 +2057,7 @@ pub class <T: type> CallTyping {
             }
 
             if gp->is_pack {
-                var els = cxx::std::vector<unsafe *Type>()
+                var els: [unsafe *Type]
                 if !r->ded.pack_elems(owner, gp->index, unsafe &els) {
                     return false
                 }
@@ -2930,7 +2930,7 @@ pub class <T: type> CallTyping {
         }
 
         if adl && !self._any_method(*cands) {
-            var scopes = cxx::std::vector<*DeclContext>()
+            var scopes: [*DeclContext]
             for var i: usize = 0; i < args.size(); ++i {
                 self.dyn()->ml.associated_scopes(args[i].ty, &scopes)
             }

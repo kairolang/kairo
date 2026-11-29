@@ -686,8 +686,8 @@ extend Speller {
             // expansion forwards it on (EmitIR::_pack_expansion). The
             // instance's elements are value types, so under one each is
             // `E&&` and the caller hands it an rvalue (EmitIR::_args).
-            var rr  = if (Speller::forwarding_pack(p)) => ("&&") else => ""
-            var els = cxx::std::vector<unsafe *Type>()
+            var rr = if (Speller::forwarding_pack(p)) => ("&&") else => ""
+            var els: [unsafe *Type]
             if self.subst_pack(g, subst, &els) {
                 var ps = ""
                 for var i: usize = 0; i < els.size(); ++i {
@@ -1384,7 +1384,7 @@ extend Speller {
     fn subst_pack(self,
                   g:          unsafe *GenericParamType,
                   subst:      *InstanceEntry?,
-                  @inout out: cxx::std::vector<unsafe *Type>) -> bool {
+                  @inout out: [unsafe *Type]) -> bool {
         if g == &null || g->owner == &null || subst == &null || !g->is_pack {
             return false
         }
@@ -1403,7 +1403,7 @@ extend Speller {
             }
 
             for var j: usize = k; j < subst->args.size(); ++j {
-                out.push_back(subst->args[j])
+                out.push(subst->args[j])
             }
 
             return true

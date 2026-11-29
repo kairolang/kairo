@@ -291,9 +291,9 @@ pub class CompilerInstance {
     pub var incr: ModuleRecords
     /// Contexts a live check took out of the table when it re-checked their
     /// files (detach_for_refresh): kept until release_retired.
-    pub var  retired:  cxx::std::vector<unsafe *void>
-    prot var _obj_dir: string                         = "" ///< where objects go; always set by _plan_outputs
-    prot var _obj_tmp: bool                           = false ///< _obj_dir is a temp dir this run owns and removes
+    pub var  retired:  [unsafe *void]
+    prot var _obj_dir: string         = ""    ///< where objects go; always set by _plan_outputs
+    prot var _obj_tmp: bool           = false ///< _obj_dir is a temp dir this run owns and removes
     /// A linking run whose --emit lists more than the object: the entry
     /// TUs' outputs are the user's, so they go beside the executable rather
     /// than into a temp _obj_dir (emit_beside).
@@ -1405,7 +1405,7 @@ pub class CompilerInstance {
 
         var _t   = TimeRegion("IncrPlan")
         var *now = &self.incr.mod_plan
-        if now->empty() {
+        if now->is_empty() {
             if show {
                 io::println(
                     "incremental: plan: none (the run stopped before Sema)",
@@ -1415,8 +1415,8 @@ pub class CompilerInstance {
             return true
         }
 
-        var all = self.incr.plan_all.copy()
-        var old = cxx::std::vector<PlanModule>()
+        var all               = self.incr.plan_all.copy()
+        var old: [PlanModule]
         if all.is_empty() && !self.incr.plan_base {
             all = "no record"
         }
@@ -1431,12 +1431,12 @@ pub class CompilerInstance {
 
         // R0: the modules whose text changed. A changed file that is no
         // module of this run's graph is a graph change.
-        var edited = cxx::std::vector<string>()
+        var edited: [string]
         for var ci: usize = 0; all.is_empty() && ci < self.incr.changed.size(); ++ci {
             var found = false
             for var mi: usize = 0; mi < now->size(); ++mi {
                 if (*now)[mi].path == self.incr.changed[ci] {
-                    edited.push_back((*now)[mi].name.copy())
+                    edited.push((*now)[mi].name.copy())
                     found = true
                 }
             }

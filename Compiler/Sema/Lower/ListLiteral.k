@@ -529,9 +529,9 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        var kv = cxx::std::vector<unsafe *Type>()
-        kv.push_back(kt)
-        kv.push_back(vt)
+        var kv: [unsafe *Type]
+        kv.push(kt)
+        kv.push(vt)
         var unsafe *tt = self.tu.tuple_of(unsafe &kv)
         if tt == &null {
             kairo::std::ice_fail(

@@ -626,10 +626,10 @@ pub class TypeImport {
         /// ## functions
         var unsafe *fp = llvm::dyn_cast<clang::FunctionProtoType>(ty)
         if fp != &null {
-            var params = cxx::std::vector<unsafe *Type>()
-            var n      = fp->getNumParams()
+            var params: [unsafe *Type]
+            var n                      = fp->getNumParams()
             for var i: u32 = 0; i < n; ++i {
-                params.push_back(self._map_or_opaque(fp->getParamType(i)))
+                params.push(self._map_or_opaque(fp->getParamType(i)))
             }
 
             // A C/C++ function pointer is raw (`unsafe fn`): the C++ side holds
@@ -647,7 +647,7 @@ pub class TypeImport {
 
         var unsafe *fnp = llvm::dyn_cast<clang::FunctionNoProtoType>(ty)
         if fnp != &null {
-            var params = cxx::std::vector<unsafe *Type>()
+            var params: [unsafe *Type]
             return self.store->func(
                 unsafe &params,
                 &null,
@@ -907,11 +907,9 @@ pub class TypeImport {
                 )
 
                 if afp != &null {
-                    var fparams = cxx::std::vector<unsafe *Type>()
+                    var fparams: [unsafe *Type]
                     for var j: u32 = 0; j < afp->getNumParams(); ++j {
-                        fparams.push_back(
-                            self._map_or_opaque(afp->getParamType(j)),
-                        )
+                        fparams.push(self._map_or_opaque(afp->getParamType(j)))
                     }
 
                     out.push_back(

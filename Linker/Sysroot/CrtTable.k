@@ -418,7 +418,8 @@ pub class SysCrt {
         }
 
         var lines = LinkText::split_lines(text.copy())
-        return if (lines.empty()) => ("compile failed (no output)") else => LinkText::trim(lines[0])
+        return if (lines.is_empty()) => ("compile failed (no output)")
+               else => LinkText::trim(lines[0])
     }
 
     /// An archive with no members, as `llvm-ar crs` writes one.

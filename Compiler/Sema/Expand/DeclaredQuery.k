@@ -915,7 +915,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         var        *old? = dc->dc_symbols
         var unsafe *nt   = self.ctx->alloc_init_cleanup<SymbolTable>(self.ctx)
         if old != &null {
-            var es = cxx::std::vector<SymbolTable::Entry>()
+            var es: [SymbolTable::Entry]
             old->collect_entries(&es)
             for var i: usize = 0; i < es.size(); ++i {
                 if es[i].cell == &null {

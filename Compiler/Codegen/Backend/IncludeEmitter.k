@@ -24,6 +24,7 @@ ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "utility"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::InstantiationRegistry::{
@@ -187,11 +188,11 @@ pub class IncludedDecls {
     fn give(self, ie: unsafe *InterfaceEmitter) {
         ie->written = self.written
         for var k: usize = 0; k < self.tid_seen.size(); ++k {
-            ie->tid_seen.push_back(self.tid_seen[k])
+            ie->tid_seen.push(self.tid_seen[k])
         }
 
         for var k: usize = 0; k < self.estr_seen.size(); ++k {
-            ie->estr_seen.push_back(self.estr_seen[k])
+            ie->estr_seen.push(self.estr_seen[k])
         }
     }
 
@@ -425,7 +426,7 @@ pub class IncludeEmitter {
         // run. The host instantiates what it uses implicitly (linkonce_odr),
         // the homes' explicit definitions are weak_odr, and the linker keeps
         // one.
-        var fresh                    = cxx::std::vector<PlanEntry>()
+        var fresh:  [PlanEntry]
         var pruned: [*InstanceEntry]
         for var i: usize = 0; i < plan->entries.size(); ++i {
             if plan->entries[i].tier == PlanTier::Instantiations {
@@ -444,7 +445,7 @@ pub class IncludeEmitter {
             }
 
             if seen->admit(plan, unsafe &plan->entries[i]) {
-                fresh.push_back(plan->entries[i])
+                fresh.push(plan->entries[i])
             }
         }
 
@@ -461,7 +462,7 @@ pub class IncludeEmitter {
         ie.cxx_exceptions = !program && ci->getLangOpts().CXXExceptions != 0
         ie.pch_stream     = program
         for var k: usize = 0; k < pruned.size(); ++k {
-            ie.pruned_insts.push_back(pruned[k])
+            ie.pruned_insts.push(pruned[k])
         }
 
         ie.run()
@@ -487,7 +488,7 @@ pub class IncludeEmitter {
 
         seen->take(unsafe &ie)
 
-        var bodies = cxx::std::vector<unsafe *FunctionDecl>()
+        var bodies = llvm::SmallVector<unsafe *FunctionDecl, 2>()
         var all    = plan->include_bodies()
         for var i: usize = 0; i < all.size(); ++i {
             if seen->admit_body(all[i]) {
@@ -495,15 +496,18 @@ pub class IncludeEmitter {
             }
         }
 
-        var vars = cxx::std::vector<unsafe *VariableDecl>()
-        var allv = plan->include_eval_vars()
+        var vars: [unsafe *VariableDecl]
+        var allv                         = plan->include_eval_vars()
         for var i: usize = 0; i < allv.size(); ++i {
             if seen->admit_eval_var(allv[i]) {
-                vars.push_back(allv[i])
+                vars.push(allv[i])
             }
         }
 
-        ir.emit_bodies(bodies, vars)
+        ir.emit_bodies(
+            Slice<const unsafe *FunctionDecl>(bodies.data(), bodies.size()),
+            vars,
+        )
 
         for var i: usize = 0; i < sink->system_headers.size(); ++i {
             var l = "#include <" + sink->system_headers[i] + ">"

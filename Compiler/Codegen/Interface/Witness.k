@@ -130,13 +130,13 @@ pub class WitnessPiece {
     pub var row:   unsafe *ConformanceRow = &null ///< null for the primary.
     /// Tier-1 decls the definition needs complete: by-value records in a
     /// member signature, and a specialization's conformer.
-    pub var deps: cxx::std::vector<unsafe *Decl>
+    pub var deps: [unsafe *Decl]
     /// A specialization's extension scopes (EmitPlan's `_scopes` indexes):
     /// it calls their static members, so it follows their definitions.
-    pub var scopes: cxx::std::vector<usize>
+    pub var scopes: [usize]
     /// Interfaces whose primary (and concept) must come first: a
     /// specialization's own interface, a concept's bases.
-    pub var after: cxx::std::vector<unsafe *Decl>
+    pub var after: [unsafe *Decl]
     /// The identity across plans and includes: the witness and its Self.
     pub var key: string
     /// A `std::hash<K>` ADAPTER for `row` (K impl Hash), not a witness: an
@@ -879,7 +879,7 @@ pub class EmitWitness {
                 continue
             }
 
-            var ea = cxx::std::vector<unsafe *Type>()
+            var ea: [unsafe *Type]
             row->ext_args_of(i, &ea)
             var call = self._target(
                 w,
@@ -971,7 +971,7 @@ pub class EmitWitness {
                     w:        unsafe *FunctionDecl,
                     m:        unsafe *FunctionDecl,
                     const x:  string,
-                    ext_args: unsafe *cxx::std::vector<unsafe *Type>,
+                    ext_args: unsafe *[unsafe *Type],
                     dep:      bool,
                     ptr:      bool = false) -> string {
         var args = self._forward(m)

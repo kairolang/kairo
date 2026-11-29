@@ -695,7 +695,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         for var k: usize = 0; k < scopes.size(); ++k {
-            var rows = cxx::std::vector<SymbolTable::Entry>()
+            var rows: [SymbolTable::Entry]
             unwrap!(scopes[k]->dc_symbols)->collect_entries(&rows)
             for var r: usize = 0; r < rows.size(); ++r {
                 var e = rows[r]
@@ -1113,7 +1113,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         if dc->dc_symbols != &null {
-            var rows = cxx::std::vector<SymbolTable::Entry>()
+            var rows: [SymbolTable::Entry]
             unwrap!(dc->dc_symbols)->collect_entries(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
                 self._validate_cell(dc, rows[i])

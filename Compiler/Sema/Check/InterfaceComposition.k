@@ -440,9 +440,9 @@ pub class InterfaceComposition {
 
         // The bounds of both, as one requires-style conjunction: no list, no
         // new predicate form (D9). A bound both already state is not repeated.
-        var add = cxx::std::vector<unsafe *ConstraintExpr>()
+        var add: [unsafe *ConstraintExpr]
         constraint_conjuncts(b->bounds, unsafe &add)
-        var have = cxx::std::vector<unsafe *ConstraintExpr>()
+        var have: [unsafe *ConstraintExpr]
         constraint_conjuncts(a->bounds, unsafe &have)
         for var i: usize = 0; i < add.size(); ++i {
             if self._has_bound(have, add[i]) {
@@ -473,9 +473,9 @@ pub class InterfaceComposition {
             a->default_ty = &null
         }
 
-        var mine = cxx::std::vector<unsafe *ConstraintExpr>()
+        var mine: [unsafe *ConstraintExpr]
         constraint_conjuncts(a->bounds, unsafe &mine)
-        var theirs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var theirs: [unsafe *ConstraintExpr]
         constraint_conjuncts(b->bounds, unsafe &theirs)
         var kept: unsafe *Expr = &null
         for var i: usize = 0; i < mine.size(); ++i {
@@ -669,8 +669,8 @@ pub class InterfaceComposition {
             return true
         }
 
-        var ca = cxx::std::vector<unsafe *ConstraintExpr>()
-        var cb = cxx::std::vector<unsafe *ConstraintExpr>()
+        var ca: [unsafe *ConstraintExpr]
+        var cb: [unsafe *ConstraintExpr]
         if !constraint_conjuncts(fa->requires_clause, unsafe &ca) { // a value predicate: identical only to itself.
             return false
         }
@@ -737,8 +737,8 @@ pub class InterfaceComposition {
     }
 
     priv fn _has_bound(self,
-                       const set: cxx::std::vector<unsafe *ConstraintExpr>,
-                       c:         unsafe *ConstraintExpr) -> bool {
+                       set: [const unsafe *ConstraintExpr;],
+                       c:   unsafe *ConstraintExpr) -> bool {
         for var i: usize = 0; i < set.size(); ++i {
             var unsafe *x = (set)[i]
             if x->is_derives() == c->is_derives() && self._canon(x->rhs) == self._canon(c->rhs) {
@@ -892,8 +892,8 @@ pub class InterfaceComposition {
 
     priv fn _spell(self, id: unsafe *InterfaceDecl, r: unsafe *Requirement) -> string {
         if isa<TypeAliasDecl>(r->decl) {
-            var s  = "type " + self._name(r->decl)
-            var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+            var s                            = "type " + self._name(r->decl)
+            var cs: [unsafe *ConstraintExpr]
             constraint_conjuncts(r->bounds, unsafe &cs)
             for var i: usize = 0; i < cs.size(); ++i {
                 s += if (i == 0) => (" impl ") else => ", "

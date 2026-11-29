@@ -146,9 +146,9 @@ pub class ModuleRecords {
     /// which modules they reach. Otherwise `plan_all` says why every
     /// module is re-checked: the fallbacks, one per kind of input the rows
     /// cannot see (Compiler/Spec/IncrementalSema.md#phase-3).
-    pub var plan_base: bool                     = false
-    pub var plan_all:  string                   = ""
-    pub var changed:   cxx::std::vector<string>
+    pub var plan_base: bool     = false
+    pub var plan_all:  string   = ""
+    pub var changed:   [string]
     /// The recorded run reported an error: its records are a baseline for
     /// the plan and never a hit (an error is not replayed).
     pub var old_errors: bool = false
@@ -159,19 +159,19 @@ pub class ModuleRecords {
 
     /// What this run collected, for write(). Filled by the FrontendAction
     /// (modules, keys, header files) and by CompilerInstance (the rest).
-    pub var mod_names: [string]                             ///< module path per record
-    pub var mod_hash:  [string]                             ///< I(m), parallel
-    pub var mod_json:  [string]                             ///< the record body, parallel
-    pub var mod_plan:  cxx::std::vector<PlanModule>         ///< the plan record, parallel
-    pub var errors:    bool                         = false ///< this run reported an error
-    pub var keys:      [string]                             ///< "<module>\t<O(m)>" per codegen job
-    pub var hdr_files: [string]                             ///< every header-set file path
-    pub var sources:   [SourceRead]                         ///< every SourceManager file
-    pub var roots:     cxx::std::vector<string>             ///< the import search roots
+    pub var mod_names: [string]             ///< module path per record
+    pub var mod_hash:  [string]             ///< I(m), parallel
+    pub var mod_json:  [string]             ///< the record body, parallel
+    pub var mod_plan:  [PlanModule]         ///< the plan record, parallel
+    pub var errors:    bool         = false ///< this run reported an error
+    pub var keys:      [string]             ///< "<module>\t<O(m)>" per codegen job
+    pub var hdr_files: [string]             ///< every header-set file path
+    pub var sources:   [SourceRead]         ///< every SourceManager file
+    pub var roots:     [string]             ///< the import search roots
     pub var objects:   [string]
-    pub var pthread:   bool                         = false
-    pub var diag:      string                       = ""
-    pub var warns:     u32                          = 0
+    pub var pthread:   bool         = false
+    pub var diag:      string       = ""
+    pub var warns:     u32          = 0
 
     priv var _f_lines:  string = "" ///< F_sema's parts, one per line
     priv var _manifest: string = ""
@@ -371,7 +371,7 @@ pub class ModuleRecords {
 
                     var p = ModuleRecords::_field_rest(l, 4)
                     if l.starts_with("file ") && why.starts_with("changed: ") && p.ends_with(".k") {
-                        self.changed.push_back(p)
+                        self.changed.push(p)
                         continue
                     }
 
@@ -432,7 +432,7 @@ pub class ModuleRecords {
     /// recorded run wrote them; false when one is missing or damaged
     /// (then there is no plan: every module is re-checked). Read
     /// before write() replaces them.
-    pub fn load_plan(self, out: *cxx::std::vector<PlanModule>) -> bool {
+    pub fn load_plan(self, out: *[PlanModule]) -> bool {
         out->clear()
         for *l in self.old_mods {
             var name = ModuleRecords::_row_name(*l)
@@ -446,10 +446,10 @@ pub class ModuleRecords {
                 return false
             }
 
-            out->push_back(pm)
+            out->push(pm)
         }
 
-        return !out->empty()
+        return !out->is_empty()
     }
 
     /// a hit whose check rehashed a touched file writes the new

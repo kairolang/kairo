@@ -93,7 +93,7 @@ import Token::TokenKind::TokenKind
 /// top-level items for generic declarations calls this on each, so a
 /// declaration inside `module m { }` is reached as one at file scope is
 /// (RequiresDesugar, ConstraintExtraction: a bound there was dropped).
-pub fn scope_decls(d: unsafe *Decl, @inout out: cxx::std::vector<unsafe *Decl>) {
+pub fn scope_decls(d: unsafe *Decl, @inout out: [unsafe *Decl]) {
     if d == &null {
         return
     }
@@ -125,7 +125,7 @@ pub fn scope_decls(d: unsafe *Decl, @inout out: cxx::std::vector<unsafe *Decl>) 
         return
     }
 
-    out.push_back(d)
+    out.push(d)
 }
 
 /// Reaching a mixin of a Decl whose class is not known: Kairo's mixins are

@@ -75,13 +75,13 @@ import Config::Linker::LinkerOptions
 pub class COFFArgs {
     static fn build(const job:   LinkJob,
                     @inout tc:   Toolchain,
-                    @inout argv: cxx::std::vector<string>,
-                    @inout msgs: cxx::std::vector<LinkMessage>) -> bool {
+                    @inout argv: [string],
+                    @inout msgs: [LinkMessage]) -> bool {
         var errs0 = LinkDiag::error_count(msgs)
         var *o    = job.opts
 
         if job.output.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(LinkSeverity::Error, "link: no output path"),
             )
 
@@ -89,7 +89,7 @@ pub class COFFArgs {
         }
 
         if o->shared && o->static_link {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "--shared and --static are mutually exclusive",
@@ -100,7 +100,7 @@ pub class COFFArgs {
         }
 
         if !o->shared && o->no_entry {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "--no-entry: a PE executable needs an entry point; only a DLL can go without one",
@@ -112,7 +112,7 @@ pub class COFFArgs {
 
         var machine = Toolchain::msvc_machine(tc.arch)
         if machine.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"lld-link has no machine type for {tc.arch}",
@@ -127,7 +127,7 @@ pub class COFFArgs {
         var no_libs = o->no_default_libs || o->freestanding
 
         if no_crt && !shared && o->entry.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "without the CRT there is no mainCRTStartup; pass --entry",
@@ -140,81 +140,81 @@ pub class COFFArgs {
         COFFArgs::_ignored(o, &msgs)
 
         /// # options
-        argv.push_back("lld-link")
-        argv.push_back("-nologo")
-        argv.push_back(LldWords::coff_no_error_limit())
+        argv.push("lld-link")
+        argv.push("-nologo")
+        argv.push(LldWords::coff_no_error_limit())
         if job.threads > 0 {
-            argv.push_back(f"-threads:{job.threads}")
+            argv.push(f"-threads:{job.threads}")
         }
 
-        argv.push_back(f"-machine:{machine}")
+        argv.push(f"-machine:{machine}")
         if shared {
-            argv.push_back("-dll")
+            argv.push("-dll")
         }
 
-        argv.push_back(f"-out:{job.output}")
+        argv.push(f"-out:{job.output}")
 
         // With the CRT, -entry would skip its initialization; the entry flag
         // only names the entry when there is no CRT to own it.
         if shared && o->no_entry {
-            argv.push_back("-noentry")
+            argv.push("-noentry")
         } else if no_crt && !o->entry.is_empty() {
-            argv.push_back(f"-entry:{o->entry}")
+            argv.push(f"-entry:{o->entry}")
         }
 
         // Objects carry /DEFAULTLIB for the CRT they were compiled against.
         if no_crt {
-            argv.push_back("-nodefaultlib")
+            argv.push("-nodefaultlib")
         }
 
         /// # search path, user's first
         for *d in o->lib_dirs {
-            argv.push_back(f"-libpath:{*d}")
+            argv.push(f"-libpath:{*d}")
         }
 
         if !tc.toolchain_lib.is_empty() {
-            argv.push_back(f"-libpath:{tc.toolchain_lib}")
+            argv.push(f"-libpath:{tc.toolchain_lib}")
         }
 
         for *d in tc.lib_dirs {
-            argv.push_back(f"-libpath:{*d}")
+            argv.push(f"-libpath:{*d}")
         }
 
         /// # behavior
         if !o->strip && !o->strip_debug {
-            argv.push_back("-debug")
+            argv.push("-debug")
             // The debug directory names the PDB by file name only, so the
             // program's bytes do not depend on the directory it was linked in.
-            argv.push_back("-pdbaltpath:%_PDB%")
+            argv.push("-pdbaltpath:%_PDB%")
         }
 
         if o->build_id == "none" {
-            argv.push_back("-build-id:no")
+            argv.push("-build-id:no")
         } else if !o->build_id.is_empty() {
-            argv.push_back("-build-id")
+            argv.push("-build-id")
         }
 
         // The PE timestamps are a hash of the output, not the wall clock, so
         // identical inputs link to identical bytes.
-        argv.push_back("-Brepro")
+        argv.push("-Brepro")
 
         if o->f_gc_sections == 1 {
-            argv.push_back("-opt:ref")
+            argv.push("-opt:ref")
         }
 
         if o->f_gc_sections == 0 {
-            argv.push_back("-opt:noref")
+            argv.push("-opt:noref")
         }
 
         // lld-link turns ICF on whenever -opt:ref is on. Kairo's --icf is
         // opt-in on every other target, so it is spelled out both ways.
         if o->icf {
             if o->icf_mode == "all" {
-                argv.push_back("-opt:icf")
+                argv.push("-opt:icf")
             } else if o->icf_mode == "safe" {
-                argv.push_back("-opt:safeicf")
+                argv.push("-opt:safeicf")
             } else {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"unknown --icf-mode {o->icf_mode}; expected safe or all",
@@ -222,33 +222,33 @@ pub class COFFArgs {
                 )
             }
         } else {
-            argv.push_back("-opt:noicf")
+            argv.push("-opt:noicf")
         }
 
         if !o->map_file.is_empty() {
-            argv.push_back(f"-map:{o->map_file}")
+            argv.push(f"-map:{o->map_file}")
         }
 
         COFFArgs::_pe_options(o, &argv, &msgs)
-        for *f in o->ld_flags {
-            argv.push_back(f->copy())
+        for const *f in o->ld_flags {
+            argv.push(f->copy())
         }
 
         /// # inputs
-        for *obj in job.objects {
-            argv.push_back(obj->copy())
+        for const *obj in job.objects {
+            argv.push(obj->copy())
         }
 
         if job.lazy_objects.size() > 0 {
-            argv.push_back("-start-lib")
-            for *obj in job.lazy_objects {
-                argv.push_back(obj->copy())
+            argv.push("-start-lib")
+            for const *obj in job.lazy_objects {
+                argv.push(obj->copy())
             }
 
-            argv.push_back("-end-lib")
+            argv.push("-end-lib")
         }
 
-        for *spec in o->link_libs {
+        for const *spec in o->link_libs {
             COFFArgs::_user_lib(*spec, &argv, &msgs)
         }
 
@@ -263,13 +263,13 @@ pub class COFFArgs {
     /// when asked for: lld-link's own defaults (ASLR, NX, TS-aware on) already
     /// match the help text, so an unset flag must leave the line alone.
     priv static fn _pe_options(o:           *LinkerOptions,
-                               @inout argv: cxx::std::vector<string>,
-                               @inout msgs: cxx::std::vector<LinkMessage>) {
+                               @inout argv: [string],
+                               @inout msgs: [LinkMessage]) {
         if o->subsystem_set {
             if Toolchain::pe_subsystem_ok(o->subsystem) {
-                argv.push_back(f"-subsystem:{o->subsystem}")
+                argv.push(f"-subsystem:{o->subsystem}")
             } else {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"unknown --subsystem {o->subsystem}; expected console, windows, native, posix, efi_application, efi_boot_service_driver, efi_rom, efi_runtime_driver or boot_application",
@@ -279,83 +279,83 @@ pub class COFFArgs {
         }
 
         if !o->pdb.is_empty() {
-            argv.push_back(f"-pdb:{o->pdb}")
+            argv.push(f"-pdb:{o->pdb}")
         }
 
         if !o->def.is_empty() {
-            argv.push_back(f"-def:{o->def}")
+            argv.push(f"-def:{o->def}")
         }
 
         if !o->implib.is_empty() {
-            argv.push_back(f"-implib:{o->implib}")
+            argv.push(f"-implib:{o->implib}")
         }
 
         // A custom manifest is only valid with /manifest:embed, so naming one
         // implies embedding it.
         if o->manifest || !o->manifest_file.is_empty() {
-            argv.push_back("-manifest:embed")
+            argv.push("-manifest:embed")
         }
 
         if !o->manifest_file.is_empty() {
-            argv.push_back(f"-manifestinput:{o->manifest_file}")
+            argv.push(f"-manifestinput:{o->manifest_file}")
         }
 
         if o->kill_at {
-            argv.push_back("-kill-at")
+            argv.push("-kill-at")
         }
 
         if o->stack_size > 0 {
-            argv.push_back(f"-stack:{o->stack_size}")
+            argv.push(f"-stack:{o->stack_size}")
         }
 
         if o->heap_size > 0 {
-            argv.push_back(f"-heap:{o->heap_size}")
+            argv.push(f"-heap:{o->heap_size}")
         }
 
         if o->f_high_entropy_va == 1 {
-            argv.push_back("-highentropyva")
+            argv.push("-highentropyva")
         }
 
         if o->f_high_entropy_va == 0 {
-            argv.push_back("-highentropyva:no")
+            argv.push("-highentropyva:no")
         }
 
         if o->f_dynamicbase == 1 {
-            argv.push_back("-dynamicbase")
+            argv.push("-dynamicbase")
         }
 
         if o->f_dynamicbase == 0 {
-            argv.push_back("-dynamicbase:no")
+            argv.push("-dynamicbase:no")
         }
 
         if o->f_nxcompat == 1 {
-            argv.push_back("-nxcompat")
+            argv.push("-nxcompat")
         }
 
         if o->f_nxcompat == 0 {
-            argv.push_back("-nxcompat:no")
+            argv.push("-nxcompat:no")
         }
 
         if o->f_guard_cf == 1 {
-            argv.push_back("-guard:cf")
+            argv.push("-guard:cf")
         }
 
         if o->f_guard_cf == 0 {
-            argv.push_back("-guard:no")
+            argv.push("-guard:no")
         }
 
         if o->f_tsaware == 1 {
-            argv.push_back("-tsaware")
+            argv.push("-tsaware")
         }
 
         if o->f_tsaware == 0 {
-            argv.push_back("-tsaware:no")
+            argv.push("-tsaware:no")
         }
     }
 
-    priv static fn _ignored(o: *LinkerOptions, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv static fn _ignored(o: *LinkerOptions, @inout msgs: [LinkMessage]) {
         if !o->linker_script.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "PE has no linker scripts; place sections with -merge, -section or -order through ld flags",
@@ -364,7 +364,7 @@ pub class COFFArgs {
         }
 
         if !o->version_script.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "version scripts are ELF-only; control DLL exports with a .def file passed as an input, or __declspec(dllexport)",
@@ -373,7 +373,7 @@ pub class COFFArgs {
         }
 
         if o->export_dynamic {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "--export-dynamic has no MSVC equivalent: an image exports what a .def file or __declspec(dllexport) names",
@@ -381,8 +381,8 @@ pub class COFFArgs {
             )
         }
 
-        if !o->rpath.empty() {
-            msgs.push_back(
+        if !o->rpath.is_empty() {
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "Windows has no rpath: DLLs load from the executable's directory, then the system directories and PATH; -rpath ignored",
@@ -390,8 +390,8 @@ pub class COFFArgs {
             )
         }
 
-        if !o->rpath_link.empty() {
-            msgs.push_back(
+        if !o->rpath_link.is_empty() {
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "-rpath-link has no PE equivalent; ignored",
@@ -400,7 +400,7 @@ pub class COFFArgs {
         }
 
         if !o->dynamic_linker.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "PE images load through the Windows loader; --dynamic-linker ignored",
@@ -409,7 +409,7 @@ pub class COFFArgs {
         }
 
         if !o->emulation.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "lld-link takes the machine from the target, not an emulation; --emulation ignored",
@@ -423,8 +423,8 @@ pub class COFFArgs {
     /// search path picks. A path to a .lib, .obj or .res goes in as an
     /// input; a .def goes in as -def.
     priv static fn _user_lib(const spec:  string,
-                             @inout argv: cxx::std::vector<string>,
-                             @inout msgs: cxx::std::vector<LinkMessage>) {
+                             @inout argv: [string],
+                             @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         var mode = ""
         var c    = LinkText::find(spec.copy(), ":", 0)
@@ -434,7 +434,7 @@ pub class COFFArgs {
         }
 
         if !mode.is_empty() && mode != "static" && mode != "dynamic" {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"-l {spec}: unknown kind {mode}; expected static or dynamic",
@@ -445,7 +445,7 @@ pub class COFFArgs {
         }
 
         if name.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"-l {spec}: no library name",
@@ -456,7 +456,7 @@ pub class COFFArgs {
         }
 
         if LinkText::ends_with(name.copy(), ".def") {
-            argv.push_back(f"-def:{name}")
+            argv.push(f"-def:{name}")
             return
         }
 
@@ -466,11 +466,11 @@ pub class COFFArgs {
             || LinkText::ends_with(name.copy(), ".o")
             || LinkText::ends_with(name.copy(), ".a")
             || LinkText::ends_with(name.copy(), ".res") {
-            argv.push_back(name)
+            argv.push(name)
             return
         }
 
-        argv.push_back(f"{name}.lib")
+        argv.push(f"{name}.lib")
     }
 
     /// libc++, the builtins when asked for, the CRT, oldnames (POSIX names
@@ -478,14 +478,14 @@ pub class COFFArgs {
     priv static fn _default_libs(@inout tc:   Toolchain,
                                  o:           *LinkerOptions,
                                  no_crt:      bool,
-                                 @inout argv: cxx::std::vector<string>,
-                                 @inout msgs: cxx::std::vector<LinkMessage>) {
+                                 @inout argv: [string],
+                                 @inout msgs: [LinkMessage]) {
         var cxx_v: [string]
         var crt:   [string]
 
         if tc.has_manifest {
             if !tc.manifest.has_libcxx {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"the sysroot {tc.sysroot} has no libc++ (has_libcxx = false), and Kairo objects need it",
@@ -504,7 +504,7 @@ pub class COFFArgs {
             } else {
                 var d = COFFArgs::_lib(&tc, "c++.lib")
                 if d.is_empty() {
-                    msgs.push_back(
+                    msgs.push(
                         LinkDiag::make(
                             LinkSeverity::Error,
                             f"no libc++ for {tc.triple}: neither libc++.lib nor c++.lib is in the library search path, and Kairo objects need it",
@@ -512,7 +512,7 @@ pub class COFFArgs {
                     )
                 } else {
                     cxx_v.push(d)
-                    msgs.push_back(
+                    msgs.push(
                         LinkDiag::make(
                             LinkSeverity::Warning,
                             "libc++ is only available as an import library (c++.lib): the output needs c++.dll beside it",
@@ -523,9 +523,9 @@ pub class COFFArgs {
 
             if !no_crt {
                 if COFFArgs::_user_links_crt(o) {
-                    argv.push_back("-nodefaultlib:libcmt.lib")
-                    argv.push_back("-nodefaultlib:libvcruntime.lib")
-                    argv.push_back("-nodefaultlib:libucrt.lib")
+                    argv.push("-nodefaultlib:libcmt.lib")
+                    argv.push("-nodefaultlib:libvcruntime.lib")
+                    argv.push("-nodefaultlib:libucrt.lib")
                 } else {
                     crt.push("libcmt.lib")
                     crt.push("libvcruntime.lib")
@@ -539,15 +539,15 @@ pub class COFFArgs {
         }
 
         for *x in cxx_v {
-            argv.push_back(x->copy())
+            argv.push(x->copy())
         }
 
         if tc.rtlib == "compiler-rt" && !tc.builtins.is_empty() {
-            argv.push_back(tc.builtins.copy())
+            argv.push(tc.builtins.copy())
         }
 
         for *x in crt {
-            argv.push_back(x->copy())
+            argv.push(x->copy())
         }
     }
 

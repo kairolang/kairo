@@ -364,7 +364,7 @@ pub class ImportResolution {
             return
         }
 
-        var rows = cxx::std::vector<ImportOverlay::Row>()
+        var rows: [ImportOverlay::Row]
         src_overlay->collect_rows(&rows)
         for var r: usize = 0; r < rows.size(); ++r {
             var unsafe *e = rows[r].entry
@@ -725,7 +725,7 @@ pub class ImportResolution {
                             src_syms: *SymbolTable,
                             fid:      u32,
                             skip_std: bool) {
-        var rows = cxx::std::vector<SymbolTable::Entry>()
+        var rows: [SymbolTable::Entry]
         src_syms->collect_entries(&rows)
         for var r: usize = 0; r < rows.size(); ++r {
             var e = rows[r]
@@ -941,7 +941,7 @@ pub class ImportResolution {
             return
         }
 
-        var rows = cxx::std::vector<SymbolTable::Entry>()
+        var rows: [SymbolTable::Entry]
         syms->collect_entries(&rows)
         for var r: usize = 0; r < rows.size(); ++r {
             var e = rows[r]

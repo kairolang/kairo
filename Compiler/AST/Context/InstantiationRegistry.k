@@ -234,7 +234,7 @@ pub class ConformanceRow {
     pub fn ConformanceRow(self) { }
 
     /// Witness `i`'s extension arguments, appended to `out`.
-    pub fn ext_args_of(self, i: usize, @inout out: cxx::std::vector<unsafe *Type>) {
+    pub fn ext_args_of(self, i: usize, @inout out: [unsafe *Type]) {
         var at: usize = 0
         for var k: usize = 0; k < i && k < self.ext_arg_count.size(); ++k {
             at += self.ext_arg_count[k]
@@ -245,7 +245,7 @@ pub class ConformanceRow {
         }
 
         for var k: usize = 0; k < self.ext_arg_count[i]; ++k {
-            out.push_back(self.ext_args[at + k])
+            out.push(self.ext_args[at + k])
         }
     }
 }
@@ -517,8 +517,8 @@ pub class InstantiationRegistry {
     /// that is already live is recorded here with the use that asked: in a
     /// fresh run the FIRST use in the one-thread order owns the entry's
     /// reports, and a re-check has to know when it added an earlier one.
-    pub var relive_log: unsafe *cxx::std::vector<*InstanceEntry> = &null
-    pub var relive_at:  unsafe *cxx::std::vector<SourceRange>    = &null
+    pub var relive_log: unsafe *[*InstanceEntry] = &null
+    pub var relive_at:  unsafe *[SourceRange]    = &null
     /// The key of a request made outside any group's Sema (header indexing
     /// before Sema: rank 0; codegen after it: the driver raises the floor),
     /// which keeps such mints in time order around Sema's.
@@ -717,7 +717,7 @@ pub class InstantiationRegistry {
 
     /// Every specialization register_fn_spec recorded for `primary`, in
     /// registration order, appended to `out`.
-    pub fn fn_specs_of(self, primary: unsafe *Decl, out: unsafe *cxx::std::vector<unsafe *Decl>) {
+    pub fn fn_specs_of(self, primary: unsafe *Decl, out: unsafe *[unsafe *Decl]) {
         if primary == &null || out == &null {
             return
         }
@@ -729,7 +729,7 @@ pub class InstantiationRegistry {
         }
 
         for var i: usize = 0; i < it->second->size(); ++i {
-            out->push_back((*it->second)[i])
+            out->push((*it->second)[i])
         }
     }
 
@@ -749,7 +749,7 @@ pub class InstantiationRegistry {
     /// EmitPlan declares them wherever it declares the primary. A TU that
     /// sees `Store` but not `Store<bool>` would instantiate the primary for
     /// it, an ODR violation no linker reports.
-    pub fn specs_of(self, primary: unsafe *Decl, out: unsafe *cxx::std::vector<unsafe *Decl>) {
+    pub fn specs_of(self, primary: unsafe *Decl, out: unsafe *[unsafe *Decl]) {
         if primary == &null || out == &null {
             return
         }
@@ -758,7 +758,7 @@ pub class InstantiationRegistry {
         var it    = self._partials.find(primary as usize as u64)
         if it != self._partials.end() {
             for var i: usize = 0; i < it->second->size(); ++i {
-                out->push_back((*it->second)[i])
+                out->push((*it->second)[i])
             }
         }
 
@@ -766,7 +766,7 @@ pub class InstantiationRegistry {
             for var i: usize = 0; i < t->second.size(); ++i {
                 var *e = t->second[i]
                 if e->primary == primary && e->is_explicit {
-                    out->push_back(e->decl)
+                    out->push(e->decl)
                 }
             }
         }
@@ -1454,9 +1454,7 @@ pub class InstantiationRegistry {
 
     /// Every table row whose conformer is `conformer` (canonically, either
     /// side unqualified), in the order they were added, appended to `out`.
-    pub fn rows_of(self,
-                   conformer: unsafe *Type,
-                   out:       unsafe *cxx::std::vector<unsafe *ConformanceRow>) {
+    pub fn rows_of(self, conformer: unsafe *Type, out: unsafe *[unsafe *ConformanceRow]) {
         if conformer == &null || out == &null {
             return
         }
@@ -1470,7 +1468,7 @@ pub class InstantiationRegistry {
         var unsafe *want = canon_unqual(conformer)
         for var i: usize = 0; i < it->second.size(); ++i {
             if canon_unqual(it->second[i]->conformer) == want {
-                out->push_back(it->second[i])
+                out->push(it->second[i])
             }
         }
     }
@@ -1594,9 +1592,7 @@ pub class InstantiationRegistry {
     }
 
     /// The rows `by` declared, in declaration order, appended to `out`.
-    pub fn declared_rows(self,
-                         by:  unsafe *Decl,
-                         out: unsafe *cxx::std::vector<unsafe *ConformanceRow>) {
+    pub fn declared_rows(self, by: unsafe *Decl, out: unsafe *[unsafe *ConformanceRow]) {
         if by == &null || out == &null {
             return
         }
@@ -1608,7 +1604,7 @@ pub class InstantiationRegistry {
         }
 
         for var i: usize = 0; i < it->second.size(); ++i {
-            out->push_back(it->second[i])
+            out->push(it->second[i])
         }
     }
 
@@ -1635,14 +1631,14 @@ pub class InstantiationRegistry {
 
     /// `e`'s reached instances, in reach order, appended to `out`. A copy:
     /// a later TU's reach may still append to the entry's own list.
-    pub fn reached_of(self, e: *InstanceEntry?, out: unsafe *cxx::std::vector<*InstanceEntry>) {
+    pub fn reached_of(self, e: *InstanceEntry?, out: unsafe *[*InstanceEntry]) {
         if e == &null || out == &null {
             return
         }
 
         var rlock = kairo::std::SharedLock(self._mu)
         for var i: usize = 0; i < e->reached.size(); ++i {
-            out->push_back(e->reached[i])
+            out->push(e->reached[i])
         }
     }
 
@@ -2036,8 +2032,8 @@ pub class InstantiationRegistry {
     /// name (Sema/Incremental/Retract.k). The entries and their
     /// nodes stay allocated in the registry's arena: an address
     /// handed out again could be met by a stale key.
-    pub fn drop_entries(self, dead: *cxx::std::vector<*InstanceEntry>) {
-        if dead->empty() {
+    pub fn drop_entries(self, dead: *[*InstanceEntry]) {
+        if dead->is_empty() {
             return
         }
 
@@ -2122,10 +2118,10 @@ pub class InstantiationRegistry {
     /// Every entry, in worklist (mint) order: deterministic, though not
     /// sorted: an output that must not move when an unrelated TU mints
     /// first (EmitPlan's tier 3, a golden dump) still sorts by its own key.
-    pub fn collect(self, @inout out: cxx::std::vector<*InstanceEntry>) {
+    pub fn collect(self, @inout out: [*InstanceEntry]) {
         var rlock = kairo::std::SharedLock(self._mu)
         for var i: usize = 0; i < self._order.size(); ++i {
-            out.push_back(self._order[i])
+            out.push(self._order[i])
         }
     }
 
@@ -2133,14 +2129,14 @@ pub class InstantiationRegistry {
     /// entries a one-thread run holds when the group of `rank` asks
     /// (`_order` is sorted by key). Past it are only later groups' mints,
     /// whose fronts may be running beside the caller. u64::MAX is collect().
-    pub fn collect_upto(self, rank: u64, @inout out: cxx::std::vector<*InstanceEntry>) {
+    pub fn collect_upto(self, rank: u64, @inout out: [*InstanceEntry]) {
         var rlock = kairo::std::SharedLock(self._mu)
         for var i: usize = 0; i < self._order.size(); ++i {
             if self._order[i]->ord_rank > rank {
                 break
             }
 
-            out.push_back(self._order[i])
+            out.push(self._order[i])
         }
     }
 
@@ -2157,8 +2153,8 @@ pub class InstantiationRegistry {
         }
 
         var lock = kairo::std::LockGuard(self._mu)
-        self.relive_log->push_back(e)
-        self.relive_at->push_back(at)
+        self.relive_log->push(e)
+        self.relive_at->push(at)
     }
 
     /// Make `e` live at depth 1, used at `at` (`via` null), or one hop
@@ -2179,8 +2175,8 @@ pub class InstantiationRegistry {
             // A live check asks which already-live entries a re-check
             // used, and from where (relive_log).
             if self.relive_log != &null {
-                self.relive_log->push_back(e)
-                self.relive_at->push_back(
+                self.relive_log->push(e)
+                self.relive_at->push(
                     if (via != &null) => (via->use_at) else => at,
                 )
             }
@@ -2208,7 +2204,7 @@ pub class InstantiationRegistry {
     /// ones newly needed, and they come back on the next call, so draining
     /// until this yields nothing is the discovery fixpoint. Deterministic:
     /// liveness and the order are both functions of the input.
-    pub fn drain(self, out: unsafe *cxx::std::vector<*InstanceEntry>) {
+    pub fn drain(self, out: unsafe *[*InstanceEntry]) {
         if out == &null {
             return
         }
@@ -2220,7 +2216,7 @@ pub class InstantiationRegistry {
             var *e = self._order[i]
             self._check_live(e)
             if e->liveness == InstLiveness::Live {
-                out->push_back(e)
+                out->push(e)
             }
         }
     }

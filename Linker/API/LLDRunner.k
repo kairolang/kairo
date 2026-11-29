@@ -68,9 +68,7 @@ pub struct LLDRun {
 
 pub class LLDRunner {
     /// `argv[0]` carries the flavor: ld.lld, ld64.lld, lld-link, wasm-ld.
-    static fn run(@inout argv:    cxx::std::vector<string>,
-                  const kld_path: string,
-                  force_process:  bool) -> LLDRun {
+    static fn run(@inout argv: [string], const kld_path: string, force_process: bool) -> LLDRun {
         if force_process || LLDRunner::poisoned() || LLDRunner::needs_process(argv) {
             return LLDRunner::_spawn(argv, kld_path.copy())
         }
@@ -82,8 +80,8 @@ pub class LLDRunner {
         return LLDRunner::_poison()->load()
     }
 
-    static fn needs_process(const argv: cxx::std::vector<string>) -> bool {
-        for *a in argv {
+    static fn needs_process(const argv: [string]) -> bool {
+        for const *a in argv {
             if *a == "-mllvm" || *a == "--mllvm" {
                 return true
             }
@@ -130,7 +128,7 @@ pub class LLDRunner {
         return unsafe &p
     }
 
-    priv static fn _in_process(@inout argv: cxx::std::vector<string>) -> LLDRun {
+    priv static fn _in_process(@inout argv: [string]) -> LLDRun {
         var res  = LLDRun{}
         var lock = kairo::std::LockGuard(*LLDRunner::_mu())
 
@@ -182,7 +180,7 @@ pub class LLDRunner {
 
     /// # out of process
 
-    priv static fn _spawn(const argv: cxx::std::vector<string>, kld_path: string) -> LLDRun {
+    priv static fn _spawn(const argv: [string], kld_path: string) -> LLDRun {
         var res = LLDRun{}
         res.in_process = false
 

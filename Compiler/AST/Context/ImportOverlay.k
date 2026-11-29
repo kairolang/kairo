@@ -347,12 +347,12 @@ pub class ImportOverlay {
         pub var entry: unsafe *OverlayEntry
     }
 
-    pub fn collect_rows(self, @inout out: cxx::std::vector<Self::Row>) {
+    pub fn collect_rows(self, @inout out: [Self::Row]) {
         for var unsafe *it = self._entries.begin(); it != self._entries.end(); ++it {
             var r = Self::Row{}
             r.key   = (it->first as u32)
             r.entry = it->second
-            out.push_back(r)
+            out.push(r)
         }
     }
 }

@@ -766,7 +766,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             return
         }
 
-        var entries = cxx::std::vector<SymbolTable::Entry>()
+        var entries: [SymbolTable::Entry]
         unwrap!(dc->dc_symbols)->collect_entries(&entries)
         var names: [string]
         for var i: usize = 0; i < entries.size(); ++i {

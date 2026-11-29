@@ -246,7 +246,7 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
                 )
             }
 
-            var es = cxx::std::vector<unsafe *Type>()
+            var es: [unsafe *Type]
             var ok = VariadicEnum(self.sc).elems(n->type_, unsafe &es)
             if !ok || (ni->variant_pack as usize) >= es.size() {
                 kairo::std::ice_fail(

@@ -384,40 +384,34 @@ extend CompilerInstance {
     /// action and the input/output: the backend's roots, everything
     /// FlagTranslator::to_driver spells for this invocation (ending in
     /// --cxx-flags, so those win), then the runtime root.
-    priv fn _native_words(self, const k: InputKind) -> cxx::std::vector<string> {
+    priv fn _native_words(self, const k: InputKind) -> [string] {
         return self._native_words_for(self._backend, k)
     }
 
     /// _native_words against a given backend: --print-clang-args builds a
     /// throwaway one, the compile uses the build's.
-    prot fn _native_words_for(self,
-                              be:      unsafe *ClangBackend,
-                              const k: InputKind) -> cxx::std::vector<string> {
-        var w  = cxx::std::vector<string>()
-        var cl = self.invocation()->codegen.clang_cl()
+    prot fn _native_words_for(self, be: unsafe *ClangBackend, const k: InputKind) -> [string] {
+        var w: [string]
+        var cl          = self.invocation()->codegen.clang_cl()
         // IR and already-preprocessed input search no headers: the roots would
         // only draw clang's "argument unused" warning, once per root.
         if k.needs_headers() {
             for var a in be->sysroot_words(k.is_c_family_c(), ClangSpelling::Driver) {
-                w.push_back(
-                    if (cl) => (FlagTranslator::cl_word(a)) else => a.copy(),
-                )
+                w.push(if (cl) => (FlagTranslator::cl_word(a)) else => a.copy())
             }
         }
 
         // The sysroot's extra_cflags come before every word of the user's,
         // so a conflicting --cxx-flags word wins where clang takes the last.
         for var a in be->sysroot_cflags() {
-            w.push_back(
-                if (cl) => (FlagTranslator::cl_word(a)) else => a.copy(),
-            )
+            w.push(if (cl) => (FlagTranslator::cl_word(a)) else => a.copy())
         }
 
         // Plugins that do not exist were reported when the backend's
         // configuration was built; here they are only left out.
-        var missing = cxx::std::vector<string>()
+        var missing: [string]
         for *a in FlagTranslator::to_driver(&*self.invocation(), be->triple(), be->sysroot_clang_triple(), k.type_name(), unsafe &missing) {
-            w.push_back(a->copy())
+            w.push(a->copy())
         }
 
         // `rt/fmt.h` resolves for a C/C++ input exactly as for Lib/rt, and
@@ -441,11 +435,11 @@ extend CompilerInstance {
     /// output) to a native line: under clang-cl through /clang:, so it is
     /// read with clang's options as the rest of kairo's words are
     /// (FlagTranslator::cl_line).
-    prot fn _native_arg(self, @inout w: cxx::std::vector<string>, const a: string) {
+    prot fn _native_arg(self, @inout w: [string], const a: string) {
         if self.invocation()->codegen.clang_cl() {
-            w.push_back(FlagTranslator::cl_word(a))
+            w.push(FlagTranslator::cl_word(a))
         } else {
-            w.push_back(a.copy())
+            w.push(a.copy())
         }
     }
 
@@ -463,9 +457,9 @@ extend CompilerInstance {
     /// (libstdc++ declares `__make_unsigned`, which turns off clang's
     /// builtin of that name that rt/intrinsics.h uses). Empty without
     /// a backend.
-    pub fn cxx_driver_words(self) -> cxx::std::vector<string> {
+    pub fn cxx_driver_words(self) -> [string] {
         if self._backend == &null {
-            return cxx::std::vector<string>()
+            return Vector<string>()
         }
 
         return self._native_words_for(
@@ -479,9 +473,9 @@ extend CompilerInstance {
     /// lists because it reaches a `.k` through a header; the
     /// C++ set's `-std=c++..` is an error for C. Empty without a
     /// backend.
-    pub fn c_driver_words(self) -> cxx::std::vector<string> {
+    pub fn c_driver_words(self) -> [string] {
         if self._backend == &null {
-            return cxx::std::vector<string>()
+            return Vector<string>()
         }
 
         return self._native_words_for(
@@ -550,7 +544,7 @@ extend CompilerInstance {
 
     /// One driver run for one input; a failure clang did not explain itself
     /// (an external tool, an empty plan) is reported here.
-    priv fn _run_native(self, const k: InputKind, @inout words: cxx::std::vector<string>) -> bool {
+    priv fn _run_native(self, const k: InputKind, @inout words: [string]) -> bool {
         var unsafe *jobs = self._native_jobs()
         var        ok    = jobs->run(words)
         jobs->diags.drain_into(self._diag, self._sm)

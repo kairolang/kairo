@@ -453,13 +453,13 @@ pub class SymbolTable {
         pub var cell: unsafe *OverloadCell
     }
 
-    pub fn collect_entries(self, @inout out: cxx::std::vector<Self::Entry>) {
+    pub fn collect_entries(self, @inout out: [Self::Entry]) {
         for var unsafe *it = self._cells.begin(); it != self._cells.end(); ++it {
             var e = Self::Entry{}
             e.name.kind    = DeclName::key_kind(it->first)
             e.name.payload = DeclName::key_payload(it->first)
             e.cell         = it->second
-            out.push_back(e)
+            out.push(e)
         }
     }
 }

@@ -142,7 +142,7 @@ pub class ParsedUnit {
 
     /// Transitive fid set the parse touched. In Semantic mode this is the
     /// entry's whole import graph; the entry is fids[0].
-    pub var fids: cxx::std::vector<u32>
+    pub var fids: [u32]
 
     pub var stage:    TUStage = TUStage::Pending
     pub var errors:   u32     = 0
@@ -165,7 +165,7 @@ pub class ParsedUnit {
     /// or node pointer for these fids is dangling after reparse() returns; an
     /// LSP holding per-file state must drop and re-request them. Empty when the
     /// reparsed file is a leaf that nothing imports   the common keystroke.
-    pub var invalidated: cxx::std::vector<u32>
+    pub var invalidated: [u32]
 
     /// Import edges with no live target context. Only ever set by reparse(),
     /// which does not resolve imports   non-zero means the edit added an
@@ -403,7 +403,7 @@ pub fn parse_file(ci:         unsafe *CompilerInstance,
         @destroy unsafe (collector as *ToolDiagConsumer)
     }
 
-    var saved = cxx::std::vector<unsafe *DiagConsumer>()
+    var saved: [unsafe *DiagConsumer]
     if opts.capture_diags {
         saved = ci->diag()->take_consumers()
         ci->diag()->add_consumer(collector)
@@ -455,8 +455,8 @@ pub fn parse_file(ci:         unsafe *CompilerInstance,
     u.tu = u.ctx->tu
     u.ok = u.tu != &null && !ci->diag()->has_fatal()
 
-    if u.fids.empty() && u.fid != u32::MAX {
-        u.fids.push_back(u.fid)
+    if u.fids.is_empty() && u.fid != u32::MAX {
+        u.fids.push(u.fid)
     }
 
     return u
@@ -698,7 +698,7 @@ pub fn reparse(ci: unsafe *CompilerInstance, fid: u32, opts: ParseOptions) -> Pa
         @destroy unsafe (collector as *ToolDiagConsumer)
     }
 
-    var saved = cxx::std::vector<unsafe *DiagConsumer>()
+    var saved: [unsafe *DiagConsumer]
     if opts.capture_diags {
         saved = ci->diag()->take_consumers()
         ci->diag()->add_consumer(collector)
@@ -712,7 +712,7 @@ pub fn reparse(ci: unsafe *CompilerInstance, fid: u32, opts: ParseOptions) -> Pa
 
     var u = ParsedUnit()
     u.fid = fid
-    u.fids.push_back(fid)
+    u.fids.push(fid)
 
     // Captured BEFORE invalidate, which is what releases them.
     u.invalidated = ci->transitive_importers(fid)

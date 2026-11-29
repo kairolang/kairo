@@ -113,13 +113,13 @@ pub class ClangJobs {
     ///
     /// ### Returns
     /// false on any failure, with clang's diagnostics printed.
-    pub fn run(self, const words: cxx::std::vector<string>) -> bool {
+    pub fn run(self, const words: [string]) -> bool {
         return self._drive(words, true)
     }
 
     /// what run() would execute, as `clang -cc1 ...` lines in
     /// planned, without executing anything (clang's -###).
-    pub fn plan(self, const words: cxx::std::vector<string>) -> bool {
+    pub fn plan(self, const words: [string]) -> bool {
         self.planned.clear()
         return self._drive(words, false)
     }
@@ -127,14 +127,11 @@ pub class ClangJobs {
     /// a driver query (-dumpversion, -print-resource-dir, ...): clang
     /// prints its answer while the Compilation is built, and plans no
     /// job, which run() and plan() would report as an error.
-    pub fn query(self, const words: cxx::std::vector<string>) -> bool {
+    pub fn query(self, const words: [string]) -> bool {
         return self._drive(words, false, true)
     }
 
-    priv fn _drive(self,
-                   const words: cxx::std::vector<string>,
-                   execute:     bool,
-                   query:       bool = false) -> bool {
+    priv fn _drive(self, const words: [string], execute: bool, query: bool = false) -> bool {
         self.error = ""
         self._be->startup()
         if !self._be->ready() {
@@ -147,7 +144,7 @@ pub class ClangJobs {
             llvm::StringSaver(&owned).save(kairo::sref(self._clang_exe)).data(),
         )
 
-        for *w in words {
+        for const *w in words {
             argv.push_back(
                 llvm::StringSaver(&owned).save(kairo::sref(*w)).data(),
             )

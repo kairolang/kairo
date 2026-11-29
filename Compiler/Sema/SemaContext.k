@@ -554,13 +554,13 @@ pub class SemaContext {
     /// member whose guard the earlier ones were proven to leave nothing
     /// for, which is called without being tested. One writer,
     /// WhereGuardCheck; one reader, WhereDispatchLowering.
-    pub var where_groups: cxx::std::vector<unsafe *FunctionDecl>
+    pub var where_groups: [unsafe *FunctionDecl]
 
     /// The range of every function-body `eval if` EvalIfFolding folded (its
     /// taken branch spliced in). A path one of them ends ends only on this
     /// target and configuration, so ControlFlowAnalysis does not call the
     /// code after it dead.
-    pub var folded_eval_ifs: cxx::std::vector<SourceRange>
+    pub var folded_eval_ifs: [SourceRange]
 
     /// How many function-body `eval if`s E left to the late fold because
     /// their condition reads a type fact (ConditionalStmt::eval_deferred in
@@ -589,15 +589,15 @@ pub class SemaContext {
     /// variable's whole declared type is resolved by StmtTyping::
     /// resolve_typeof_type, and one left without a canonical after typing
     /// is reported by ExprTyper instead of reaching codegen.
-    pub var typeof_types: cxx::std::vector<unsafe *Type>
+    pub var typeof_types: [unsafe *Type]
 
     /// Each `<T: type>` parameter a member step went through, with the first
     /// such step's range, in the order ChainBinding met them. One writer,
     /// ChainBinding (the `: type` branch of a dependent step); one reader,
     /// FlagGates, whose error for `: type` without -fduck-generics offers to
     /// delete the bound only when nothing here says the body needs it.
-    pub var duck_member_params: cxx::std::vector<unsafe *GenericParamDecl>
-    pub var duck_member_at:     cxx::std::vector<SourceRange>
+    pub var duck_member_params: [unsafe *GenericParamDecl]
+    pub var duck_member_at:     [SourceRange]
 
     /// This TU is the file a program starts from: a command-line input,
     /// not one reached through an import or a C++ `#include`. Nothing in the
@@ -1088,7 +1088,7 @@ pub class SemaContext {
     /// substitution produces are one identity with one registry entry
     /// (home TU, explicit instantiation). Null when the pattern is (see
     /// tuple_pattern) or an element is.
-    fn tuple_record(self, args: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Type {
+    fn tuple_record(self, args: unsafe *[unsafe *Type]) -> unsafe *Type {
         if args == &null || self.types == &null {
             return &null
         }

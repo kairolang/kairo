@@ -48,13 +48,13 @@ import API::Toolchain::Toolchain
 pub class ELFArgs {
     static fn build(@inout job:  LinkJob,
                     @inout tc:   Toolchain,
-                    @inout argv: cxx::std::vector<string>,
-                    @inout msgs: cxx::std::vector<LinkMessage>) -> bool {
+                    @inout argv: [string],
+                    @inout msgs: [LinkMessage]) -> bool {
         var errs0 = LinkDiag::error_count(msgs)
         var *o    = job.opts
 
         if job.output.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(LinkSeverity::Error, "link: no output path"),
             )
 
@@ -71,7 +71,7 @@ pub class ELFArgs {
         var no_libs    = o->no_default_libs || o->freestanding
 
         if shared && tc.static_only {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"cannot build a shared library: the sysroot {tc.sysroot} for {tc.triple} is static-only (no dynamic loader or libc.so); pass --target for a dynamic target, e.g. --target=x86_64-linux-gnu",
@@ -82,7 +82,7 @@ pub class ELFArgs {
         }
 
         if shared && o->static_link {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "--shared and --static are mutually exclusive",
@@ -93,11 +93,11 @@ pub class ELFArgs {
         }
 
         /// # options
-        argv.push_back("ld.lld")
-        argv.push_back(LldWords::no_color())
-        argv.push_back(LldWords::no_error_limit())
+        argv.push("ld.lld")
+        argv.push(LldWords::no_color())
+        argv.push(LldWords::no_error_limit())
         if job.threads > 0 {
-            argv.push_back(f"--threads={job.threads}")
+            argv.push(f"--threads={job.threads}")
         }
 
         // No --lto-O<n>: the backend always emits native objects (EmitObjAction),
@@ -106,17 +106,17 @@ pub class ELFArgs {
         // modules are reused across links. Capped so the cache cannot grow
         // without bound; lld prunes it.
         if !job.lto_cache_dir.is_empty() {
-            argv.push_back(f"--thinlto-cache-dir={job.lto_cache_dir}")
-            argv.push_back("--thinlto-cache-policy=cache_size_bytes=4g")
+            argv.push(f"--thinlto-cache-dir={job.lto_cache_dir}")
+            argv.push("--thinlto-cache-policy=cache_size_bytes=4g")
         }
 
         if !tc.emulation.is_empty() {
-            argv.push_back("-m")
-            argv.push_back(tc.emulation.copy())
+            argv.push("-m")
+            argv.push(tc.emulation.copy())
         }
 
         if tc.pass_sysroot {
-            argv.push_back(f"--sysroot={tc.sysroot}")
+            argv.push(f"--sysroot={tc.sysroot}")
         }
 
         // MIPS: sysv only, as clang's driver links it. Its ABI sorts .dynsym
@@ -128,7 +128,7 @@ pub class ELFArgs {
         }
 
         if !want_stat && !hs.is_empty() {
-            argv.push_back(f"--hash-style={hs}")
+            argv.push(f"--hash-style={hs}")
         }
 
         // An empty value (--build-id=) means "the default", not "no note": the
@@ -139,63 +139,63 @@ pub class ELFArgs {
             bid = "fast"
         }
 
-        argv.push_back(f"--build-id={bid}")
+        argv.push(f"--build-id={bid}")
         if o->f_eh_frame_hdr != 0 {
-            argv.push_back("--eh-frame-hdr")
+            argv.push("--eh-frame-hdr")
         }
 
         if o->f_relro == 1 {
-            argv.push_back("-z")
-            argv.push_back("relro")
+            argv.push("-z")
+            argv.push("relro")
         }
 
         if o->f_relro == 0 {
-            argv.push_back("-z")
-            argv.push_back("norelro")
+            argv.push("-z")
+            argv.push("norelro")
         }
 
         if o->now {
-            argv.push_back("-z")
-            argv.push_back("now")
+            argv.push("-z")
+            argv.push("now")
         }
 
         if o->z_noexecstack {
-            argv.push_back("-z")
-            argv.push_back("noexecstack")
+            argv.push("-z")
+            argv.push("noexecstack")
         }
 
         if shared {
-            argv.push_back("-shared")
+            argv.push("-shared")
         } else if static_pie {
-            argv.push_back("-static")
-            argv.push_back("-pie")
-            argv.push_back("--no-dynamic-linker")
-            argv.push_back("-z")
-            argv.push_back("text")
+            argv.push("-static")
+            argv.push("-pie")
+            argv.push("--no-dynamic-linker")
+            argv.push("-z")
+            argv.push("text")
         } else if want_stat {
-            argv.push_back("-static")
+            argv.push("-static")
         } else if pie {
-            argv.push_back("-pie")
+            argv.push("-pie")
         } else {
-            argv.push_back("-no-pie")
+            argv.push("-no-pie")
         }
 
         if dyn_exe {
             if tc.dynamic_linker.is_empty() {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"no known dynamic linker for {tc.triple}; pass --dynamic-linker",
                     ),
                 )
             } else {
-                argv.push_back("-dynamic-linker")
-                argv.push_back(tc.dynamic_linker.copy())
+                argv.push("-dynamic-linker")
+                argv.push(tc.dynamic_linker.copy())
             }
         }
 
-        argv.push_back("-o")
-        argv.push_back(job.output.copy())
+        argv.push("-o")
+        argv.push(job.output.copy())
 
         /// # crt startup
         var pic_crt = shared || pie || static_pie
@@ -231,38 +231,38 @@ pub class ELFArgs {
 
             var cb = tc.crt_object("crtbegin", begin_v)
             if !cb.is_empty() {
-                argv.push_back(cb)
+                argv.push(cb)
             }
         }
 
         /// # search path, user's first
         for *d in o->lib_dirs {
-            argv.push_back(f"-L{*d}")
+            argv.push(f"-L{*d}")
         }
 
         if !tc.toolchain_lib.is_empty() {
-            argv.push_back(f"-L{tc.toolchain_lib}")
+            argv.push(f"-L{tc.toolchain_lib}")
         }
 
         if !tc.gcc_dir.is_empty() {
-            argv.push_back(f"-L{tc.gcc_dir}")
+            argv.push(f"-L{tc.gcc_dir}")
         }
 
         for *d in tc.lib_dirs {
-            argv.push_back(f"-L{*d}")
+            argv.push(f"-L{*d}")
         }
 
         // The host's dirs last: a library the sysroot has (libc, libm) is
         // always the sysroot's, and only what it lacks is the host's.
         for *d in tc.host_lib_dirs {
-            argv.push_back(f"-L{*d}")
+            argv.push(f"-L{*d}")
         }
 
         // A static image has no dynamic section to carry a DT_RUNPATH, and lld
         // would leave an unused one in a static PIE; say so instead of emitting
         // a flag that does nothing.
-        if want_stat && !o->rpath.empty() {
-            msgs.push_back(
+        if want_stat && !o->rpath.is_empty() {
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "--rpath has no effect on a static link (there is no dynamic section); dropped",
@@ -272,15 +272,15 @@ pub class ELFArgs {
 
         if !want_stat {
             for *r in o->rpath {
-                argv.push_back("-rpath")
-                argv.push_back(r->copy())
+                argv.push("-rpath")
+                argv.push(r->copy())
             }
         }
 
         if !want_stat && !no_libs && !tc.toolchain_lib.is_empty() {
-            argv.push_back("-rpath")
-            argv.push_back(tc.toolchain_lib.copy())
-            msgs.push_back(
+            argv.push("-rpath")
+            argv.push(tc.toolchain_lib.copy())
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Verbose,
                     f"added -rpath {tc.toolchain_lib}: libc++ is linked from outside the system library directories",
@@ -289,8 +289,8 @@ pub class ELFArgs {
         }
 
         for *r in o->rpath_link {
-            argv.push_back("-rpath-link")
-            argv.push_back(r->copy())
+            argv.push("-rpath-link")
+            argv.push(r->copy())
         }
 
         /// # host libraries (the default build's glibc floor)
@@ -301,69 +301,69 @@ pub class ELFArgs {
             // the floor's libc.so stubs lack its newer symbol versions; lld
             // would reject them. What that means for the program is said
             // after the link (Link::execute), from the library's VERNEED.
-            if !job.host_shared.empty() {
-                argv.push_back("--allow-shlib-undefined")
+            if !job.host_shared.is_empty() {
+                argv.push("--allow-shlib-undefined")
             }
         }
 
         /// # behavior
         if o->export_dynamic {
-            argv.push_back("--export-dynamic")
+            argv.push("--export-dynamic")
         }
 
         if o->f_gc_sections == 1 {
-            argv.push_back("--gc-sections")
+            argv.push("--gc-sections")
         }
 
         if o->f_gc_sections == 0 {
-            argv.push_back("--no-gc-sections")
+            argv.push("--no-gc-sections")
         }
 
         if o->icf {
             if o->icf_mode != "safe" && o->icf_mode != "all" {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"unknown --icf-mode {o->icf_mode}; expected safe or all",
                     ),
                 )
             } else {
-                argv.push_back(f"--icf={o->icf_mode}")
+                argv.push(f"--icf={o->icf_mode}")
             }
         }
 
         if o->strip {
-            argv.push_back("--strip-all")
+            argv.push("--strip-all")
         } else if o->strip_debug {
-            argv.push_back("--strip-debug")
+            argv.push("--strip-debug")
         }
 
         if !o->linker_script.is_empty() {
-            argv.push_back("-T")
-            argv.push_back(o->linker_script.copy())
+            argv.push("-T")
+            argv.push(o->linker_script.copy())
         }
 
         if !o->version_script.is_empty() {
-            argv.push_back(f"--version-script={o->version_script}")
+            argv.push(f"--version-script={o->version_script}")
         }
 
         if !o->map_file.is_empty() {
-            argv.push_back(f"--Map={o->map_file}")
+            argv.push(f"--Map={o->map_file}")
         }
 
         if !o->compress_debug.is_empty() && o->compress_debug != "none" {
-            argv.push_back(f"--compress-debug-sections={o->compress_debug}")
+            argv.push(f"--compress-debug-sections={o->compress_debug}")
         }
 
         // With crt, main is called by crt1 and the ELF entry is _start. The
         // entry flag only names the ELF entry when there is no crt to do it.
         if no_crt && !shared && !o->no_entry && !o->entry.is_empty() {
-            argv.push_back("-e")
-            argv.push_back(o->entry.copy())
+            argv.push("-e")
+            argv.push(o->entry.copy())
         }
 
         for *f in o->ld_flags {
-            argv.push_back(f->copy())
+            argv.push(f->copy())
         }
 
         /// # sanitizer runtimes, whole and ahead of the objects as clang
@@ -371,27 +371,27 @@ pub class ELFArgs {
         /// any library does, and the .syms list keeps those names exported
         /// for the libraries the program loads.
         for *a in tc.sanitizer_rt {
-            argv.push_back("--whole-archive")
-            argv.push_back(a->copy())
-            argv.push_back("--no-whole-archive")
+            argv.push("--whole-archive")
+            argv.push(a->copy())
+            argv.push("--no-whole-archive")
             var syms = a->copy() + ".syms"
             if LinkFS::is_file(syms) {
-                argv.push_back(f"--dynamic-list={syms}")
+                argv.push(f"--dynamic-list={syms}")
             }
         }
 
         /// # inputs
         for *obj in job.objects {
-            argv.push_back(obj->copy())
+            argv.push(obj->copy())
         }
 
         if job.lazy_objects.size() > 0 {
-            argv.push_back("--start-lib")
+            argv.push("--start-lib")
             for *obj in job.lazy_objects {
-                argv.push_back(obj->copy())
+                argv.push(obj->copy())
             }
 
-            argv.push_back("--end-lib")
+            argv.push("--end-lib")
         }
 
         for *spec in o->link_libs {
@@ -403,12 +403,12 @@ pub class ELFArgs {
             // What the sanitizer runtimes call in glibc, as clang adds it:
             // --no-as-needed, since only the runtime's archives use them.
             if !tc.sanitizer_rt.is_empty() {
-                argv.push_back("--no-as-needed")
-                argv.push_back("-lpthread")
-                argv.push_back("-lrt")
-                argv.push_back("-lm")
-                argv.push_back("-ldl")
-                argv.push_back("-lresolv")
+                argv.push("--no-as-needed")
+                argv.push("-lpthread")
+                argv.push("-lrt")
+                argv.push("-lm")
+                argv.push("-ldl")
+                argv.push("-lresolv")
             }
         }
 
@@ -416,7 +416,7 @@ pub class ELFArgs {
         if !no_crt {
             var ce = tc.crt_object("crtend", end_v)
             if !ce.is_empty() {
-                argv.push_back(ce)
+                argv.push(ce)
             }
 
             if tc.has_manifest && !tc.manifest.crt_end.empty() {
@@ -439,7 +439,7 @@ pub class ELFArgs {
     priv static fn _scan_host_libs(@inout job:  LinkJob,
                                    const tc:    Toolchain,
                                    want_stat:   bool,
-                                   @inout msgs: cxx::std::vector<LinkMessage>) {
+                                   @inout msgs: [LinkMessage]) {
         var *o             = job.opts
         var dirs: [string]
         for *d in o->lib_dirs {
@@ -514,7 +514,7 @@ pub class ELFArgs {
                 }
 
                 if !dup {
-                    job.host_shared.push_back(p->copy())
+                    job.host_shared.push(p->copy())
                 }
 
                 continue
@@ -536,7 +536,7 @@ pub class ELFArgs {
                 continue
             }
 
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     f"{*p} is a static archive from the host system: it was built against the host's glibc, and linking it can silently raise the glibc this program needs above the floor ({job.glibc_floor}); link its shared library instead, or build it against the floor",
@@ -547,13 +547,13 @@ pub class ELFArgs {
 
     priv static fn _crt(@inout tc:   Toolchain,
                         const name:  string,
-                        @inout argv: cxx::std::vector<string>,
-                        @inout msgs: cxx::std::vector<LinkMessage>) {
+                        @inout argv: [string],
+                        @inout msgs: [LinkMessage]) {
         var p = tc.find_lib_file(name.copy())
         if p.is_empty() {
             var _where = if (!tc.crt_dir.is_empty()) => (tc.crt_dir.copy())
                          else => tc.sysroot.copy()
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"cannot find startup object {name} (searched {_where} and the sysroot library directories)",
@@ -563,15 +563,15 @@ pub class ELFArgs {
             return
         }
 
-        argv.push_back(p)
+        argv.push(p)
     }
 
     /// `-l foo`, `-l static:foo`, `-l dynamic:foo`, or a path to an archive,
     /// object or shared library, which goes in as an input.
     priv static fn _user_lib(const spec:  string,
                              want_stat:   bool,
-                             @inout argv: cxx::std::vector<string>,
-                             @inout msgs: cxx::std::vector<LinkMessage>) {
+                             @inout argv: [string],
+                             @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         var mode = ""
         if LinkText::starts_with(spec.copy(), "static:") {
@@ -583,7 +583,7 @@ pub class ELFArgs {
         }
 
         if name.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"-l {spec}: no library name",
@@ -597,12 +597,12 @@ pub class ELFArgs {
             || LinkText::ends_with(name.copy(), ".a")
             || LinkText::ends_with(name.copy(), ".o")
             || LinkText::ends_with(name.copy(), ".so") {
-            argv.push_back(name)
+            argv.push(name)
             return
         }
 
         if mode == "dynamic" && want_stat {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"-l dynamic:{name} cannot be satisfied by a static link",
@@ -613,13 +613,13 @@ pub class ELFArgs {
         }
 
         if mode == "static" && !want_stat {
-            argv.push_back("-Bstatic")
-            argv.push_back(f"-l{name}")
-            argv.push_back("-Bdynamic")
+            argv.push("-Bstatic")
+            argv.push(f"-l{name}")
+            argv.push("-Bdynamic")
             return
         }
 
-        argv.push_back(f"-l{name}")
+        argv.push(f"-l{name}")
     }
 
     /// libc++ (Kairo objects always need it), libm, the unwinder, the
@@ -627,14 +627,14 @@ pub class ELFArgs {
     ///   -lc++ -lc++abi -lm -lgcc_s -lgcc -lc -lgcc_s -lgcc
     priv static fn _default_libs(const tc:    Toolchain,
                                  want_stat:   bool,
-                                 @inout argv: cxx::std::vector<string>,
-                                 @inout msgs: cxx::std::vector<LinkMessage>) {
+                                 @inout argv: [string],
+                                 @inout msgs: [LinkMessage]) {
         var cxx_v: [string]
         var libc:  [string]
         var libm            = false
         if tc.has_manifest {
             if !tc.manifest.has_libcxx {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"the sysroot {tc.sysroot} has no libc++ (has_libcxx = false), and Kairo objects need it",
@@ -692,22 +692,22 @@ pub class ELFArgs {
         }
 
         if want_stat {
-            argv.push_back("--start-group")
+            argv.push("--start-group")
             ELFArgs::_append(&argv, cxx_v)
             if libm {
-                argv.push_back("-lm")
+                argv.push("-lm")
             }
 
             ELFArgs::_append(&argv, uw)
             ELFArgs::_append(&argv, rt)
             ELFArgs::_append(&argv, libc)
-            argv.push_back("--end-group")
+            argv.push("--end-group")
             return
         }
 
         ELFArgs::_append(&argv, cxx_v)
         if libm {
-            argv.push_back("-lm")
+            argv.push("-lm")
         }
 
         ELFArgs::_append(&argv, uw)
@@ -717,9 +717,9 @@ pub class ELFArgs {
         ELFArgs::_append(&argv, rt)
     }
 
-    priv static fn _append(@inout argv: cxx::std::vector<string>, const xs: [string]) {
+    priv static fn _append(@inout argv: [string], const xs: [string]) {
         for const *x in xs {
-            argv.push_back(x->copy())
+            argv.push(x->copy())
         }
     }
 }

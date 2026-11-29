@@ -27,6 +27,7 @@
 
 ffi "c++" import "algorithm"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import API::FS::LinkFS
 import API::Text::LinkText
@@ -209,7 +210,7 @@ pub class MuslProvider derives SysrootProvider {
         LinkFS::make_dirs(logs)
         var jobs = SysJobs()
         jobs.limit(ctx->jobs)
-        var archive          = cxx::std::vector<string>()
+        var archive          = llvm::SmallVector<string, 8>()
         var crts:   [string]
         for var i: usize = 0; i < objs.size(); ++i {
             var *o  = &objs[i]
@@ -269,7 +270,10 @@ pub class MuslProvider derives SysrootProvider {
         for *t in ctx->recipe.list("libc", "targets") {
             var name = LinkFS::filename(*t)
             if name == "libc.a" {
-                if !LinkFS::write_archive(lib.copy() + "/libc.a", archive) {
+                if !LinkFS::write_archive(
+                    lib.copy() + "/libc.a",
+                    Slice<const string>(archive.data(), archive.size()),
+                ) {
                     return out.fail(f"cannot write {lib}/libc.a", "")
                 }
             } else if LinkText::ends_with(name.copy(), ".o") {

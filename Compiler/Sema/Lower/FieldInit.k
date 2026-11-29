@@ -377,8 +377,8 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     priv fn _mint_elems(self,
                         f:  unsafe *FieldDecl,
                         rw: unsafe *ListRewriter<unsafe *FunctionDecl>) {
-        var unsafe *lit   = self.tu.array_field_list(f)
-        var        leaves = cxx::std::vector<unsafe *Expr>()
+        var unsafe *lit                   = self.tu.array_field_list(f)
+        var        leaves: [unsafe *Expr]
         var unsafe *el = self.tu.array_field_leaves(
             lit,
             canon_unqual(f->type_->canonical),

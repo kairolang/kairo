@@ -87,7 +87,7 @@ pub class VariadicEnum {
 
     /// The pack's elements at instance `t`, in `out`; false when `t` is
     /// no variadic ADT, or a dependent one (whose elements C++ decides).
-    fn elems(self, t: unsafe *Type, out: unsafe *cxx::std::vector<unsafe *Type>) -> bool {
+    fn elems(self, t: unsafe *Type, out: unsafe *[unsafe *Type]) -> bool {
         var unsafe *en = self.enum_of(t)
         if en == &null {
             return false
@@ -101,7 +101,7 @@ pub class VariadicEnum {
         var at   = adt_pack_param(en)
         var args = self.tu.record_args(v)
         for var i: usize = at; i < args.size(); ++i {
-            out->push_back(args[i])
+            out->push(args[i])
         }
 
         return true
@@ -119,7 +119,7 @@ pub class VariadicEnum {
             return n
         }
 
-        var es = cxx::std::vector<unsafe *Type>()
+        var es: [unsafe *Type]
         if !self.elems(t, unsafe &es) {
             return n
         }
@@ -149,7 +149,7 @@ pub class VariadicEnum {
         }
 
         if self.is_pack_field(f) {
-            var es = cxx::std::vector<unsafe *Type>()
+            var es: [unsafe *Type]
             if !self.elems(rec, unsafe &es) || k >= es.size() {
                 return &null
             }
@@ -163,7 +163,7 @@ pub class VariadicEnum {
 
     /// `Err { e: string }, Err { e: f64 }`: every expansion of `v` at `rec`, for a note naming the candidates.
     fn describe(self, rec: unsafe *Type, v: unsafe *EnumVariantDecl) -> string {
-        var es = cxx::std::vector<unsafe *Type>()
+        var es: [unsafe *Type]
         if !self.elems(rec, unsafe &es) {
             return ""
         }
@@ -199,7 +199,7 @@ pub class VariadicEnum {
 
     /// The element whose type is exactly `t`, or -1.
     fn exact(self, rec: unsafe *Type, t: unsafe *Type) -> i32 {
-        var es = cxx::std::vector<unsafe *Type>()
+        var es: [unsafe *Type]
         if t == &null || !self.elems(rec, unsafe &es) {
             return -1
         }

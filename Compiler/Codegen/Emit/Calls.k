@@ -1420,7 +1420,7 @@ extend EmitIR {
             return
         }
 
-        var els = cxx::std::vector<unsafe *Type>()
+        var els: [unsafe *Type]
         if !self._spell.subst_pack(param_type_pack_param(p), inst, &els) || k >= els.size() {
             self.emit(a)
             return
