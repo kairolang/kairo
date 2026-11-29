@@ -15,13 +15,13 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "llvm/Support/Program.h"
-ffi "c++" import "optional"
 ffi "c++" import "string"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "chrono"
 ffi "c++" import "cstdlib"
 
 import API::FS::LinkFS
+import API::RunProgram::RunProgram
 import DocumentStore::{
     DocumentStore,
     fnv1a,
@@ -154,39 +154,7 @@ extend Server {
 
     /// Starts `argv` with its output in `log`. False when it could not start.
     fn launch(self, const argv: [string], const log: string, pi: *llvm::sys::ProcessInfo) -> bool {
-        // LLVM's process API takes ArrayRefs; SmallVector is the container
-        // that makes one without a C++ std container in this tree.
-        var refs: llvm::SmallVector<llvm::StringRef, 24>
-        for var i: usize = 0; i < argv.size(); ++i {
-            refs.push_back(kairo::sref(argv[i]))
-        }
-
-        var nlog = kairo::std::to_std_string(log)
-        var redir: llvm::SmallVector<cxx::std::optional<llvm::StringRef>, 3>
-        redir.push_back(cxx::std::optional<llvm::StringRef>(cxx::std::nullopt))
-        redir.push_back(
-            cxx::std::optional<llvm::StringRef>(llvm::StringRef(nlog)),
-        )
-
-        redir.push_back(
-            cxx::std::optional<llvm::StringRef>(llvm::StringRef(nlog)),
-        )
-
-        var emsg:  cxx::std::string
-        var failed                  = false
-        *pi = llvm::sys::ExecuteNoWait(
-            refs[0],
-            llvm::ArrayRef<llvm::StringRef>(refs),
-            cxx::std::optional<llvm::ArrayRef<llvm::StringRef>>(
-                cxx::std::nullopt,
-            ),
-            llvm::ArrayRef<cxx::std::optional<llvm::StringRef>>(redir),
-            0,
-            unsafe &emsg,
-            unsafe &failed,
-        )
-
-        return !failed
+        return RunProgram::start(argv, log, log, pi).is_empty()
     }
 
     /// In the backoff after a refused launch: a start function returns at
@@ -256,14 +224,7 @@ extend Server {
             return -1
         }
 
-        var emsg: cxx::std::string
-        var done = llvm::sys::Wait(
-            pi,
-            cxx::std::optional<u32>(cxx::std::nullopt),
-            unsafe &emsg,
-        )
-
-        return done.ReturnCode
+        return RunProgram::wait(&pi, -1).ReturnCode
     }
 
     /// The worker command for entry `ei`. `marked_path` / `marked_tmp`
@@ -473,12 +434,7 @@ extend Server {
     fn reap(self) {
         var i: usize = 0
         while i < self.jobs.size() {
-            var emsg: cxx::std::string
-            var done = llvm::sys::Wait(
-                self.jobs[i].pi,
-                cxx::std::optional<u32>(0 as u32),
-                unsafe &emsg,
-            )
+            var done = RunProgram::wait(&self.jobs[i].pi, 0)
 
             if done.Pid == 0 {
                 i += 1

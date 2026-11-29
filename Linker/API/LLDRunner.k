@@ -50,9 +50,9 @@ ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "Include/kld_drivers.hh"
 ffi "c++" import "vector"
 ffi "c++" import "string"
-ffi "c++" import "optional"
 
 import API::FS::LinkFS
+import API::RunProgram::RunProgram
 import API::Text::LinkText
 import std::c_char
 
@@ -253,58 +253,13 @@ pub class LLDRunner {
             args.push(f"@{rsp_path}")
         }
 
-        // Views of args' own bytes; args is not touched again while refs lives.
-        var refs: cxx::std::vector<llvm::StringRef>
-        refs.reserve(args.size())
-        for var i: usize = 0; i < args.size(); ++i {
-            refs.push_back(kairo::sref(args[i]))
-        }
-
-        var nout = kairo::std::to_std_string(out_path)
-        var nerr = kairo::std::to_std_string(err_path)
-        var redir: cxx::std::vector<cxx::std::optional<llvm::StringRef>>
-        redir.push_back(cxx::std::optional<llvm::StringRef>(cxx::std::nullopt))
-        if nout.empty() {
-            redir.push_back(
-                cxx::std::optional<llvm::StringRef>(cxx::std::nullopt),
-            )
-        } else {
-            redir.push_back(
-                cxx::std::optional<llvm::StringRef>(llvm::StringRef(nout)),
-            )
-        }
-
-        if nerr.empty() {
-            redir.push_back(
-                cxx::std::optional<llvm::StringRef>(cxx::std::nullopt),
-            )
-        } else {
-            redir.push_back(
-                cxx::std::optional<llvm::StringRef>(llvm::StringRef(nerr)),
-            )
-        }
-
-        var emsg:  cxx::std::string
-        var failed                  = false
-        var rc = llvm::sys::ExecuteAndWait(
-            refs[0],
-            llvm::ArrayRef<llvm::StringRef>(refs),
-            cxx::std::optional<llvm::ArrayRef<llvm::StringRef>>(
-                cxx::std::nullopt,
-            ),
-            llvm::ArrayRef<cxx::std::optional<llvm::StringRef>>(redir),
-            0,
-            0,
-            unsafe &emsg,
-            unsafe &failed,
-        )
-
-        if failed {
-            res.spawn_error = f"cannot run {kld_path}: {string(unsafe ((emsg.data() as unsafe *const u8) as *const u8), emsg.size())}"
+        var ran = RunProgram::run(args, out_path, err_path, 0)
+        if ran.failed {
+            res.spawn_error = f"cannot run {kld_path}: {ran.error}"
             return res
         }
 
-        res.ret = rc
+        res.ret = ran.rc
         var t = ""
         if !out_path.is_empty() && LinkFS::read(out_path, &t) {
             res.stdout_text = t.copy()
