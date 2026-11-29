@@ -77,28 +77,33 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
     // Build table bytes. Filenames are length-prefixed so '\n' inside a
     // filename cannot desync the reader.
-    var table_bytes: cxx::std::string
+    var table_bytes: string
     for entry in table {
         table_bytes += dec(entry.filename.size())
-        table_bytes.push_back(('\n' as u8) as c_char)
+        table_bytes.push('\n')
         table_bytes += entry.filename
         table_bytes += dec(entry.offset)
-        table_bytes.push_back(('\n' as u8) as c_char)
+        table_bytes.push('\n')
         table_bytes += dec(entry.length)
-        table_bytes.push_back(('\n' as u8) as c_char)
+        table_bytes.push('\n')
     }
 
     var table_offset: usize = data_section.size()
 
     var out = cxx::std::ofstream(output_file, cxx::std::ios::binary)
-    out << data_section
-    out << table_bytes
+    out.write(data_section.data(), data_section.size() as isize)
 
     // Trailer: entry count first, then where the table begins.
-    out << dec(table.size())
-    out << "\n"
-    out << dec(table_offset)
-    out << "\n"
+    var trailer = dec(table.size()) + "\n" + dec(table_offset) + "\n"
+    out.write(
+        unsafe (table_bytes.data() as unsafe *const c_char),
+        table_bytes.size() as isize,
+    )
+
+    out.write(
+        unsafe (trailer.data() as unsafe *const c_char),
+        trailer.size() as isize,
+    )
 
     io::println(
         f"Wrote {table.size()} files, data section {table_offset} bytes",

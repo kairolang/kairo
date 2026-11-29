@@ -12,8 +12,6 @@
 /// ------------------------------------------------------------------------ ///
 
 /// usize -> decimal ASCII. Avoids wstring contact for the table.
-ffi "c++" import "string"
-
-pub fn dec(n: usize) -> cxx::std::string {
-    return cxx::std::to_string(n)
+pub fn dec(n: usize) -> string {
+    return f"{n}"
 }
