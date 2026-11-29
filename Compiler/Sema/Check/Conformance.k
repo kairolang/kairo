@@ -2448,7 +2448,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// its row as a qualified call does. A bounded x is its bound's.
     priv fn _check_copy_call(self, c: unsafe *CallExpr) {
         var unsafe *ch = dyn_cast<ChainExpr>(self.tu.strip_parens(c->callee))
-        var unsafe *x  = self._lang_copy_receiver(ch)
+        var unsafe *x  = self.tu.lang_copy_receiver(ch)
         if x == &null {
             return
         }
@@ -2481,7 +2481,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// A call is visited before its callee, so a callee is known by then.
     priv fn _check_copy_value(self, e: unsafe *Expr) {
         var unsafe *ch = dyn_cast<ChainExpr>(e)
-        var unsafe *x  = self._lang_copy_receiver(ch)
+        var unsafe *x  = self.tu.lang_copy_receiver(ch)
         if x == &null {
             return
         }
@@ -2502,54 +2502,6 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         b.first(ch->range)
         b.emit()
         ch->poison()
-    }
-
-    /// The concrete type of x in a chain `x.copy` / `p->copy` whose last
-    /// step is bound to the Copyable lang item's `copy`; null for any other
-    /// chain and for a dependent x, whose `copy` is a bound's.
-    priv fn _lang_copy_receiver(self, ch: unsafe *ChainExpr) -> unsafe *Type {
-        if ch == &null || ch->is_poisoned() || ch->steps.size() == 0 {
-            return &null
-        }
-
-        var        k   = ch->steps.size()
-        var unsafe *st = ch->steps.get(k - 1)
-        if st->access_kind == ChainExpr::AccessKind::ColonColon {
-            return &null
-        }
-
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(st->resolved_decl)
-        if f == &null || !f->is_method() || !self._owned_by_interface(f) {
-            return &null
-        }
-
-        if !self._is_lang(
-            (f->semantic_dc)->owner_decl(),
-            WellKnownType::Copyable,
-        ) {
-            return &null
-        }
-
-        var unsafe *rt = if (k == 1) => (if (ch->base != &null) => (ch->base->type_) else => &null)
-                         else => ch->steps.get(k - 2)->resolved_type
-        if rt == &null {
-            return &null
-        }
-
-        var unsafe *x = self._object(rt)
-        if x != &null && st->access_kind == ChainExpr::AccessKind::Arrow {
-            x = self._object(self.tu.pointee(x))
-        }
-
-        if x == &null
-            || isa<GenericParamType>(x)
-            || isa<AssocType>(x)
-            || x->is_dependent()
-            || x->is_instantiation_dependent() {
-            return &null
-        }
-
-        return x
     }
 
     /// `I<A>::m(c, ...)` with c a bounded parameter: the bound the call goes
