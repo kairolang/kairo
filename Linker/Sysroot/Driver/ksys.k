@@ -32,9 +32,9 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "string.h"
 ffi "c++" import "llvm/Support/InitLLVM.h"
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "cstring"
 ffi "c++" import "vector"
 
 import API::Text::LinkText
@@ -120,7 +120,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         args.push(
             string::from_bytes_unchecked(
                 unsafe ((argv[i] as unsafe *const u8) as *const u8),
-                cxx::std::strlen(argv[i]),
+                strlen(argv[i]),
             ),
         )
     }
