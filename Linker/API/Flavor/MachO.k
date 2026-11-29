@@ -54,13 +54,13 @@ import Config::Linker::LinkerOptions
 pub class MachOArgs {
     static fn build(const job:   LinkJob,
                     @inout tc:   Toolchain,
-                    @inout argv: cxx::std::vector<string>,
-                    @inout msgs: cxx::std::vector<LinkMessage>) -> bool {
+                    @inout argv: [string],
+                    @inout msgs: [LinkMessage]) -> bool {
         var errs0 = LinkDiag::error_count(msgs)
         var *o    = job.opts
 
         if job.output.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(LinkSeverity::Error, "link: no output path"),
             )
 
@@ -68,7 +68,7 @@ pub class MachOArgs {
         }
 
         if o->static_link || tc.static_only {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "static Mach-O executables are not supported: lld does not implement -static, and libSystem ships only as a dylib",
@@ -85,45 +85,45 @@ pub class MachOArgs {
         MachOArgs::_elf_only(o, &msgs)
 
         /// # options
-        argv.push_back("ld64.lld")
-        argv.push_back(LldWords::no_color())
-        argv.push_back(LldWords::no_error_limit())
+        argv.push("ld64.lld")
+        argv.push(LldWords::no_color())
+        argv.push(LldWords::no_error_limit())
         if job.threads > 0 {
-            argv.push_back(f"--threads={job.threads}")
+            argv.push(f"--threads={job.threads}")
         }
 
-        argv.push_back("-demangle")
-        argv.push_back("-dynamic")
+        argv.push("-demangle")
+        argv.push("-dynamic")
         if shared {
-            argv.push_back("-dylib")
+            argv.push("-dylib")
         }
 
         if !shared && o->f_pie == 0 {
             if arm {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"-fno-pie: {tc.darwin_arch} Mach-O executables are always position independent",
                     ),
                 )
             } else {
-                argv.push_back("-no_pie")
+                argv.push("-no_pie")
             }
         }
 
-        argv.push_back("-arch")
-        argv.push_back(tc.darwin_arch.copy())
-        argv.push_back("-platform_version")
-        argv.push_back(tc.platform.copy())
-        argv.push_back(tc.min_version.copy())
-        argv.push_back(tc.sdk_version.copy())
-        argv.push_back("-syslibroot")
-        argv.push_back(tc.sysroot.copy())
+        argv.push("-arch")
+        argv.push(tc.darwin_arch.copy())
+        argv.push("-platform_version")
+        argv.push(tc.platform.copy())
+        argv.push(tc.min_version.copy())
+        argv.push(tc.sdk_version.copy())
+        argv.push("-syslibroot")
+        argv.push(tc.sysroot.copy())
 
         // Only a dylib has an install name; on an executable ld64 would
         // accept and ignore it, so say so instead of looking like it worked.
         if !o->install_name.is_empty() && !shared {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "--install-name only applies to a dylib (--shared); ignored",
@@ -132,43 +132,43 @@ pub class MachOArgs {
         }
 
         if shared && !MachOArgs::_has_flag(o->ld_flags, "-install_name") {
-            argv.push_back("-install_name")
+            argv.push("-install_name")
             if !o->install_name.is_empty() {
-                argv.push_back(o->install_name.copy())
+                argv.push(o->install_name.copy())
             } else {
-                argv.push_back(f"@rpath/{LinkFS::filename(job.output)}")
+                argv.push(f"@rpath/{LinkFS::filename(job.output)}")
             }
         }
 
         if o->headerpad > 0 {
             // ld64.lld reads the size as hex.
-            argv.push_back("-headerpad")
-            argv.push_back(MachOArgs::_hex(o->headerpad))
+            argv.push("-headerpad")
+            argv.push(MachOArgs::_hex(o->headerpad))
         }
 
-        argv.push_back("-o")
-        argv.push_back(job.output.copy())
+        argv.push("-o")
+        argv.push(job.output.copy())
 
         /// # search path, user's first
         /// The SDK's usr/lib comes from -syslibroot. A manifest sysroot may list
         /// others, which lld would not find on its own.
         for *d in o->lib_dirs {
-            argv.push_back(f"-L{*d}")
+            argv.push(f"-L{*d}")
         }
 
         if !tc.toolchain_lib.is_empty() {
-            argv.push_back(f"-L{tc.toolchain_lib}")
+            argv.push(f"-L{tc.toolchain_lib}")
         }
 
         if tc.has_manifest {
             for *d in tc.lib_dirs {
-                argv.push_back(f"-L{*d}")
+                argv.push(f"-L{*d}")
             }
         }
 
-        for *r in o->rpath {
-            argv.push_back("-rpath")
-            argv.push_back(r->copy())
+        for const *r in o->rpath {
+            argv.push("-rpath")
+            argv.push(r->copy())
         }
 
         if !o->rpath_origin.is_empty() {
@@ -189,10 +189,10 @@ pub class MachOArgs {
             }
 
             if ok {
-                argv.push_back("-rpath")
-                argv.push_back(ro)
+                argv.push("-rpath")
+                argv.push(ro)
             } else {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"--rpath-origin={ro}: expected @loader_path or @executable_path, optionally followed by /<subpath>",
@@ -202,9 +202,9 @@ pub class MachOArgs {
         }
 
         if !no_libs && !tc.toolchain_lib.is_empty() {
-            argv.push_back("-rpath")
-            argv.push_back(tc.toolchain_lib.copy())
-            msgs.push_back(
+            argv.push("-rpath")
+            argv.push(tc.toolchain_lib.copy())
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Verbose,
                     f"added -rpath {tc.toolchain_lib}: libc++ is linked from outside the SDK",
@@ -214,47 +214,47 @@ pub class MachOArgs {
 
         /// # behavior
         if o->export_dynamic {
-            argv.push_back("-export_dynamic")
+            argv.push("-export_dynamic")
         }
 
         // -fdead-strip is the Mach-O spelling; -fgc-sections maps to it too.
         // An explicit -fno-dead-strip wins over -fgc-sections.
         if o->f_dead_strip == 1 || o->f_dead_strip == -1 && o->f_gc_sections == 1 {
-            argv.push_back("-dead_strip")
+            argv.push("-dead_strip")
         }
 
         // Each archive is loaded whole, so its unreferenced members (plugin
         // registrars, static initializers) are not dropped by the linker.
-        for *a in o->force_load {
-            argv.push_back("-force_load")
-            argv.push_back(a->copy())
+        for const *a in o->force_load {
+            argv.push("-force_load")
+            argv.push(a->copy())
         }
 
         if o->icf {
             if o->icf_mode != "safe" && o->icf_mode != "all" {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"unknown --icf-mode {o->icf_mode}; expected safe or all",
                     ),
                 )
             } else {
-                argv.push_back(f"--icf={o->icf_mode}")
+                argv.push(f"--icf={o->icf_mode}")
             }
         }
 
         // The global symbol table of a linked image cannot go: dyld binds
         // through it. -x drops the locals, -S the debug map.
         if o->strip {
-            argv.push_back("-S")
-            argv.push_back("-x")
+            argv.push("-S")
+            argv.push("-x")
         } else if o->strip_debug {
-            argv.push_back("-S")
+            argv.push("-S")
         }
 
         if !o->map_file.is_empty() {
-            argv.push_back("-map")
-            argv.push_back(o->map_file.copy())
+            argv.push("-map")
+            argv.push(o->map_file.copy())
         }
 
         // --build-id none is not mapped to -no_uuid: dyld aborts a Mach-O with no
@@ -264,29 +264,29 @@ pub class MachOArgs {
         // --entry names a source-level symbol. Mach-O C symbols carry a
         // leading underscore, so main is _main.
         if !shared && !o->no_entry && !o->entry.is_empty() {
-            argv.push_back("-e")
-            argv.push_back("_" + o->entry)
+            argv.push("-e")
+            argv.push("_" + o->entry)
         }
 
-        for *f in o->ld_flags {
-            argv.push_back(f->copy())
+        for const *f in o->ld_flags {
+            argv.push(f->copy())
         }
 
         /// # inputs
-        for *obj in job.objects {
-            argv.push_back(obj->copy())
+        for const *obj in job.objects {
+            argv.push(obj->copy())
         }
 
         if job.lazy_objects.size() > 0 {
-            argv.push_back("--start-lib")
-            for *obj in job.lazy_objects {
-                argv.push_back(obj->copy())
+            argv.push("--start-lib")
+            for const *obj in job.lazy_objects {
+                argv.push(obj->copy())
             }
 
-            argv.push_back("--end-lib")
+            argv.push("--end-lib")
         }
 
-        for *spec in o->link_libs {
+        for const *spec in o->link_libs {
             MachOArgs::_user_lib(*spec, o, &tc, &argv, &msgs)
         }
 
@@ -299,9 +299,9 @@ pub class MachOArgs {
 
     /// Options that mean something on ELF and nothing here. Diagnosed only
     /// where dropping them silently changes the output.
-    priv static fn _elf_only(o: *LinkerOptions, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv static fn _elf_only(o: *LinkerOptions, @inout msgs: [LinkMessage]) {
         if !o->linker_script.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "Mach-O has no linker scripts; lay out sections with -sectcreate, -segaddr or -order_file through ld flags",
@@ -310,7 +310,7 @@ pub class MachOArgs {
         }
 
         if !o->version_script.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "version scripts are ELF-only; control exports with -exported_symbols_list <file> through ld flags",
@@ -318,8 +318,8 @@ pub class MachOArgs {
             )
         }
 
-        if !o->rpath_link.empty() {
-            msgs.push_back(
+        if !o->rpath_link.is_empty() {
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "-rpath-link has no Mach-O equivalent; ignored",
@@ -328,7 +328,7 @@ pub class MachOArgs {
         }
 
         if !o->emulation.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "--emulation is ELF-only; ignored",
@@ -337,7 +337,7 @@ pub class MachOArgs {
         }
 
         if !o->dynamic_linker.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "Mach-O executables always load through /usr/lib/dyld; --dynamic-linker ignored",
@@ -352,8 +352,8 @@ pub class MachOArgs {
     priv static fn _user_lib(const spec:  string,
                              o:           *LinkerOptions,
                              @inout tc:   Toolchain,
-                             @inout argv: cxx::std::vector<string>,
-                             @inout msgs: cxx::std::vector<LinkMessage>) {
+                             @inout argv: [string],
+                             @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         var mode = ""
         var c    = LinkText::find(spec.copy(), ":", 0)
@@ -363,7 +363,7 @@ pub class MachOArgs {
         }
 
         if name.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"-l {spec}: no library name",
@@ -374,8 +374,8 @@ pub class MachOArgs {
         }
 
         if mode == "framework" {
-            argv.push_back("-framework")
-            argv.push_back(name)
+            argv.push("-framework")
+            argv.push(name)
             return
         }
 
@@ -384,7 +384,7 @@ pub class MachOArgs {
             || LinkText::ends_with(name.copy(), ".o")
             || LinkText::ends_with(name.copy(), ".dylib")
             || LinkText::ends_with(name.copy(), ".tbd") {
-            argv.push_back(name)
+            argv.push(name)
             return
         }
 
@@ -393,7 +393,7 @@ pub class MachOArgs {
             // libfoo.a in each directory, so a static request is a path.
             var a = MachOArgs::_find_archive(name, o, tc)
             if a.is_empty() {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"-l static:{name}: no lib{name}.a in the library search path",
@@ -403,17 +403,17 @@ pub class MachOArgs {
                 return
             }
 
-            argv.push_back(a)
+            argv.push(a)
             return
         }
 
         if mode == "weak" {
-            argv.push_back(f"-weak-l{name}")
+            argv.push(f"-weak-l{name}")
             return
         }
 
         if !mode.is_empty() && mode != "dynamic" {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"-l {spec}: unknown kind {mode}; expected static, dynamic, weak or framework",
@@ -423,7 +423,7 @@ pub class MachOArgs {
             return
         }
 
-        argv.push_back(f"-l{name}")
+        argv.push(f"-l{name}")
     }
 
     priv static fn _find_archive(const name: string,
@@ -459,13 +459,13 @@ pub class MachOArgs {
     /// stub binder), then the builtins archive when one was found. Matches
     /// clang: -lc++ -lSystem <resource>/lib/darwin/libclang_rt.<os>.a
     priv static fn _default_libs(@inout tc:   Toolchain,
-                                 @inout argv: cxx::std::vector<string>,
-                                 @inout msgs: cxx::std::vector<LinkMessage>) {
+                                 @inout argv: [string],
+                                 @inout msgs: [LinkMessage]) {
         var cxx_v: [string]
         var libc:  [string]
         if tc.has_manifest {
             if !tc.manifest.has_libcxx {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"the sysroot {tc.sysroot} has no libc++ (has_libcxx = false), and Kairo objects need it",
@@ -486,15 +486,15 @@ pub class MachOArgs {
         }
 
         for *x in cxx_v {
-            argv.push_back(x->copy())
+            argv.push(x->copy())
         }
 
         for *x in libc {
-            argv.push_back(x->copy())
+            argv.push(x->copy())
         }
 
         if !tc.builtins.is_empty() {
-            argv.push_back(tc.builtins.copy())
+            argv.push(tc.builtins.copy())
         }
     }
 
@@ -518,8 +518,8 @@ pub class MachOArgs {
         return out
     }
 
-    priv static fn _has_flag(const xs: cxx::std::vector<string>, const f: string) -> bool {
-        for *x in xs {
+    priv static fn _has_flag(const xs: [string], const f: string) -> bool {
+        for const *x in xs {
             if *x == f {
                 return true
             }

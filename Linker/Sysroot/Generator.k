@@ -1781,7 +1781,7 @@ pub class SysGen {
         }
 
         var lines = LinkText::split_lines(text.copy())
-        return if (lines.empty()) => ("(no output)") else => LinkText::trim(lines[0])
+        return if (lines.is_empty()) => ("(no output)") else => LinkText::trim(lines[0])
     }
 
     /// kcc, kld, llvm-ar, cmake, ninja: beside the running binary first (a

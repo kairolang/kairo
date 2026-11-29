@@ -324,7 +324,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         }
 
         for var i: usize = 0; i < order.size(); ++i {
-            self.sc->where_groups.push_back(order[i])
+            self.sc->where_groups.push(order[i])
         }
 
         lead->where_group.from_vec(unsafe &order, self.sc->ctx)

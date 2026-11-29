@@ -84,20 +84,18 @@ extend EmitPlan {
     /// import edge targets in declaration order (TranslationUnit::
     /// import_edges), `prelude` the prelude's fid (0: none). What a
     /// TU's own file order (_rank_of) and assign_homes walk.
-    pub static fn set_graph(const mods:  cxx::std::vector<u32>,
-                            const edges: cxx::std::vector<cxx::std::vector<u32>>,
-                            prelude:     u32) {
+    pub static fn set_graph(mods: [const u32;], const edges: [[u32]], prelude: u32) {
         EmitPlan::_graph_step(GraphPhase::Ranked, GraphPhase::Graphed)
         _G_EDGES.clear()
         _G_IS_MOD.clear()
         for var i: usize = 0; i < mods.size(); ++i {
             var f = (mods[i] as usize)
             while _G_EDGES.size() <= f {
-                _G_EDGES.push_back(cxx::std::vector<u32>())
+                _G_EDGES.push(Vector<u32>())
                 _G_IS_MOD.push(0 as u8)
             }
 
-            _G_EDGES[f]  = edges[i]
+            _G_EDGES[f]  = edges[i].copy()
             _G_IS_MOD[f] = (1 as u8)
         }
 
@@ -285,8 +283,8 @@ extend EmitPlan {
     /// codegen (a library built separately), or that no plan
     /// admitted, keeps home_fid. Driver thread, plans finished,
     /// set_graph called.
-    pub static fn assign_homes(const plans: cxx::std::vector<unsafe *EmitPlan>,
-                               const keys:  cxx::std::vector<string>) {
+    pub static fn assign_homes(plans:      [const unsafe *EmitPlan;],
+                               const keys: cxx::std::vector<string>) {
         EmitPlan::_graph_step(GraphPhase::Graphed, GraphPhase::Homed)
         _HOMES.clear()
         // fid -> index into plans.

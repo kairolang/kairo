@@ -186,7 +186,7 @@ extend EmitPlan {
         fresh.iface = iface
         fresh.row   = row
         fresh.key   = key.copy()
-        fresh.after.push_back(iface)
+        fresh.after.push(iface)
         self._witnesses.push_back(fresh)
         var k = self._witnesses.size() - 1
 
@@ -210,7 +210,7 @@ extend EmitPlan {
                 }
 
                 if !have {
-                    self._witnesses[k].deps.push_back(o)
+                    self._witnesses[k].deps.push(o)
                 }
             }
         }
@@ -323,7 +323,7 @@ extend EmitPlan {
             return
         }
 
-        var rows = cxx::std::vector<unsafe *ConformanceRow>()
+        var rows: [unsafe *ConformanceRow]
         self._cg->instances->rows_of(kc, unsafe &rows)
         var row: unsafe *ConformanceRow = &null
         for var i: usize = 0; i < rows.size(); ++i {
@@ -363,7 +363,7 @@ extend EmitPlan {
         fresh.row      = row
         fresh.key      = key.copy()
         fresh.std_hash = true
-        fresh.after.push_back(iface)
+        fresh.after.push(iface)
         self._witnesses.push_back(fresh)
         self._witness_dep(self._witnesses.size() - 1, row->conformer)
     }
@@ -375,7 +375,7 @@ extend EmitPlan {
     /// instance ever paired them (§7b.6). A header leaves out a row whose X or
     /// I it does not carry: the host cannot name either.
     fn _witness_declared(self, d: unsafe *Decl) {
-        var rows = cxx::std::vector<unsafe *ConformanceRow>()
+        var rows: [unsafe *ConformanceRow]
         self._cg->instances->declared_rows(d, unsafe &rows)
         for var i: usize = 0; i < rows.size(); ++i {
             var unsafe *row = rows[i]
@@ -418,7 +418,7 @@ extend EmitPlan {
             return
         }
 
-        var        cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         var unsafe *x = DeclFacts::decl_extension_of(f)
         if x != &null {
             Speller::impl_bounds(DeclFacts::decl_requires_clause(x), unsafe &cs)
@@ -534,7 +534,7 @@ extend EmitPlan {
             }
 
             if !seen {
-                self._witnesses[k].deps.push_back(po)
+                self._witnesses[k].deps.push(po)
             }
 
             var unsafe *r = cast<RecordType>(c)
@@ -553,7 +553,7 @@ extend EmitPlan {
             }
         }
 
-        self._witnesses[k].deps.push_back(o)
+        self._witnesses[k].deps.push(o)
     }
 
     priv fn _witness_scope(self, k: usize, x: unsafe *Declarations::ExtensionDecl) {
@@ -564,6 +564,6 @@ extend EmitPlan {
             }
         }
 
-        self._witnesses[k].scopes.push_back(s)
+        self._witnesses[k].scopes.push(s)
     }
 }

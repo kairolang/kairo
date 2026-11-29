@@ -1083,9 +1083,9 @@ pub fn generator_push_form(f0: unsafe *FunctionDecl, reg: unsafe *InstantiationR
         }
     }
 
-    var specs = cxx::std::vector<unsafe *Decl>()
+    var specs: [unsafe *Decl]
     Speller::member_specs_of(d, unsafe &specs, reg)
-    if !specs.empty() {
+    if !specs.is_empty() {
         return false
     }
 

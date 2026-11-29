@@ -1190,9 +1190,9 @@ pub class <T: type> ControlTyping {
         // parameter types are required; the frame gives `return` its target.
         // Modes ride parallel: a closure's type IS the fn-pointer canonical,
         // so a mode not collected here does not exist for closures.
-        var params = cxx::std::vector<unsafe *Type>()
-        var modes  = cxx::std::vector<ParamMode>()
-        var ok     = true
+        var params: [unsafe *Type]
+        var modes:  [ParamMode]
+        var ok                     = true
         for var i: usize = 0; i < n->params.size(); ++i {
             var unsafe *p = n->params[i]
             if p == &null {
@@ -1215,8 +1215,8 @@ pub class <T: type> ControlTyping {
             }
 
             // a function type has no top-level cv on its parameters ([dcl.fct]/5)
-            params.push_back(canon_unqual(p->type_->canonical))
-            modes.push_back(p->mode)
+            params.push(canon_unqual(p->type_->canonical))
+            modes.push(p->mode)
             if p->default_val != &null {
                 self.dyn()->push_null_target(p->default_val, p->type_, p)
                 self.dyn()->type_of(p->default_val, p->type_->canonical)
@@ -1823,8 +1823,8 @@ pub class <T: type> ControlTyping {
 
         // A pack-expanded variant is one variant per element at a concrete
         // instance; which one is built is the payload's type (VariadicEnum).
-        var ve  = VariadicEnum(self.dyn()->sc)
-        var pes = cxx::std::vector<unsafe *Type>()
+        var ve                  = VariadicEnum(self.dyn()->sc)
+        var pes: [unsafe *Type]
         if v->is_pack_expansion {
             var vn = self.dyn()->tu.decl_name(v)
             if rec == &null || !ve.elems(rec, unsafe &pes) {
@@ -2022,13 +2022,13 @@ pub class <T: type> ControlTyping {
     /// they all convert to; -1 after reporting none or several. Each value
     /// is then checked against the element picked.
     priv fn _init_pick_element(self,
-                               n:         unsafe *Expr,
-                               v:         unsafe *EnumVariantDecl,
-                               rec:       unsafe *Type,
-                               const nm:  string,
-                               given:     [const unsafe *Expressions::InitField;],
-                               ve:        *VariadicEnum,
-                               const pes: cxx::std::vector<unsafe *Type>) -> i32 {
+                               n:        unsafe *Expr,
+                               v:        unsafe *EnumVariantDecl,
+                               rec:      unsafe *Type,
+                               const nm: string,
+                               given:    [const unsafe *Expressions::InitField;],
+                               ve:       *VariadicEnum,
+                               pes:      [const unsafe *Type;]) -> i32 {
         var pick: i32            = -1
         var vals: [unsafe *Expr]
         for var k: usize = 0; k < v->payload.size(); ++k {

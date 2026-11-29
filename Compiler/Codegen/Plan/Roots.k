@@ -652,7 +652,7 @@ extend EmitPlan {
     /// own, both for an include. An importer cannot read an `extern const` in
     /// a constant expression, so the definition, like a consteval body, is part
     /// of the interface.
-    fn visible_eval_vars(self) -> cxx::std::vector<unsafe *Declarations::VariableDecl> {
+    fn visible_eval_vars(self) -> [unsafe *Declarations::VariableDecl] {
         if self._mode == PlanMode::Include {
             return self.include_eval_vars()
         }
@@ -660,11 +660,11 @@ extend EmitPlan {
         return self._eval_vars(self._mode == PlanMode::Header)
     }
 
-    fn include_eval_vars(self) -> cxx::std::vector<unsafe *Declarations::VariableDecl> {
+    fn include_eval_vars(self) -> [unsafe *Declarations::VariableDecl] {
         var out = self._eval_vars(false)
         var own = self._eval_vars(true)
         for var i: usize = 0; i < own.size(); ++i {
-            out.push_back(own[i])
+            out.push(own[i])
         }
 
         return out
@@ -673,8 +673,7 @@ extend EmitPlan {
     /// In dependency order: a constant expression reads another constant only
     /// once it is defined, and declarations across files have no order of
     /// their own. A cycle is not a constant at all; C++ reports it.
-    priv fn _eval_vars(self,
-                       want_own: bool) -> cxx::std::vector<unsafe *Declarations::VariableDecl> {
+    priv fn _eval_vars(self, want_own: bool) -> [unsafe *Declarations::VariableDecl] {
         var pick: [unsafe *Declarations::VariableDecl]
         for var i: usize = 0; i < self._set.size(); ++i {
             var unsafe *v = dyn_cast<Declarations::VariableDecl>(self._set[i])
@@ -689,7 +688,7 @@ extend EmitPlan {
             pick.push(v)
         }
 
-        var out         = cxx::std::vector<unsafe *Declarations::VariableDecl>()
+        var out:   [unsafe *Declarations::VariableDecl]
         var state: [u8] // 0 new, 1 on the path, 2 placed; parallel to pick.
         for var i: usize = 0; i < pick.size(); ++i {
             state.push(0 as u8)
@@ -706,7 +705,7 @@ extend EmitPlan {
                             i:     usize,
                             pick:  unsafe *[unsafe *Declarations::VariableDecl],
                             state: unsafe *[u8],
-                            out:   unsafe *cxx::std::vector<unsafe *Declarations::VariableDecl>) {
+                            out:   unsafe *[unsafe *Declarations::VariableDecl]) {
         if (*state)[i] != (0 as u8) {
             return
         }
@@ -735,6 +734,6 @@ extend EmitPlan {
         }
 
         (*state)[i] = (2)
-        out->push_back((*pick)[i])
+        out->push((*pick)[i])
     }
 }

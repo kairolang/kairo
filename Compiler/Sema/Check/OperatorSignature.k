@@ -1066,7 +1066,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return
         }
 
-        var rows = cxx::std::vector<SymbolTable::Entry>()
+        var rows: [SymbolTable::Entry]
         unwrap!(a->dc_symbols)->collect_entries(&rows)
         for var i: usize = 0; i < rows.size(); ++i {
             var unsafe *cell = rows[i].cell
@@ -1151,7 +1151,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return
         }
 
-        var rows = cxx::std::vector<SymbolTable::Entry>()
+        var rows: [SymbolTable::Entry]
         unwrap!(a->dc_symbols)->collect_entries(&rows)
         for var i: usize = 0; i < rows.size(); ++i {
             var unsafe *cell = rows[i].cell

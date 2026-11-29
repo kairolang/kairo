@@ -649,7 +649,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         if self._body_depth == 0 {
             self._mark_dirty(self._dcs[self._dcs.size() - 1])
         } else {
-            self.sc->folded_eval_ifs.push_back(n->range)
+            self.sc->folded_eval_ifs.push(n->range)
         }
 
         if self._late() && self._body_depth > 0 {
@@ -2566,7 +2566,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return
         }
 
-        var es = cxx::std::vector<SymbolTable::Entry>()
+        var es: [SymbolTable::Entry]
         old->collect_entries(&es)
         var unsafe *nt = self.ctx->alloc_init_cleanup<SymbolTable>(self.ctx)
         for var i: usize = 0; i < es.size(); ++i {

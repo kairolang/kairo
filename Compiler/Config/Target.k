@@ -105,10 +105,10 @@ pub class TargetOptions {
     pub var native_cpu: string = ""
     /// --pkg-config names, in order. Run by the driver (_apply_host_system),
     /// whose output lands in the ordinary -I/-D/-L/-l lists.
-    pub var pkg_config: cxx::std::vector<string>
+    pub var pkg_config: [string]
     /// The -I dirs --pkg-config added to Invocation::ffi_includes, so the
     /// roots the user named can be told apart from them.
-    pub var pkg_config_includes: cxx::std::vector<string>
+    pub var pkg_config_includes: [string]
 
     /// How much of the host system a build may see. DERIVED by
     /// CompilerInstance::_apply_host_system, once, from --target and
@@ -128,12 +128,12 @@ pub class TargetOptions {
     pub var host_mode: string = ""
     /// Host system include dirs, existing ones only, already deduplicated:
     /// -idirafter in "floor" mode, -isystem in "native" mode.
-    pub var host_include_dirs: cxx::std::vector<string>
+    pub var host_include_dirs: [string]
     /// Host system library dirs, searched after the sysroot's (-L).
-    pub var host_lib_dirs: cxx::std::vector<string>
+    pub var host_lib_dirs: [string]
     /// LIBRARY_PATH (and NIX_LDFLAGS -L): link search after the sysroot's
     /// dirs and before the host's defaults, as clang adds it.
-    pub var env_lib_dirs: cxx::std::vector<string>
+    pub var env_lib_dirs: [string]
     /// --native: the bundled sysroot for the host's C library flavour; its
     /// libc++ headers and archives and its compiler-rt are linked, its libc
     /// never is. "" otherwise.
@@ -345,7 +345,7 @@ pub class TargetOptions {
         }
 
         for s in *args.get_list("pkg-config") {
-            o.pkg_config.push_back(s.copy())
+            o.pkg_config.push(s.copy())
         }
 
         o.cxx_std      = args.get_string("cxx-std")

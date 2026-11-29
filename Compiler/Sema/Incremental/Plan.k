@@ -102,7 +102,7 @@ pub class PlanModule {
     pub var surface: cxx::std::vector<string>
     pub var names:   cxx::std::vector<string>
     pub var overlay: cxx::std::vector<string>
-    pub var rows:    cxx::std::vector<string>
+    pub var rows:    [string]
     /// The module's own diagnostics, rendered, in delivery order.
     pub var diag: string = ""
     /// Files those diagnostics name a position in, the module's own left
@@ -192,7 +192,7 @@ pub class PlanModule {
                 } else if tag == ('O' as u8) {
                     self.overlay.push_back(body)
                 } else if tag == ('D' as u8) {
-                    self.rows.push_back(body)
+                    self.rows.push(body)
                 } else if tag == ('F' as u8) {
                     self.diag_files.push_back(body)
                 } else {
@@ -307,7 +307,7 @@ class PlanIndex {
 
     fn PlanIndex(self) = default
 
-    fn build(self, mods: *cxx::std::vector<PlanModule>) {
+    fn build(self, mods: *[PlanModule]) {
         for var mi: usize = 0; mi < mods->size(); ++mi {
             var *m = &(*mods)[mi]
             self.modules.push(m->name.copy())
@@ -612,8 +612,7 @@ pub class IncrPlan {
 }
 
 /// The modules of `a` and `b` are the same set.
-pub fn incr_plan_same_graph(a: *cxx::std::vector<PlanModule>,
-                            b: *cxx::std::vector<PlanModule>) -> bool {
+pub fn incr_plan_same_graph(a: *[PlanModule], b: *[PlanModule]) -> bool {
     if a->size() != b->size() {
         return false
     }
@@ -677,10 +676,10 @@ fn plan_surface(a: *PlanIndex, b: *PlanIndex, const m: string) -> [string] {
 /// position is in no hash (open hole 1) and the note would be
 /// replayed with a stale line. Its reason starts with "R8", which
 /// is how a comparison with the oracle leaves it out.
-pub fn incr_plan(old:     *cxx::std::vector<PlanModule>,
-                 now:     *cxx::std::vector<PlanModule>,
-                 edited:  *cxx::std::vector<string>,
-                 changed: *cxx::std::vector<string>,
+pub fn incr_plan(old:     *[PlanModule],
+                 now:     *[PlanModule],
+                 edited:  *[string],
+                 changed: *[string],
                  out:     *IncrPlan) {
     var ia = PlanIndex()
     var ib = PlanIndex()
@@ -973,8 +972,8 @@ pub fn incr_plan(old:     *cxx::std::vector<PlanModule>,
 /// ### Returns
 /// the number of modules for which that is false; `first` names
 /// the first, with what differs.
-pub fn incr_plan_verify(old:          *cxx::std::vector<PlanModule>,
-                        now:          *cxx::std::vector<PlanModule>,
+pub fn incr_plan_verify(old:          *[PlanModule],
+                        now:          *[PlanModule],
                         plan:         *IncrPlan,
                         @inout first: string) -> usize {
     var at = llvm::StringMap<u32>()

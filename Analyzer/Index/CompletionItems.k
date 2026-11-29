@@ -842,7 +842,7 @@ extend IndexWalker {
             return
         }
 
-        var es = cxx::std::vector<SymbolTable::Entry>()
+        var es: [SymbolTable::Entry]
         tbl->collect_entries(&es)
         for var i: usize = 0; i < es.size(); ++i {
             if (es[i].cell != &null) && (es[i].cell->size() > 0) {

@@ -92,11 +92,11 @@ pub class HashSink derives EmitSink {
     }
 
     /// Every file an anchored token of the stream came from, ascending.
-    pub fn files(self) -> cxx::std::vector<u32> {
-        var out = cxx::std::vector<u32>()
+    pub fn files(self) -> [u32] {
+        var out: [u32]
         for var i: usize = 0; i < self._seen.size(); ++i {
             if self._seen[i] != (0 as u8) {
-                out.push_back(i as u32)
+                out.push(i as u32)
             }
         }
 

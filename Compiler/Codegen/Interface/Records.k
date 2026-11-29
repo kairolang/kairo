@@ -1016,7 +1016,7 @@ extend InterfaceEmitter {
     /// implements, and `main`. That is C++'s spelling of Kairo's `priv`:
     /// the class and every function of its file.
     prot fn _friends(self, d: unsafe *Decl) {
-        var fs = cxx::std::vector<unsafe *ExtScope>()
+        var fs: [unsafe *ExtScope]
         self._plan->friend_scopes_of(d, &fs)
         for var i: usize = 0; i < fs.size(); ++i {
             self._cg->sink->spell(

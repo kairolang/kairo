@@ -63,11 +63,11 @@ pub class RetractStats {
     pub var fills_owned: usize = 0
     /// The re-armed entries: a re-check that does not make one live again
     /// has lost its first use to a kept file.
-    pub var rearmed_list: cxx::std::vector<*InstanceEntry>
-    pub var rearmed_was:  [string] ///< parallel: depth, and whether it was reached
+    pub var rearmed_list: [*InstanceEntry]
+    pub var rearmed_was:  [string]         ///< parallel: depth, and whether it was reached
     /// The dropped entries (they stay allocated: a list of re-armed ones
     /// from an earlier retraction may hold one).
-    pub var dropped_list: cxx::std::vector<*InstanceEntry>
+    pub var dropped_list: [*InstanceEntry]
     /// Whose each retracted Kairo instance's first use was, before: the
     /// primary's address (what a file's dependency log names when it asks
     /// for any instance of it), the file of the use, and the entry when it
@@ -85,7 +85,7 @@ pub class RetractStats {
 pub fn retract_instances(gs:         *GlobalDisambigTable,
                          sm:         *SourceManager,
                          freg:       unsafe *ForeignRegistry,
-                         const fids: cxx::std::vector<u32>) -> RetractStats {
+                         const fids: [u32]) -> RetractStats {
     var st   = RetractStats()
     var ctxs = llvm::DenseSet<u64>()
     var in_f = llvm::DenseSet<u64>()
@@ -97,10 +97,10 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
         }
     }
 
-    var        tdbg = getenv(r"KAIRO_LIVE_DEBUG") != &null
-    var        tm0  = cxx::std::chrono::steady_clock::now()
-    var unsafe *reg = gs->instances()
-    var        all  = cxx::std::vector<*InstanceEntry>()
+    var        tdbg                  = getenv(r"KAIRO_LIVE_DEBUG") != &null
+    var        tm0                   = cxx::std::chrono::steady_clock::now()
+    var unsafe *reg                  = gs->instances()
+    var        all: [*InstanceEntry]
     reg->collect(&all)
     st.entries = all.size()
 
@@ -180,7 +180,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
         }
     }
 
-    var drop = cxx::std::vector<*InstanceEntry>()
+    var drop: [*InstanceEntry]
     for var i: usize = 0; i < all.size(); ++i {
         var *e = all[i]
         if e->use_at.is_valid() && e->primary != &null && !decl_is_imported(e->primary) {
@@ -195,7 +195,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
         }
 
         if dead[i] != 0 {
-            drop.push_back(e)
+            drop.push(e)
             continue
         }
 
@@ -261,7 +261,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
             e->undecided_reported = false
             e->panic_checked      = false
             st.rearmed += 1
-            st.rearmed_list.push_back(e)
+            st.rearmed_list.push(e)
         }
 
         if e->formed_fid != u32::MAX && in_f.contains(e->formed_fid as u64) {
@@ -273,7 +273,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
     }
 
     st.dropped      = drop.size()
-    st.dropped_list = drop
+    st.dropped_list = drop.copy()
     reg->drop_entries(&drop)
     var tm1 = cxx::std::chrono::steady_clock::now()
 
@@ -416,7 +416,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
 /// missed something; no hit says nothing about those.
 pub fn verify_retired(gs:            *GlobalDisambigTable,
                       freg:          unsafe *ForeignRegistry,
-                      const retired: cxx::std::vector<unsafe *void>) -> usize {
+                      const retired: [unsafe *void]) -> usize {
     var dead = llvm::DenseSet<u64>()
     for var i: usize = 0; i < retired.size(); ++i {
         if retired[i] != &null {
@@ -429,7 +429,7 @@ pub fn verify_retired(gs:            *GlobalDisambigTable,
         return 0
     }
 
-    var all = cxx::std::vector<*InstanceEntry>()
+    var all: [*InstanceEntry]
     gs->instances()->collect(&all)
     for var i: usize = 0; i < all.size(); ++i {
         var *e                  = all[i]

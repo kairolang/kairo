@@ -1736,8 +1736,8 @@ pub class ExprTyper
     /// The fn-pointer canonical of a non-generic function. The receiver is
     /// not a parameter of the type; every other parameter's MODE is.
     fn fn_pointer_type(self, f: unsafe *FunctionDecl) -> unsafe *Type {
-        var ps = cxx::std::vector<unsafe *Type>()
-        var ms = cxx::std::vector<ParamMode>()
+        var ps: [unsafe *Type]
+        var ms: [ParamMode]
         for var i: usize = 0; i < f->params.size(); ++i {
             var unsafe *p = f->params[i]
             if p == &null || p->is_self {
@@ -1749,8 +1749,8 @@ pub class ExprTyper
             }
 
             // a function type has no top-level cv on its parameters ([dcl.fct]/5)
-            ps.push_back(canon_unqual(p->type_->canonical))
-            ms.push_back(p->mode)
+            ps.push(canon_unqual(p->type_->canonical))
+            ms.push(p->mode)
         }
 
         var unsafe *r = self.fn_return_type(f)
@@ -1824,8 +1824,8 @@ pub class ExprTyper
             sub.bind(rep, gp->index, ga->ty->canonical)
         }
 
-        var ps = cxx::std::vector<unsafe *Type>()
-        var ms = cxx::std::vector<ParamMode>()
+        var ps: [unsafe *Type]
+        var ms: [ParamMode]
         for var i: usize = 0; i < f->params.size(); ++i {
             var unsafe *p = f->params[i]
             if p == &null || p->is_self {
@@ -1841,8 +1841,8 @@ pub class ExprTyper
                 return &null
             }
 
-            ps.push_back(canon_unqual(pt))
-            ms.push_back(p->mode)
+            ps.push(canon_unqual(pt))
+            ms.push(p->mode)
         }
 
         var unsafe *r0 = self.fn_return_type(f)

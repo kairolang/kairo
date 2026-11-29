@@ -47,9 +47,9 @@ pub class LinkDiag {
 
     /// Fatal + Error. Every "did this step fail" check compares this before
     /// and after, so a step never has to track its own failure flag.
-    static fn error_count(const msgs: cxx::std::vector<LinkMessage>) -> usize {
+    static fn error_count(const msgs: [LinkMessage]) -> usize {
         var n: usize = 0
-        for *m in msgs {
+        for const *m in msgs {
             if m->severity == LinkSeverity::Fatal || m->severity == LinkSeverity::Error {
                 n += 1
             }
@@ -59,7 +59,7 @@ pub class LinkDiag {
     }
 
     /// lld stderr -> messages, appended to `out` in order.
-    static fn parse(const text: string, @inout out: cxx::std::vector<LinkMessage>) {
+    static fn parse(const text: string, @inout out: [LinkMessage]) {
         var have = false
         var cur  = LinkMessage{}
         for *line in LinkText::split_lines(text.copy()) {
@@ -73,14 +73,14 @@ pub class LinkDiag {
                     cur.text += "\n"
                     cur.text += *line
                 } else {
-                    out.push_back(LinkDiag::make(LinkSeverity::Note, *line))
+                    out.push(LinkDiag::make(LinkSeverity::Note, *line))
                 }
 
                 continue
             }
 
             if have {
-                out.push_back(cur)
+                out.push(cur)
             }
 
             cur  = LinkDiag::_classify(*line)
@@ -88,7 +88,7 @@ pub class LinkDiag {
         }
 
         if have {
-            out.push_back(cur)
+            out.push(cur)
         }
     }
 

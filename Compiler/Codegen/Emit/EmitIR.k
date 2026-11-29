@@ -717,9 +717,7 @@ pub class EmitIR {
     /// eval bindings it reads are defined first, with every binding before
     /// them in `vars` (the plan's order puts a binding's own dependencies
     /// ahead of it). Any other compile-time body is evaluated only later.
-    priv fn _thunk_reads_first(self,
-                               f:    unsafe *FunctionDecl,
-                               vars: *cxx::std::vector<unsafe *VariableDecl>) {
+    priv fn _thunk_reads_first(self, f: unsafe *FunctionDecl, vars: *[unsafe *VariableDecl]) {
         if !self._eval_thunk(f) || vars->size() == 0 {
             return
         }
@@ -746,7 +744,7 @@ pub class EmitIR {
 
     /// Eval bindings' `inline constexpr` definitions, in the plan's order
     /// (dependencies first), each in its namespace (Compiler/Spec/Eval.md#eval-bindings).
-    priv fn _eval_vars(self, const list: cxx::std::vector<unsafe *VariableDecl>) {
+    priv fn _eval_vars(self, list: [const unsafe *VariableDecl;]) {
         for var i: usize = 0; i < list.size(); ++i {
             if !self._marked(
                 unsafe (list[i] as unsafe *Decl),
@@ -827,9 +825,7 @@ pub class EmitIR {
     /// include_bodies / include_eval_vars, pruned by the caller), each
     /// emitted as emit_visible emits one: the compile-time bodies, then the
     /// eval bindings that read them, then the rest (as emit_tu orders them).
-    fn emit_bodies(self,
-                   const list: cxx::std::vector<unsafe *FunctionDecl>,
-                   vars:       cxx::std::vector<unsafe *VariableDecl>) {
+    fn emit_bodies(self, list: [const unsafe *FunctionDecl;], vars: [unsafe *VariableDecl]) {
         self._cg->require_phase(CodegenPhase::Planned)
         for var i: usize = 0; i < list.size(); ++i {
             if self._compile_time(list[i]) && !self._done(list[i]) && !self._eval_thunk(list[i]) {

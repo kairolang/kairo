@@ -92,7 +92,7 @@ extend Speller {
     /// With `reg`, those written in another module than the primary's too
     /// (InstantiationRegistry::register_fn_spec), after the scope's own.
     static fn fn_specs_of(prim0: unsafe *Decl,
-                          out:   unsafe *cxx::std::vector<unsafe *Decl>,
+                          out:   unsafe *[unsafe *Decl],
                           reg:   unsafe *InstantiationRegistry = &null) {
         var unsafe *prim = Speller::rep(prim0)
         if prim == &null || !isa<Declarations::FunctionDecl>(prim) || prim->semantic_dc == &null {
@@ -155,11 +155,11 @@ extend Speller {
             return
         }
 
-        var all = cxx::std::vector<unsafe *Decl>()
+        var all: [unsafe *Decl]
         reg->fn_specs_of(prim, unsafe &all)
         for var i: usize = 0; i < all.size(); ++i {
             if Speller::is_fn_spec(all[i]) {
-                out->push_back(all[i])
+                out->push(all[i])
             }
         }
     }
@@ -176,27 +176,25 @@ extend Speller {
     /// The member specializations of class method `m0` the build knows
     /// (InstantiationRegistry::register_fn_spec), in registration order.
     static fn member_specs_of(m0:  unsafe *Decl,
-                              out: unsafe *cxx::std::vector<unsafe *Decl>,
+                              out: unsafe *[unsafe *Decl],
                               reg: unsafe *InstantiationRegistry) {
         var unsafe *m = Speller::rep(m0)
         if m == &null || reg == &null {
             return
         }
 
-        var all = cxx::std::vector<unsafe *Decl>()
+        var all: [unsafe *Decl]
         reg->fn_specs_of(m, unsafe &all)
         for var i: usize = 0; i < all.size(); ++i {
             if Speller::is_member_spec(all[i]) && !all[i]->is_poisoned() {
-                out->push_back(all[i])
+                out->push(all[i])
             }
         }
     }
 
     /// `d`, or each declaration a visibility group or `eval` block of it
     /// holds, when it is a specialization of `prim`.
-    priv static fn _fn_spec_in(d:    unsafe *Decl,
-                               prim: unsafe *Decl,
-                               out:  unsafe *cxx::std::vector<unsafe *Decl>) {
+    priv static fn _fn_spec_in(d: unsafe *Decl, prim: unsafe *Decl, out: unsafe *[unsafe *Decl]) {
         if d == &null {
             return
         }
@@ -224,7 +222,7 @@ extend Speller {
         }
 
         if Speller::rep(DeclFacts::decl_instantiated_from(d)) == prim {
-            out->push_back(d)
+            out->push(d)
         }
     }
 
@@ -234,7 +232,7 @@ extend Speller {
     static fn fn_spec_for(prim: unsafe *Decl,
                           args: unsafe *cxx::std::vector<unsafe *Type>,
                           reg:  unsafe *InstantiationRegistry = &null) -> unsafe *Decl {
-        var specs = cxx::std::vector<unsafe *Decl>()
+        var specs: [unsafe *Decl]
         Speller::fn_specs_of(prim, unsafe &specs, reg)
         for var i: usize = 0; i < specs.size(); ++i {
             var sargs = DeclFacts::decl_spec_args(specs[i])
@@ -754,7 +752,7 @@ extend Speller {
         }
 
         if g->is_pack {
-            var els = cxx::std::vector<unsafe *Type>()
+            var els: [unsafe *Type]
             if self.subst_pack(g, subst, &els) {
                 var ps = ""
                 for var i: usize = 0; i < els.size(); ++i {

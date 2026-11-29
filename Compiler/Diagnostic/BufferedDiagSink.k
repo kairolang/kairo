@@ -299,7 +299,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
     /// Sema records them (Sema/Incremental/Plan.k, R8): a rendered
     /// note into another file is stale once that file's text moves.
     /// Before drain_into, which gives the diagnostics away.
-    pub fn named_fids(self, sm: *SourceManager, out: unsafe *cxx::std::vector<u32>) {
+    pub fn named_fids(self, sm: *SourceManager, out: unsafe *[u32]) {
         for var i: usize = 0; i < self._diags.size(); ++i {
             BufferedDiagSink::_named_in(self._diags[i], sm, out)
             for var k: usize = 0; k < self._diags[i]->children.size(); ++k {
@@ -312,9 +312,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
         }
     }
 
-    priv static fn _named_at(loc: SourceLocation,
-                             sm:  *SourceManager,
-                             out: unsafe *cxx::std::vector<u32>) {
+    priv static fn _named_at(loc: SourceLocation, sm: *SourceManager, out: unsafe *[u32]) {
         if !loc.is_valid() {
             return
         }
@@ -326,12 +324,10 @@ pub class BufferedDiagSink derives DiagEngineVBase {
             }
         }
 
-        out->push_back(fid)
+        out->push(fid)
     }
 
-    priv static fn _named_in(d:   *Diagnostic,
-                             sm:  *SourceManager,
-                             out: unsafe *cxx::std::vector<u32>) {
+    priv static fn _named_in(d: *Diagnostic, sm: *SourceManager, out: unsafe *[u32]) {
         if d == &null {
             return
         }

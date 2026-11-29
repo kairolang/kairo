@@ -1414,11 +1414,11 @@ pub class ImportResolver {
     /// every search root's directory, in priority order: where
     /// incremental Sema (Driver/ModuleRecords.k) watches for a module
     /// file that would change a resolution with no source edited.
-    pub fn root_dirs(self) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    pub fn root_dirs(self) -> [string] {
+        var out: [string]
         for r in self._roots {
             if r != &null {
-                out.push_back(r->base_path.full_path())
+                out.push(r->base_path.full_path())
             }
         }
 

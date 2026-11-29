@@ -459,7 +459,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 0
             } case TypeKind::TypeOfType {
                 self._mark_inst_dependent(t)
-                self.sc->typeof_types.push_back(t)
+                self.sc->typeof_types.push(t)
             } // needs expr typing (StmtTyping::resolve_typeof_type).
 
             case TypeKind::TypeExpr {
@@ -672,8 +672,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     priv fn _resolve_tuple(self, n: unsafe *TupleType) {
-        var elems = cxx::std::vector<unsafe *Type>()
-        var ok    = true
+        var elems: [unsafe *Type]
+        var ok                    = true
         for var i: usize = 0; i < n->elements.size(); ++i {
             var unsafe *e = n->elements[i]
             if !self._component_ok(n, e) {
@@ -681,7 +681,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            elems.push_back(e->canonical)
+            elems.push(e->canonical)
         }
 
         if !ok {
@@ -1104,8 +1104,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return x
             }
 
-            var ops = cxx::std::vector<unsafe *Type>()
-            ops.push_back(x)
+            var ops: [unsafe *Type]
+            ops.push(x)
             return ce.value_node(ValueOp::Unary, k, &null, unsafe &ops, &null)
         }
 
@@ -1151,9 +1151,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return &null
             }
 
-            var ops = cxx::std::vector<unsafe *Type>()
-            ops.push_back(l)
-            ops.push_back(r)
+            var ops: [unsafe *Type]
+            ops.push(l)
+            ops.push(r)
             return ce.value_node(ValueOp::Binary, k, &null, unsafe &ops, &null)
         }
 
@@ -1177,8 +1177,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return &null
             }
 
-            var ops = cxx::std::vector<unsafe *Type>()
-            ops.push_back(x)
+            var ops: [unsafe *Type]
+            ops.push(x)
             return ce.value_node(
                 ValueOp::Cast,
                 TokenKind::TkUnknown,
@@ -1194,7 +1194,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // the node names the class, as C++ spells the call.
             var unsafe *rec = self._vx_record_callee(call)
             if rec != &null {
-                var cargs = cxx::std::vector<unsafe *Type>()
+                var cargs: [unsafe *Type]
                 self._vx_in_call += 1
                 for var i: usize = 0; i < call->args.size(); ++i {
                     var unsafe *a = self._vx(call->args[i])
@@ -1203,7 +1203,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         return &null
                     }
 
-                    cargs.push_back(a)
+                    cargs.push(a)
                 }
 
                 self._vx_in_call -= 1
@@ -1236,7 +1236,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             var unsafe *own = self._vx_ctor_owner(f)
             if own != &null {
-                var oargs = cxx::std::vector<unsafe *Type>()
+                var oargs: [unsafe *Type]
                 self._vx_in_call += 1
                 for var i: usize = 0; i < call->args.size(); ++i {
                     var unsafe *a = self._vx(call->args[i])
@@ -1245,7 +1245,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         return &null
                     }
 
-                    oargs.push_back(a)
+                    oargs.push(a)
                 }
 
                 self._vx_in_call -= 1
@@ -1266,7 +1266,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 )
             }
 
-            var args = cxx::std::vector<unsafe *Type>()
+            var args: [unsafe *Type]
             self._vx_in_call += 1
             for var i: usize = 0; i < call->args.size(); ++i {
                 var unsafe *a = self._vx(call->args[i])
@@ -1275,7 +1275,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     return &null
                 }
 
-                args.push_back(a)
+                args.push(a)
             }
 
             self._vx_in_call -= 1
@@ -1787,9 +1787,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             )
         }
 
-        var params = cxx::std::vector<unsafe *Type>()
-        var modes  = cxx::std::vector<ParamMode>()
-        var ok     = true
+        var params: [unsafe *Type]
+        var modes:  [ParamMode]
+        var ok                     = true
         for var i: usize = 0; i < n->params.size(); ++i {
             var unsafe *p = n->params[i]
             if !self._component_ok(n, p) {
@@ -1797,8 +1797,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            params.push_back(p->canonical)
-            modes.push_back(n->modes[i])
+            params.push(p->canonical)
+            modes.push(n->modes[i])
         }
 
         var ret: unsafe *Type = &null
@@ -2759,7 +2759,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
                 prev->resolved_type = at0
                 self._ready_assoc_clause(ta0)
-                var bx0 = cxx::std::vector<unsafe *ConstraintExpr>()
+                var bx0: [unsafe *ConstraintExpr]
                 TypeUtil(self.sc).assoc_own_bounds(ta0, &bx0)
                 var bt0 = Substitution(self.sc).bound_ifaces(at0)
                 self._assoc_through(
@@ -3599,7 +3599,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             )
         }
 
-        var bounds = cxx::std::vector<unsafe *ConstraintExpr>()
+        var bounds = llvm::SmallVector<unsafe *ConstraintExpr, 2>()
         for var k: usize = 0; k < conj.size(); ++k {
             if conj[k]->is_derives() {
                 return false
@@ -3636,7 +3636,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             ct,
             base,
             self.sc->ctx->get_spelling(gp->name),
-            bounds,
+            Slice<const unsafe *ConstraintExpr>(bounds.data(), bounds.size()),
             btys,
             gp->range,
             i,
@@ -3653,18 +3653,18 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Substitution::bound_ifaces, at every depth). A generic one takes its
     /// arguments (`T::Map<K>`). Always true: resolved or diagnosed.
     priv fn _assoc_through(self,
-                           ct:              unsafe *ChainType,
-                           base_in:         unsafe *Type,
-                           const hname_in:  string,
-                           const bexprs_in: cxx::std::vector<unsafe *ConstraintExpr>,
-                           const btys_in:   cxx::std::vector<unsafe *Type>,
-                           decl_at_in:      SourceRange,
-                           i0:              usize) -> bool {
-        var unsafe *base  = base_in
-        var        hname  = hname_in.copy()
-        var        bexprs = cxx::std::vector<unsafe *ConstraintExpr>()
+                           ct:             unsafe *ChainType,
+                           base_in:        unsafe *Type,
+                           const hname_in: string,
+                           bexprs_in:      [const unsafe *ConstraintExpr;],
+                           const btys_in:  cxx::std::vector<unsafe *Type>,
+                           decl_at_in:     SourceRange,
+                           i0:             usize) -> bool {
+        var unsafe *base                            = base_in
+        var        hname                            = hname_in.copy()
+        var        bexprs: [unsafe *ConstraintExpr]
         for var k: usize = 0; k < bexprs_in.size(); ++k {
-            bexprs.push_back((bexprs_in)[k])
+            bexprs.push((bexprs_in)[k])
         }
 
         var btys = cxx::std::vector<unsafe *Type>()
@@ -3876,7 +3876,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         TypeUtil(self.sc).impl_conjuncts(ta->requires_clause, &cs)
         var todo = false
         for var k: usize = 0; k < cs.size(); ++k {
@@ -6217,7 +6217,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// enum, and whichever decl a reader reaches must answer alike. Every
     /// link is visited, so the last visit leaves the whole ring agreed.
     priv fn _merge_enum_open(self, n: unsafe *Declarations::EnumDecl) {
-        var links = cxx::std::vector<unsafe *Decl>()
+        var links: [unsafe *Decl]
         NameLookup::collect_chain(unsafe (n as unsafe *Decl), &links)
         var any = false
         for var i: usize = 0; i < links.size(); ++i {

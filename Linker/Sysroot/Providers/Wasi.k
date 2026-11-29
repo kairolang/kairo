@@ -21,6 +21,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import API::FS::LinkFS
 import API::Text::LinkText
@@ -52,7 +53,7 @@ pub class WasiProvider derives SysrootProvider {
                             ctx:        *StageCtx,
                             const dst:  string,
                             @inout out: SysOutcome) -> bool {
-        if ctx->inputs.empty() {
+        if ctx->inputs.is_empty() {
             return out.refuse(
                 f"the {ctx->target.recipe} recipe names no input to bundle",
                 "",
@@ -173,7 +174,7 @@ pub class WasiProvider derives SysrootProvider {
         }
 
         for *a in t.archives {
-            var objs = cxx::std::vector<string>()
+            var objs = llvm::SmallVector<string, 8>()
             for *m in a->members {
                 objs.push_back(env.build.copy() + "/" + *m)
             }
@@ -181,7 +182,10 @@ pub class WasiProvider derives SysrootProvider {
             var o = env.build.copy() + "/" + a->out
             LinkFS::make_dirs(LinkFS::parent(o))
             LinkFS::remove(o)
-            if !LinkFS::write_archive(o, objs) {
+            if !LinkFS::write_archive(
+                o,
+                Slice<const string>(objs.data(), objs.size()),
+            ) {
                 return out.fail(f"cannot write {o}", "")
             }
         }

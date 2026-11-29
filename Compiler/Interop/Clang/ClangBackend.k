@@ -496,9 +496,7 @@ pub class ClangBackend {
     /// FlagTranslator::header_fp_pragmas.
     /// After startup() only: the probe that fills the C++ defaults runs
     /// there, under its mutex, and pool threads call this.
-    pub fn header_fp_pragmas(self,
-                             open:  unsafe *cxx::std::vector<string>,
-                             close: unsafe *cxx::std::vector<string>) {
+    pub fn header_fp_pragmas(self, open: unsafe *[string], close: unsafe *[string]) {
         // clang ignores float_control (C459W per region) on a target
         // without strict FP support unless the experimental flag forces it.
         var fc = true
@@ -790,12 +788,12 @@ pub class ClangBackend {
     /// the argv _startup_locked parses, then each configured
     /// -include, which the backend hands to the preprocessor options
     /// directly and cc1 would take as the flag. Nothing is started.
-    pub fn invocation_args(self) -> cxx::std::vector<string> {
+    pub fn invocation_args(self) -> [string] {
         var argv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>
         self._shared_argv(unsafe &argv)
-        var out = cxx::std::vector<string>()
+        var out: [string]
         for var i: usize = 0; i < argv.size(); ++i {
-            out.push_back(
+            out.push(
                 string::from_bytes_unchecked(
                     unsafe ((argv[i] as unsafe *const u8) as *const u8),
                     strlen(argv[i]),
@@ -804,8 +802,8 @@ pub class ClangBackend {
         }
 
         for *inc in self._cfg.includes {
-            out.push_back("-include")
-            out.push_back(inc->copy())
+            out.push("-include")
+            out.push(inc->copy())
         }
 
         return out
@@ -848,7 +846,7 @@ pub class ClangBackend {
     ///          last -target-cpu.
     /// The driver's cc1 line for this target and the build's driver words.
     /// Empty when the driver gives none.
-    priv fn _probe_cc1(self) -> cxx::std::vector<string> {
+    priv fn _probe_cc1(self) -> [string] {
         var owned: llvm::BumpPtrAllocator ///< argv bytes, for this call (see _owned).
         var dargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         var words: [string]
@@ -892,9 +890,9 @@ pub class ClangBackend {
             opts,
         )
 
-        var out = cxx::std::vector<string>()
+        var out: [string]
         for var i: usize = 0; i < cc1.size(); ++i {
-            out.push_back(
+            out.push(
                 string(
                     unsafe ((cc1[i].data() as unsafe *const u8) as *const u8),
                     cc1[i].size(),
@@ -913,7 +911,7 @@ pub class ClangBackend {
         self._target_known = true
 
         var cc1 = self._probe_cc1()
-        if cc1.empty() {
+        if cc1.is_empty() {
             kairo::Logger::error(
                 kairo::Logger::Stage::Driver,
                 f"ClangBackend: clang's driver gave no cc1 line for {self._cfg.triple} (a bad --march fails this probe); compiling without target defaults",

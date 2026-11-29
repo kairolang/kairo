@@ -253,11 +253,11 @@ pub class HeaderSet {
     /// so a C header is included inside `extern "C" { }`; one that guards
     /// itself with `#ifdef __cplusplus` is unaffected, one that does not
     /// would otherwise get C++ linkage and never link against its C object.
-    pub var c_linkage:  cxx::std::vector<u8>
+    pub var c_linkage:  [u8]
     pub var import_dir: string ///< directory of the first importing file: `-I` for quoted includes.
     /// Parallel to `headers`: the first importer's header-string span.
-    pub var header_locs: cxx::std::vector<SourceRange>
-    pub var id:          u32                           = 0 ///< cache-assigned, dense; names the PCH mount.
+    pub var header_locs: [SourceRange]
+    pub var id:          u32           = 0 ///< cache-assigned, dense; names the PCH mount.
 
     // Filled by build() on the pool thread.
     pub var files:    cxx::std::vector<HeaderFile> ///< every header entered, first-touch order.
@@ -1010,8 +1010,8 @@ pub class HeaderSet {
         // The headers keep C++'s FP semantics, not Kairo's (ClangBackend::
         // header_fp_pragmas). One _main_locs entry per line, as for every
         // other line here: the adapter maps clang's line numbers through it.
-        var fp_open  = cxx::std::vector<string>()
-        var fp_close = cxx::std::vector<string>()
+        var fp_open:  [string]
+        var fp_close: [string]
         be->header_fp_pragmas(unsafe &fp_open, unsafe &fp_close)
         for *l in fp_open {
             self._main.push_str(*l)

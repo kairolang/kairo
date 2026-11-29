@@ -62,11 +62,11 @@ pub fn agree_note_copy(const n: AgreeNote) -> AgreeNote {
 /// One disagreement, as I012W says it.
 pub struct AgreeFinding {
     /// Which check found it: `callee`.
-    pub var kind:  string                      = "callee"
+    pub var kind:  string      = "callee"
     pub var at:    SourceRange
     pub var msg:   string
     pub var label: string
-    pub var notes: cxx::std::vector<AgreeNote>
+    pub var notes: [AgreeNote]
 }
 
 /// A deep copy of `f`.
@@ -79,7 +79,7 @@ pub fn agree_finding_copy(const f: AgreeFinding) -> AgreeFinding {
     }
 
     for var i: usize = 0; i < f.notes.size(); ++i {
-        out.notes.push_back(agree_note_copy(f.notes[i]))
+        out.notes.push(agree_note_copy(f.notes[i]))
     }
 
     return out
@@ -198,9 +198,7 @@ class AgreeFiles {
 /// `found` as text for the object stored under `key`, or "" when
 /// a file one of them points into has no bytes at hand to identify
 /// it by.
-pub fn agree_encode(sm:          *SourceManager,
-                    const key:   string,
-                    const found: cxx::std::vector<AgreeFinding>) -> string {
+pub fn agree_encode(sm: *SourceManager, const key: string, const found: [AgreeFinding]) -> string {
     var files = AgreeFiles()
     var body  = ""
     for var i: usize = 0; i < found.size(); ++i {
@@ -315,9 +313,7 @@ priv fn _read_place(sm:         *SourceManager,
 /// placed in this run's files. False, with `out` to be ignored,
 /// when a file one of them points into is not among this run's with
 /// the bytes it had: the text describes another source.
-pub fn agree_decode(sm:         *SourceManager,
-                    const text: string,
-                    @inout out: cxx::std::vector<AgreeFinding>) -> bool {
+pub fn agree_decode(sm: *SourceManager, const text: string, @inout out: [AgreeFinding]) -> bool {
     var fids  = llvm::SmallVector<FileID, 8>()
     var lines = split(text, '\n' as u8, false)
     var open  = false
@@ -337,7 +333,7 @@ pub fn agree_decode(sm:         *SourceManager,
             fids.push_back(fid)
         } else if tag == "finding" {
             if open {
-                out.push_back(cur)
+                out.push(cur)
             }
 
             cur      = AgreeFinding{}
@@ -370,12 +366,12 @@ pub fn agree_decode(sm:         *SourceManager,
 
             n.labelled = _word(line, &at) == "1"
             n.text     = _rest(line, at)
-            cur.notes.push_back(n)
+            cur.notes.push(n)
         }
     }
 
     if open {
-        out.push_back(cur)
+        out.push(cur)
     }
 
     return true

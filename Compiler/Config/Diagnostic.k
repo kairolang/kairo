@@ -72,10 +72,10 @@ pub fn renders_through_basic(f: ErrorFormat) -> bool {
 pub class DiagnosticOptions {
     /// # severity overrides
 
-    pub var warn_list:   cxx::std::vector<string> ///< -W<name>
-    pub var allow_list:  cxx::std::vector<string> ///< -A<name>
-    pub var deny_list:   cxx::std::vector<string> ///< -E<name>
-    pub var forbid_list: cxx::std::vector<string> ///< -F<name>
+    pub var warn_list:   [string] ///< -W<name>
+    pub var allow_list:  [string] ///< -A<name>
+    pub var deny_list:   [string] ///< -E<name>
+    pub var forbid_list: [string] ///< -F<name>
     /// # formatting
 
     /// --error-format as given, for the message that refuses it and for
@@ -146,19 +146,19 @@ pub class DiagnosticOptions {
         o.Wextra                = args.get_bool("Wextra")
         o.Wpedantic             = args.get_bool("Wpedantic")
         for s in *args.get_list("warn") {
-            o.warn_list.push_back(s.copy())
+            o.warn_list.push(s.copy())
         }
 
         for s in *args.get_list("allow") {
-            o.allow_list.push_back(s.copy())
+            o.allow_list.push(s.copy())
         }
 
         for s in *args.get_list("deny") {
-            o.deny_list.push_back(s.copy())
+            o.deny_list.push(s.copy())
         }
 
         for s in *args.get_list("forbid") {
-            o.forbid_list.push_back(s.copy())
+            o.forbid_list.push(s.copy())
         }
 
         return o

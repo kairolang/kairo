@@ -340,9 +340,9 @@ var _FILE_RANK: [u32] = Vector<u32>()
 /// The import graph (set_graph): per Kairo module fid, its import edge
 /// targets in declaration order (empty for any other file), and the
 /// prelude's fid (0: none).
-var _G_EDGES: cxx::std::vector<cxx::std::vector<u32>> = cxx::std::vector<cxx::std::vector<u32>>()
-var _G_IS_MOD:  [u8] = Vector<u8>()
-var _G_PRELUDE: u32  = 0
+var _G_EDGES:   [[u32]] = Vector<[u32]>()
+var _G_IS_MOD:  [u8]    = Vector<u8>()
+var _G_PRELUDE: u32     = 0
 /// InstanceEntry (by address) -> the fid of its codegen home (assign_homes).
 /// An instance not in it keeps InstanceEntry::home_fid.
 var _HOMES: llvm::DenseMap<u64, u32> = llvm::DenseMap<u64, u32>()
@@ -425,7 +425,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _pbv_val:   [u8]
     prot var _pbv_depth: usize          = 0
 
-    pub var entries: cxx::std::vector<PlanEntry>
+    pub var entries: [PlanEntry]
 
     /// Some type the plan admits is a Kairo `fn(A) -> R` value (a
     /// signature, a field, a local, a closure in a body): the preamble
@@ -1288,8 +1288,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 ///          A null plan leases nothing: the fill planned on its own context,
 ///          which dies with it.
 pub class PlanLease {
-    priv var _plan:  unsafe *EmitPlan            = &null
-    priv var _saved: cxx::std::vector<PlanEntry>
+    priv var _plan:  unsafe *EmitPlan = &null
+    priv var _saved: [PlanEntry]
 
     fn PlanLease(self, plan: unsafe *EmitPlan, sink: unsafe *EmitSink, ctx: *ASTContext) {
         self._plan = plan
@@ -1309,7 +1309,7 @@ pub class PlanLease {
         cg->require_phase(CodegenPhase::Planned)
         cg->sink      = sink
         sink->ice_ctx = ctx
-        self._saved   = plan->entries
+        self._saved   = plan->entries.copy()
     }
 
     // Not transferable: op finally restores the plan, and a copy would
@@ -1321,7 +1321,7 @@ pub class PlanLease {
             return
         }
 
-        self._plan->entries = self._saved
+        self._plan->entries = self._saved.copy()
         // The sink is this stream's, gone before the plan fills again.
         self._plan->cg()->sink = &null
     }

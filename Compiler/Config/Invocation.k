@@ -68,8 +68,8 @@ pub class CompilerInvocation {
     pub var include_dirs:  cxx::std::vector<string>
     pub var ffi_includes:  cxx::std::vector<string>
     pub var cxx_includes:  cxx::std::vector<string>
-    pub var cxx_defines:   cxx::std::vector<string> ///< --cxx-define: clang -D
-    pub var cxx_undefines: cxx::std::vector<string> ///< --cxx-undefine: clang -U
+    pub var cxx_defines:   [string]                 ///< --cxx-define: clang -D
+    pub var cxx_undefines: [string]                 ///< --cxx-undefine: clang -U
     pub var macro_paths:   cxx::std::vector<string>
 
     /// # provenance
@@ -174,11 +174,11 @@ pub class CompilerInvocation {
         }
 
         for s in *args.get_list("cxx-define") {
-            inv.cxx_defines.push_back(s.copy())
+            inv.cxx_defines.push(s.copy())
         }
 
         for s in *args.get_list("cxx-undefine") {
-            inv.cxx_undefines.push_back(s.copy())
+            inv.cxx_undefines.push(s.copy())
         }
 
         for s in *args.get_list("macro-search-path") {

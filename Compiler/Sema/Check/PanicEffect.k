@@ -307,7 +307,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return
         }
 
-        var all = cxx::std::vector<*InstanceEntry>()
+        var all: [*InstanceEntry]
         self.sc->instances->collect(&all)
         for var i: usize = 0; i < all.size(); ++i {
             var *e = all[i]
@@ -1381,7 +1381,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return
         }
 
-        var rows = cxx::std::vector<unsafe *ConformanceRow>()
+        var rows: [unsafe *ConformanceRow]
         self.sc->instances->declared_rows(by, unsafe &rows)
         for var r: usize = 0; r < rows.size(); ++r {
             var unsafe *row = rows[r]

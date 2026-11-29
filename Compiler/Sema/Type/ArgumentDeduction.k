@@ -515,7 +515,7 @@ pub class Deduction derives Substitution {
                             return ImplicitRank::None
                         }
 
-                        var have = cxx::std::vector<unsafe *Type>()
+                        var have: [unsafe *Type]
                         if self.pack_elems(
                             pg->owner,
                             pg->param_index,
@@ -645,7 +645,7 @@ pub class Deduction derives Substitution {
             self.tu.pattern_of(cast<RecordType>(pc)->decl),
         )
 
-        var bases = cxx::std::vector<unsafe *Type>()
+        var bases: [unsafe *Type]
         self.base_records(ac, &bases)
         for var i: usize = 0; i < bases.size(); ++i {
             var unsafe *b = cast<RecordType>(bases[i])

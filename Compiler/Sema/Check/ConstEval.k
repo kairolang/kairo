@@ -403,7 +403,7 @@ pub class ConstEval {
                   vk:   ValueOp,
                   tok:  TokenKind,
                   decl: unsafe *Decl,
-                  ops:  unsafe *cxx::std::vector<unsafe *Type>,
+                  ops:  unsafe *[unsafe *Type],
                   ty:   unsafe *Type) -> unsafe *Type {
         var exact            = vk == ValueOp::Unary || vk == ValueOp::Binary || vk == ValueOp::Cast
         var vals: [IntConst]

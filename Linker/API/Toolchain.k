@@ -160,15 +160,12 @@ pub class Toolchain {
 
     /// # Resolution
 
-    pub fn resolve(self,
-                   t:           *TargetOptions,
-                   o:           *LinkerOptions,
-                   @inout msgs: cxx::std::vector<LinkMessage>) -> bool {
+    pub fn resolve(self, t: *TargetOptions, o: *LinkerOptions, @inout msgs: [LinkMessage]) -> bool {
         var errs0 = LinkDiag::error_count(msgs)
         self.ok = false
 
         if !t->resolved {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Fatal,
                     "link: the target was never resolved; the driver fills TargetOptions before linking",
@@ -183,7 +180,7 @@ pub class Toolchain {
             && fmt != ObjectFormat::MachO
             && fmt != ObjectFormat::Coff
             && fmt != ObjectFormat::Wasm {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Fatal,
                     f"linking {object_format_name(fmt)} output for {t->describe()} is not implemented; only ELF, Mach-O, COFF and Wasm targets link",
@@ -217,7 +214,7 @@ pub class Toolchain {
             )
 
             if self.platform.is_empty() {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Fatal,
                         f"{self.triple} is Mach-O but names no Apple platform this linker knows",
@@ -234,7 +231,7 @@ pub class Toolchain {
             } else if Toolchain::is_msvc(self.triple) {
                 self.libc = "msvc"
             } else {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Fatal,
                         f"{self.triple}: Windows targets link as MinGW-w64 (<arch>-windows-gnu) or MSVC (<arch>-windows-msvc), and this environment is neither",
@@ -247,7 +244,7 @@ pub class Toolchain {
 
         if wasm {
             if self.os == "wasip2" {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Fatal,
                         f"{self.triple}: WASI preview 2 output is a component, which wasm-component-ld builds around a core module; link for wasm32-wasip1 and componentize the result",
@@ -258,7 +255,7 @@ pub class Toolchain {
             }
 
             if LinkText::starts_with(self.os.copy(), "emscripten") {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Fatal,
                         "emscripten links through emcc, which owns its JS glue and system libraries; target wasm32-wasip1",
@@ -279,7 +276,7 @@ pub class Toolchain {
             if self.platform == "macos" {
                 sr = LinkText::strip_slash(o->macos_sdk.copy())
             } else {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Warning,
                         f"--macos-sdk only selects a macOS SDK, and the target platform is {self.platform}; ignored",
@@ -291,7 +288,7 @@ pub class Toolchain {
         if darwin && (sr.is_empty() || sr == "/") {
             sr = Toolchain::find_sdk(self.platform)
             if sr.is_empty() {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Fatal,
                         f"no {self.platform} SDK found: install the Command Line Tools (xcode-select --install), set SDKROOT, or pass --sysroot",
@@ -311,7 +308,7 @@ pub class Toolchain {
         var mpath = LinkText::join(sr.copy(), SysrootManifest::file_name())
         if LinkFS::is_file(mpath) {
             if !SysrootManifest::load(mpath, &self.manifest) {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Fatal,
                         f"{mpath}: {self.manifest.error}",
@@ -346,7 +343,7 @@ pub class Toolchain {
             self._find_compiler_rt(t, &msgs)
         }
 
-        if !o->sanitizers.empty() {
+        if !o->sanitizers.is_empty() {
             self._find_sanitizer_rt(t, o, &msgs)
         }
 
@@ -387,7 +384,7 @@ pub class Toolchain {
             }
 
             if coff && self.libc == "mingw" && self.emulation.is_empty() {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"no PE emulation for {self.arch}; pass --emulation",
@@ -412,7 +409,7 @@ pub class Toolchain {
         return self.ok
     }
 
-    priv fn _layout_manifest(self, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv fn _layout_manifest(self, @inout msgs: [LinkMessage]) {
         var *m   = &self.manifest
         var root = m->dir.copy()
         if !m->sysroot.is_empty() && m->sysroot != "." {
@@ -429,7 +426,7 @@ pub class Toolchain {
         }
 
         if self.lib_dirs.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"{m->path}: none of its lib_dirs exists under {self.sysroot}",
@@ -438,7 +435,7 @@ pub class Toolchain {
         }
 
         if !Toolchain::same_target(m->triple, self.triple) {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"the sysroot {self.sysroot} is for {m->triple}, but the target is {self.triple}",
@@ -461,11 +458,11 @@ pub class Toolchain {
     /// An Apple SDK. lld searches <sdk>/usr/lib itself through -syslibroot;
     /// the directory is recorded so static archive lookups and --print-dirs
     /// see it.
-    priv fn _layout_sdk(self, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv fn _layout_sdk(self, @inout msgs: [LinkMessage]) {
         self.style        = "sdk"
         self.pass_sysroot = false
         if !LinkFS::is_dir(self.sysroot) {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"the SDK {self.sysroot} does not exist",
@@ -477,7 +474,7 @@ pub class Toolchain {
 
         self._add_dir(LinkText::join(self.sysroot.copy(), "usr/lib"))
         if self.lib_dirs.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"{self.sysroot} is not an SDK: it has no usr/lib",
@@ -538,9 +535,7 @@ pub class Toolchain {
     /// /usr/<arch>-w64-mingw32, or an llvm-mingw / MSYS2 root that keeps
     /// <arch>-w64-mingw32/ inside. A lib dir counts only if it holds the
     /// mingw runtime.
-    priv fn _layout_mingw(self,
-                          const spelled_arch: string,
-                          @inout msgs:        cxx::std::vector<LinkMessage>) {
+    priv fn _layout_mingw(self, const spelled_arch: string, @inout msgs: [LinkMessage]) {
         self.style        = "prefix"
         self.pass_sysroot = false
 
@@ -563,7 +558,7 @@ pub class Toolchain {
         }
 
         if self.lib_dirs.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"no mingw-w64 runtime (crt2.o, libmingw32.a) under {self.sysroot}; pass --sysroot naming a mingw-w64 install or a ksys sysroot",
@@ -608,7 +603,7 @@ pub class Toolchain {
     /// MSVC without a manifest. LIB first when no --sysroot was given
     /// (vcvars sets it); otherwise an xwin splat or a VS / msvc-wine tree
     /// under the sysroot.
-    priv fn _layout_msvc(self, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv fn _layout_msvc(self, @inout msgs: [LinkMessage]) {
         self.style        = "msvc"
         self.pass_sysroot = false
 
@@ -673,7 +668,7 @@ pub class Toolchain {
 
         if !missing.is_empty() {
             var _where = if (self.sysroot == "/") => ("LIB and ") else => ""
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"MSVC libraries not found:{LinkText::slice(missing, 0, missing.size() - 1)}; searched {_where}{self.sysroot}. Pass --sysroot naming an xwin splat, a msvc-wine install, or a ksys sysroot",
@@ -684,7 +679,7 @@ pub class Toolchain {
 
     /// wasi-sdk layout: <sr>/lib/<arch>-<os>[-<env>]. wasip1 and the older
     /// wasi spelling find each other. A bare target has nothing to search.
-    priv fn _layout_wasm(self, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv fn _layout_wasm(self, @inout msgs: [LinkMessage]) {
         self.style        = "prefix"
         self.pass_sysroot = false
         if self.libc.is_empty() {
@@ -710,7 +705,7 @@ pub class Toolchain {
         }
 
         if self.lib_dirs.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"no wasi-libc under {lib}/{self.arch}-{self.os}{env}; pass --sysroot naming a wasi-sdk sysroot (share/wasi-sysroot) or a ksys sysroot",
@@ -729,10 +724,10 @@ pub class Toolchain {
         }
     }
 
-    priv fn _pick_runtimes(self, o: *LinkerOptions, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv fn _pick_runtimes(self, o: *LinkerOptions, @inout msgs: [LinkMessage]) {
         if self.format == ObjectFormat::MachO {
             if !o->rtlib.is_empty() && o->rtlib != "compiler-rt" {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"--rtlib={o->rtlib}: Apple targets only use compiler-rt",
@@ -741,7 +736,7 @@ pub class Toolchain {
             }
 
             if !o->unwindlib.is_empty() && o->unwindlib != "libunwind" && o->unwindlib != "none" {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"--unwindlib={o->unwindlib}: Apple targets unwind through libSystem",
@@ -765,7 +760,7 @@ pub class Toolchain {
             }
 
             if rt != "vcruntime" && rt != "compiler-rt" {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"--rtlib={rt}: MSVC targets use vcruntime, optionally with compiler-rt on top",
@@ -774,7 +769,7 @@ pub class Toolchain {
             }
 
             if !o->unwindlib.is_empty() && o->unwindlib != "none" {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"--unwindlib={o->unwindlib}: MSVC targets unwind through SEH and vcruntime",
@@ -798,7 +793,7 @@ pub class Toolchain {
             }
 
             if rt != "compiler-rt" {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"--rtlib={rt}: wasm targets only use compiler-rt",
@@ -816,7 +811,7 @@ pub class Toolchain {
             }
 
             if uw != "none" && uw != "libunwind" {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"--unwindlib={uw}: wasm targets take libunwind (for -fwasm-exceptions) or none",
@@ -847,7 +842,7 @@ pub class Toolchain {
         }
 
         if rt != "libgcc" && rt != "compiler-rt" {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"unknown --rtlib value {rt}; expected compiler-rt or libgcc",
@@ -856,7 +851,7 @@ pub class Toolchain {
         }
 
         if rt == "libgcc" && self.gcc_dir.is_empty() && !self.has_manifest {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"--rtlib=libgcc, but no GCC installation was found under {self.sysroot}",
@@ -876,7 +871,7 @@ pub class Toolchain {
         }
 
         if uw != "libunwind" && uw != "libgcc" && uw != "none" {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"unknown --unwindlib value {uw}; expected libunwind, libgcc or none",
@@ -909,7 +904,7 @@ pub class Toolchain {
         return roots
     }
 
-    priv fn _find_compiler_rt(self, t: *TargetOptions, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv fn _find_compiler_rt(self, t: *TargetOptions, @inout msgs: [LinkMessage]) {
         var roots  = self._rt_roots(t)
         var tris   = self._rt_triples(t)
         var osdir  = Toolchain::os_dir(self.os)
@@ -965,7 +960,7 @@ pub class Toolchain {
             looked = "\n  (nowhere: pass --resource-dir, or give the sysroot manifest a resource_dir)"
         }
 
-        msgs.push_back(
+        msgs.push(
             LinkDiag::make(
                 LinkSeverity::Error,
                 f"compiler-rt builtins for {self.triple} not found; looked in:{looked}",
@@ -976,7 +971,7 @@ pub class Toolchain {
     /// <resource>/lib/darwin/libclang_rt.<os>.a, the only layout Apple
     /// compiler-rt uses. Missing is not an error: libSystem carries the
     /// builtins.
-    priv fn _find_darwin_rt(self, t: *TargetOptions, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv fn _find_darwin_rt(self, t: *TargetOptions, @inout msgs: [LinkMessage]) {
         var name = f"libclang_rt.{Toolchain::darwin_rt_os(self.platform.copy())}.a"
         for *root in self._rt_roots(t) {
             var d = LinkText::join(
@@ -992,7 +987,7 @@ pub class Toolchain {
             }
         }
 
-        msgs.push_back(
+        msgs.push(
             LinkDiag::make(
                 LinkSeverity::Verbose,
                 f"{name} not found under the resource directory; the builtins come from libSystem",
@@ -1002,7 +997,7 @@ pub class Toolchain {
 
     /// clang_rt.builtins for MSVC: <resource>/lib/<triple>/clang_rt.builtins.lib,
     /// then the old <resource>/lib/windows/clang_rt.builtins-<arch>.lib.
-    priv fn _find_msvc_rt(self, t: *TargetOptions, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv fn _find_msvc_rt(self, t: *TargetOptions, @inout msgs: [LinkMessage]) {
         var looked = ""
         for *root in self._rt_roots(t) {
             var lib = LinkText::join(root->copy(), "lib")
@@ -1056,7 +1051,7 @@ pub class Toolchain {
             looked = "\n  (nowhere: pass --resource-dir)"
         }
 
-        msgs.push_back(
+        msgs.push(
             LinkDiag::make(
                 LinkSeverity::Error,
                 f"--rtlib=compiler-rt: clang_rt.builtins for {self.triple} not found; looked for:{looked}",
@@ -1089,9 +1084,9 @@ pub class Toolchain {
     priv fn _find_sanitizer_rt(self,
                                t:           *TargetOptions,
                                o:           *LinkerOptions,
-                               @inout msgs: cxx::std::vector<LinkMessage>) {
+                               @inout msgs: [LinkMessage]) {
         if o->sanitizers.size() > 1 {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "-fsanitize-address and -fsanitize-thread cannot be combined: their runtimes each take over the program's memory map",
@@ -1111,7 +1106,7 @@ pub class Toolchain {
         var linux = self.format == ObjectFormat::Elf
             && LinkText::starts_with(self.os.copy(), "linux")
         if !linux || self.libc != "glibc" {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"-fsanitize-{flag}: the {title} runtime needs a dynamically linked glibc Linux target, and {self.triple} is not one; pass --target=x86_64-linux-gnu (or another <arch>-linux-gnu)",
@@ -1122,7 +1117,7 @@ pub class Toolchain {
         }
 
         if o->static_link || self.static_only {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"-fsanitize-{flag}: the {title} runtime cannot be linked into a static executable; drop --static",
@@ -1186,7 +1181,7 @@ pub class Toolchain {
             looked = "\n  (nowhere: no resource directory is known)"
         }
 
-        msgs.push_back(
+        msgs.push(
             LinkDiag::make(
                 LinkSeverity::Error,
                 f"-fsanitize-{flag}: the {title} runtime (libclang_rt.{main}.a and libclang_rt.{main}_cxx.a) for {self.triple} was not found; looked in:{looked}\n  the bundled toolchain ships no sanitizer runtimes: pass --sanitizer-runtime-dir naming a compiler-rt library directory of the same LLVM major version that holds them",
@@ -1272,7 +1267,7 @@ pub class Toolchain {
     }
 
     /// Deployment target and SDK version for -platform_version.
-    priv fn _darwin_versions(self, o: *LinkerOptions, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv fn _darwin_versions(self, o: *LinkerOptions, @inout msgs: [LinkMessage]) {
         self.sdk_version = self._sdk_version()
 
         // Precedence: the flag, then the environment variable, then the
@@ -1289,7 +1284,7 @@ pub class Toolchain {
         }
 
         if !o->macos_version_min.is_empty() && self.platform != "macos" {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     f"--macos-version-min only applies to macOS targets, and the target platform is {self.platform}; ignored",
@@ -1298,7 +1293,7 @@ pub class Toolchain {
         }
 
         if !o->ios_version_min.is_empty() && !LinkText::starts_with(self.platform.copy(), "ios") {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     f"--ios-version-min only applies to iOS targets, and the target platform is {self.platform}; ignored",
@@ -1307,7 +1302,7 @@ pub class Toolchain {
         }
 
         if !flag.is_empty() && !Toolchain::is_version(flag.copy()) {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"{flag_name}={flag}: expected a version like 14.0 or 14.4.1",
@@ -1334,7 +1329,7 @@ pub class Toolchain {
         if v.is_empty() {
             var how = if (var_name.is_empty()) => ("a versioned triple")
                       else => f"{var_name} or a versioned triple"
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"cannot determine the {self.platform} deployment target; set {how}",
@@ -1347,7 +1342,7 @@ pub class Toolchain {
         self.min_version = v.copy()
 
         if self.sdk_version.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     f"cannot read the SDK version of {self.sysroot}; recording {v}. System frameworks gate behavior on the linked SDK version",

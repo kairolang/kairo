@@ -1065,7 +1065,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            self.tid_seen.push_back(key)
+            self.tid_seen.push(key)
             var g = LowerTargets::type_id_guard(key)
             if header {
                 self._cg->sink->directive(self._at(d), "#ifndef " + g)

@@ -430,7 +430,7 @@ pub class NameLookup {
             return
         }
 
-        var links = cxx::std::vector<unsafe *Decl>()
+        var links: [unsafe *Decl]
         NameLookup::collect_chain(d, &links)
         // A module reopened across hundreds of files has a ring that long,
         // and the linear out scan below made one call quadratic (and the
@@ -535,7 +535,7 @@ pub class NameLookup {
     /// Ring walks go through here: a link is never null and the ring always
     /// closes on its head (Redeclarable), so a caller iterates `out` and
     /// needs no step bound of its own. Appends; `out` is not cleared.
-    pub static fn collect_chain(d: unsafe *Decl, @inout out: cxx::std::vector<unsafe *Decl>) {
+    pub static fn collect_chain(d: unsafe *Decl, @inout out: [unsafe *Decl]) {
         if d == &null {
             return
         }
@@ -555,18 +555,18 @@ pub class NameLookup {
         } else if isa<FunctionDecl>(d) {
             NameLookup::_ring<FunctionDecl>(cast<FunctionDecl>(d), &out)
         } else {
-            out.push_back(d)
+            out.push(d)
         }
     }
 
     /// Walk one typed ring from first_decl() back to the head. Bounded by
     /// the ring, which Redeclarable guarantees is circular and finite.
     // TODO(DUCK-GENERIC): T uses first_decl. Stage 0 was duck-typed; bound it or keep `: type`.
-    priv static fn <T: type> _ring(d: unsafe *T, @inout out: cxx::std::vector<unsafe *Decl>) {
+    priv static fn <T: type> _ring(d: unsafe *T, @inout out: [unsafe *Decl]) {
         var head = d->first_decl()
         var cur  = head
         while true {
-            out.push_back(cur)
+            out.push(cur)
             cur = cur->next_in_chain()
             if cur == head {
                 break

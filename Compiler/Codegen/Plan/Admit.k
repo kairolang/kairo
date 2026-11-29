@@ -227,7 +227,7 @@ extend EmitPlan {
             return
         }
 
-        var specs = cxx::std::vector<unsafe *Decl>()
+        var specs: [unsafe *Decl]
         // A generic function's explicit specializations, the same way: a
         // TU that declares `p` and calls `p<int>()` without having seen
         // `template <> int p<int>()` instantiates the primary's body. A
@@ -269,7 +269,7 @@ extend EmitPlan {
                 continue
             }
 
-            var ms = cxx::std::vector<unsafe *Decl>()
+            var ms: [unsafe *Decl]
             Speller::member_specs_of(
                 unsafe (m as unsafe *Decl),
                 unsafe &ms,
@@ -978,7 +978,7 @@ extend EmitPlan {
     /// is its witness, an imported one clang's), Complete: its explicit
     /// instantiation lays it out.
     priv fn _admit_reached(self, e: *InstanceEntry) {
-        var rs = cxx::std::vector<*InstanceEntry>()
+        var rs: [*InstanceEntry]
         self._cg->instances->reached_of(e, unsafe &rs)
         for var i: usize = 0; i < rs.size(); ++i {
             var *r = rs[i]

@@ -245,10 +245,10 @@ pub class SysUtil {
     }
 
     /// The same strings as a C++ vector, for an API that takes one.
-    pub static fn to_cxx(const v: [string]) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    pub static fn to_cxx(const v: [string]) -> [string] {
+        var out: [string]
         for const *s in v {
-            out.push_back(s->copy())
+            out.push(s->copy())
         }
 
         return out

@@ -86,8 +86,8 @@ pub class CodegenPCH {
             }
         }
 
-        var fp_open  = cxx::std::vector<string>()
-        var fp_close = cxx::std::vector<string>()
+        var fp_open:  [string]
+        var fp_close: [string]
         be->header_fp_pragmas(unsafe &fp_open, unsafe &fp_close)
         var text = ""
         for *l in fp_open {

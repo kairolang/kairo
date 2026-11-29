@@ -128,8 +128,8 @@ fn symbols_differ(a:        *SymbolTable?,
         return "one table is not frozen"
     }
 
-    var ea = cxx::std::vector<SymbolTable::Entry>()
-    var eb = cxx::std::vector<SymbolTable::Entry>()
+    var ea: [SymbolTable::Entry]
+    var eb: [SymbolTable::Entry]
     a->collect_entries(&ea)
     b->collect_entries(&eb)
     if ea.size() != eb.size() {

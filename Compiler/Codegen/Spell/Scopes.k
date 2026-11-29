@@ -263,8 +263,7 @@ extend Speller {
     /// never renamed: --kairo-lib builds those once for every later link.
     /// Sorted first, so the answer depends on the set of names, not on the
     /// order the graph listed them.
-    pub static fn decide_tops(@inout tops:   cxx::std::vector<string>,
-                              header_global: fn(string) -> bool) {
+    pub static fn decide_tops(@inout tops: [string], header_global: fn(string) -> bool) {
         // Insertion sort: a build has a handful of roots.
         for var i: usize = 1; i < tops.size(); ++i {
             var j = i

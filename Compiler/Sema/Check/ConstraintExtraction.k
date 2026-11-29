@@ -113,8 +113,8 @@ pub class ConstraintExtraction {
         // Through `module` blocks and the other wrappers (scope_decls):
         // without them nothing declared in `module m { }` had its bounds
         // recorded, and every `T impl I` there read as no bound at all.
-        var *items = &tu->program->items
-        var decls  = cxx::std::vector<unsafe *Decl>()
+        var *items                = &tu->program->items
+        var decls: [unsafe *Decl]
         for var i: usize = 0; i < items->size(); i++ {
             var item = *items->get(i)
             if item.kind == TopLevelKind::Decl {

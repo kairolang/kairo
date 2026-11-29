@@ -23,12 +23,12 @@ import Config::Target::TargetOptions
 pub class LinkJob {
     pub var target:  *TargetOptions
     pub var opts:    *LinkerOptions
-    pub var objects: cxx::std::vector<string> ///< objects and archives, link order
+    pub var objects: [string]       ///< objects and archives, link order
     /// Objects linked like archive members: only for what is still undefined
     /// (lld's --start-lib/--end-lib). The Kairo library (kairo --kairo-lib)
     /// is linked this way, so a run's own copy of builtin wins and an unused
     /// std module costs nothing. After `objects`.
-    pub var lazy_objects: cxx::std::vector<string>
+    pub var lazy_objects: [string]
     /// The same objects as one archive, for a linker with no --start-lib
     /// (MinGW); "" when there is none.
     pub var lazy_archive: string
@@ -47,7 +47,7 @@ pub class LinkJob {
     /// libraries this link takes from outside the sysroot, and the sysroot's
     /// glibc ("floor" mode only; "" otherwise), which their GLIBC_ version
     /// needs are checked against.
-    pub var host_shared: cxx::std::vector<string>
+    pub var host_shared: [string]
     pub var glibc_floor: string
 
     pub fn LinkJob(self, target: *TargetOptions, opts: *LinkerOptions) {
@@ -64,6 +64,6 @@ pub class LinkJob {
             }
         }
 
-        self.objects.push_back(path.copy())
+        self.objects.push(path.copy())
     }
 }

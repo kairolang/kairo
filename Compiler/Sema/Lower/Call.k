@@ -370,11 +370,11 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return false
     }
 
-    priv fn _chain(self, f: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
-        var links = cxx::std::vector<unsafe *Decl>()
+    priv fn _chain(self, f: unsafe *FunctionDecl) -> [unsafe *Decl] {
+        var links: [unsafe *Decl]
         NameLookup::collect_chain(unsafe (f as unsafe *Decl), &links)
         if links.size() == 0 {
-            links.push_back(f)
+            links.push(f)
         }
 
         return links

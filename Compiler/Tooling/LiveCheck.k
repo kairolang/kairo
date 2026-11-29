@@ -178,8 +178,8 @@ pub class LiveCheck {
     priv var _fd:     unsafe *FileDiagConsumer = &null
     priv var _action: unsafe *FrontendAction   = &null
     priv var _pre:    usize                    = 0 ///< console diagnostics from before the check
-    priv var _q:      cxx::std::vector<u32> ///< two_tier: files queued, in Sema's order
-    priv var _edited: cxx::std::vector<u32> ///< two_tier: files edited since the queue was last empty
+    priv var _q:      [u32] ///< two_tier: files queued, in Sema's order
+    priv var _edited: [u32] ///< two_tier: files edited since the queue was last empty
     /// The files the last refresh re-checked, by name (empty after a full
     /// check: every file was).
     pub var rechecked: [string]
@@ -241,7 +241,7 @@ pub class LiveCheck {
                     // instance's first use, a stand-in's layout). A copy
                     // that is thrown away reports the edited file and never
                     // gets there, so it does not ask.
-                    if why.is_empty() && self._q.empty() && !self.aside {
+                    if why.is_empty() && self._q.is_empty() && !self.aside {
                         why = self._tier_end()
                     }
 
@@ -275,9 +275,9 @@ pub class LiveCheck {
     /// "" when they are all syntax errors of files of `group` that can be
     /// checked without the bodies they are in; those bodies are dropped and
     /// the diagnostics given to their files. Otherwise why not.
-    priv fn _admit_bodies(self, const group: cxx::std::vector<u32>, n0: usize) -> string {
-        var broken     = cxx::std::vector<u32>()
-        var owned: u32 = 0
+    priv fn _admit_bodies(self, group: [const u32;], n0: usize) -> string {
+        var broken: [u32]
+        var owned:  u32   = 0
         if !self._ci->admit_bodies_in_place(
             self._ci->global_scope(),
             group,
@@ -362,7 +362,7 @@ pub class LiveCheck {
     priv fn _plan(self,
                   const path: string,
                   out_fid:    *u32,
-                  set:        *cxx::std::vector<u32>,
+                  set:        *[u32],
                   names:      *[string]) -> string {
         if !renders_through_basic(self._ci->invocation()->diag.error_format) {
             return "the pretty renderer coalesces across files"
@@ -393,18 +393,18 @@ pub class LiveCheck {
         // edges turned round once: a core file's set is half the graph,
         // and asking each of its files who imports it walked every file
         // of the build per file.
-        var rev    = self._importer_table()
-        var in_set = llvm::DenseSet<u64>()
-        var added  = cxx::std::vector<u32>()
-        set->push_back(fid)
+        var rev          = self._importer_table()
+        var in_set       = llvm::DenseSet<u64>()
+        var added: [u32]
+        set->push(fid)
         in_set.insert(fid as u64)
-        added.push_back(fid)
+        added.push(fid)
         self._grow(unsafe &rev, fid, set, unsafe &in_set, unsafe &added)
 
         // A file whose record a file of the set extends sees the
         // extension without importing it: it joins, with its importers.
-        while !added.empty() {
-            var extra = cxx::std::vector<u32>()
+        while !added.is_empty() {
+            var extra: [u32]
             self._action->refresh_extends(added, &extra)
             added.clear()
             for var x: u32 in extra {
@@ -414,8 +414,8 @@ pub class LiveCheck {
 
                 self._grow(unsafe &rev, x, set, unsafe &in_set, unsafe &added)
                 in_set.insert(x as u64)
-                set->push_back(x)
-                added.push_back(x)
+                set->push(x)
+                added.push(x)
             }
         }
 
@@ -503,9 +503,9 @@ pub class LiveCheck {
     priv fn _grow(self,
                   rev:    unsafe *[[u32]],
                   root:   u32,
-                  set:    *cxx::std::vector<u32>,
+                  set:    *[u32],
                   in_set: unsafe *llvm::DenseSet<u64>,
-                  added:  unsafe *cxx::std::vector<u32>) {
+                  added:  unsafe *[u32]) {
         var frontier: [u32]
         frontier.push(root)
         while !frontier.is_empty() {
@@ -520,8 +520,8 @@ pub class LiveCheck {
                         continue
                     }
 
-                    set->push_back(imp)
-                    added->push_back(imp)
+                    set->push(imp)
+                    added->push(imp)
                     next.push(imp)
                 }
             }
@@ -541,27 +541,27 @@ pub class LiveCheck {
         }
 
         // The files' diagnostics go with their trees.
-        var kd = cxx::std::vector<*Diagnostic>()
-        var ko = cxx::std::vector<string>()
+        var kd: [*Diagnostic]
+        var ko: [string]
         for var i: usize = 0; i < self._fd->diags.size(); ++i {
             var owner: string = self._fd->owners[i].copy()
             if is_name.find(kairo::sref(owner)) == is_name.end() {
-                kd.push_back(self._fd->diags[i])
-                ko.push_back(owner)
+                kd.push(self._fd->diags[i])
+                ko.push(owner)
             }
         }
 
-        self._fd->diags  = kd
+        self._fd->diags  = kd.copy()
         self._fd->owners = ko
 
         // The engine forgets the files too: its duplicate filter, its
         // counts, and the poison scopes inside them.
-        var scopes = self._ci->diag()->poison_scopes()
-        var keep   = cxx::std::vector<u8>()
+        var scopes      = self._ci->diag()->poison_scopes()
+        var keep:  [u8]
         for var i: usize = 0; i < scopes.size(); ++i {
             var at     = self._ci->sm()->get_filename(scopes[i].start)
             var inside = is_name.find(kairo::sref(at)) != is_name.end()
-            keep.push_back(if (inside) => (0 as u8) else => (1 as u8))
+            keep.push(if (inside) => (0 as u8) else => (1 as u8))
         }
 
         self._ci->diag()->begin_recheck(&kd, &keep)
@@ -572,7 +572,7 @@ pub class LiveCheck {
     /// per file of the group, in its order, the header set, the import
     /// edges (_imports_of) and the module path it is preprocessed under.
     /// "" when every file is a checked file of the graph.
-    priv fn _snapshot(self, const files: cxx::std::vector<u32>, out: *GroupSnapshot) -> string {
+    priv fn _snapshot(self, files: [const u32;], out: *GroupSnapshot) -> string {
         for var f: u32 in files {
             var *c? = self._ci->global_scope()->get_context(f)
             if c == &null || c->tu == &null {
@@ -599,7 +599,7 @@ pub class LiveCheck {
     /// files are re-read importers first: no live tree may point into a
     /// file being re-read.
     priv fn _recheck(self,
-                     const group: cxx::std::vector<u32>,
+                     group:       [const u32;],
                      const names: [string],
                      before:      *const GroupSnapshot,
                      edited:      u32,
@@ -682,7 +682,7 @@ pub class LiveCheck {
     /// replaces it.
     priv fn _refresh(self, const path: string) -> string {
         var fid:   u32      = u32::MAX
-        var set             = cxx::std::vector<u32>()
+        var set:   [u32]
         var names: [string]
         var no              = self._plan(path, &fid, &set, &names)
         if !no.is_empty() {
@@ -750,7 +750,7 @@ pub class LiveCheck {
     /// one: the use-after-free check, which the oracle runs under
     /// (a stale read then reads 0xDD.., not a new tree's node).
     priv fn _release_retired(self) {
-        if self._ci->retired.empty() || getenv(r"KAIRO_LIVE_KEEP_RETIRED") != &null {
+        if self._ci->retired.is_empty() || getenv(r"KAIRO_LIVE_KEEP_RETIRED") != &null {
             return
         }
 
@@ -922,8 +922,8 @@ pub class LiveCheck {
 
     /// The files `fid` imports, however far, that are queued; `fid`
     /// itself first.
-    priv fn _closure(self, fid: u32) -> cxx::std::vector<u32> {
-        var out         = cxx::std::vector<u32>()
+    priv fn _closure(self, fid: u32) -> [u32] {
+        var out:  [u32]
         var seen        = llvm::DenseSet<u64>()
         var todo: [u32]
         todo.push(fid)
@@ -931,7 +931,7 @@ pub class LiveCheck {
         while !todo.is_empty() {
             var f = todo.remove(todo.size() - 1)
             if f == fid || self._queued(f) {
-                out.push_back(f)
+                out.push(f)
             }
 
             var imps = self._imports_of(f)
@@ -1000,10 +1000,10 @@ pub class LiveCheck {
             done.insert(f as u64)
         }
 
-        var rest = cxx::std::vector<u32>()
+        var rest: [u32]
         for var q: u32 in self._q {
             if !done.contains(q as u64) {
-                rest.push_back(q)
+                rest.push(q)
             }
         }
 
@@ -1018,7 +1018,7 @@ pub class LiveCheck {
     /// The first tier of an edit of `path`.
     priv fn _tier_begin(self, const path: string) -> string {
         var fid:   u32      = u32::MAX
-        var set             = cxx::std::vector<u32>()
+        var set:   [u32]
         var names: [string]
         var dbg             = getenv(r"KAIRO_LIVE_DEBUG") != &null
         var t0              = _live_us()
@@ -1046,12 +1046,12 @@ pub class LiveCheck {
 
         for var f: u32 in self._q {
             if in_set.insert(f as u64).second {
-                set.push_back(f)
+                set.push(f)
             }
         }
 
         self._q = self._action->group_order_of(set)
-        self._edited.push_back(fid)
+        self._edited.push(fid)
         var t3  = _live_us()
         var out = self._tier_redo(fid, fid)
         if dbg {
@@ -1097,13 +1097,13 @@ pub class LiveCheck {
     pub fn drain(self, max_files: usize, const prefer: [string]) -> bool {
         self.rechecked.clear()
         self.detail = ""
-        if self._ci == &null || self._action == &null || self._q.empty() {
+        if self._ci == &null || self._action == &null || self._q.is_empty() {
             self.pending = 0
             return false
         }
 
         var why = ""
-        while (!self._q.empty()) && self.rechecked.size() < max_files && why.is_empty() {
+        while (!self._q.is_empty()) && self.rechecked.size() < max_files && why.is_empty() {
             // Towards a preferred file, one step at a time: the first
             // queued file, in Sema's order, of what it imports. That file
             // imports nothing queued, so the step is one file (or one
@@ -1129,22 +1129,22 @@ pub class LiveCheck {
 
                     var ok = true
                     while ok && getenv(r"KAIRO_LIVE_PREFER_UNORDERED") == &null {
-                        var first = cxx::std::vector<u32>()
+                        var first: [u32]
                         ok = self._action->prefer_first_users(
-                            want,
-                            self._q,
-                            self._edited,
+                            want.copy(),
+                            self._q.copy(),
+                            self._edited.copy(),
                             &first,
                         )
 
-                        if first.empty() {
+                        if first.is_empty() {
                             break
                         }
 
                         for var x: u32 in first {
                             for var c: u32 in self._closure(x) {
                                 if in_want.insert(c as u64).second {
-                                    want.push_back(c)
+                                    want.push(c)
                                 }
                             }
                         }
@@ -1176,7 +1176,7 @@ pub class LiveCheck {
             why = self._tier_redo(target, u32::MAX)
         }
 
-        if why.is_empty() && self._q.empty() {
+        if why.is_empty() && self._q.is_empty() {
             why = self._tier_end()
         }
 
@@ -1189,7 +1189,7 @@ pub class LiveCheck {
         self.pending = self._q.size()
         self.why     = f"{self.rechecked.size()} of {self.files} files, {self.pending} pending"
         self._count()
-        return !self._q.empty()
+        return !self._q.is_empty()
     }
 
     priv fn _slot(self, const path: string) -> usize {

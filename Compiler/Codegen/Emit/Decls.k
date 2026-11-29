@@ -633,14 +633,14 @@ extend EmitIR {
     /// Two that both apply where neither fixes both (one fixes the method's
     /// arguments, the other the class's) are SC333E in the method's own TU.
     priv fn _member_spec_dispatch(self, f: unsafe *FunctionDecl, at: SourceRange) {
-        var specs = cxx::std::vector<unsafe *Decl>()
+        var specs: [unsafe *Decl]
         Speller::member_specs_of(
             unsafe (f as unsafe *Decl),
             unsafe &specs,
             self._cg->instances,
         )
 
-        if specs.empty() || f->semantic_dc == &null || unwrap!(f->semantic_dc)->dc_owner == &null {
+        if specs.is_empty() || f->semantic_dc == &null || unwrap!(f->semantic_dc)->dc_owner == &null {
             return
         }
 
@@ -1112,7 +1112,7 @@ extend EmitIR {
         // The value predicates of the function's `requires` (Compiler/Spec/Eval.md#evaluation-model,
         // E10): asserted where C++ can evaluate them, per instance in a
         // template. EvalUsageChecking already refused a run-time one.
-        var vps = cxx::std::vector<unsafe *Expr>()
+        var vps: [unsafe *Expr]
         if !self._req_in_head && !self._spell.fn_preds_in_head(f) {
             Speller::value_predicates(f->requires_clause, unsafe &vps)
         }

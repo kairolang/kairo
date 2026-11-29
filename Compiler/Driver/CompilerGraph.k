@@ -477,7 +477,7 @@ extend CompilerInstance {
             return false
         }
 
-        self.retired.push_back(unsafe (old as unsafe *void))
+        self.retired.push(unsafe (old as unsafe *void))
         if self._pp != &null {
             self._pp->forget(fid)
         }
@@ -652,9 +652,9 @@ extend CompilerInstance {
     ///
     ///          Excludes `fid` itself. Cycle-safe   a fid already queued is
     ///          not queued again, so an import cycle terminates.
-    pub fn transitive_importers(self, fid: u32) -> cxx::std::vector<u32> {
-        var out  = cxx::std::vector<u32>()
-        var seen = llvm::DenseSet<u64>() // membership only; `as u64` keeps clear of the reserved keys
+    pub fn transitive_importers(self, fid: u32) -> [u32] {
+        var out: [u32]
+        var seen       = llvm::DenseSet<u64>() // membership only; `as u64` keeps clear of the reserved keys
         seen.insert(fid as u64)
 
         var frontier: [u32]
@@ -669,7 +669,7 @@ extend CompilerInstance {
                         continue
                     }
 
-                    out.push_back(imp)
+                    out.push(imp)
                     next.push(imp)
                 }
             }

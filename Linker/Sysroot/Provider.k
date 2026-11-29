@@ -36,16 +36,16 @@ import Sysroot::SysUtil::SysUtil
 pub class StageCtx {
     pub var target:      SysTarget
     pub var recipe:      SysRecipe
-    pub var quirks:      [SysQuirk] ///< the quirks that matched the target
-    pub var share:       string ///< the share tree root
-    pub var inputs:      cxx::std::vector<string> ///< the recipe's input dirs, absolute, verified
-    pub var input_names: [string] ///< the same, as registry.toml names them
-    pub var input:       string ///< --input DIR (user provider), "" otherwise
-    pub var stage:       string ///< the stage dir being written (<dir>.tmp)
+    pub var quirks:      [SysQuirk]     ///< the quirks that matched the target
+    pub var share:       string         ///< the share tree root
+    pub var inputs:      [string]       ///< the recipe's input dirs, absolute, verified
+    pub var input_names: [string]       ///< the same, as registry.toml names them
+    pub var input:       string         ///< --input DIR (user provider), "" otherwise
+    pub var stage:       string         ///< the stage dir being written (<dir>.tmp)
     pub var log_dir:     string
-    pub var tools:       string ///< the dir kcc and kld were found in
-    pub var ar:          string ///< llvm-ar (beside them or on PATH)
-    pub var jobs:        usize                    = 0 ///< compiles in flight, 0 = SysRun::jobs()
+    pub var tools:       string         ///< the dir kcc and kld were found in
+    pub var ar:          string         ///< llvm-ar (beside them or on PATH)
+    pub var jobs:        usize      = 0 ///< compiles in flight, 0 = SysRun::jobs()
     /// The stages that ran before this one: names and their committed dirs,
     /// each holding its product under out/.
     pub var done_names: [string]

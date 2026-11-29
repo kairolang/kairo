@@ -341,7 +341,7 @@ extend EmitPlan {
         }
 
         if Speller::template_params(rec).size() > 0 || Speller::template_params(d).size() > 0 {
-            var vps = cxx::std::vector<unsafe *Expr>()
+            var vps: [unsafe *Expr]
             Speller::value_predicates(rq, unsafe &vps)
             for var i: usize = 0; i < vps.size(); ++i {
                 var n = EarlyNeeds()
@@ -534,7 +534,7 @@ extend EmitPlan {
     /// only instantiated for the instances Kairo never saw. Those `extern
     /// template` lines are NOT redundant with this; removing them would compile
     /// every known instance in every TU that uses it.
-    fn visible_bodies(self) -> cxx::std::vector<unsafe *Declarations::FunctionDecl> {
+    fn visible_bodies(self) -> [unsafe *Declarations::FunctionDecl] {
         // Preamble: foreign only (own bodies are emitted off the program).
         // Header: own only.
         // Include: both. The host is a C++ TU that includes nothing else of
@@ -614,18 +614,18 @@ extend EmitPlan {
     }
 
     /// The foreign bodies, then the own ones: what an Include plan carries.
-    fn include_bodies(self) -> cxx::std::vector<unsafe *Declarations::FunctionDecl> {
+    fn include_bodies(self) -> [unsafe *Declarations::FunctionDecl] {
         var out = self._bodies(false)
         var own = self._bodies(true)
         for var i: usize = 0; i < own.size(); ++i {
-            out.push_back(own[i])
+            out.push(own[i])
         }
 
         return out
     }
 
-    priv fn _bodies(self, want_own: bool) -> cxx::std::vector<unsafe *Declarations::FunctionDecl> {
-        var out = cxx::std::vector<unsafe *Declarations::FunctionDecl>()
+    priv fn _bodies(self, want_own: bool) -> [unsafe *Declarations::FunctionDecl] {
+        var out: [unsafe *Declarations::FunctionDecl]
         for var i: usize = 0; i < self._set.size(); ++i {
             var unsafe *d = self._set[i]
             if Speller::fid_of(d) == self._home != want_own {
@@ -697,12 +697,10 @@ extend EmitPlan {
     /// `d`'s member bodies that are part of its interface: all of them under a
     /// class template (`in_template`), only its member templates and `inline`
     /// members otherwise. Nested records recurse, as EmitIR::_record_bodies does.
-    priv fn _visible_record_bodies(
-        self,
-        d:           unsafe *Decl,
-        in_template: bool,
-        out:         unsafe *cxx::std::vector<unsafe *Declarations::FunctionDecl>,
-    ) {
+    priv fn _visible_record_bodies(self,
+                                   d:           unsafe *Decl,
+                                   in_template: bool,
+                                   out:         unsafe *[unsafe *Declarations::FunctionDecl]) {
         var templ = in_template || DeclFacts::decl_generic_params(d).size() > 0
         var methods = DeclFacts::decl_methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
@@ -743,7 +741,7 @@ extend EmitPlan {
     /// without a block body: there is nothing to make visible.
     priv fn _push_body(self,
                        f:          unsafe *Declarations::FunctionDecl,
-                       @inout out: cxx::std::vector<unsafe *Declarations::FunctionDecl>) {
+                       @inout out: [unsafe *Declarations::FunctionDecl]) {
         var unsafe *def = f
         if !def->has_body() {
             var unsafe *d = def->definition()
@@ -764,7 +762,7 @@ extend EmitPlan {
             }
         }
 
-        out.push_back(def)
+        out.push(def)
     }
 
     /// One visible body, walked as this TU's own bodies are. An extension

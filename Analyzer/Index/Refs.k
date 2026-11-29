@@ -902,7 +902,7 @@ extend IndexWalker {
     fn overlay_rows_(self, tu: *TranslationUnit, as_items: bool) {
         // A std::vector because ImportOverlay::collect_rows fills one: the
         // compiler's signature, not a choice made here.
-        var all: cxx::std::vector<ImportOverlay::Row>
+        var all: [ImportOverlay::Row]
         tu->import_overlay->collect_rows(&all)
         for var i: usize = 0; i < all.size(); ++i {
             var unsafe *e = all[i].entry

@@ -78,10 +78,10 @@ pub class HostSystem {
     /// # System dirs, in clang's Linux order
 
     /// /usr/local/include, /usr/include/<multiarch>, /usr/include.
-    pub static fn include_dirs(const arch: string, const env: string) -> cxx::std::vector<string> {
-        var out  = cxx::std::vector<string>()
-        var seen = cxx::std::vector<string>()
-        var ma   = Toolchain::multiarch(arch, "linux", env)
+    pub static fn include_dirs(const arch: string, const env: string) -> [string] {
+        var out:  [string]
+        var seen: [string]
+        var ma             = Toolchain::multiarch(arch, "linux", env)
         HostSystem::add_dir(&out, &seen, "/usr/local/include")
         if !ma.is_empty() {
             HostSystem::add_dir(&out, &seen, f"/usr/include/{ma}")
@@ -95,12 +95,10 @@ pub class HostSystem {
     /// /lib/<multiarch>, /lib64, /lib. lib64 only for a 64-bit target: it is
     /// where Fedora and SUSE keep 64-bit libraries, and the wrong class
     /// for 32-bit ones.
-    pub static fn lib_dirs(const arch: string,
-                           const env:  string,
-                           is64:       bool) -> cxx::std::vector<string> {
-        var out  = cxx::std::vector<string>()
-        var seen = cxx::std::vector<string>()
-        var ma   = Toolchain::multiarch(arch, "linux", env)
+    pub static fn lib_dirs(const arch: string, const env: string, is64: bool) -> [string] {
+        var out:  [string]
+        var seen: [string]
+        var ma             = Toolchain::multiarch(arch, "linux", env)
         HostSystem::add_dir(&out, &seen, "/usr/local/lib")
         if !ma.is_empty() {
             HostSystem::add_dir(&out, &seen, f"/usr/lib/{ma}")
@@ -125,9 +123,7 @@ pub class HostSystem {
 
     /// Appends `d` to `out` when it is a directory whose real path is not
     /// in `seen` yet.
-    pub static fn add_dir(@inout out:  cxx::std::vector<string>,
-                          @inout seen: cxx::std::vector<string>,
-                          const d:     string) {
+    pub static fn add_dir(@inout out: [string], @inout seen: [string], const d: string) {
         if d.is_empty() || !LinkFS::is_dir(d) {
             return
         }
@@ -139,16 +135,16 @@ pub class HostSystem {
             }
         }
 
-        seen.push_back(r)
-        out.push_back(d.copy())
+        seen.push(r)
+        out.push(d.copy())
     }
 
     /// An environment search-path list (CPATH, LIBRARY_PATH), split on ':'
     /// as clang's driver splits it: an empty element is the current
     /// directory. "" when unset.
-    pub static fn env_list(const name: string) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
-        var v   = LinkFS::env(name)
+    pub static fn env_list(const name: string) -> [string] {
+        var out: [string]
+        var v             = LinkFS::env(name)
         if v.is_empty() {
             return out
         }
@@ -161,7 +157,7 @@ pub class HostSystem {
                     part = "."
                 }
 
-                out.push_back(part)
+                out.push(part)
                 b = i + 1
             }
         }
@@ -180,8 +176,7 @@ pub class HostSystem {
     ///        package; its own first line of stderr is appended). A user
     ///        error the caller reports, so a panic and not an ICE; `words`
     ///        is untouched then.
-    pub static fn pkg_config(const name:   string,
-                             @inout words: cxx::std::vector<string>) panic(PkgConfigError) {
+    pub static fn pkg_config(const name: string, @inout words: [string]) panic(PkgConfigError) {
         var prog_name = LinkFS::env("PKG_CONFIG")
         if prog_name.is_empty() {
             prog_name = "pkg-config"
@@ -259,14 +254,14 @@ pub class HostSystem {
     /// Shell-style words: whitespace separates, a backslash escapes the next
     /// character (pkg-config's spelling of a space in a path), and single or
     /// double quotes group.
-    pub static fn split_words(text: string) -> cxx::std::vector<string> {
-        var out            = cxx::std::vector<string>()
-        var cur            = ""
-        var have           = false
-        var in_quote       = false
-        var quote          = (' ' as u8)
-        var i:       usize = 0
-        var run:     usize = 0 ///< the first byte of `text` not yet in `cur`
+    pub static fn split_words(text: string) -> [string] {
+        var out:     [string]
+        var cur               = ""
+        var have              = false
+        var in_quote          = false
+        var quote             = (' ' as u8)
+        var i:       usize    = 0
+        var run:     usize    = 0           ///< the first byte of `text` not yet in `cur`
         while i < text.size() {
             var c = text.data()[i]
             if in_quote {
@@ -304,7 +299,7 @@ pub class HostSystem {
             if c == (' ' as u8) || c == ('\t' as u8) || c == ('\n' as u8) || c == ('\r' as u8) {
                 cur += text[run..i]
                 if have {
-                    out.push_back(cur)
+                    out.push(cur)
                 }
 
                 cur  = ""
@@ -320,7 +315,7 @@ pub class HostSystem {
 
         cur += text[run..]
         if have {
-            out.push_back(cur)
+            out.push(cur)
         }
 
         return out

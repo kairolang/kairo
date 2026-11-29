@@ -51,13 +51,13 @@ import Config::Linker::LinkerOptions
 pub class WasmArgs {
     static fn build(const job:   LinkJob,
                     @inout tc:   Toolchain,
-                    @inout argv: cxx::std::vector<string>,
-                    @inout msgs: cxx::std::vector<LinkMessage>) -> bool {
+                    @inout argv: [string],
+                    @inout msgs: [LinkMessage]) -> bool {
         var errs0 = LinkDiag::error_count(msgs)
         var *o    = job.opts
 
         if job.output.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(LinkSeverity::Error, "link: no output path"),
             )
 
@@ -65,7 +65,7 @@ pub class WasmArgs {
         }
 
         if o->shared {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "shared wasm modules are emscripten's dynamic-linking ABI and are not supported; link a static module",
@@ -79,7 +79,7 @@ pub class WasmArgs {
         var no_libs = o->no_default_libs || o->freestanding
         var reactor = o->wasm_exec_model == "reactor"
         if o->wasm_exec_model != "command" && !reactor {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"unknown --wasm-exec-model {o->wasm_exec_model}; expected command or reactor",
@@ -94,7 +94,7 @@ pub class WasmArgs {
         var no_crt = o->no_crt || o->no_entry || o->freestanding || bare || reactor
 
         if bare && !no_libs {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"{tc.triple} has no libc, and Kairo's runtime needs libc++; target wasm32-wasip1, or pass --freestanding",
@@ -107,35 +107,35 @@ pub class WasmArgs {
         WasmArgs::_ignored(o, &msgs)
 
         /// # options
-        argv.push_back("wasm-ld")
-        argv.push_back("-m")
-        argv.push_back(tc.emulation.copy())
-        argv.push_back(LldWords::no_color())
-        argv.push_back(LldWords::no_error_limit())
+        argv.push("wasm-ld")
+        argv.push("-m")
+        argv.push(tc.emulation.copy())
+        argv.push(LldWords::no_color())
+        argv.push(LldWords::no_error_limit())
         if job.threads > 0 {
-            argv.push_back(f"--threads={job.threads}")
+            argv.push(f"--threads={job.threads}")
         }
 
         // wasm-ld writes no build id unless asked, so "none" is the default.
         if !o->build_id.is_empty() && o->build_id != "none" {
-            argv.push_back(f"--build-id={o->build_id}")
+            argv.push(f"--build-id={o->build_id}")
         }
 
-        argv.push_back("-o")
-        argv.push_back(job.output.copy())
+        argv.push("-o")
+        argv.push(job.output.copy())
 
         /// # crt startup
         if reactor && !o->no_crt && !o->freestanding && !bare {
             var rc = tc.find_lib_file("crt1-reactor.o")
             if rc.is_empty() {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Warning,
                         "--wasm-exec-model=reactor: no crt1-reactor.o in the sysroot; the module will have no _initialize",
                     ),
                 )
             } else {
-                argv.push_back(rc)
+                argv.push(rc)
             }
         }
 
@@ -149,75 +149,75 @@ pub class WasmArgs {
                 if c.is_empty() {
                     WasmArgs::_crt(&tc, "crt1.o", &argv, &msgs)
                 } else {
-                    argv.push_back(c)
+                    argv.push(c)
                 }
             }
         }
 
         /// # search path, user's first
         for *d in o->lib_dirs {
-            argv.push_back(f"-L{*d}")
+            argv.push(f"-L{*d}")
         }
 
         if !tc.toolchain_lib.is_empty() {
-            argv.push_back(f"-L{tc.toolchain_lib}")
+            argv.push(f"-L{tc.toolchain_lib}")
         }
 
         for *d in tc.lib_dirs {
-            argv.push_back(f"-L{*d}")
+            argv.push(f"-L{*d}")
         }
 
         /// # behavior
         if o->export_dynamic {
-            argv.push_back("--export-dynamic")
+            argv.push("--export-dynamic")
         }
 
         if o->f_gc_sections == 1 {
-            argv.push_back("--gc-sections")
+            argv.push("--gc-sections")
         }
 
         if o->f_gc_sections == 0 {
-            argv.push_back("--no-gc-sections")
+            argv.push("--no-gc-sections")
         }
 
         if o->strip {
-            argv.push_back("--strip-all")
+            argv.push("--strip-all")
         } else if o->strip_debug {
-            argv.push_back("--strip-debug")
+            argv.push("--strip-debug")
         }
 
         if !o->map_file.is_empty() {
-            argv.push_back(f"--Map={o->map_file}")
+            argv.push(f"--Map={o->map_file}")
         }
 
         // With crt, _start is the entry. Without it the module has none unless
         // one is named.
         if o->no_entry || reactor || no_crt && o->entry.is_empty() {
-            argv.push_back("--no-entry")
+            argv.push("--no-entry")
         } else if no_crt {
-            argv.push_back(f"--entry={o->entry}")
+            argv.push(f"--entry={o->entry}")
         }
 
         WasmArgs::_wasm_options(o, &argv, &msgs)
-        for *f in o->ld_flags {
-            argv.push_back(f->copy())
+        for const *f in o->ld_flags {
+            argv.push(f->copy())
         }
 
         /// # inputs
-        for *obj in job.objects {
-            argv.push_back(obj->copy())
+        for const *obj in job.objects {
+            argv.push(obj->copy())
         }
 
         if job.lazy_objects.size() > 0 {
-            argv.push_back("--start-lib")
-            for *obj in job.lazy_objects {
-                argv.push_back(obj->copy())
+            argv.push("--start-lib")
+            for const *obj in job.lazy_objects {
+                argv.push(obj->copy())
             }
 
-            argv.push_back("--end-lib")
+            argv.push("--end-lib")
         }
 
-        for *spec in o->link_libs {
+        for const *spec in o->link_libs {
             WasmArgs::_user_lib(*spec, &argv, &msgs)
         }
 
@@ -239,70 +239,70 @@ pub class WasmArgs {
     /// registry defaults (64 KiB) are not a request, and --initial-memory at
     /// one page would make a module with any data fail to link.
     priv static fn _wasm_options(o:           *LinkerOptions,
-                                 @inout argv: cxx::std::vector<string>,
-                                 @inout msgs: cxx::std::vector<LinkMessage>) {
+                                 @inout argv: [string],
+                                 @inout msgs: [LinkMessage]) {
         if o->wasm_import_memory {
-            argv.push_back("--import-memory")
+            argv.push("--import-memory")
         }
 
         if o->wasm_export_memory {
-            argv.push_back("--export-memory")
+            argv.push("--export-memory")
         }
 
         // Linear memory grows in 64 KiB pages; wasm-ld rejects anything else
         // with a message that does not name the Kairo flag.
         if o->wasm_initial_memory_set {
             if o->wasm_initial_memory % 65536 != 0 {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"--wasm-initial-memory={o->wasm_initial_memory} is not a multiple of the 65536-byte wasm page",
                     ),
                 )
             } else {
-                argv.push_back(f"--initial-memory={o->wasm_initial_memory}")
+                argv.push(f"--initial-memory={o->wasm_initial_memory}")
             }
         }
 
         if o->wasm_max_memory > 0 {
             if o->wasm_max_memory % 65536 != 0 {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"--wasm-max-memory={o->wasm_max_memory} is not a multiple of the 65536-byte wasm page",
                     ),
                 )
             } else {
-                argv.push_back(f"--max-memory={o->wasm_max_memory}")
+                argv.push(f"--max-memory={o->wasm_max_memory}")
             }
         }
 
         if o->wasm_stack_size_set {
             if o->wasm_stack_size % 16 != 0 {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"--wasm-stack-size={o->wasm_stack_size} is not 16-byte aligned, which the wasm ABI requires",
                     ),
                 )
             } else {
-                argv.push_back("-z")
-                argv.push_back(f"stack-size={o->wasm_stack_size}")
+                argv.push("-z")
+                argv.push(f"stack-size={o->wasm_stack_size}")
             }
         }
 
         if o->f_wasm_threads == 1 {
-            argv.push_back("--shared-memory")
+            argv.push("--shared-memory")
         }
 
         for *e in o->wasm_export {
-            argv.push_back(f"--export={*e}")
+            argv.push(f"--export={*e}")
         }
     }
 
-    priv static fn _ignored(o: *LinkerOptions, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv static fn _ignored(o: *LinkerOptions, @inout msgs: [LinkMessage]) {
         if !o->linker_script.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "wasm-ld takes no linker scripts; set memory layout with --global-base, --stack-first and -z stack-size through ld flags",
@@ -311,7 +311,7 @@ pub class WasmArgs {
         }
 
         if !o->version_script.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "version scripts are ELF-only; control exports with --export=<sym> or --export-if-defined=<sym> through ld flags",
@@ -320,7 +320,7 @@ pub class WasmArgs {
         }
 
         if o->icf {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "wasm-ld does not implement identical code folding",
@@ -328,8 +328,8 @@ pub class WasmArgs {
             )
         }
 
-        if !o->rpath.empty() || !o->rpath_link.empty() {
-            msgs.push_back(
+        if !o->rpath.is_empty() || !o->rpath_link.is_empty() {
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "wasm modules have no library search at load time; -rpath ignored",
@@ -338,7 +338,7 @@ pub class WasmArgs {
         }
 
         if !o->dynamic_linker.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "wasm modules load through the host runtime; --dynamic-linker ignored",
@@ -349,13 +349,13 @@ pub class WasmArgs {
 
     priv static fn _crt(@inout tc:   Toolchain,
                         const name:  string,
-                        @inout argv: cxx::std::vector<string>,
-                        @inout msgs: cxx::std::vector<LinkMessage>) {
+                        @inout argv: [string],
+                        @inout msgs: [LinkMessage]) {
         var p = tc.find_lib_file(name.copy())
         if p.is_empty() {
             var _where = if (!tc.crt_dir.is_empty()) => (tc.crt_dir.copy())
                          else => tc.sysroot.copy()
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"cannot find startup object {name} (searched {_where} and the sysroot library directories)",
@@ -365,20 +365,20 @@ pub class WasmArgs {
             return
         }
 
-        argv.push_back(p)
+        argv.push(p)
     }
 
     /// `-l foo`, `-l static:foo`, or a path to an archive or object, which
     /// goes in as an input. `dynamic:` cannot be satisfied: wasm links
     /// statically.
     priv static fn _user_lib(const spec:  string,
-                             @inout argv: cxx::std::vector<string>,
-                             @inout msgs: cxx::std::vector<LinkMessage>) {
+                             @inout argv: [string],
+                             @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         if LinkText::starts_with(spec.copy(), "static:") {
             name = LinkText::slice(spec, 7, spec.size())
         } else if LinkText::starts_with(spec.copy(), "dynamic:") {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"-l {spec}: wasm modules link statically; there is no dynamic library to bind",
@@ -389,7 +389,7 @@ pub class WasmArgs {
         }
 
         if name.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"-l {spec}: no library name",
@@ -402,20 +402,20 @@ pub class WasmArgs {
         if LinkText::contains(name, "/")
             || LinkText::ends_with(name.copy(), ".a")
             || LinkText::ends_with(name.copy(), ".o") {
-            argv.push_back(name)
+            argv.push(name)
             return
         }
 
-        argv.push_back(f"-l{name}")
+        argv.push(f"-l{name}")
     }
 
     /// clang's order: -lc++ -lc++abi [-lunwind] -lc <builtins>.
     priv static fn _default_libs(const tc:    Toolchain,
-                                 @inout argv: cxx::std::vector<string>,
-                                 @inout msgs: cxx::std::vector<LinkMessage>) {
+                                 @inout argv: [string],
+                                 @inout msgs: [LinkMessage]) {
         if tc.has_manifest {
             if !tc.manifest.has_libcxx {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"the sysroot {tc.sysroot} has no libc++ (has_libcxx = false), and Kairo objects need it",
@@ -424,24 +424,24 @@ pub class WasmArgs {
             }
 
             for const *x in tc.manifest.libcxx_link {
-                argv.push_back(x->copy())
+                argv.push(x->copy())
             }
 
             for const *x in tc.manifest.libc_link {
-                argv.push_back(x->copy())
+                argv.push(x->copy())
             }
         } else {
-            argv.push_back("-lc++")
-            argv.push_back("-lc++abi")
+            argv.push("-lc++")
+            argv.push("-lc++abi")
             if tc.unwindlib == "libunwind" {
-                argv.push_back("-lunwind")
+                argv.push("-lunwind")
             }
 
-            argv.push_back("-lc")
+            argv.push("-lc")
         }
 
         if !tc.builtins.is_empty() {
-            argv.push_back(tc.builtins.copy())
+            argv.push(tc.builtins.copy())
         }
     }
 }

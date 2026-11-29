@@ -34,7 +34,7 @@ pub class BundleProvider derives SysrootProvider {
                             ctx:        *StageCtx,
                             const dst:  string,
                             @inout out: SysOutcome) -> bool {
-        if ctx->inputs.empty() {
+        if ctx->inputs.is_empty() {
             return out.refuse(
                 f"the {ctx->target.recipe} recipe names no input to bundle",
                 "",
@@ -43,7 +43,7 @@ pub class BundleProvider derives SysrootProvider {
 
         var base = ctx->inputs[0].copy()
         var keys = ctx->recipe.keys_of("bundle_layout")
-        if keys.empty() {
+        if keys.is_empty() {
             return out.refuse(
                 f"the {ctx->target.recipe} recipe has no [bundle_layout]",
                 "",

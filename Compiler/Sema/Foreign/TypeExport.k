@@ -2592,9 +2592,9 @@ pub class TypeExport {
     /// nothing here is the user's to be told about, and setBases is what
     /// derives the class's own bits from them.
     pub fn twin_bases(self,
-                      rd:         unsafe *clang::CXXRecordDecl,
-                      const qs:   cxx::std::vector<clang::QualType>,
-                      const virt: cxx::std::vector<u8>) -> bool {
+                      rd:   unsafe *clang::CXXRecordDecl,
+                      qs:   [const clang::QualType;],
+                      virt: [const u8;]) -> bool {
         if qs.size() == 0 {
             return true
         }

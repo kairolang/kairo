@@ -131,7 +131,7 @@ pub struct LiteralBuild {
 /// Every leaf of requires clause `e`, in clause order: the operands of
 /// its `&&` / `and` tree, to any depth. A leaf is a `T impl I` / `T derives
 /// B` ConstraintExpr or a value predicate; a null clause has none.
-pub fn conjuncts(e: unsafe *Expr, out: unsafe *cxx::std::vector<unsafe *Expr>) {
+pub fn conjuncts(e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
     if e == &null {
         return
     }
@@ -144,15 +144,14 @@ pub fn conjuncts(e: unsafe *Expr, out: unsafe *cxx::std::vector<unsafe *Expr>) {
         return
     }
 
-    out->push_back(e)
+    out->push(e)
 }
 
 /// The `impl` / `derives` leaves of requires clause `e` (conjuncts), in
 /// clause order. False when `e` also has a value predicate; those are
 /// left out of `out`.
-pub fn constraint_conjuncts(e:   unsafe *Expr,
-                            out: unsafe *cxx::std::vector<unsafe *ConstraintExpr>) -> bool {
-    var leaves = cxx::std::vector<unsafe *Expr>()
+pub fn constraint_conjuncts(e: unsafe *Expr, out: unsafe *[unsafe *ConstraintExpr]) -> bool {
+    var leaves: [unsafe *Expr]
     conjuncts(e, unsafe &leaves)
     var only = true
     for var i: usize = 0; i < leaves.size(); ++i {
@@ -162,7 +161,7 @@ pub fn constraint_conjuncts(e:   unsafe *Expr,
             continue
         }
 
-        out->push_back(c)
+        out->push(c)
     }
 
     return only
@@ -895,7 +894,7 @@ pub class TypeUtil {
     priv fn _clause_extras(self,
                            d:          unsafe *Decl,
                            @inout out: cxx::std::vector<unsafe *ConstraintExpr>) {
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         self.impl_conjuncts(decl_requires_clause(d), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var unsafe *id = dyn_cast<NamedIdentExpr>(
@@ -973,7 +972,7 @@ pub class TypeUtil {
             req = decl_requires_clause(NameLookup::representative(g->owner))
         }
 
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+        var cs: [unsafe *ConstraintExpr]
         constraint_conjuncts(req, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var unsafe *k = cs[i]
@@ -1258,12 +1257,12 @@ pub class TypeUtil {
     }
 
     /// The `impl` conjuncts of clause `e`, in clause order.
-    fn impl_conjuncts(self, e: unsafe *Expr, @inout out: cxx::std::vector<unsafe *ConstraintExpr>) {
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+    fn impl_conjuncts(self, e: unsafe *Expr, @inout out: [unsafe *ConstraintExpr]) {
+        var cs: [unsafe *ConstraintExpr]
         constraint_conjuncts(e, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if !cs[i]->is_derives() {
-                out.push_back(cs[i])
+                out.push(cs[i])
             }
         }
     }
@@ -1274,12 +1273,12 @@ pub class TypeUtil {
     /// bound K, not the type.
     fn assoc_own_bounds(self,
                         ta:         unsafe *Declarations::TypeAliasDecl,
-                        @inout out: cxx::std::vector<unsafe *ConstraintExpr>) {
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+                        @inout out: [unsafe *ConstraintExpr]) {
+        var cs: [unsafe *ConstraintExpr]
         self.impl_conjuncts(ta->requires_clause, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if self._assoc_param_index(ta, cs[i]) == usize::MAX {
-                out.push_back(cs[i])
+                out.push(cs[i])
             }
         }
     }
@@ -1288,12 +1287,12 @@ pub class TypeUtil {
     fn assoc_param_bounds(self,
                           ta:         unsafe *Declarations::TypeAliasDecl,
                           k:          usize,
-                          @inout out: cxx::std::vector<unsafe *ConstraintExpr>) {
-        var cs = cxx::std::vector<unsafe *ConstraintExpr>()
+                          @inout out: [unsafe *ConstraintExpr]) {
+        var cs: [unsafe *ConstraintExpr]
         self.impl_conjuncts(ta->requires_clause, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if self._assoc_param_index(ta, cs[i]) == k {
-                out.push_back(cs[i])
+                out.push(cs[i])
             }
         }
     }
@@ -1982,7 +1981,7 @@ pub class TypeUtil {
     /// `record(TupleN, elems)`, or null when there is no record for that
     /// arity (no builtin root, or past TUPLE_MAX_ARITY; the caller diagnoses;
     /// TypeParse already rejects it at a written type).
-    fn tuple_of(self, elems: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Type {
+    fn tuple_of(self, elems: unsafe *[unsafe *Type]) -> unsafe *Type {
         return self.sc->tuple_record(elems)
     }
 
@@ -2057,10 +2056,10 @@ pub class TypeUtil {
             return &null
         }
 
-        var links = cxx::std::vector<unsafe *Decl>()
+        var links: [unsafe *Decl]
         NameLookup::collect_chain(f, &links)
         if links.size() == 0 {
-            links.push_back(f)
+            links.push(f)
         }
 
         for var k: usize = 0; k < links.size(); ++k {
@@ -2805,11 +2804,11 @@ pub class TypeUtil {
     fn array_field_leaves(self,
                           lit: unsafe *ListLiteralExpr,
                           at:  unsafe *Type,
-                          out: unsafe *cxx::std::vector<unsafe *Expr>) -> unsafe *Type {
+                          out: unsafe *[unsafe *Expr]) -> unsafe *Type {
         var unsafe *el = canon_unqual(cast<Types::FixedArrayType>(at)->element)
         if el == &null || !isa<Types::FixedArrayType>(el) {
             for var i: usize = 0; i < lit->elements.size(); ++i {
-                out->push_back(lit->elements[i])
+                out->push(lit->elements[i])
             }
 
             return cast<Types::FixedArrayType>(at)->element

@@ -117,7 +117,7 @@ extend EmitPlan {
                 continue
             }
 
-            self.entries.push_back(t0[i])
+            self.entries.push(t0[i])
         }
 
         var cs: [PlanEntry]
@@ -141,11 +141,11 @@ extend EmitPlan {
         self._sort(&cs)
         self._toposort(&cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            self.entries.push_back(cs[i])
+            self.entries.push(cs[i])
         }
 
         for var i: usize = 0; i < bounded.size(); ++i {
-            self.entries.push_back(bounded[i])
+            self.entries.push(bounded[i])
         }
 
         // Last, the std::hash adapters' classes (WitnessPiece::std_hash): each
@@ -164,7 +164,7 @@ extend EmitPlan {
 
             e.witness = unsafe &self._witnesses[i]
             e.own     = true
-            self.entries.push_back(e)
+            self.entries.push(e)
         }
 
         // Tier 1: definitions, toposorted on Complete edges.
@@ -229,7 +229,7 @@ extend EmitPlan {
         self._sort(&t1)
         self._toposort(&t1)
         for var i: usize = 0; i < t1.size(); ++i {
-            self.entries.push_back(t1[i])
+            self.entries.push(t1[i])
         }
 
         // Tier 2: functions and globals. Extension members are declared by
@@ -247,7 +247,7 @@ extend EmitPlan {
         self._sort(&t2)
         self._specs_after_primary(&t2)
         for var i: usize = 0; i < t2.size(); ++i {
-            self.entries.push_back(t2[i])
+            self.entries.push(t2[i])
         }
 
         // Tier 3: instantiations. Home = the entry's home_fid; in header mode
@@ -374,7 +374,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < t3.size(); ++i {
             if drop[i] == 0 {
-                self.entries.push_back(t3[i])
+                self.entries.push(t3[i])
             }
         }
     }

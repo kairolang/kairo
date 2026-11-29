@@ -124,9 +124,9 @@ pub class LinkText {
     }
 
     /// Lines of `s` without their terminators; a trailing CR is dropped.
-    pub static fn split_lines(s: string) -> cxx::std::vector<string> {
-        var out       = cxx::std::vector<string>()
-        var b:  usize = 0
+    pub static fn split_lines(s: string) -> [string] {
+        var out: [string]
+        var b:   usize    = 0
         for var i: usize = 0; i < s.size(); ++i {
             if s.data()[i] == ('\n' as u8) {
                 var e = i
@@ -134,13 +134,13 @@ pub class LinkText {
                     e -= 1
                 }
 
-                out.push_back(LinkText::slice(s, b, e))
+                out.push(LinkText::slice(s, b, e))
                 b = i + 1
             }
         }
 
         if b < s.size() {
-            out.push_back(LinkText::slice(s, b, s.size()))
+            out.push(LinkText::slice(s, b, s.size()))
         }
 
         return out

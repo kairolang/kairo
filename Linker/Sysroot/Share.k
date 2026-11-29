@@ -172,11 +172,11 @@ pub class SysRecipe {
     }
 
     /// The keys of `table`, in file order.
-    pub fn keys_of(self, const table: string) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    pub fn keys_of(self, const table: string) -> [string] {
+        var out: [string]
         for var i: usize = 0; i < self.raw_keys.size(); ++i {
             if self.raw_tables[i] == table {
-                out.push_back(self.raw_keys[i].copy())
+                out.push(self.raw_keys[i].copy())
             }
         }
 

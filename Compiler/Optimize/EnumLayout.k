@@ -133,6 +133,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "clang/AST/DeclCXX.h" // the layout twins' QualType (foreign mode)
 ffi "c++" import "clang/AST/Type.h"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::{
     FrozenList,
@@ -1645,8 +1646,8 @@ pub class EnumLayoutQuery {
         var unsafe *rd     = tx->twin_begin(ud != &null)
 
         if cd != &null && cd->derives_list.size() > 0 {
-            var bq   = cxx::std::vector<clang::QualType>()
-            var virt = cxx::std::vector<u8>()
+            var bq   = llvm::SmallVector<clang::QualType, 2>()
+            var virt = llvm::SmallVector<u8, 2>()
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
                 var unsafe *e = cd->derives_list.get(i)
                 if e == &null || e->base == &null {
@@ -1672,7 +1673,11 @@ pub class EnumLayoutQuery {
                 )
             }
 
-            if !tx->twin_bases(rd, bq, virt) {
+            if !tx->twin_bases(
+                rd,
+                Slice<const clang::QualType>(bq.data(), bq.size()),
+                Slice<const u8>(virt.data(), virt.size()),
+            ) {
                 return clang::QualType()
             }
         }
@@ -2082,7 +2087,7 @@ pub class EnumLayoutQuery {
             cap = cap | 0xFFFFFFFF
         }
 
-        var all = cxx::std::vector<*InstanceEntry>()
+        var all: [*InstanceEntry]
         self.sc->instances->collect_upto(cap, &all)
         for var i: usize = 0; i < all.size(); ++i {
             var        *e  = all[i]

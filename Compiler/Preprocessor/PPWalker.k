@@ -271,10 +271,10 @@ pub class PPWalker {
     priv var _ffi_headers: cxx::std::vector<string>
     /// Parallel to _ffi_headers: written `ffi "c"`. Carried into the set so
     /// the C ones are parsed, and linked, as extern "C".
-    priv var _ffi_c: cxx::std::vector<u8>
+    priv var _ffi_c: [u8]
     /// Parallel to _ffi_headers: the header string's span. A clang error at
     /// the set's synthesized `#include` line reports here, not at <injected>.
-    priv var _ffi_locs: cxx::std::vector<SourceRange>
+    priv var _ffi_locs: [SourceRange]
     /// Null in tooling runs with no clang: ffi imports then resolve to nothing.
     priv var _headers: unsafe *HeaderSetCache = &null
 
@@ -1586,11 +1586,11 @@ pub class PPWalker {
 
                 if !dup && h.size() > 0 {
                     self._ffi_headers.push_back(h)
-                    self._ffi_c.push_back(
+                    self._ffi_c.push(
                         (self._ffi_lang_kind(lang_tok) == LinkageKind::C) as u8,
                     )
 
-                    self._ffi_locs.push_back(header_tok.range)
+                    self._ffi_locs.push(header_tok.range)
                 }
             }
 
@@ -4322,8 +4322,8 @@ pub class PPWalker {
         if self._headers != &null && self._ffi_headers.size() > 0 {
             var unsafe *hs = self._headers->request(
                 self._ffi_headers,
-                self._ffi_c,
-                self._ffi_locs,
+                self._ffi_c.copy(),
+                self._ffi_locs.copy(),
                 self._sm->get_file_dir(self._fid).full_path(),
             )
 

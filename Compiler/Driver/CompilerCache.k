@@ -359,9 +359,9 @@ extend CompilerInstance {
         // its ISA words, the code generation and optimization words, debug
         // info, and where builtin and std are read from. Not the inputs'
         // own -D/-I/warnings: they never reach the library.
-        var key     = env::exe_path() + "\n" + self._backend->triple()
-        var *inv    = self.invocation()
-        var missing = cxx::std::vector<string>()
+        var key               = env::exe_path() + "\n" + self._backend->triple()
+        var *inv              = self.invocation()
+        var missing: [string]
         for *w in FlagTranslator::target(inv->target, ClangSpelling::Driver) {
             key += "\n" + *w
         }
@@ -554,9 +554,9 @@ extend CompilerInstance {
             return false
         }
 
-        var objs = cxx::std::vector<string>()
+        var objs: [string]
         for *o in action->result.objects {
-            objs.push_back(o->copy())
+            objs.push(o->copy())
         }
 
         if !self._compile_runtime() {
@@ -564,7 +564,7 @@ extend CompilerInstance {
         }
 
         for var i: usize = saved_objs; i < self._native_objs.size(); ++i {
-            objs.push_back(self._native_objs[i].copy())
+            objs.push(self._native_objs[i].copy())
         }
 
         while self._native_objs.size() > saved_objs {

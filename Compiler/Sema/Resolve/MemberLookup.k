@@ -474,7 +474,7 @@ pub class MemberLookup {
     fn hidden_extension_members(self,
                                 c:    unsafe *Type,
                                 name: DeclName,
-                                out:  unsafe *cxx::std::vector<unsafe *Decl>) {
+                                out:  unsafe *[unsafe *Decl]) {
         var unsafe *e = self.hidden_extension(c, name)
         if e == &null || out == &null {
             return
@@ -491,7 +491,7 @@ pub class MemberLookup {
         }
 
         for var i: usize = 0; i < cell->size(); ++i {
-            out->push_back(cell->get(i))
+            out->push(cell->get(i))
         }
     }
 
@@ -968,7 +968,7 @@ pub class MemberLookup {
     ///
     /// Appends only scopes not already in `out`, so callers accumulate over
     /// every operand / argument into one list.
-    fn associated_scopes(self, t: unsafe *Type, out: unsafe *cxx::std::vector<*DeclContext>) {
+    fn associated_scopes(self, t: unsafe *Type, out: unsafe *[*DeclContext]) {
         // Deduped through a set seeded with what `out` already holds: a
         // type in `std` brings every reopening of the namespace (hundreds,
         // one ModuleDecl per header), and the linear _has_dc made each call
@@ -983,7 +983,7 @@ pub class MemberLookup {
 
     priv fn _associated_scopes(self,
                                t:    unsafe *Type,
-                               out:  unsafe *cxx::std::vector<*DeclContext>,
+                               out:  unsafe *[*DeclContext],
                                seen: unsafe *llvm::DenseSet<u64>) {
         var unsafe *c = self._peel(t)
         if c == &null || !isa<RecordType>(c) {
@@ -1003,7 +1003,7 @@ pub class MemberLookup {
     /// wherever the type is used. An operator is the one thing a file declares
     /// FOR its types, and without this a free `op *` beside a file-scope type
     /// is unreachable from every file, its own included.
-    fn declaring_scope(self, t: unsafe *Type, out: unsafe *cxx::std::vector<*DeclContext>) {
+    fn declaring_scope(self, t: unsafe *Type, out: unsafe *[*DeclContext]) {
         var unsafe *c = self._peel(t)
         if c == &null || !isa<RecordType>(c) {
             return
@@ -1028,7 +1028,7 @@ pub class MemberLookup {
 
         var *dc = unsafe (tu as *DeclContext)
         if !self._has_dc(*out, dc) {
-            out->push_back(dc)
+            out->push(dc)
         }
     }
 
@@ -1037,7 +1037,7 @@ pub class MemberLookup {
     /// or unqualified-call candidate set. A decl reached two ways is one
     /// candidate, the same identity rule as _append_cell.
     fn adl_candidates(self,
-                      scopes:         unsafe *cxx::std::vector<*DeclContext>,
+                      scopes:         unsafe *[*DeclContext],
                       name:           DeclName,
                       const spelling: string,
                       skip:           unsafe *cxx::std::vector<unsafe *Decl>,
@@ -1145,7 +1145,7 @@ pub class MemberLookup {
     /// it is not found this way.
     priv fn _enclosing_modules(self,
                                d:          unsafe *Decl,
-                               @inout out: cxx::std::vector<*DeclContext>,
+                               @inout out: [*DeclContext],
                                seen:       unsafe *llvm::DenseSet<u64>) {
         if d == &null {
             return
@@ -1169,7 +1169,7 @@ pub class MemberLookup {
 
             if dc->dc_kind == DeclContextKind::Module {
                 if seen->insert(dc as usize as u64).second {
-                    out.push_back(dc)
+                    out.push(dc)
                 }
 
                 // The namespace, not the one block of it the record sits in:
@@ -1182,7 +1182,7 @@ pub class MemberLookup {
                 NameLookup::module_scopes(dc->owner_decl(), &scopes)
                 for var i: usize = 0; i < scopes.size(); ++i {
                     if seen->insert(scopes[i] as usize as u64).second {
-                        out.push_back(scopes[i])
+                        out.push(scopes[i])
                     }
                 }
             }
@@ -1205,7 +1205,7 @@ pub class MemberLookup {
         return false
     }
 
-    priv fn _has_dc(self, const v: cxx::std::vector<*DeclContext>, dc: *DeclContext) -> bool {
+    priv fn _has_dc(self, const v: [*DeclContext], dc: *DeclContext) -> bool {
         for var i: usize = 0; i < v.size(); ++i {
             if (v)[i] == dc {
                 return true

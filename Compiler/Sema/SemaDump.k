@@ -724,7 +724,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         var printed: usize = 0
 
         if dc->dc_symbols != &null {
-            var rows = cxx::std::vector<SymbolTable::Entry>()
+            var rows: [SymbolTable::Entry]
             unwrap!(dc->dc_symbols)->collect_entries(&rows)
             var order: [usize]
             self._source_order(rows, &order)
@@ -797,9 +797,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// sort off the entries themselves, which hold an observer into the
     /// frozen table. Rows at one position keep their table order: each key
     /// is the position above the row's index, so the sort is total.
-    priv fn _source_order(self,
-                          const rows: cxx::std::vector<SymbolTable::Entry>,
-                          @inout out: [usize]) {
+    priv fn _source_order(self, rows: [const SymbolTable::Entry;], @inout out: [usize]) {
         var keys: [u64]
         for var i: usize = 0; i < rows.size(); ++i {
             keys.push(((self._entry_pos(rows, i) as u64) << 32) | (i as u64))
@@ -814,7 +812,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// Source position of a table row, for ordering. A row with no usable
     /// decl sorts last rather than first: it is the odd one out, and the top
     /// of the list is where the reader starts.
-    priv fn _entry_pos(self, const rows: cxx::std::vector<SymbolTable::Entry>, i: usize) -> u32 {
+    priv fn _entry_pos(self, rows: [const SymbolTable::Entry;], i: usize) -> u32 {
         var unsafe *cell = rows[i].cell
         if cell == &null {
             return u32::MAX
@@ -873,7 +871,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// section at all. Whether RedeclMerge actually linked them is only
     /// visible off the ring.
     priv fn _dump_ring(self, d: unsafe *Decl, const indent: string) -> usize {
-        var links = cxx::std::vector<unsafe *Decl>()
+        var links: [unsafe *Decl]
         NameLookup::collect_chain(d, &links) // first_decl() then walk to head
         if links.size() <= 1 {
             return 0
@@ -893,7 +891,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         if dc->dc_symbols != &null {
-            var rows = cxx::std::vector<SymbolTable::Entry>()
+            var rows: [SymbolTable::Entry]
             unwrap!(dc->dc_symbols)->collect_entries(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
                 var unsafe *cell = rows[i].cell

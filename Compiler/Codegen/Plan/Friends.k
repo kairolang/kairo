@@ -262,9 +262,9 @@ extend EmitPlan {
     /// Records which headers sit in an include cycle: `paths[i]` includes
     /// every `to[k]` with `from[k]` == i. A header is in a cycle when it
     /// reaches itself; two are in one group when each reaches the other.
-    pub static fn note_header_cycles(const paths: cxx::std::vector<string>,
-                                     const from:  cxx::std::vector<usize>,
-                                     const to:    cxx::std::vector<string>) {
+    pub static fn note_header_cycles(paths: [const string;],
+                                     from:  [const usize;],
+                                     to:    [const string;]) {
         _HDR_CYCLE_PATH.clear()
         _HDR_CYCLE_SCC.clear()
         var n = paths.size()
@@ -391,7 +391,7 @@ extend EmitPlan {
     /// Point {...} }` beside a file-scope `extend Point` is two scopes in two
     /// namespaces, and both are friends under invariant 18, and the set is still
     /// closed at the file.
-    fn friend_scopes_of(self, d: unsafe *Decl, @inout out: cxx::std::vector<unsafe *ExtScope>) {
+    fn friend_scopes_of(self, d: unsafe *Decl, @inout out: [unsafe *ExtScope]) {
         var unsafe *c   = self.layout_decl(d)
         var unsafe *key = self._scope_key(d)
         for var i: usize = 0; i < self._scopes.size(); ++i {
@@ -413,7 +413,7 @@ extend EmitPlan {
                 at -= 1
             }
 
-            out.push_back(s)
+            out.push(s)
             var k = out.size() - 1
             while k > at {
                 (out)[k] = (out)[k - 1]

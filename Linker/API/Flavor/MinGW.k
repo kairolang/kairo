@@ -65,13 +65,13 @@ import Config::Linker::LinkerOptions
 pub class MinGWArgs {
     static fn build(const job:   LinkJob,
                     @inout tc:   Toolchain,
-                    @inout argv: cxx::std::vector<string>,
-                    @inout msgs: cxx::std::vector<LinkMessage>) -> bool {
+                    @inout argv: [string],
+                    @inout msgs: [LinkMessage]) -> bool {
         var errs0 = LinkDiag::error_count(msgs)
         var *o    = job.opts
 
         if job.output.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(LinkSeverity::Error, "link: no output path"),
             )
 
@@ -79,7 +79,7 @@ pub class MinGWArgs {
         }
 
         if tc.emulation.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"no PE emulation for {tc.arch}; pass --emulation",
@@ -90,7 +90,7 @@ pub class MinGWArgs {
         }
 
         if o->shared && o->static_link {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "--shared and --static are mutually exclusive",
@@ -101,7 +101,7 @@ pub class MinGWArgs {
         }
 
         if !o->shared && o->no_entry {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "--no-entry: a PE executable needs an entry point; only a DLL can go without one",
@@ -121,48 +121,48 @@ pub class MinGWArgs {
         /// # options
         /// No --color-diagnostics: the MinGW driver has no such option, and
         /// neither capture path is a tty, so lld never colors here anyway.
-        argv.push_back("ld.lld")
-        argv.push_back("-m")
-        argv.push_back(tc.emulation.copy())
-        argv.push_back(LldWords::no_error_limit())
+        argv.push("ld.lld")
+        argv.push("-m")
+        argv.push(tc.emulation.copy())
+        argv.push(LldWords::no_error_limit())
         if job.threads > 0 {
-            argv.push_back(f"--threads={job.threads}")
+            argv.push(f"--threads={job.threads}")
         }
 
         if shared {
-            argv.push_back("--shared")
+            argv.push("--shared")
         }
 
-        argv.push_back(if (want_stat) => ("-Bstatic") else => "-Bdynamic")
+        argv.push(if (want_stat) => ("-Bstatic") else => "-Bdynamic")
 
         if shared {
             if o->no_entry {
                 // The MinGW driver has no --no-entry; -Xlink passes lld-link's
                 // /noentry through.
-                argv.push_back("-Xlink=-noentry")
+                argv.push("-Xlink=-noentry")
             } else {
-                argv.push_back("-e")
-                argv.push_back(
+                argv.push("-e")
+                argv.push(
                     if (tc.arch == "i386") => ("_DllMainCRTStartup@12") else => "DllMainCRTStartup",
                 )
             }
 
-            argv.push_back("--enable-auto-image-base")
+            argv.push("--enable-auto-image-base")
         }
 
         if o->build_id == "none" {
-            argv.push_back("--build-id=none")
+            argv.push("--build-id=none")
         } else if !o->build_id.is_empty() {
-            argv.push_back("--build-id")
+            argv.push("--build-id")
         }
 
         // lld-link stamps the PE header and debug directory with the wall
         // clock; -Brepro stamps a hash of the output, so identical inputs link
         // to identical bytes as on ELF and Mach-O.
-        argv.push_back("-Xlink=-Brepro")
+        argv.push("-Xlink=-Brepro")
 
-        argv.push_back("-o")
-        argv.push_back(job.output.copy())
+        argv.push("-o")
+        argv.push(job.output.copy())
 
         /// # crt startup
         if !no_crt {
@@ -189,64 +189,64 @@ pub class MinGWArgs {
 
                 var cb = tc.crt_object("crtbegin", "")
                 if !cb.is_empty() {
-                    argv.push_back(cb)
+                    argv.push(cb)
                 }
             }
         }
 
         /// # search path, user's first
         for *d in o->lib_dirs {
-            argv.push_back(f"-L{*d}")
+            argv.push(f"-L{*d}")
         }
 
         if !tc.toolchain_lib.is_empty() {
-            argv.push_back(f"-L{tc.toolchain_lib}")
+            argv.push(f"-L{tc.toolchain_lib}")
         }
 
         if !tc.gcc_dir.is_empty() {
-            argv.push_back(f"-L{tc.gcc_dir}")
+            argv.push(f"-L{tc.gcc_dir}")
         }
 
         for *d in tc.lib_dirs {
-            argv.push_back(f"-L{*d}")
+            argv.push(f"-L{*d}")
         }
 
         /// # behavior
         /// A PE image exports nothing unless asked. --export-dynamic means
         /// "plugins can bind to me", which on PE is exporting everything.
         if o->export_dynamic {
-            argv.push_back("--export-all-symbols")
+            argv.push("--export-all-symbols")
         }
 
         if o->f_gc_sections == 1 {
-            argv.push_back("--gc-sections")
+            argv.push("--gc-sections")
         }
 
         if o->f_gc_sections == 0 {
-            argv.push_back("--no-gc-sections")
+            argv.push("--no-gc-sections")
         }
 
         if o->icf {
             if o->icf_mode != "safe" && o->icf_mode != "all" {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"unknown --icf-mode {o->icf_mode}; expected safe or all",
                     ),
                 )
             } else {
-                argv.push_back(f"--icf={o->icf_mode}")
+                argv.push(f"--icf={o->icf_mode}")
             }
         }
 
         if o->strip {
-            argv.push_back("--strip-all")
+            argv.push("--strip-all")
         } else if o->strip_debug {
-            argv.push_back("--strip-debug")
+            argv.push("--strip-debug")
         }
 
         if !o->map_file.is_empty() {
-            argv.push_back(f"--Map={o->map_file}")
+            argv.push(f"--Map={o->map_file}")
         }
 
         MinGWArgs::_pe_options(o, &argv, &msgs)
@@ -255,26 +255,26 @@ pub class MinGWArgs {
         // MinGW driver strips i386's leading underscore itself, so the name
         // goes in undecorated.
         if no_crt && !shared && !o->entry.is_empty() {
-            argv.push_back("-e")
-            argv.push_back(o->entry.copy())
+            argv.push("-e")
+            argv.push(o->entry.copy())
         }
 
-        for *f in o->ld_flags {
-            argv.push_back(f->copy())
+        for const *f in o->ld_flags {
+            argv.push(f->copy())
         }
 
         /// # inputs
-        for *obj in job.objects {
-            argv.push_back(obj->copy())
+        for const *obj in job.objects {
+            argv.push(obj->copy())
         }
 
         // The MinGW driver has no --start-lib: job.lazy_objects come as
         // their archive, which every linker reads lazily. Eagerly they would
         // clash with a run's own builtin objects.
         if !job.lazy_archive.is_empty() {
-            argv.push_back(job.lazy_archive.copy())
+            argv.push(job.lazy_archive.copy())
         } else if job.lazy_objects.size() > 0 {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "the Kairo library has no archive for this MinGW link; builtin and std symbols may be undefined",
@@ -285,10 +285,10 @@ pub class MinGWArgs {
         // The MinGW driver has no --def: a .def file is an input, like any
         // other, and the driver reads the exports from it.
         if !o->def.is_empty() {
-            argv.push_back(o->def.copy())
+            argv.push(o->def.copy())
         }
 
-        for *spec in o->link_libs {
+        for const *spec in o->link_libs {
             MinGWArgs::_user_lib(*spec, want_stat, &argv, &msgs)
         }
 
@@ -305,7 +305,7 @@ pub class MinGWArgs {
             } else {
                 var ce = tc.crt_object("crtend", "")
                 if !ce.is_empty() {
-                    argv.push_back(ce)
+                    argv.push(ce)
                 }
             }
         }
@@ -316,13 +316,13 @@ pub class MinGWArgs {
     /// PE header and output-file options, in the MinGW driver's spellings
     /// (--disable-<x> rather than <x>:no). Emitted only when asked for.
     priv static fn _pe_options(o:           *LinkerOptions,
-                               @inout argv: cxx::std::vector<string>,
-                               @inout msgs: cxx::std::vector<LinkMessage>) {
+                               @inout argv: [string],
+                               @inout msgs: [LinkMessage]) {
         if o->subsystem_set {
             if Toolchain::pe_subsystem_ok(o->subsystem) {
-                argv.push_back(f"--subsystem={o->subsystem}")
+                argv.push(f"--subsystem={o->subsystem}")
             } else {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"unknown --subsystem {o->subsystem}; expected console, windows, native, posix, efi_application, efi_boot_service_driver, efi_rom, efi_runtime_driver or boot_application",
@@ -332,81 +332,81 @@ pub class MinGWArgs {
         }
 
         if !o->pdb.is_empty() {
-            argv.push_back(f"--pdb={o->pdb}")
+            argv.push(f"--pdb={o->pdb}")
         }
 
         if !o->implib.is_empty() {
-            argv.push_back(f"--out-implib={o->implib}")
+            argv.push(f"--out-implib={o->implib}")
         }
 
         // The MinGW driver has no manifest option; -Xlink hands lld-link's
         // through. A custom manifest is only valid with /manifest:embed.
         if o->manifest || !o->manifest_file.is_empty() {
-            argv.push_back("-Xlink=-manifest:embed")
+            argv.push("-Xlink=-manifest:embed")
         }
 
         if !o->manifest_file.is_empty() {
-            argv.push_back(f"-Xlink=-manifestinput:{o->manifest_file}")
+            argv.push(f"-Xlink=-manifestinput:{o->manifest_file}")
         }
 
         if o->kill_at {
-            argv.push_back("--kill-at")
+            argv.push("--kill-at")
         }
 
         if o->stack_size > 0 {
-            argv.push_back(f"--stack={o->stack_size}")
+            argv.push(f"--stack={o->stack_size}")
         }
 
         if o->heap_size > 0 {
-            argv.push_back(f"--heap={o->heap_size}")
+            argv.push(f"--heap={o->heap_size}")
         }
 
         if o->f_high_entropy_va == 1 {
-            argv.push_back("--high-entropy-va")
+            argv.push("--high-entropy-va")
         }
 
         if o->f_high_entropy_va == 0 {
-            argv.push_back("--disable-high-entropy-va")
+            argv.push("--disable-high-entropy-va")
         }
 
         if o->f_dynamicbase == 1 {
-            argv.push_back("--dynamicbase")
+            argv.push("--dynamicbase")
         }
 
         if o->f_dynamicbase == 0 {
-            argv.push_back("--disable-dynamicbase")
+            argv.push("--disable-dynamicbase")
         }
 
         if o->f_nxcompat == 1 {
-            argv.push_back("--nxcompat")
+            argv.push("--nxcompat")
         }
 
         if o->f_nxcompat == 0 {
-            argv.push_back("--disable-nxcompat")
+            argv.push("--disable-nxcompat")
         }
 
         if o->f_guard_cf == 1 {
-            argv.push_back("--guard-cf")
+            argv.push("--guard-cf")
         }
 
         if o->f_guard_cf == 0 {
-            argv.push_back("--no-guard-cf")
+            argv.push("--no-guard-cf")
         }
 
         if o->f_tsaware == 1 {
-            argv.push_back("--tsaware")
+            argv.push("--tsaware")
         }
 
         if o->f_tsaware == 0 {
-            argv.push_back("--disable-tsaware")
+            argv.push("--disable-tsaware")
         }
     }
 
     /// Options that mean something on ELF and nothing here. Diagnosed only
     /// where dropping them silently changes the output.
-    priv static fn _elf_only(o: *LinkerOptions, @inout msgs: cxx::std::vector<LinkMessage>) {
+    priv static fn _elf_only(o: *LinkerOptions, @inout msgs: [LinkMessage]) {
         if !o->linker_script.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "PE has no linker scripts; place sections with --section-alignment, --image-base or an order file through ld flags",
@@ -415,7 +415,7 @@ pub class MinGWArgs {
         }
 
         if !o->version_script.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     "version scripts are ELF-only; control DLL exports with a .def file passed as an input",
@@ -423,8 +423,8 @@ pub class MinGWArgs {
             )
         }
 
-        if !o->rpath.empty() {
-            msgs.push_back(
+        if !o->rpath.is_empty() {
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "Windows has no rpath: DLLs load from the executable's directory, then the system directories and PATH; -rpath ignored",
@@ -432,8 +432,8 @@ pub class MinGWArgs {
             )
         }
 
-        if !o->rpath_link.empty() {
-            msgs.push_back(
+        if !o->rpath_link.is_empty() {
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "-rpath-link has no PE equivalent; ignored",
@@ -442,7 +442,7 @@ pub class MinGWArgs {
         }
 
         if !o->dynamic_linker.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Warning,
                     "PE images load through the Windows loader; --dynamic-linker ignored",
@@ -453,13 +453,13 @@ pub class MinGWArgs {
 
     priv static fn _crt(@inout tc:   Toolchain,
                         const name:  string,
-                        @inout argv: cxx::std::vector<string>,
-                        @inout msgs: cxx::std::vector<LinkMessage>) {
+                        @inout argv: [string],
+                        @inout msgs: [LinkMessage]) {
         var p = tc.find_lib_file(name.copy())
         if p.is_empty() {
             var _where = if (!tc.crt_dir.is_empty()) => (tc.crt_dir.copy())
                          else => tc.sysroot.copy()
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"cannot find startup object {name} (searched {_where} and the sysroot library directories)",
@@ -469,7 +469,7 @@ pub class MinGWArgs {
             return
         }
 
-        argv.push_back(p)
+        argv.push(p)
     }
 
     /// `-l foo`, `-l static:foo`, `-l dynamic:foo`, or a path to an archive,
@@ -478,8 +478,8 @@ pub class MinGWArgs {
     /// which file a -l prefers, and system DLLs load either way.
     priv static fn _user_lib(const spec:  string,
                              want_stat:   bool,
-                             @inout argv: cxx::std::vector<string>,
-                             @inout msgs: cxx::std::vector<LinkMessage>) {
+                             @inout argv: [string],
+                             @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         var mode = ""
         if LinkText::starts_with(spec.copy(), "static:") {
@@ -491,7 +491,7 @@ pub class MinGWArgs {
         }
 
         if name.is_empty() {
-            msgs.push_back(
+            msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
                     f"-l {spec}: no library name",
@@ -508,25 +508,25 @@ pub class MinGWArgs {
             || LinkText::ends_with(name.copy(), ".lib")
             || LinkText::ends_with(name.copy(), ".dll")
             || LinkText::ends_with(name.copy(), ".def") {
-            argv.push_back(name)
+            argv.push(name)
             return
         }
 
         if mode == "static" && !want_stat {
-            argv.push_back("-Bstatic")
-            argv.push_back(f"-l{name}")
-            argv.push_back("-Bdynamic")
+            argv.push("-Bstatic")
+            argv.push(f"-l{name}")
+            argv.push("-Bdynamic")
             return
         }
 
         if mode == "dynamic" && want_stat {
-            argv.push_back("-Bdynamic")
-            argv.push_back(f"-l{name}")
-            argv.push_back("-Bstatic")
+            argv.push("-Bdynamic")
+            argv.push(f"-l{name}")
+            argv.push("-Bstatic")
             return
         }
 
-        argv.push_back(f"-l{name}")
+        argv.push(f"-l{name}")
     }
 
     /// libc++ and the unwinder (static, see the header), the builtins, then
@@ -540,13 +540,13 @@ pub class MinGWArgs {
     priv static fn _default_libs(@inout tc:   Toolchain,
                                  o:           *LinkerOptions,
                                  want_stat:   bool,
-                                 @inout argv: cxx::std::vector<string>,
-                                 @inout msgs: cxx::std::vector<LinkMessage>) {
+                                 @inout argv: [string],
+                                 @inout msgs: [LinkMessage]) {
         var cxx_v: [string]
         var libc:  [string]
         if tc.has_manifest {
             if !tc.manifest.has_libcxx {
-                msgs.push_back(
+                msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
                         f"the sysroot {tc.sysroot} has no libc++ (has_libcxx = false), and Kairo objects need it",
@@ -575,23 +575,23 @@ pub class MinGWArgs {
         }
 
         if !want_stat {
-            argv.push_back("-Bstatic")
+            argv.push("-Bstatic")
         }
 
         for *x in cxx_v {
-            argv.push_back(x->copy())
+            argv.push(x->copy())
         }
 
         if !want_stat {
-            argv.push_back("-Bdynamic")
+            argv.push("-Bdynamic")
         }
 
         if tc.rtlib == "compiler-rt" {
             if !tc.builtins.is_empty() {
-                argv.push_back(tc.builtins.copy())
+                argv.push(tc.builtins.copy())
             }
         } else {
-            argv.push_back("-lgcc")
+            argv.push("-lgcc")
         }
 
         var user_crt = MinGWArgs::_user_links_crt(o)
@@ -602,7 +602,7 @@ pub class MinGWArgs {
                 continue
             }
 
-            argv.push_back(x->copy())
+            argv.push(x->copy())
         }
     }
 
