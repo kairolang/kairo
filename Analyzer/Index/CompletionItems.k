@@ -274,8 +274,9 @@ extend IndexWalker {
         // A member the use site may not name (`priv` from another file,
         // `prot` from outside the module and the subclasses) is not
         // offered: by AccessCheck's own verdict, the one a use would get.
-        if (self.ac_ != &null)
-            && ((!self.member_fits_(d)) || self.ac_->refuses(d, self.ac_through_, self.cur_fn_)) {
+        var ac: *AccessCheck? = self.ac_
+        if (ac != null)
+            && ((!self.member_fits_(d)) || ac->refuses(d, self.ac_through_, self.cur_fn_)) {
             return
         }
 
@@ -518,11 +519,11 @@ extend IndexWalker {
     /// for an instance) that this file sees, into `out`, each with whether
     /// it holds for `inst`.
     fn bounded_verdicts_(self,
-                         ml:    unsafe *MemberLookup,
+                         ml:    *MemberLookup?,
                          inst:  unsafe *Type,
                          out:   *[unsafe *Declarations::ExtensionDecl],
                          holds: *[bool]) {
-        if (inst == &null) || (ml == &null) {
+        if (inst == &null) || (ml == null) {
             return
         }
 
@@ -611,10 +612,11 @@ extend IndexWalker {
     /// `inst` (null: the type named, or the enclosing one) a block whose
     /// bounds fail for it is left out (ext_bounds_fail_).
     fn items_of_extensions_(self, d: unsafe *Decl, inst: unsafe *Type, depth: u32) {
-        if self.ml_ == &null {
+        if self.ml_ == null {
             return
         }
 
+        var ml: *MemberLookup = self.ml_
         for var pass: usize = 0; pass < 2; ++pass {
             // An instance's extensions are its pattern's.
             var unsafe *key = d
@@ -625,7 +627,7 @@ extend IndexWalker {
                 }
             }
 
-            var unsafe *exts = self.ml_->extensions_of_decl(key)
+            var unsafe *exts = ml->extensions_of_decl(key)
             if exts == &null {
                 continue
             }
@@ -693,13 +695,13 @@ extend IndexWalker {
         self.completed = true
         var ac = AccessCheck(self.sc)
         var ml = MemberLookup(self.sc)
-        self.ac_         = unsafe &ac
+        self.ac_         = &ac
         self.ac_through_ = recv_type
-        self.ml_         = unsafe &ml
+        self.ml_         = &ml
         self.members_of_receiver_(recv_type, recv_decl, colons)
-        self.ac_         = &null
+        self.ac_         = null
         self.ac_through_ = &null
-        self.ml_         = &null
+        self.ml_         = null
     }
 
     /// Whether record `d` takes part in inheritance, so that its methods are
@@ -873,8 +875,8 @@ extend IndexWalker {
 
         var ac = AccessCheck(self.sc)
         var ml = MemberLookup(self.sc)
-        self.ac_ = unsafe &ac
-        self.ml_ = unsafe &ml
+        self.ac_ = &ac
+        self.ml_ = &ml
         var unsafe *exts = ml.extensions_of_type(self.sc->types->builtin(b))
         if exts != &null {
             for var i: usize = 0; i < exts->size(); ++i {
@@ -885,8 +887,8 @@ extend IndexWalker {
             }
         }
 
-        self.ac_ = &null
-        self.ml_ = &null
+        self.ac_ = null
+        self.ml_ = null
     }
 
     fn members_of_receiver_(self, recv_type: unsafe *Type, recv_decl: unsafe *Decl, colons: bool) {
@@ -994,8 +996,8 @@ extend IndexWalker {
         if self.cur_dc_ != &null {
             var ac = AccessCheck(self.sc)
             var ml = MemberLookup(self.sc)
-            self.ac_ = unsafe &ac
-            self.ml_ = unsafe &ml
+            self.ac_ = &ac
+            self.ml_ = &ml
             var unsafe *dc = self.cur_dc_
             while dc != &null {
                 if dc->is_type_scope() {
@@ -1005,8 +1007,8 @@ extend IndexWalker {
                 dc = dc->dc_parent
             }
 
-            self.ac_ = &null
-            self.ml_ = &null
+            self.ac_ = null
+            self.ml_ = null
         }
 
         var unsafe *tu = self.sc->tu

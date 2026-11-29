@@ -214,19 +214,19 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     /// The check's shared ScopeFacts (the observer's), or null: each
     /// declaration is then described by this walk.
-    pub var facts: unsafe *ScopeFacts = &null
+    pub var facts: *ScopeFacts? = null
 
     var scope_fids_: [u32]
-    var scope_seen_: {u64: u32} ///< a name's hash -> its first row
-    var t_fids_:     [u32] ///< the files the table's rows name
-    var t_count_:    i64                 = 0
-    var t_bases_:    [i64] ///< TB_* rows, flat
+    var scope_seen_: {u64: u32}           ///< a name's hash -> its first row
+    var t_fids_:     [u32]                ///< the files the table's rows name
+    var t_count_:    i64           = 0
+    var t_bases_:    [i64]                ///< TB_* rows, flat
     var t_seen_:     {u64: u32}
-    var t_ac_:       unsafe *AccessCheck = &null ///< while the table is built: reads a row's visibility
-    var t_xb_:       [i64] ///< XB_* rows, flat
+    var t_ac_:       *AccessCheck? = null ///< while the table is built: reads a row's visibility
+    var t_xb_:       [i64]                ///< XB_* rows, flat
     /// The extensions this file sees, for the bound verdicts of the table
     /// and of the refs: set while a walk runs.
-    var xb_ml_: unsafe *MemberLookup = &null
+    var xb_ml_: *MemberLookup? = null
     /// ext_bounds_fail_'s answers, by (block, instance type).
     var xb_cache_:  {u64: u32}
     var xb_keys_e_: [u64]
@@ -237,10 +237,10 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     /// Set while the members of a receiver, or of the enclosing type, are
     /// listed: a member the use site may not name is not offered.
-    var ac_:         unsafe *AccessCheck = &null
-    var ac_through_: unsafe *Type        = &null
+    var ac_:         *AccessCheck? = null
+    var ac_through_: unsafe *Type  = &null
     /// The extensions this file sees, for the receiver's.
-    var ml_: unsafe *MemberLookup = &null
+    var ml_: *MemberLookup? = null
     /// What the receiver is while its members are listed: MEMBERS_VALUE
     /// (a value: `x.`, `x->`) leaves out what only a type names.
     var mode_: u32 = MEMBERS_ANY
@@ -274,9 +274,9 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         }
 
         var ml = MemberLookup(self.sc)
-        self.xb_ml_ = unsafe &ml
+        self.xb_ml_ = &ml
         finally {
-            self.xb_ml_ = &null
+            self.xb_ml_ = null
         }
 
         self.file_(fid)

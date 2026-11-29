@@ -134,7 +134,7 @@ extend IndexWalker {
     /// AccessCheck reads it (its own reading, `visibility_of`).
     fn vis_of_(self, d: unsafe *Decl) -> i64 {
         var v = d->visibility
-        if self.t_ac_ != &null {
+        if self.t_ac_ != null {
             v = self.t_ac_->visibility_of(d)
         } else if v == VisibilityKind::None {
             v = default_visibility_of(d)
@@ -544,9 +544,9 @@ extend IndexWalker {
     fn build_table_(self) {
         var unsafe *tu = self.sc->tu
         var        ac  = AccessCheck(self.sc)
-        self.t_ac_ = unsafe &ac
+        self.t_ac_ = &ac
         finally {
-            self.t_ac_ = &null
+            self.t_ac_ = null
         }
 
         var w = JsonWriter()
@@ -622,9 +622,9 @@ extend IndexWalker {
         }
 
         var ml = MemberLookup(self.sc)
-        self.xb_ml_ = unsafe &ml
+        self.xb_ml_ = &ml
         finally {
-            self.xb_ml_ = &null
+            self.xb_ml_ = null
         }
 
         self.file_(fid)
@@ -811,11 +811,11 @@ extend IndexWalker {
         var key = (d as usize) as u64
         var loc = decl_name_tok(d).range.start.id
         var tag = (d->kind as u8) as u32
-        if (self.facts == &null) || (!self.facts->get(key, loc, tag, &f)) {
+        if (self.facts == null) || (!self.facts->get(key, loc, tag, &f)) {
             f     = self.scope_fact_(d)
             f.loc = loc
             f.tag = tag
-            if self.facts != &null {
+            if self.facts != null {
                 self.facts->put(key, f)
             }
         }

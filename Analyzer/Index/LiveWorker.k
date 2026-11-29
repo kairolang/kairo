@@ -240,9 +240,9 @@ fn live_render(st: *LiveState, live: *LiveCheck, all: bool, owners: *const [stri
 
     // A collector per step: it caches each file's text for its line map,
     // and a text may have changed since the last step.
-    var unsafe *col = unsafe (@create DiagCollector(live->ci()->sm()) as unsafe *DiagCollector)
+    var *col = @create DiagCollector(live->ci()->sm())
     finally {
-        @destroy unsafe (col as *DiagCollector)
+        @destroy col
     }
 
     for var i: usize = 0; i < fd->diags.size(); ++i {
@@ -301,7 +301,7 @@ fn live_render(st: *LiveState, live: *LiveCheck, all: bool, owners: *const [stri
 /// the server drops is made up for by the next, whose request says what it
 /// has.
 fn live_snapshot(st:    *LiveState,
-                 obs:   unsafe *IndexObserver,
+                 obs:   *IndexObserver,
                  live:  *LiveCheck,
                  names: *const [string],
                  took:  i64,
@@ -503,11 +503,7 @@ fn live_fail(t: *Transport, id: i64, const why: string) {
 
 /// One request: the buffers brought up to date, the check or the
 /// re-checks, the snapshot written, the answer sent.
-fn live_step(st:   *LiveState,
-             live: *LiveCheck,
-             obs:  unsafe *IndexObserver,
-             r:    *LiveReq,
-             t:    *Transport) {
+fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq, t: *Transport) {
     var t0 = live_us()
 
     // The buffers: one whose text is not the one held is a change, whether
@@ -672,7 +668,7 @@ fn live_step(st:   *LiveState,
 
 /// The buffers of `r` that are tried and not kept, in a copy of this
 /// process: see the head of this file. Returns how it went (LiveReq::aside).
-fn live_aside(st: *LiveState, live: *LiveCheck, obs: unsafe *IndexObserver, r: *LiveReq) -> string {
+fn live_aside(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq) -> string {
     if r->aside_paths.is_empty()
         || r->aside_out.is_empty()
         || (!st->checked)
@@ -703,7 +699,7 @@ fn live_aside(st: *LiveState, live: *LiveCheck, obs: unsafe *IndexObserver, r: *
 /// function bodies its syntax errors are in), `unchecked` (it could not be
 /// re-checked in place: its parser diagnostics alone) or `none` (not a file
 /// of the graph, or its text could not be read).
-fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: unsafe *IndexObserver, r: *LiveReq) {
+fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq) {
     live->past_syntax = true
     live->aside       = true
     // This copy's re-check makes trees of its own: no fact of the
@@ -795,7 +791,11 @@ fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: unsafe *IndexObserver,
     var        diags: string = ""
     var unsafe *fd           = live->file_diags()
     if (fd != &null) && (live->ci() != &null) {
-        var unsafe *col = unsafe (@create DiagCollector(live->ci()->sm()) as unsafe *DiagCollector)
+        var *col = @create DiagCollector(live->ci()->sm())
+        finally {
+            @destroy col
+        }
+
         for var i: usize = 0; i < fd->diags.size(); ++i {
             var owner: string = fd->owners[i].copy()
             if owner.is_empty() && fd->diags[i]->has_loc {
@@ -831,7 +831,7 @@ fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: unsafe *IndexObserver,
 /// `out` and the answer sent.
 fn live_finish(st:         *LiveState,
                live:       *LiveCheck,
-               obs:        unsafe *IndexObserver,
+               obs:        *IndexObserver,
                r:          *LiveReq,
                t:          *Transport,
                full_in:    bool,
@@ -1007,7 +1007,7 @@ fn live_finish(st:         *LiveState,
 /// and what they import first).
 fn live_slice(st:   *LiveState,
               live: *LiveCheck,
-              obs:  unsafe *IndexObserver,
+              obs:  *IndexObserver,
               r:    *LiveReq,
               t:    *Transport,
               seq:  u64) {
@@ -1094,9 +1094,9 @@ pub fn index_server_main(const args: [string]) -> i32 {
     // After the entry's own arguments, so it wins over a limit they set.
     words.push_back(CF_NO_ERROR_LIMIT.copy())
 
-    var unsafe *obs = unsafe (@create IndexObserver() as unsafe *IndexObserver)
+    var *obs = @create IndexObserver()
     finally {
-        @destroy unsafe (obs as *IndexObserver)
+        @destroy obs
     }
 
     obs->keep = true
