@@ -269,7 +269,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         return true
     }
 
-    fn visit_assign_operator_expr(self, n: unsafe *AssignOperatorExpr) -> bool {
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
         if n == &null || self._scopes.size() == 0 {
             return true
         }
@@ -292,7 +292,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         // `q = p` into a local of the scope's own block (or deeper): q
         // holds a scoped pointer from here on. Of two scopes it has held a
         // pointer of, the inner one closes first.
-        var unsafe *lhs = self._tu.strip_parens(n->lhs)
+        var *lhs? = self._tu.strip_parens(n->lhs)
         if lhs != &null && isa<NamedIdentExpr>(lhs) {
             var unsafe *v = cast<NamedIdentExpr>(lhs)->resolved_decl
             for var i: usize = 0; i < self._locals.size(); ++i {
@@ -310,12 +310,12 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     /// The depth of the open scope `e` is a pointer from, or 0 when it is
     /// not one: a producer call takes the innermost scope, a local holding
     /// a scoped pointer answers the scope that pointer came from.
-    priv fn _escapes(self, e_in: unsafe *Expr) -> u32 {
+    priv fn _escapes(self, e_in: *Expr?) -> u32 {
         if e_in == &null || self._scopes.size() == 0 {
             return 0
         }
 
-        var unsafe *e = self._tu.strip_parens(e_in)
+        var *e? = self._tu.strip_parens(e_in)
         if e == &null {
             return 0
         }
@@ -347,12 +347,12 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     /// Where a store to `target` lands, if that outlives the scope at
     /// depth `origin`: the phrase for the warning, or "" when the target
     /// dies with the scope (or cannot be told).
-    priv fn _outlives(self, target: unsafe *Expr, origin: u32) -> string {
+    priv fn _outlives(self, target: *Expr?, origin: u32) -> string {
         if target == &null {
             return ""
         }
 
-        var unsafe *e = self._tu.strip_parens(target)
+        var *e? = self._tu.strip_parens(target)
         if e == &null {
             return ""
         }
@@ -377,7 +377,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         }
 
         if isa<UnaryOperatorExpr>(e) {
-            var unsafe *u = cast<UnaryOperatorExpr>(e)
+            var *u = cast<UnaryOperatorExpr>(e)
             if u->op_token.kind == TokenKind::OpStar && u->fix == UnaryOperatorExpr::Fix::Prefix {
                 return self._base_outlives(u->operand, origin)
             }
@@ -390,7 +390,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         }
 
         if isa<ChainExpr>(e) {
-            var unsafe *ch = cast<ChainExpr>(e)
+            var *ch = cast<ChainExpr>(e)
             // A static member (`T::cache`) is a global like any other.
             if ch->steps.size() > 0 {
                 var unsafe *last = dyn_cast<VariableDecl>(
@@ -413,12 +413,12 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     /// A store through `base` (`*b = p`, `b->f = p`, `b.f = p`, `b[i] =
     /// p`) outlives the scope at depth `origin` when b does: a global, a
     /// parameter, or a local of an outer block.
-    priv fn _base_outlives(self, base_in: unsafe *Expr, origin: u32) -> string {
+    priv fn _base_outlives(self, base_in: *Expr?, origin: u32) -> string {
         if base_in == &null {
             return ""
         }
 
-        var unsafe *b = self._tu.strip_parens(base_in)
+        var *b? = self._tu.strip_parens(base_in)
         if b == &null {
             return ""
         }
@@ -470,7 +470,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     }
 
     /// A call whose result comes from the allocator in effect.
-    priv fn _is_producer(self, c: unsafe *CallExpr) -> bool {
+    priv fn _is_producer(self, c: *CallExpr) -> bool {
         var unsafe *d = callee_decl(c)
         if d == &null || !isa<FunctionDecl>(d) || !self._from_builtin(d) {
             return false
@@ -492,7 +492,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         if v->type_ != &null && v->type_->canonical != &null {
             t = v->type_->canonical
         } else if v->init != &null {
-            t = v->init->type_
+            t = unwrap!(v->init)->type_
         }
 
         var unsafe *u = canon_unqual(t)
@@ -516,7 +516,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
 
     /// `what`: the rest of "a pointer from the allocator scope <what>".
     /// `origin`: the depth of the scope the pointer is from.
-    priv fn _warn(self, at_e: unsafe *Expr, const what: string, origin: u32) {
+    priv fn _warn(self, at_e: *Expr?, const what: string, origin: u32) {
         if at_e == &null {
             return
         }

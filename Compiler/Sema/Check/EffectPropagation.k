@@ -497,16 +497,16 @@ pub fn panic_recv_value(tu: unsafe *TypeUtil, t_in: unsafe *Type) -> unsafe *Typ
 /// first argument of a `::`-qualified method call (`I::m(x)`). Null for a
 /// free call.
 pub fn panic_call_receiver(tu: unsafe *TypeUtil,
-                           c:  unsafe *CallExpr,
+                           c:  *CallExpr?,
                            f:  unsafe *Declarations::FunctionDecl) -> unsafe *Type {
     if c == &null {
         return &null
     }
 
-    var unsafe *e = tu->strip_parens(c->callee)
+    var *e? = tu->strip_parens(c->callee)
     if e != &null && isa<ChainExpr>(e) {
-        var unsafe *ch = cast<ChainExpr>(e)
-        var        n   = ch->steps.size()
+        var *ch = cast<ChainExpr>(e)
+        var n   = ch->steps.size()
         if n > 0 {
             var unsafe *last = ch->steps.get(n - 1)
             if last->access_kind != ChainExpr::AccessKind::ColonColon {
@@ -518,7 +518,7 @@ pub fn panic_call_receiver(tu: unsafe *TypeUtil,
                 }
 
                 if ch->base != &null {
-                    return panic_recv_value(tu, ch->base->type_)
+                    return panic_recv_value(tu, unwrap!(ch->base)->type_)
                 }
 
                 return &null
@@ -532,7 +532,7 @@ pub fn panic_call_receiver(tu: unsafe *TypeUtil,
         && f->params[0] != &null
         && f->params[0]->is_self
         && c->args.size() > 0 {
-        var unsafe *a = c->args[0]
+        var *a = c->args[0]
         if a != &null {
             return panic_recv_value(tu, a->type_)
         }
@@ -646,7 +646,7 @@ pub fn panic_bind_self(tu: unsafe *TypeUtil, d: unsafe *Deduction, owner_in: uns
 pub fn panic_bind_args(tu: unsafe *TypeUtil,
                        d:  unsafe *Deduction,
                        f:  unsafe *Declarations::FunctionDecl,
-                       c:  unsafe *CallExpr) {
+                       c:  *CallExpr?) {
     if c == &null {
         return
     }
@@ -711,7 +711,7 @@ pub fn panic_bind_args(tu: unsafe *TypeUtil,
 pub fn panic_bind_call(tu:   unsafe *TypeUtil,
                        d:    unsafe *Deduction,
                        f:    unsafe *Declarations::FunctionDecl,
-                       c:    unsafe *CallExpr,
+                       c:    *CallExpr?,
                        recv: unsafe *Type) -> bool {
     var *dc? = f->semantic_dc
     var unsafe *owner = if (dc != &null
@@ -803,7 +803,7 @@ pub fn panic_bind_call(tu:   unsafe *TypeUtil,
 /// it names is not bound here.
 pub fn panic_call_set(tu:   unsafe *TypeUtil,
                       f:    unsafe *Declarations::FunctionDecl,
-                      c:    unsafe *CallExpr,
+                      c:    *CallExpr?,
                       recv: unsafe *Type,
                       out:  unsafe *cxx::std::vector<unsafe *Type>) -> PanicKnown {
     var raw = cxx::std::vector<unsafe *Type>()
@@ -849,7 +849,7 @@ pub fn panic_call_set(tu:   unsafe *TypeUtil,
 /// a parameter it names is not bound here.
 pub fn panic_call_type(tu:   unsafe *TypeUtil,
                        f:    unsafe *Declarations::FunctionDecl,
-                       c:    unsafe *CallExpr,
+                       c:    *CallExpr,
                        recv: unsafe *Type,
                        t:    unsafe *Type) -> unsafe *Type {
     if t == &null || !panic_dep(t) {
@@ -1257,7 +1257,7 @@ pub class PanicSite {
     /// The operator node the call is written as (`a + b`, `-a`, `a[i]`,
     /// `a as T`), or null; PanicLowering lowers it, and PanicEffectChecking
     /// reports the forms it cannot.
-    pub var op_node: unsafe *Expr = &null
+    pub var op_node: *Expr? = null
     /// The call of `op in` a `for` loop makes over a record.
     pub var via_for: bool = false
     fn PanicSite(self) { }
@@ -1267,7 +1267,7 @@ pub class PanicSite {
 /// arms. `node` is the TryCatchStmt or TryCatchExpr.
 pub class PanicTry {
     pub var stmt:  *TryCatchStmt?                 = null
-    pub var expr:  unsafe *TryCatchExpr           = &null
+    pub var expr:  *TryCatchExpr?                 = null
     pub var reach: cxx::std::vector<unsafe *Type> ///< the body's set (§3.1).
     pub var types: cxx::std::vector<unsafe *Type> ///< each typed arm's filter, canonical; null for an unresolved or bare one.
     pub var bare:  bool                           = false ///< it has a bare `catch`.
@@ -1303,8 +1303,8 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     priv var _depth:    u32            = 0
     /// What the call being recorded is written as (PanicSite::op_node,
     /// via_for); set around one _call.
-    priv var _op_node: unsafe *Expr = &null
-    priv var _via_for: bool         = false
+    priv var _op_node: *Expr? = null
+    priv var _via_for: bool   = false
 
     fn PanicWalk(self, sc: *SemaContext) {
         self.sc = sc
@@ -1327,7 +1327,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         }
     }
 
-    fn walk_closure(self, c: unsafe *ClosureExpr) {
+    fn walk_closure(self, c: *ClosureExpr?) {
         if c == &null {
             return
         }
@@ -1341,7 +1341,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         }
     }
 
-    fn walk_expr(self, e: unsafe *Expr) {
+    fn walk_expr(self, e: *Expr?) {
         if e != &null {
             self._root_expr(e)
         }
@@ -1359,7 +1359,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         self._depth -= 1
     }
 
-    priv fn _root_expr(self, e: unsafe *Expr) {
+    priv fn _root_expr(self, e: *Expr?) {
         self._depth += 1
         self.dyn()->dispatch_expr(e)
         self._depth -= 1
@@ -1441,7 +1441,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         return true
     }
 
-    fn visit_call_expr(self, n: unsafe *CallExpr) -> bool {
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
         if n->is_poisoned() {
             return true
         }
@@ -1459,7 +1459,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         }
 
         // Through a `fn` value.
-        var unsafe *ce = self.tu.strip_parens(n->callee)
+        var *ce? = self.tu.strip_parens(n->callee)
         if ce == &null || ce->type_ == &null {
             return true
         }
@@ -1473,51 +1473,31 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     }
 
     fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
-        self._op(
-            unsafe (n as unsafe *Expr),
-            n->resolved_op,
-            self._type_of(n->operand),
-        )
+        self._op(n, n->resolved_op, self._type_of(n->operand))
 
         return true
     }
 
     fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
-        self._op(
-            unsafe (n as unsafe *Expr),
-            n->resolved_op,
-            self._type_of(n->lhs),
-        )
+        self._op(n, n->resolved_op, self._type_of(n->lhs))
 
         return true
     }
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        self._op(
-            unsafe (n as unsafe *Expr),
-            n->resolved_op,
-            self._type_of(n->lhs),
-        )
+        self._op(n, n->resolved_op, self._type_of(n->lhs))
 
         return true
     }
 
     fn visit_subscript_expr(self, n: *SubscriptExpr) -> bool {
-        self._op(
-            unsafe (n as unsafe *Expr),
-            n->resolved_op,
-            self._type_of(n->base),
-        )
+        self._op(n, n->resolved_op, self._type_of(n->base))
 
         return true
     }
 
     fn visit_type_cast_expr(self, n: *TypeCastExpr) -> bool {
-        self._op(
-            unsafe (n as unsafe *Expr),
-            n->resolved_op,
-            self._type_of(n->operand),
-        )
+        self._op(n, n->resolved_op, self._type_of(n->operand))
 
         return true
     }
@@ -1525,7 +1505,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     /// `for x in r` over a record's `op in`: the operator is called.
     fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
         if n->iter_op != &null && isa<Declarations::FunctionDecl>(n->iter_op) {
-            var r = if (n->iterable != &null) => (n->iterable->range) else => n->range
+            var r = if (n->iterable != &null) => (unwrap!(n->iterable)->range) else => n->range
             self._via_for = true
             self._call(
                 r,
@@ -1540,7 +1520,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         return true
     }
 
-    priv fn _type_of(self, e: unsafe *Expr) -> unsafe *Type {
+    priv fn _type_of(self, e: *Expr?) -> unsafe *Type {
         if e == &null {
             return &null
         }
@@ -1548,7 +1528,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         return panic_recv_value(unsafe &self.tu, e->type_)
     }
 
-    priv fn _op(self, n: unsafe *Expr, d: unsafe *Decl, recv: unsafe *Type) {
+    priv fn _op(self, n: *Expr, d: unsafe *Decl, recv: unsafe *Type) {
         if d == &null || !isa<Declarations::FunctionDecl>(d) {
             return
         }
@@ -1564,7 +1544,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     priv fn _call(self,
                   at:   SourceRange,
                   f:    unsafe *Declarations::FunctionDecl,
-                  c:    unsafe *CallExpr,
+                  c:    *CallExpr?,
                   recv: unsafe *Type) {
         var s = cxx::std::vector<unsafe *Type>()
         var k = panic_call_set(unsafe &self.tu, f, c, recv, unsafe &s)
@@ -1582,7 +1562,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     }
 
     /// The function a call selected, or null (CallLowering's rule).
-    priv fn _callee_fn(self, c: unsafe *CallExpr) -> unsafe *Declarations::FunctionDecl {
+    priv fn _callee_fn(self, c: *CallExpr) -> unsafe *Declarations::FunctionDecl {
         return dyn_cast<Declarations::FunctionDecl>(
             callee_decl(
                 c,
@@ -1652,8 +1632,8 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     }
 
     /// The `try` index of the bare arm whose binding `e` names, or -1.
-    priv fn _bare_repanic(self, e_in: unsafe *Expr) -> i64 {
-        var unsafe *e = self.tu.strip_parens(e_in)
+    priv fn _bare_repanic(self, e_in: *Expr) -> i64 {
+        var *e? = self.tu.strip_parens(e_in)
         if e == &null || !isa<NamedIdentExpr>(e) {
             return -1
         }
@@ -1727,7 +1707,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         return n
     }
 
-    fn traverse_try_catch_expr(self, n: unsafe *TryCatchExpr) -> unsafe *TryCatchExpr {
+    fn traverse_try_catch_expr(self, n: *TryCatchExpr) -> *TryCatchExpr {
         if n == &null {
             return n
         }
@@ -1785,7 +1765,7 @@ const PANIC_SET_DEPTH_MAX: u32 = 48
 /// context of the TU it is in.
 pub class EffectEntry {
     pub var fd: unsafe *Declarations::FunctionDecl = &null
-    pub var ce: unsafe *ClosureExpr                = &null
+    pub var ce: *ClosureExpr?                      = null
     pub var sc: *SemaContext
     fn EffectEntry(self) { }
 }
@@ -1819,7 +1799,7 @@ pub fn panic_inferable_fn(f: unsafe *Declarations::FunctionDecl) -> bool {
     return true
 }
 
-pub fn panic_inferable_closure(c: unsafe *ClosureExpr) -> bool {
+pub fn panic_inferable_closure(c: *ClosureExpr?) -> bool {
     if c == &null || c->is_poisoned() {
         return false
     }
@@ -1875,7 +1855,7 @@ pub class EffectCollect derives RecursiveASTVisitor<EffectCollect> {
         return true
     }
 
-    fn visit_closure_expr(self, n: unsafe *ClosureExpr) -> bool {
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
         if !panic_inferable_closure(n) {
             return true
         }
@@ -1956,8 +1936,8 @@ pub class EffectTable {
                     }
                 } else {
                     w.walk_closure(e.ce)
-                    for var k: usize = 0; k < e.ce->panic_eff.size(); ++k {
-                        cur.push_back(e.ce->panic_eff[k])
+                    for var k: usize = 0; k < unwrap!(e.ce)->panic_eff.size(); ++k {
+                        cur.push_back(unwrap!(e.ce)->panic_eff[k])
                     }
                 }
 
@@ -2009,7 +1989,7 @@ pub class EffectTable {
                         Declarations::PanicSetState::Final,
                     )
                 } else {
-                    e.ce->panic_eff.from_vec(unsafe &cur, e.sc->ctx)
+                    unwrap!(e.ce)->panic_eff.from_vec(unsafe &cur, e.sc->ctx)
                 }
             }
         }

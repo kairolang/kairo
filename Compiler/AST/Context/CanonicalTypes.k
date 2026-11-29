@@ -1849,7 +1849,7 @@ pub class CanonicalTypeStore {
                 }
 
                 return g->param_name != &null
-                    && dead->has(unsafe (g->param_name as unsafe *const void))
+                    && dead->has(unsafe (unwrap!(g->param_name) as unsafe *const void))
             } case TypeKind::AssocType {
                 var unsafe *a = cast<AssocType>(c)->assoc
                 return a != &null && dead->has(unsafe (a as unsafe *const void))
@@ -1859,11 +1859,11 @@ pub class CanonicalTypeStore {
                     return true
                 }
 
-                return t->expr != &null && dead->has(unsafe (t->expr as unsafe *const void))
+                return t->expr != &null && dead->has(unsafe (unwrap!(t->expr) as unsafe *const void))
             } case TypeKind::FixedArrayType {
                 var unsafe *f = cast<FixedArrayType>(c)
                 return f->size_expr != &null
-                    && dead->has(unsafe (f->size_expr as unsafe *const void))
+                    && dead->has(unsafe (unwrap!(f->size_expr) as unsafe *const void))
             } default {
                 return false
             }

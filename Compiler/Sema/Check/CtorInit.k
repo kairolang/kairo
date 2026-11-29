@@ -122,6 +122,7 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -162,8 +163,8 @@ import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
 /// `self` as a ParamDecl, the one place the question is answered.
-pub fn ctor_init_is_self(e: unsafe *Expr) -> bool {
-    var unsafe *ni = dyn_cast<NamedIdentExpr>(e)
+pub fn ctor_init_is_self(e: *Expr?) -> bool {
+    var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(e))
     if ni == &null || ni->resolved_decl == &null {
         return false
     }
@@ -173,8 +174,8 @@ pub fn ctor_init_is_self(e: unsafe *Expr) -> bool {
 }
 
 /// The field `e` names when it is exactly `self.f` (one step), else null.
-pub fn ctor_init_self_field(e: unsafe *Expr) -> unsafe *FieldDecl {
-    var unsafe *c = dyn_cast<ChainExpr>(e)
+pub fn ctor_init_self_field(e: *Expr) -> unsafe *FieldDecl {
+    var *c? = dyn_cast<ChainExpr>(e)
     if c == &null || c->steps.size() != 1 || !ctor_init_is_self(c->base) {
         return &null
     }
@@ -209,8 +210,8 @@ pub fn ctor_init_is_once(f: unsafe *FieldDecl) -> bool {
 
 /// `self.f[k]` exactly (one subscript straight on `self.f`), else null:
 /// the target of an element write that may build an array field.
-pub fn ctor_init_elem_target(e: unsafe *Expr) -> unsafe *SubscriptExpr {
-    var unsafe *sub = dyn_cast<SubscriptExpr>(e)
+pub fn ctor_init_elem_target(e: *Expr) -> *SubscriptExpr? {
+    var *sub? = dyn_cast<SubscriptExpr>(e)
     if sub == &null || sub->index == &null || sub->resolved_op != &null {
         return &null
     }
@@ -225,18 +226,18 @@ pub fn ctor_init_elem_target(e: unsafe *Expr) -> unsafe *SubscriptExpr {
 /// The field a write of PART of it is rooted at: `self.f[i]`, `self.f.x`,
 /// `self.f[i].y`. Null for the whole `self.f`, and for anything not rooted
 /// at a field of `self`.
-pub fn ctor_init_part_root(e: unsafe *Expr) -> unsafe *FieldDecl {
-    var unsafe *x     = e
-    var        deeper = false
+pub fn ctor_init_part_root(e: *Expr) -> unsafe *FieldDecl {
+    var *x     = e
+    var deeper = false
     while x != &null {
-        var unsafe *sub = dyn_cast<SubscriptExpr>(x)
+        var *sub? = dyn_cast<SubscriptExpr>(x)
         if sub != &null {
             x      = sub->base
             deeper = true
             continue
         }
 
-        var unsafe *c = dyn_cast<ChainExpr>(x)
+        var *c? = dyn_cast<ChainExpr>(x)
         if c == &null {
             return &null
         }
@@ -259,7 +260,7 @@ pub fn ctor_init_part_root(e: unsafe *Expr) -> unsafe *FieldDecl {
             return f
         }
 
-        x      = c->base
+        x      = unwrap!(c->base)
         deeper = true
     }
 
@@ -311,7 +312,7 @@ pub class CtorFieldWriteFind derives RecursiveASTVisitor<CtorFieldWriteFind> {
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
         var unsafe *f = ctor_init_self_field(n->lhs)
         if f == &null && n->op_token.kind == TokenKind::OpEqual {
-            var unsafe *sub = ctor_init_elem_target(n->lhs)
+            var *sub? = ctor_init_elem_target(n->lhs)
             if sub != &null {
                 var unsafe *ef = ctor_init_self_field(sub->base)
                 for var i: usize = 0; i < self.elems.size(); ++i {
@@ -348,7 +349,7 @@ pub class CtorInheritedFind derives RecursiveASTVisitor<CtorInheritedFind> {
     pub var fields:    [unsafe *FieldDecl]
 
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {
-        var unsafe *b = dyn_cast<NamedIdentExpr>(n->base)
+        var *b? = dyn_cast_if_present<NamedIdentExpr>(n->base)
         if b == &null || b->resolved_decl != self.self_decl || n->steps.size() == 0 {
             return true
         }
@@ -396,7 +397,7 @@ pub class CtorSelfFind derives RecursiveASTVisitor<CtorSelfFind> {
     pub var found: bool        = false
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if ctor_init_is_self(unsafe (n as unsafe *Expr)) {
+        if ctor_init_is_self(n) {
             self.found = true
             self.at    = n->range
             self.stop  = true
@@ -455,7 +456,7 @@ pub struct CtorEvent {
     pub var field: unsafe *FieldDecl = &null
     pub var at:    SourceRange
     /// ElemWrite: the write itself (its subscript is the index).
-    pub var node: unsafe *AssignOperatorExpr = &null
+    pub var node: *AssignOperatorExpr? = null
 }
 
 /// The expression-level half of the walk: every `self` under an expression
@@ -470,7 +471,7 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
                   k:    CtorEventKind,
                   f:    unsafe *FieldDecl,
                   at:   SourceRange,
-                  node: unsafe *AssignOperatorExpr = &null) {
+                  node: *AssignOperatorExpr? = null) {
         var e = CtorEvent{}
         e.kind  = k
         e.field = f
@@ -479,7 +480,7 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
         self.events.push(e)
     }
 
-    fn visit_assign_operator_expr(self, n: unsafe *AssignOperatorExpr) -> bool {
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
         var unsafe *f = ctor_init_self_field(n->lhs)
         if f == &null {
             var unsafe *pf = ctor_init_part_root(n->lhs)
@@ -513,10 +514,10 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
 
     /// The operands of a part write's target other than its root `self.f`:
     /// the subscripts, and any base that is not `self`.
-    priv fn _scan_part(self, e: unsafe *Expr) {
-        var unsafe *x = e
+    priv fn _scan_part(self, e: *Expr) {
+        var *x = e
         while x != &null {
-            var unsafe *sub = dyn_cast<SubscriptExpr>(x)
+            var *sub? = dyn_cast<SubscriptExpr>(x)
             if sub != &null {
                 if sub->index != &null {
                     self.dispatch_expr(sub->index)
@@ -526,12 +527,12 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
                 continue
             }
 
-            var unsafe *c = dyn_cast<ChainExpr>(x)
+            var *c? = dyn_cast<ChainExpr>(x)
             if c == &null || ctor_init_is_self(c->base) {
                 return
             }
 
-            x = c->base
+            x = unwrap!(c->base)
         }
     }
 
@@ -562,7 +563,7 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
     /// Bare `self`, and a field named bare: a read like `self.f` (the check
     /// ignores a field of another record).
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if ctor_init_is_self(unsafe (n as unsafe *Expr)) {
+        if ctor_init_is_self(n) {
             self._push(CtorEventKind::SelfUse, &null, n->range)
             return true
         }
@@ -699,7 +700,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         self._array_write(n)
-        var unsafe *c = dyn_cast<ChainExpr>(n->lhs)
+        var *c? = dyn_cast<ChainExpr>(n->lhs)
         if c == &null || c->steps.size() == 0 {
             return true
         }
@@ -1422,7 +1423,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         self._loop_with_update(body, &null)
     }
 
-    priv fn _loop_with_update(self, body: *Statements::CompoundStmt, update: unsafe *Expr) {
+    priv fn _loop_with_update(self, body: *Statements::CompoundStmt, update: *Expr?) {
         var before = self._st
         self._loops += 1
         self._block(body)
@@ -1476,7 +1477,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
     }
 
-    priv fn _scan_expr(self, e: unsafe *Expr) {
+    priv fn _scan_expr(self, e: *Expr?) {
         if e == &null {
             return
         }
@@ -1589,9 +1590,9 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
                 b.first(at)
                 b.note(
-                    f->init->range.start,
+                    unwrap!(f->init)->range.start,
                     "its initializer is here; remove it, or this assignment",
-                )->child_first(f->init->range)
+                )->child_first(unwrap!(f->init)->range)
                 b.emit()
                 self._failed = true
             } else if self._loops > 0 {
@@ -1754,7 +1755,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// element (_elem_ok) and not yet whole: this builds element k, once,
     /// with k a constant, outside any loop. A field already built whole: an
     /// ordinary element assignment. Any other: a write of part of f.
-    priv fn _on_elem_write(self, f: unsafe *FieldDecl, n: unsafe *AssignOperatorExpr) {
+    priv fn _on_elem_write(self, f: unsafe *FieldDecl, n: *AssignOperatorExpr?) {
         var i = self._index(f)
         if i == usize::MAX || n == &null {
             return
@@ -1769,13 +1770,13 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return
         }
 
-        var unsafe *sub = cast<SubscriptExpr>(n->lhs)
-        var        nm   = self.sc->ctx->get_spelling(f->name)
-        var        len  = self._elen[i]
-        var        at   = n->range
-        var        c    = self._ce.eval_int(sub->index)
-        var        ok   = c.ok && !c.overflow && !c.neg && c.mag < (len as u64)
-        var        k    = if (ok) => (c.mag as usize) else => (0)
+        var *sub = cast<SubscriptExpr>(n->lhs)
+        var nm   = self.sc->ctx->get_spelling(f->name)
+        var len  = self._elen[i]
+        var at   = n->range
+        var c    = self._ce.eval_int(sub->index)
+        var ok   = c.ok && !c.overflow && !c.neg && c.mag < (len as u64)
+        var k    = if (ok) => (c.mag as usize) else => (0)
         if self._quiet {
             // nothing is reported while quiet
         } else if self._loops > 0 {

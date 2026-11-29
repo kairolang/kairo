@@ -252,7 +252,7 @@ pub class GenericArgs {
             // stand-in can name the right parameter.
             var target: usize = usize::MAX
             if a->name != &null {
-                var nimm = self.sc->ctx->get_ident_imm(a->name->name)
+                var nimm = self.sc->ctx->get_ident_imm(unwrap!(a->name)->name)
                 for var j: usize = 0; j < total; ++j {
                     if gps[j] != &null && self.sc->ctx->get_ident_imm(gps[j]->name) == nimm {
                         target = j
@@ -262,7 +262,7 @@ pub class GenericArgs {
 
                 if target == usize::MAX {
                     if self.report {
-                        var nm = self.sc->ctx->get_spelling(a->name->name)
+                        var nm = self.sc->ctx->get_spelling(unwrap!(a->name)->name)
                         self.sc->diag->report(
                             DiagID::R033E,
                             a->name_range.start,
@@ -275,7 +275,7 @@ pub class GenericArgs {
 
                 if filled[target] != 0 {
                     if self.report {
-                        var nm = self.sc->ctx->get_spelling(a->name->name)
+                        var nm = self.sc->ctx->get_spelling(unwrap!(a->name)->name)
                         self.sc->diag->report(
                             DiagID::R034E,
                             a->name_range.start,

@@ -157,7 +157,7 @@ pub class LowerSynth {
 
     /// An integer literal typed `kind`, its IntData slot minted and written
     /// straight in: no source text, so EmitIR spells it from the value.
-    pub fn int_literal(self, range: SourceRange, value: u64, kind: BuiltinKind) -> unsafe *Expr {
+    pub fn int_literal(self, range: SourceRange, value: u64, kind: BuiltinKind) -> *Expr {
         var        *tbl = self.sc->imm_table()
         var        idx  = tbl->create<Immediate::IntData>()
         var unsafe *d   = tbl->get<Immediate::IntData>(idx)
@@ -172,15 +172,15 @@ pub class LowerSynth {
         t.range = range
         t.imm   = idx
 
-        var unsafe *lit = IntegerLiteralExpr::create(self.sc->ctx, range, t)
+        var *lit = IntegerLiteralExpr::create(self.sc->ctx, range, t)
         lit->type_          = self.sc->builtin(kind)
         lit->value_category = Expr::ValueCategory::RValue
         return lit
     }
 
     /// `true` / `false`, typed bool.
-    pub fn bool_literal(self, range: SourceRange, value: bool) -> unsafe *Expr {
-        var unsafe *b = BooleanLiteralExpr::create(self.sc->ctx, range, value)
+    pub fn bool_literal(self, range: SourceRange, value: bool) -> *Expr {
+        var *b = BooleanLiteralExpr::create(self.sc->ctx, range, value)
         b->type_          = self.sc->builtin(BuiltinKind::Bool)
         b->value_category = Expr::ValueCategory::RValue
         return b
@@ -193,7 +193,7 @@ pub class LowerSynth {
     fn bytes_literal(self,
                      range: SourceRange,
                      bytes: unsafe *cxx::std::vector<u8>,
-                     ty:    unsafe *Type) -> unsafe *Expr {
+                     ty:    unsafe *Type) -> *Expr {
         var *tbl = self.sc->imm_table()
         var idx = tbl->intern_bytes_copy(self._bytes_ptr(*bytes), bytes->size())
 
@@ -202,7 +202,7 @@ pub class LowerSynth {
         t.range = range
         t.imm   = idx
 
-        var unsafe *lit = StringLiteralExpr::create(
+        var *lit = StringLiteralExpr::create(
             self.sc->ctx,
             range,
             t,
@@ -221,7 +221,7 @@ pub class LowerSynth {
              range:      SourceRange,
              const hint: string,
              ty:         unsafe *Type,
-             init:       unsafe *Expr) -> unsafe *VariableDecl {
+             init:       *Expr?) -> unsafe *VariableDecl {
         var unsafe *vd = VariableDecl::create(
             self.sc->ctx,
             range,
@@ -240,7 +240,7 @@ pub class LowerSynth {
             range:      SourceRange,
             const hint: string,
             ty:         unsafe *Type,
-            init:       unsafe *Expr,
+            init:       *Expr?,
             stmts:      unsafe *ListBuilder<*Stmt>) -> unsafe *VariableDecl {
         var unsafe *vd = self.local(range, hint, ty, init)
         stmts->push(
@@ -255,8 +255,8 @@ pub class LowerSynth {
     fn use_of(self,
               vd:    unsafe *VariableDecl,
               range: SourceRange,
-              cat:   Expr::ValueCategory) -> unsafe *Expr {
-        var unsafe *use = NamedIdentExpr::create(self.sc->ctx, range, vd->name)
+              cat:   Expr::ValueCategory) -> *Expr {
+        var *use = NamedIdentExpr::create(self.sc->ctx, range, vd->name)
         use->resolved_decl  = vd
         use->type_          = vd->type_
         use->value_category = cat
@@ -268,10 +268,10 @@ pub class LowerSynth {
     /// Casting.k's `cast::<T>` for every method of this class.
     pub fn cast_to(self,
                    range:   SourceRange,
-                   operand: unsafe *Expr,
+                   operand: *Expr,
                    to:      unsafe *Type,
-                   mode:    CastMode) -> unsafe *Expr {
-        var unsafe *c = TypeCastExpr::create(
+                   mode:    CastMode) -> *Expr {
+        var *c = TypeCastExpr::create(
             self.sc->ctx,
             range,
             operand,
@@ -302,7 +302,7 @@ pub class LowerSynth {
 
     /// `e` as an rvalue of `t`: `static_cast<T &&>(e)`, the move out of a
     /// place nothing reads again.
-    fn rref(self, at: SourceRange, e: unsafe *Expr, t: unsafe *Type) -> unsafe *Expr {
+    fn rref(self, at: SourceRange, e: *Expr, t: unsafe *Type) -> *Expr {
         return self.cast_to(
             at,
             e,
@@ -312,16 +312,12 @@ pub class LowerSynth {
     }
 
     /// `l <k> r`, typed bool: a comparison or a logical operator.
-    fn bool_binary(self,
-                   at: SourceRange,
-                   l:  unsafe *Expr,
-                   r:  unsafe *Expr,
-                   k:  TokenKind) -> unsafe *Expr {
-        var unsafe *b = BinaryOperatorExpr::create(
+    fn bool_binary(self, at: SourceRange, l: *Expr, r: *Expr?, k: TokenKind) -> *Expr {
+        var *b = BinaryOperatorExpr::create(
             self.sc->ctx,
             at,
             l,
-            r,
+            unwrap!(r),
             self.punct(at, k),
         )
 
@@ -331,8 +327,8 @@ pub class LowerSynth {
     }
 
     /// `!e`, typed bool.
-    fn logical_not(self, at: SourceRange, e: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *u = UnaryOperatorExpr::create(
+    fn logical_not(self, at: SourceRange, e: *Expr) -> *Expr {
+        var *u = UnaryOperatorExpr::create(
             self.sc->ctx,
             at,
             e,
@@ -346,8 +342,8 @@ pub class LowerSynth {
     }
 
     /// `*e`, an lvalue of `t`.
-    fn deref(self, at: SourceRange, e: unsafe *Expr, t: unsafe *Type) -> unsafe *Expr {
-        var unsafe *u = UnaryOperatorExpr::create(
+    fn deref(self, at: SourceRange, e: *Expr, t: unsafe *Type) -> *Expr {
+        var *u = UnaryOperatorExpr::create(
             self.sc->ctx,
             at,
             e,
@@ -402,14 +398,14 @@ pub class LowerSynth {
     /// block, as one bound to a `var` does (LiteralTyping::mark_list_storage):
     /// its backing array, and that of every slice literal nested in it, is
     /// marked Extended.
-    fn mark_extended(self, e_in: unsafe *Expr) {
-        var        tu = TypeUtil(self.sc)
-        var unsafe *e = tu.strip_parens(e_in)
+    fn mark_extended(self, e_in: *Expr?) {
+        var tu  = TypeUtil(self.sc)
+        var *e? = tu.strip_parens(e_in)
         if e == &null || !isa<ListLiteralExpr>(e) {
             return
         }
 
-        var unsafe *l = cast<ListLiteralExpr>(e)
+        var *l = cast<ListLiteralExpr>(e)
         if l->type_ == &null || !tu.is_slice(l->type_) {
             return
         }
@@ -423,7 +419,7 @@ pub class LowerSynth {
     /// `n` names its fields in an order other than the one its struct or
     /// class declares them in. False when that cannot be told: no record
     /// type, or a field that names no declared field.
-    fn out_of_order(self, n: unsafe *NamedInitializerExpr) -> bool {
+    fn out_of_order(self, n: *NamedInitializerExpr) -> bool {
         var unsafe *rt = dyn_cast<RecordType>(canon_unqual(n->type_))
         if rt == &null || rt->decl == &null {
             return false
@@ -473,7 +469,7 @@ pub class LowerSynth {
     }
 
     /// `n`'s field indices in the order the fields were written.
-    fn written_order(self, n: unsafe *VariantInitExpr) -> [usize] {
+    fn written_order(self, n: *VariantInitExpr) -> [usize] {
         var out:  [usize]
         var count         = n->fields.size()
         for var k: usize = 0; k < count; ++k {
@@ -491,10 +487,10 @@ pub class LowerSynth {
     /// in declaration order. `stmts` computed them in the order written,
     /// so the written order of `n` is declaration order from here on.
     fn variant_over(self,
-                    n:            unsafe *VariantInitExpr,
-                    bound:        [const unsafe *Expr;],
-                    @inout stmts: ListBuilder<*Stmt>) -> unsafe *Expr {
-        var fields = ListBuilder<unsafe *Expr>(self.sc->ctx)
+                    n:            *VariantInitExpr,
+                    bound:        [const *Expr;],
+                    @inout stmts: ListBuilder<*Stmt>) -> *Expr {
+        var fields = ListBuilder<*Expr>(self.sc->ctx)
         var order  = ListBuilder<u32>(self.sc->ctx)
         for var i: usize = 0; i < bound.size(); ++i {
             fields.push(bound[i])
@@ -503,21 +499,15 @@ pub class LowerSynth {
 
         fields.freeze_into(&n->fields)
         order.freeze_into(&n->source_order)
-        stmts.push(
-            ExpressionStmt::create(
-                self.sc->ctx,
-                n->range,
-                unsafe (n as unsafe *Expr),
-            ),
-        )
+        stmts.push(ExpressionStmt::create(self.sc->ctx, n->range, n))
 
-        return self.stmt_expr(unsafe (n as unsafe *Expr), &stmts, n->type_)
+        return self.stmt_expr(n, &stmts, n->type_)
     }
 
     /// `&e`, typed `*T` for an `e` of T. A C++ `T&` (an `operator*` result)
     /// names its referee, as OperatorTyping's `&` reads it: `*T`, never a
     /// pointer to a reference.
-    fn addr_of(self, e: unsafe *Expr) -> unsafe *Expr {
+    fn addr_of(self, e: *Expr) -> *Expr {
         var unsafe *t = e->type_
         if t != &null && isa<CXXLValueRefType>(t) {
             t = cast<CXXLValueRefType>(t)->referee
@@ -526,7 +516,7 @@ pub class LowerSynth {
         }
 
         var unsafe *pt = self.sc->types->pointer(canon_unqual(t))
-        var unsafe *u = UnaryOperatorExpr::create(
+        var *u = UnaryOperatorExpr::create(
             self.sc->ctx,
             e->range,
             e,
@@ -543,13 +533,13 @@ pub class LowerSynth {
     /// token spells it in this file.
     pub fn field_of(self,
                     range: SourceRange,
-                    base:  unsafe *Expr,
+                    base:  *Expr,
                     field: unsafe *Decl,
-                    ty:    unsafe *Type) -> unsafe *Expr {
-        var        tu     = TypeUtil(self.sc)
-        var unsafe *chain = ChainExpr::create(self.sc->ctx, range, base)
-        var        steps  = ListBuilder<ChainExpr::Step>(self.sc->ctx)
-        var        st     = ChainExpr::Step()
+                    ty:    unsafe *Type) -> *Expr {
+        var tu     = TypeUtil(self.sc)
+        var *chain = ChainExpr::create(self.sc->ctx, range, base)
+        var steps  = ListBuilder<ChainExpr::Step>(self.sc->ctx)
+        var st     = ChainExpr::Step()
         st.name = NamedIdentExpr::create(
             self.sc->ctx,
             range,
@@ -577,11 +567,11 @@ pub class LowerSynth {
     /// unobservable (see _mint_check); only read once SequenceLowering ran.
     pub fn member_call(self,
                        range:       SourceRange,
-                       recv:        unsafe *Expr,
+                       recv:        *Expr,
                        method:      unsafe *Decl,
-                       @inout args: ListBuilder<unsafe *Expr>,
+                       @inout args: ListBuilder<*Expr>,
                        ty:          unsafe *Type,
-                       ordered:     bool = false) -> unsafe *Expr {
+                       ordered:     bool = false) -> *Expr {
         var        tu = TypeUtil(self.sc)
         var unsafe *f = dyn_cast<FunctionDecl>(method)
         if f == &null {
@@ -590,9 +580,9 @@ pub class LowerSynth {
             )
         }
 
-        var unsafe *chain = ChainExpr::create(self.sc->ctx, range, recv)
-        var        steps  = ListBuilder<ChainExpr::Step>(self.sc->ctx)
-        var        st     = ChainExpr::Step()
+        var *chain = ChainExpr::create(self.sc->ctx, range, recv)
+        var steps  = ListBuilder<ChainExpr::Step>(self.sc->ctx)
+        var st     = ChainExpr::Step()
         st.name          = &null
         st.range         = range
         st.access_kind   = ChainExpr::AccessKind::Dot
@@ -617,7 +607,7 @@ pub class LowerSynth {
         steps.push(st)
         steps.freeze_into(&chain->steps)
 
-        var unsafe *call = CallExpr::create(self.sc->ctx, range, chain)
+        var *call = CallExpr::create(self.sc->ctx, range, chain)
         args.freeze_into(&call->args)
         call->type_          = ty
         call->value_category = Expr::ValueCategory::RValue
@@ -631,16 +621,16 @@ pub class LowerSynth {
     /// `init` converted to the type written on binder `vd` through the
     /// extension's `@implicit op as` StmtTyping found for it
     /// (SemaContext::binder_convs); `init` itself for any other binder.
-    fn binder_converted(self, vd: unsafe *VariableDecl, init: unsafe *Expr) -> unsafe *Expr {
+    fn binder_converted(self, vd: unsafe *VariableDecl, init: *Expr?) -> *Expr? {
         var key = vd as usize as u64
         var it  = self.sc->binder_convs.find(key)
         if it == self.sc->binder_convs.end() || init == &null {
             return init
         }
 
-        var        args = ListBuilder<unsafe *Expr>(self.sc->ctx)
+        var        args = ListBuilder<*Expr>(self.sc->ctx)
         var unsafe *cv  = unsafe (it->second as unsafe *Decl)
-        var unsafe *call = self.member_call(
+        var *call = self.member_call(
             init->range,
             init,
             cv,
@@ -663,17 +653,17 @@ pub class LowerSynth {
                  range:       SourceRange,
                  ctor:        unsafe *Decl,
                  const name:  string,
-                 @inout args: ListBuilder<unsafe *Expr>,
+                 @inout args: ListBuilder<*Expr>,
                  ty:          unsafe *Type,
-                 ordered:     bool = false) -> unsafe *Expr {
-        var unsafe *callee = NamedIdentExpr::create(
+                 ordered:     bool = false) -> *Expr {
+        var *callee = NamedIdentExpr::create(
             self.sc->ctx,
             range,
             self.ident(range, name),
         )
 
         callee->resolved_decl = ctor
-        var unsafe *call = CallExpr::create(self.sc->ctx, range, callee)
+        var *call = CallExpr::create(self.sc->ctx, range, callee)
         args.freeze_into(&call->args)
         call->type_          = ty
         call->value_category = Expr::ValueCategory::RValue
@@ -694,7 +684,7 @@ pub class LowerSynth {
     /// (fresh locals, say) passes `ordered` and says why. Before
     /// SequenceLowering it checks nothing: that pass orders what is minted
     /// ahead of it.
-    priv fn _mint_check(self, call: unsafe *CallExpr, recv: unsafe *Expr, const who: string) {
+    priv fn _mint_check(self, call: *CallExpr, recv: *Expr?, const who: string) {
         if self.sc == &null || !self.sc->sequenced() {
             return
         }
@@ -724,9 +714,9 @@ pub class LowerSynth {
     fn free_call(self,
                  range:   SourceRange,
                  f:       unsafe *Decl,
-                 args:    unsafe *ListBuilder<unsafe *Expr>,
+                 args:    unsafe *ListBuilder<*Expr>,
                  ty:      unsafe *Type,
-                 ordered: bool = false) -> unsafe *Expr {
+                 ordered: bool = false) -> *Expr {
         var tu = TypeUtil(self.sc)
         return self.ctor_call(range, f, tu.decl_name(f), &*args, ty, ordered)
     }
@@ -737,7 +727,7 @@ pub class LowerSynth {
     /// file:line:col), because nothing may be formatted at crash time: the
     /// runtime writes these bytes and a newline and aborts. No newline here;
     /// the runtime owns it. `who` names the calling pass in the ICE.
-    fn crash_call(self, range: SourceRange, const text: string, const who: string) -> unsafe *Expr {
+    fn crash_call(self, range: SourceRange, const text: string, const who: string) -> *Expr {
         var unsafe *d = self.sc->well_known->get(WellKnownType::UnwrapFailed)
         if d == &null {
             kairo::std::ice_fail(
@@ -764,8 +754,8 @@ pub class LowerSynth {
         )
 
         var unsafe *pu8 = self.sc->types->pointer(u8t)
-        var unsafe *lit = self.bytes_literal(range, unsafe &bytes, pu8)
-        var        args = ListBuilder<unsafe *Expr>(self.sc->ctx)
+        var        *lit = self.bytes_literal(range, unsafe &bytes, pu8)
+        var        args = ListBuilder<*Expr>(self.sc->ctx)
         args.push(self.cast_to(range, lit, pu8, CastMode::Unsafe)) // `"..."` is const char*; the parameter is const unsigned char*.
         args.push(
             self.int_literal(range, bytes.size() as u64, BuiltinKind::USize),
@@ -780,7 +770,7 @@ pub class LowerSynth {
     }
 
     /// `if cond { <call> }`, `call` a `-> !` call (crash_call's).
-    fn crash_if(self, range: SourceRange, cond: unsafe *Expr, call: unsafe *Expr) -> *Stmt {
+    fn crash_if(self, range: SourceRange, cond: *Expr, call: *Expr) -> *Stmt {
         var *blk = CompoundStmt::create(self.sc->ctx, range)
         var body = ListBuilder<*Stmt>(self.sc->ctx)
         body.push(ExpressionStmt::create(self.sc->ctx, range, call))
@@ -789,13 +779,10 @@ pub class LowerSynth {
     }
 
     /// `({ stmts })` in place of `orig`, a prvalue of `ty`.
-    fn stmt_expr(self,
-                 orig:         unsafe *Expr,
-                 @inout stmts: ListBuilder<*Stmt>,
-                 ty:           unsafe *Type) -> unsafe *Expr {
+    fn stmt_expr(self, orig: *Expr, @inout stmts: ListBuilder<*Stmt>, ty: unsafe *Type) -> *Expr {
         var *body = CompoundStmt::create(self.sc->ctx, orig->range)
         stmts.freeze_into(&body->body)
-        var unsafe *se = StmtExpr::create(self.sc->ctx, orig->range, body)
+        var *se = StmtExpr::create(self.sc->ctx, orig->range, body)
         se->adopt_sema(orig)
         se->type_          = ty
         se->value_category = Expr::ValueCategory::RValue
@@ -808,7 +795,7 @@ pub class LowerSynth {
     /// decoded bytes, every chained part, plus the terminator. 0 when
     /// an escape does not decode, which the caller reads as "no literal".
     /// Typing needs it before StringLowering has built the bytes.
-    fn c_literal_extent(self, sl: unsafe *StringLiteralExpr) -> u64 {
+    fn c_literal_extent(self, sl: *StringLiteralExpr?) -> u64 {
         if sl == &null {
             return 0
         }
@@ -915,7 +902,7 @@ pub class LowerSynth {
     /// another operand changes nothing. Conservative: anything not listed is
     /// impure. SequenceLowering orders by it; OperatorLowering decides by it
     /// whether a compound assignment's left side is bound once first.
-    static fn pure(e: unsafe *Expr) -> bool {
+    static fn pure(e: *Expr?) -> bool {
         return LowerSynth::_pure(e, &null)
     }
 
@@ -926,19 +913,19 @@ pub class LowerSynth {
     /// write (SequenceLowering::_reads_state stays true for it). Not for a
     /// pass that re-evaluates a "pure" path at a later time (IterLowering's
     /// array base, CoalesceLowering's second read): `__value()` is unchecked.
-    fn pure_read(self, e: unsafe *Expr) -> bool {
+    fn pure_read(self, e: *Expr?) -> bool {
         return LowerSynth::_pure(e, &self)
     }
 
     /// `e` is `recv.m()` with m a pure accessor (is_pure_accessor) and no
     /// arguments; null otherwise, else the receiver.
-    fn accessor_receiver(self, e: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *c = dyn_cast<CallExpr>(e)
+    fn accessor_receiver(self, e: *Expr) -> *Expr? {
+        var *c? = dyn_cast<CallExpr>(e)
         if c == &null || c->args.size() != 0 || c->callee == &null {
             return &null
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(c->callee)
+        var *ch? = dyn_cast<ChainExpr>(c->callee)
         if ch == &null || ch->base == &null || ch->steps.size() != 1 {
             return &null
         }
@@ -1020,7 +1007,7 @@ pub class LowerSynth {
 
     /// The one walk behind pure() and pure_read(): `acc` null is the
     /// strict test, non-null admits its pure accessors.
-    priv static fn _pure(e: unsafe *Expr, acc: *LowerSynth?) -> bool {
+    priv static fn _pure(e: *Expr?, acc: *LowerSynth?) -> bool {
         if e == &null {
             return true
         }
@@ -1058,7 +1045,7 @@ pub class LowerSynth {
             } case ExprKind::ChainExpr {
                 // A field path off a pure base. An operator step is a call
                 // (only as a callee, which never reaches here as an operand).
-                var unsafe *c = cast<ChainExpr>(e)
+                var *c = cast<ChainExpr>(e)
                 for var i: usize = 0; i < c->steps.size(); ++i {
                     var unsafe *st = c->steps.get(i)
                     if st->is_operator() {
@@ -1073,7 +1060,7 @@ pub class LowerSynth {
 
                 return LowerSynth::_pure(c->base, acc)
             } case ExprKind::UnaryOperatorExpr {
-                var unsafe *u = cast<UnaryOperatorExpr>(e)
+                var *u = cast<UnaryOperatorExpr>(e)
                 if u->resolved_op != &null {
                     return false
                 }
@@ -1085,28 +1072,28 @@ pub class LowerSynth {
 
                 return LowerSynth::_pure(u->operand, acc)
             } case ExprKind::BinaryOperatorExpr {
-                var unsafe *b = cast<BinaryOperatorExpr>(e)
+                var *b = cast<BinaryOperatorExpr>(e)
                 if b->resolved_op != &null {
                     return false
                 }
 
                 return LowerSynth::_pure(b->lhs, acc) && LowerSynth::_pure(b->rhs, acc)
             } case ExprKind::SubscriptExpr {
-                var unsafe *s = cast<SubscriptExpr>(e)
+                var *s = cast<SubscriptExpr>(e)
                 if s->resolved_op != &null {
                     return false
                 }
 
                 return LowerSynth::_pure(s->base, acc) && LowerSynth::_pure(s->index, acc)
             } case ExprKind::TypeCastExpr {
-                var unsafe *c = cast<TypeCastExpr>(e)
+                var *c = cast<TypeCastExpr>(e)
                 if c->resolved_op != &null || c->resolved_ctor != &null {
                     return false
                 }
 
                 return LowerSynth::_pure(c->operand, acc)
             } case ExprKind::ListLiteralExpr {
-                var unsafe *l = cast<ListLiteralExpr>(e)
+                var *l = cast<ListLiteralExpr>(e)
                 for var i: usize = 0; i < l->elements.size(); ++i {
                     if !LowerSynth::_pure(l->elements[i], acc) {
                         return false
@@ -1117,7 +1104,7 @@ pub class LowerSynth {
             } case ExprKind::VariantInitExpr {
                 // As pure as its fields: a variant without a payload runs
                 // nothing.
-                var unsafe *v = cast<VariantInitExpr>(e)
+                var *v = cast<VariantInitExpr>(e)
                 for var i: usize = 0; i < v->fields.size(); ++i {
                     if !LowerSynth::_pure(v->fields[i], acc) {
                         return false
@@ -1130,7 +1117,7 @@ pub class LowerSynth {
                     return false
                 }
 
-                var unsafe *r = acc->accessor_receiver(e)
+                var *r? = acc->accessor_receiver(e)
                 return r != &null && LowerSynth::_pure(r, acc)
             } default { // calls, assignment, if-expr, closures, ...
                 return false

@@ -92,6 +92,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -166,13 +167,16 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         return out
     }
 
-    fn transform_call_expr(self, n: unsafe *CallExpr) -> unsafe *Expr {
+    fn transform_call_expr(self, n: *CallExpr) -> *Expr {
         ASTWriter<ExtensionLowering>::transform_call_expr(self, n) // receiver and arguments first.
         if n->is_poisoned() {
             return n
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(self.tu.strip_parens(n->callee))
+        var *ch? = dyn_cast_if_present<ChainExpr>(
+            self.tu.strip_parens(n->callee),
+        )
+
         if ch == &null || ch->steps.size() == 0 {
             return n
         }
@@ -224,7 +228,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
     /// `Foo::m(a, x)`: `self` is argument zero already, as the object.
     priv fn _qualified(self,
-                       n:   unsafe *CallExpr,
+                       n:   *CallExpr,
                        st:  unsafe *ChainExpr::Step,
                        f:   unsafe *FunctionDecl,
                        ext: unsafe *ExtensionDecl) {
@@ -239,8 +243,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             )
         }
 
-        var args = self.list_builder<unsafe *Expr>()
-        args.push(self._receiver(n->args[0], f, ext, false))
+        var args = self.list_builder<*Expr>()
+        args.push(unwrap!(self._receiver(n->args[0], f, ext, false)))
         for var i: usize = 1; i < n->args.size(); ++i {
             args.push(n->args[i])
         }
@@ -250,8 +254,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
     /// `a.m(x)` / `p->m(x)`: the chain minus its last step is the receiver.
     priv fn _through_receiver(self,
-                              n:   unsafe *CallExpr,
-                              ch:  unsafe *ChainExpr,
+                              n:   *CallExpr,
+                              ch:  *ChainExpr,
                               st:  unsafe *ChainExpr::Step,
                               f:   unsafe *FunctionDecl,
                               ext: unsafe *ExtensionDecl) {
@@ -269,9 +273,9 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
         var via_ptr = st->access_kind == ChainExpr::AccessKind::Arrow
         n->callee = self._head(st, f) // reads `st` before _split drops it from the list.
-        var unsafe *obj = self._split(ch)
-        var        args = self.list_builder<unsafe *Expr>()
-        args.push(self._receiver(obj, f, ext, via_ptr))
+        var *obj? = self._split(ch)
+        var args  = self.list_builder<*Expr>()
+        args.push(unwrap!(self._receiver(obj, f, ext, via_ptr)))
         for var i: usize = 0; i < n->args.size(); ++i {
             args.push(n->args[i])
         }
@@ -303,8 +307,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// keyed on the receiver's own type. A `::` call (`T::make()`,
     /// `I::m(a)`) is not rewritten yet, and EmitIR ICEs on it.
     priv fn _through_witness(self,
-                             n:   unsafe *CallExpr,
-                             ch:  unsafe *ChainExpr,
+                             n:   *CallExpr,
+                             ch:  *ChainExpr,
                              st:  unsafe *ChainExpr::Step,
                              f:   unsafe *FunctionDecl,
                              req: unsafe *InterfaceDecl) {
@@ -322,8 +326,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
         var via_ptr = st->access_kind == ChainExpr::AccessKind::Arrow
         n->callee = self._head(st, f)
-        var unsafe *obj = self._split(ch)
-        var unsafe *me  = self._object_type(obj, via_ptr)
+        var        *obj? = self._split(ch)
+        var unsafe *me   = self._object_type(unwrap!(obj), via_ptr)
         if me == &null {
             kairo::std::ice_fail(
                 "ExtensionLowering: an untyped receiver for a requirement call; ExprTyper gate failure",
@@ -340,8 +344,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             n->witness_iface = self._declaring_iface(me, f)
         }
 
-        var args = self.list_builder<unsafe *Expr>()
-        args.push(self._witness_receiver(obj, f, via_ptr))
+        var args = self.list_builder<*Expr>()
+        args.push(unwrap!(self._witness_receiver(obj, f, via_ptr)))
         for var i: usize = 0; i < n->args.size(); ++i {
             args.push(n->args[i])
         }
@@ -357,8 +361,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// typer left on the step before. Any other `::` form of a requirement
     /// (`I::m(a)`, a method named through `T::`) is left for EmitIR's ICE.
     priv fn _static_witness(self,
-                            n:   unsafe *CallExpr,
-                            ch:  unsafe *ChainExpr,
+                            n:   *CallExpr,
+                            ch:  *ChainExpr,
                             st:  unsafe *ChainExpr::Step,
                             f:   unsafe *FunctionDecl,
                             req: unsafe *InterfaceDecl) {
@@ -382,14 +386,14 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// The dependent Self a static requirement is named through as the LAST
     /// step of `ch`: a bounded parameter (`T::make`) or an associated type
     /// (`T::Item::make`); null for any other head.
-    priv fn _static_self(self, ch: unsafe *ChainExpr) -> unsafe *Type {
+    priv fn _static_self(self, ch: *ChainExpr) -> unsafe *Type {
         if ch->base == &null {
             return &null
         }
 
         var k = ch->steps.size()
         if k == 1 {
-            var unsafe *q = dyn_cast<NamedIdentExpr>(
+            var *q? = dyn_cast_if_present<NamedIdentExpr>(
                 self.tu.strip_parens(ch->base),
             )
 
@@ -424,7 +428,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// denotes is the witness's member, not the requirement, which has no
     /// C++ definition, and named as `I::make` is the interface's. A call's
     /// callee comes through here too, first; the call then replaces it.
-    fn transform_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *Expr {
+    fn transform_chain_expr(self, n: *ChainExpr) -> *Expr {
         ASTWriter<ExtensionLowering>::transform_chain_expr(self, n)
         if n->is_poisoned() || n->steps.size() == 0 {
             return n
@@ -455,7 +459,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// `.` call's would. Self is that argument's type: a bounded `T`, or a
     /// concrete conformer whose row ConformanceChecking put on the call.
     priv fn _qualified_witness(self,
-                               n:   unsafe *CallExpr,
+                               n:   *CallExpr,
                                st:  unsafe *ChainExpr::Step,
                                f:   unsafe *FunctionDecl,
                                req: unsafe *InterfaceDecl) {
@@ -491,8 +495,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             n->witness_iface = row->iface
         }
 
-        var args = self.list_builder<unsafe *Expr>()
-        args.push(self._witness_receiver(n->args[0], f, false))
+        var args = self.list_builder<*Expr>()
+        args.push(unwrap!(self._witness_receiver(n->args[0], f, false)))
         for var i: usize = 1; i < n->args.size(); ++i {
             args.push(n->args[i])
         }
@@ -502,14 +506,11 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
     /// Argument zero of a witness call: the pointer for a named member, the
     /// object for an operator, as _receiver gives an extension member.
-    priv fn _witness_receiver(self,
-                              obj:     unsafe *Expr,
-                              f:       unsafe *FunctionDecl,
-                              via_ptr: bool) -> unsafe *Expr {
-        var unsafe *x = self.tu.strip_parens(obj)
+    priv fn _witness_receiver(self, obj: *Expr?, f: unsafe *FunctionDecl, via_ptr: bool) -> *Expr? {
+        var *x? = self.tu.strip_parens(obj)
         if f->is_operator {
             if via_ptr {
-                return self._deref(obj)
+                return self._deref(unwrap!(obj))
             }
 
             if self._is_self(x) {
@@ -520,7 +521,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                 return obj
             }
 
-            return self._deref(self._addr(obj, true))
+            return self._deref(self._addr(unwrap!(obj), true))
         }
 
         return self._pointer_to(obj, x, via_ptr)
@@ -597,7 +598,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
     /// The receiver: the chain minus its last step. The ChainExpr node is
     /// reused, truncated, and typed as the value its new last step yields.
-    priv fn _split(self, ch: unsafe *ChainExpr) -> unsafe *Expr {
+    priv fn _split(self, ch: *ChainExpr) -> *Expr? {
         var n = ch->steps.size()
         if n == 1 {
             if ch->base == &null {
@@ -626,13 +627,13 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         ch->type_ = prev->resolved_type
         ch->value_category = if (variant) => (Expr::ValueCategory::RValue)
                              else => Expr::ValueCategory::LValue
-        return unsafe (ch as unsafe *Expr)
+        return ch
     }
 
     /// The callee: a name bound to the member. EmitIR spells it
     /// `::module::m<args>` / `::module::operator==` from the decl and the
     /// call's instance; the token only anchors it, and is the step's own.
-    priv fn _head(self, st: unsafe *ChainExpr::Step, f: unsafe *FunctionDecl) -> unsafe *Expr {
+    priv fn _head(self, st: unsafe *ChainExpr::Step, f: unsafe *FunctionDecl) -> *Expr {
         var tok = Token()
         if st->is_operator() {
             if st->op_tokens.size() == 0 {
@@ -649,10 +650,10 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                 )
             }
 
-            tok = st->name->name
+            tok = unwrap!(st->name)->name
         }
 
-        var unsafe *head = NamedIdentExpr::create(self.ctx, st->range, tok)
+        var *head = NamedIdentExpr::create(self.ctx, st->range, tok)
         head->resolved_decl = unsafe (f as unsafe *Decl)
         // The step's written generic arguments go with it: a dependent call
         // has no instance, and they are all EmitIR has to spell.
@@ -665,20 +666,20 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// Argument zero: a pointer for a named member, the object for an
     /// operator, in either case of exactly the extension's target type.
     priv fn _receiver(self,
-                      obj:     unsafe *Expr,
+                      obj:     *Expr?,
                       f:       unsafe *FunctionDecl,
                       ext:     unsafe *ExtensionDecl,
-                      via_ptr: bool) -> unsafe *Expr {
-        var unsafe *x = self.tu.strip_parens(obj)
+                      via_ptr: bool) -> *Expr? {
+        var *x? = self.tu.strip_parens(obj)
         var unsafe *up = self._upcast_to(
             f,
             ext,
-            self._object_type(obj, via_ptr),
+            self._object_type(unwrap!(obj), via_ptr),
         )
 
         if f->is_operator && up == &null {
             if via_ptr {
-                return self._deref(obj)
+                return self._deref(unwrap!(obj))
             }
 
             if self._is_self(x) {
@@ -689,19 +690,19 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                 return obj
             }
 
-            return self._deref(self._addr(obj, true))
+            return self._deref(self._addr(unwrap!(obj), true))
         }
 
-        var unsafe *p = self._pointer_to(obj, x, via_ptr)
+        var *p? = self._pointer_to(obj, x, via_ptr)
         if up != &null {
-            p = self.synth.cast_to(p->range, p, up, CastMode::Default)
+            p = self.synth.cast_to(unwrap!(p)->range, p, up, CastMode::Default)
         }
 
-        return if (f->is_operator) => (self._deref(p)) else => p
+        return if (f->is_operator) => (self._deref(unwrap!(p))) else => p
     }
 
     /// A pointer to the receiver object, in whatever form it already has one.
-    priv fn _pointer_to(self, obj: unsafe *Expr, x: unsafe *Expr, via_ptr: bool) -> unsafe *Expr {
+    priv fn _pointer_to(self, obj: *Expr?, x: *Expr?, via_ptr: bool) -> *Expr? {
         if via_ptr {
             return obj
         }
@@ -711,10 +712,10 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         }
 
         if self._is_deref(x) {
-            return cast<UnaryOperatorExpr>(x)->operand
+            return cast<UnaryOperatorExpr>(unwrap!(x))->operand
         }
 
-        return self._addr(obj, !self._addressable(obj))
+        return self._addr(unwrap!(obj), !self._addressable(obj))
     }
 
     /// The pointer type to cast the receiver to when it is not the target
@@ -746,8 +747,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     }
 
     /// True when `e` names an object C++ will take the address of.
-    priv fn _addressable(self, e_in: unsafe *Expr) -> bool {
-        var unsafe *e = self.tu.strip_parens(e_in)
+    priv fn _addressable(self, e_in: *Expr?) -> bool {
+        var *e? = self.tu.strip_parens(e_in)
         if e == &null {
             return false
         }
@@ -774,7 +775,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// `a.b.c` is addressable iff its root is. A `->` re-roots it at a
     /// dereference; a `::` step roots it at what it names; a variant is a
     /// value, never an object.
-    priv fn _chain_addressable(self, c: unsafe *ChainExpr) -> bool {
+    priv fn _chain_addressable(self, c: *ChainExpr) -> bool {
         var ok = false
         if c->base != &null {
             ok = self._is_self(self.tu.strip_parens(c->base)) || self._addressable(c->base)
@@ -801,8 +802,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         return ok
     }
 
-    priv fn _is_self(self, e: unsafe *Expr) -> bool {
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(e)
+    priv fn _is_self(self, e: *Expr?) -> bool {
+        var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(e))
         if ni == &null {
             return false
         }
@@ -811,8 +812,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         return p != &null && p->is_self
     }
 
-    priv fn _is_deref(self, e: unsafe *Expr) -> bool {
-        var unsafe *u = dyn_cast<UnaryOperatorExpr>(e)
+    priv fn _is_deref(self, e: *Expr?) -> bool {
+        var *u? = dyn_cast<UnaryOperatorExpr>(unwrap!(e))
         return u != &null
             && u->is_prefix()
             && u->resolved_op == &null
@@ -821,15 +822,15 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
     /// `self` read as what it is in C++: a pointer to the receiver. A fresh
     /// node, typed as the pointer; EmitIR spells it `this` or `self`.
-    priv fn _self_ptr(self, s_in: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *s = cast<NamedIdentExpr>(s_in)
+    priv fn _self_ptr(self, s_in: *Expr?) -> *Expr {
+        var *s = cast<NamedIdentExpr>(unwrap!(s_in))
         if s->type_ == &null {
             kairo::std::ice_fail(
                 "ExtensionLowering: untyped `self`; ExprTyper gate failure",
             )
         }
 
-        var unsafe *use = NamedIdentExpr::create(self.ctx, s->range, s->name)
+        var *use = NamedIdentExpr::create(self.ctx, s->range, s->name)
         use->resolved_decl  = s->resolved_decl
         use->type_          = self.sc->types->pointer(self._object(s->type_))
         use->value_category = Expr::ValueCategory::RValue
@@ -839,14 +840,14 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// `&e`, or with `materialize` the address of `e`'s materialized
     /// temporary (`__kairo_tmp(e)`). Keeps `e`'s cv: a const object's
     /// address is a `*const T`.
-    priv fn _addr(self, e: unsafe *Expr, materialize: bool) -> unsafe *Expr {
+    priv fn _addr(self, e: *Expr, materialize: bool) -> *Expr {
         if e->type_ == &null {
             kairo::std::ice_fail(
                 "ExtensionLowering: untyped receiver; ExprTyper gate failure",
             )
         }
 
-        var unsafe *u = UnaryOperatorExpr::create(
+        var *u = UnaryOperatorExpr::create(
             self.ctx,
             e->range,
             e,
@@ -861,7 +862,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     }
 
     /// `*p`, an lvalue of what `p` points to.
-    priv fn _deref(self, p: unsafe *Expr) -> unsafe *Expr {
+    priv fn _deref(self, p: *Expr) -> *Expr {
         var unsafe *pt = if (p->type_ != &null) => (self.tu.pointee(
                              canon_unqual(p->type_),
                          ))
@@ -872,7 +873,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             )
         }
 
-        var unsafe *d = UnaryOperatorExpr::create(
+        var *d = UnaryOperatorExpr::create(
             self.ctx,
             p->range,
             p,
@@ -903,7 +904,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     }
 
     /// The receiver's object type, unqualified, for the upcast test.
-    priv fn _object_type(self, obj: unsafe *Expr, via_ptr: bool) -> unsafe *Type {
+    priv fn _object_type(self, obj: *Expr, via_ptr: bool) -> unsafe *Type {
         var unsafe *t = self._object(obj->type_)
         if t == &null {
             return &null

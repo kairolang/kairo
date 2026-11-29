@@ -143,10 +143,10 @@ extend AnnotationPresence impl FlagBit<u8> {
 /// `name` is u32(-1) (the invalid sentinel); do NOT use 0, which is a valid
 /// imm ident index.
 pub class AnnotationEntry {
-    pub var kind:  AnnotationKind           = AnnotationKind::Attribute
-    pub var name:  u32                      = u32::MAX
-    pub var range: SourceRange              = SourceRange::invalid()
-    pub var args:  FrozenList<unsafe *Expr>
+    pub var kind:  AnnotationKind    = AnnotationKind::Attribute
+    pub var name:  u32               = u32::MAX
+    pub var range: SourceRange       = SourceRange::invalid()
+    pub var args:  FrozenList<*Expr>
 
     /// The declaration this attribute's NAME refers to, when it refers to one
     /// at all. Written by NameResolution N(b); null otherwise.
@@ -167,7 +167,7 @@ pub class AnnotationEntry {
         self.kind  = k
         self.name  = n
         self.range = r
-        self.args  = create_empty_frozen_list<unsafe *Expr>()
+        self.args  = create_empty_frozen_list<*Expr>()
     }
 }
 
@@ -297,7 +297,7 @@ pub class <T> Annotation {
                           kind:  AnnotationKind,
                           name:  u32,
                           range: SourceRange,
-                          args:  FrozenList<unsafe *Expr>) {
+                          args:  FrozenList<*Expr>) {
         if !self.annotations.has_allocator() {
             kairo::std::ice_fail(
                 "Annotation::add_* called before allocator wiring",

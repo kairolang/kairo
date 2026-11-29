@@ -354,7 +354,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// `@preserve_most fn() { ... }`: the attribute reaches a closure as an
     /// expression attribute. FeatureGateCheck leaves a convention on a
     /// closure to this pass, so the user sees the reason instead of "not yet supported".
-    fn visit_attributed_expr(self, n: unsafe *AttributedExpr) -> bool {
+    fn visit_attributed_expr(self, n: *AttributedExpr) -> bool {
         if n == &null || n->operand == &null || !isa<ClosureExpr>(n->operand) {
             return true
         }

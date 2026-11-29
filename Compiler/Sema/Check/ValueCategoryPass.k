@@ -68,7 +68,7 @@ pub class ValueCategoryPass derives RecursiveASTVisitor<ValueCategoryPass> {
         self.run(tu)
     }
 
-    fn visit_expr(self, n: unsafe *Expr) -> bool {
+    fn visit_expr(self, n: *Expr) -> bool {
         if n == &null {
             return true
         }

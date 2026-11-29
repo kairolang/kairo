@@ -122,7 +122,7 @@ pub struct Elem {
     var end:     u32                     = 0
     var decl:    unsafe *Decl            = &null
     var stmt:    *Stmt?                  = null
-    var expr:    unsafe *Expr            = &null
+    var expr:    *Expr?                  = null
     var variant: unsafe *EnumVariantDecl = &null
     var mcase:   unsafe *MatchCase       = &null
 }
@@ -599,7 +599,7 @@ pub class Formatter {
                 } case TopLevelKind::Stmt {
                     self._push_stmt(item->as_stmt(), &els)
                 } case TopLevelKind::Expr {
-                    var unsafe *e = item->as_expr()
+                    var *e = item->as_expr()
                     if e != &null {
                         els.push(
                             Elem { start: e->range.start.raw(), end: e->range.end.raw(), expr: e },
@@ -2671,11 +2671,7 @@ pub class Formatter {
     /// 8.2), when the header is exactly the keyword(s) and the condition;
     /// otherwise as written. `a` is where the header's text starts (after
     /// a previous block, for `else if`).
-    priv fn _cond_hb(self,
-                     a:        u32,
-                     const kw: string,
-                     cond:     unsafe *Expr,
-                     blk:      *CompoundStmt?) -> Doc {
+    priv fn _cond_hb(self, a: u32, const kw: string, cond: *Expr?, blk: *CompoundStmt?) -> Doc {
         if blk == &null {
             return Doc::nothing()
         }
@@ -2778,14 +2774,14 @@ pub class Formatter {
         }
 
         if isa<ExpressionStmt>(s) {
-            var unsafe *x = cast<ExpressionStmt>(s)->expr
+            var *x = cast<ExpressionStmt>(s)->expr
             if e != null
                 && x != &null
                 && isa<AssignOperatorExpr>(x)
                 && !self._comment_in(st, en)
                 && !self._macro_in(st, en)
                 && !self._wrapped(x) {
-                var unsafe *a = cast<AssignOperatorExpr>(x)
+                var *a = cast<AssignOperatorExpr>(x)
                 if self._tok(a->op_token) == "=" {
                     var c0 = self._calls
                     var lhs = self.fxc(
@@ -2826,7 +2822,7 @@ pub class Formatter {
         }
 
         if isa<ReturnStmt>(s) {
-            var unsafe *v = cast<ReturnStmt>(s)->value
+            var *v? = cast<ReturnStmt>(s)->value
             if v == &null {
                 return Doc::text("return")
             }
@@ -2857,7 +2853,7 @@ pub class Formatter {
         }
 
         if isa<PanicStmt>(s) {
-            var unsafe *p = cast<PanicStmt>(s)->payload
+            var *p = cast<PanicStmt>(s)->payload
             if p == &null || self._comment_in(st, p->range.start.raw()) {
                 return self._v(st, en)
             }
@@ -2866,7 +2862,7 @@ pub class Formatter {
         }
 
         if isa<YieldStmt>(s) {
-            var unsafe *y = cast<YieldStmt>(s)->value
+            var *y = cast<YieldStmt>(s)->value
             if y == &null || self._comment_in(st, y->range.start.raw()) {
                 return self._v(st, en)
             }
@@ -2935,7 +2931,7 @@ pub class Formatter {
         }
 
         if isa<DestructuringDeclStmt>(s) {
-            var unsafe *v = cast<DestructuringDeclStmt>(s)->value
+            var *v = cast<DestructuringDeclStmt>(s)->value
             if v == &null || self._comment_in(st, v->range.start.raw()) {
                 return self._v(st, en)
             }
@@ -3061,8 +3057,8 @@ pub class Formatter {
             )
         }
 
-        var        head = self._span(st, self.toks[o].start)
-        var unsafe *sc  = s->scrutinee
+        var head = self._span(st, self.toks[o].start)
+        var *sc  = s->scrutinee
         if rules().respace_headers
             && !self._comment_in(st, self.toks[o].start)
             && !self._macro_in(st, self.toks[o].start)
@@ -3189,7 +3185,7 @@ pub class Formatter {
     /// 6) up to the `=>`, then the value from the tree. Nothing when the
     /// arm is not exactly that.
     priv fn _case_value(self, mc: unsafe *MatchCase, st: u32) -> Doc {
-        var unsafe *v = mc->expression
+        var *v? = mc->expression
         if v == &null {
             return Doc::nothing()
         }
@@ -3393,7 +3389,7 @@ pub class Formatter {
 
     /// `var`/`const`/field. Rule 11.2 columns: everything before the name,
     /// `name:` (the `:` glued, 6.7), the type, the initializer.
-    priv fn _var(self, st: u32, en: u32, ty: unsafe *Type, init: unsafe *Expr, e: *Entry?) -> Doc {
+    priv fn _var(self, st: u32, en: u32, ty: unsafe *Type, init: *Expr?, e: *Entry?) -> Doc {
         if self._comment_in(st, en) || ty == &null && init == &null {
             return self._v(st, en)
         }
@@ -3405,7 +3401,7 @@ pub class Formatter {
         if ty != &null {
             k = self._top_colon(st, ty->range.start.raw() + 1)
         } else {
-            k = self._sig_before(self._lead_start(init->range.start.raw()))
+            k = self._sig_before(self._lead_start(unwrap!(init)->range.start.raw()))
             if self._kind_at(k) != TokenKind::OpEqual {
                 return self._v(st, en)
             }
@@ -3532,7 +3528,7 @@ pub class Formatter {
         // `= (a) < b`: the body's range starts inside its first operand's
         // parens, which belong to the body, not the head
         if f->body_kind == FnBodyKind::Expr && f->body_expr != &null {
-            be = self._lead_start(f->body_expr->range.start.raw())
+            be = self._lead_start(unwrap!(f->body_expr)->range.start.raw())
         }
 
         var hd = self._fn_head(f, st, be)
@@ -3712,7 +3708,7 @@ pub class Formatter {
     /// Expression `e` in its slot [a, b): laid out when the slot holds
     /// exactly `e` and pairs of parens around it, else the slot as written
     /// (an attribute `@move x`, a comment). `ok` is cleared for the latter.
-    priv fn _slot_expr(self, e: unsafe *Expr, a: u32, b: u32, ok: *bool) -> Doc {
+    priv fn _slot_expr(self, e: *Expr?, a: u32, b: u32, ok: *bool) -> Doc {
         var f = self._sig_after(a)
         var l = self._sig_before(b)
         *ok = false
@@ -3875,7 +3871,7 @@ pub class Formatter {
     }
 
     priv fn _variant(self, v: unsafe *EnumVariantDecl, st: u32, en: u32, e: *Entry) -> Doc {
-        var unsafe *d = v->discriminant
+        var *d? = v->discriminant
         if d != &null && v->payload.is_empty() && !self._comment_in(st, en) {
             var eq = self._sig_before(d->range.start.raw())
             if self._kind_at(eq) == TokenKind::OpEqual {
@@ -3912,13 +3908,13 @@ pub class Formatter {
     /// fold parens away, so they come back from the tokens: a pair inside the
     /// node's own range, and, at operand positions (`ext`), pairs glued
     /// around it.
-    fn fx(self, e: unsafe *Expr, ext: bool) -> Doc {
+    fn fx(self, e: *Expr?, ext: bool) -> Doc {
         return self.fxc(e, ext, PCtx{})
     }
 
     /// fx in a known operand context: under `--normalize-parens` (rule 9.5)
     /// the pairs the parse does not need are dropped here.
-    fn fxc(self, e: unsafe *Expr, ext: bool, pc: PCtx) -> Doc {
+    fn fxc(self, e: *Expr?, ext: bool, pc: PCtx) -> Doc {
         if e == &null {
             return Doc::nothing()
         }
@@ -3934,7 +3930,7 @@ pub class Formatter {
     /// `d`, the layout of `e`, inside its own pair of parens (if its
     /// range is one) and `ext` more around it: under `--normalize-parens`
     /// (rule 9.5) only as many as the parse needs.
-    priv fn _wrap(self, e: unsafe *Expr, const d0: Doc, ext: u32, pc: PCtx) -> Doc {
+    priv fn _wrap(self, e: *Expr, const d0: Doc, ext: u32, pc: PCtx) -> Doc {
         var d = d0.copy()
         var n = ext
         if self._int_parens(e) {
@@ -3955,7 +3951,7 @@ pub class Formatter {
     /// Rule 9.5 candidates: an operator expression's parens, or a primary's
     /// as a prefix operand. Never an `if` / `try` expression, a tuple, a
     /// closure, a cast or a condition (kind 4).
-    priv fn _paren_candidate(self, e: unsafe *Expr, pc: PCtx) -> bool {
+    priv fn _paren_candidate(self, e: *Expr, pc: PCtx) -> bool {
         if pc.kind == 4 {
             return false
         }
@@ -3974,7 +3970,7 @@ pub class Formatter {
         return false
     }
 
-    priv fn _prec_of(self, e: unsafe *Expr) -> i32 {
+    priv fn _prec_of(self, e: *Expr) -> i32 {
         if isa<BinaryOperatorExpr>(e) {
             return infix_prec(cast<BinaryOperatorExpr>(e)->op_token.kind)
         }
@@ -3990,7 +3986,7 @@ pub class Formatter {
         return 16 // unary: tighter than every binary operator
     }
 
-    priv fn _parens_needed(self, e: unsafe *Expr, pc: PCtx) -> bool {
+    priv fn _parens_needed(self, e: *Expr, pc: PCtx) -> bool {
         var p = self._prec_of(e)
         var prefix = isa<UnaryOperatorExpr>(e) && !cast<UnaryOperatorExpr>(e)->is_postfix()
 
@@ -4051,7 +4047,7 @@ pub class Formatter {
     /// inside it has a `>` after it in the statement, or a depth-0 `>` inside
     /// it has a `<` before it. Conservative: every real hazard is one of
     /// these, not every one of these is a hazard.
-    priv fn _angle_hazard(self, e: unsafe *Expr, ext: u32) -> bool {
+    priv fn _angle_hazard(self, e: *Expr, ext: u32) -> bool {
         var es = self._es(e)
         var ee = self._ee(e)
         var n  = self.toks.size()
@@ -4171,7 +4167,7 @@ pub class Formatter {
             || k == TokenKind::OpGreaterGreaterEqual
     }
 
-    priv fn _wrapped(self, e: unsafe *Expr) -> bool {
+    priv fn _wrapped(self, e: *Expr) -> bool {
         return self._int_parens(e) || self._ext_parens(self._es(e), self._ee(e)) > 0
     }
 
@@ -4216,7 +4212,7 @@ pub class Formatter {
     /// its first operand's, which is inside that operand's parens: in
     /// `(a) + b` the sum starts at `a`. Every `(` right before the range
     /// whose `)` closes inside it belongs to the expression.
-    priv fn _es(self, e: unsafe *Expr) -> u32 {
+    priv fn _es(self, e: *Expr) -> u32 {
         var a = self._prefix_start(e->range.start.raw())
         var b = e->range.end.raw()
         var p = self._sig_before(a)
@@ -4234,7 +4230,7 @@ pub class Formatter {
     }
 
     /// Where `e`'s text ends: the mirror of _es (`a + (b)` ends at `b`).
-    priv fn _ee(self, e: unsafe *Expr) -> u32 {
+    priv fn _ee(self, e: *Expr) -> u32 {
         var a = self._es(e)
         var b = e->range.end.raw()
         // `"a " "b"`: one literal node, its range the first piece only
@@ -4424,7 +4420,7 @@ pub class Formatter {
     }
 
     /// The node's own range is one parenthesized whole: `(a + b)`.
-    priv fn _int_parens(self, e: unsafe *Expr) -> bool {
+    priv fn _int_parens(self, e: *Expr) -> bool {
         if isa<TupleLiteralExpr>(e) || isa<ParenExpr>(e) {
             return false
         }
@@ -4458,7 +4454,7 @@ pub class Formatter {
     }
 
     /// `e` as written, minus a parenthesized range's own pair (fx adds it).
-    priv fn _ev(self, e: unsafe *Expr) -> Doc {
+    priv fn _ev(self, e: *Expr) -> Doc {
         var a = self._es(e)
         var b = self._ee(e)
         if self._int_parens(e) {
@@ -4471,7 +4467,7 @@ pub class Formatter {
         return self._v(a, b)
     }
 
-    priv fn _expr(self, e: unsafe *Expr) -> Doc {
+    priv fn _expr(self, e: *Expr) -> Doc {
         var a = self._es(e)
         var b = self._ee(e)
 
@@ -4496,7 +4492,7 @@ pub class Formatter {
         }
 
         if isa<NamedArgExpr>(e) {
-            var unsafe *na = cast<NamedArgExpr>(e)
+            var *na = cast<NamedArgExpr>(e)
             return Doc::concat2(
                 Doc::text(self._tok(na->name) + ": "),
                 self.fx(na->value, false),
@@ -4504,8 +4500,8 @@ pub class Formatter {
         }
 
         if isa<SubscriptExpr>(e) {
-            var unsafe *s = cast<SubscriptExpr>(e)
-            var        c  = self._sig_before(b)
+            var *s = cast<SubscriptExpr>(e)
+            var c  = self._sig_before(b)
             if s->base == &null || s->index == &null || self._kind_at(c) != TokenKind::OpRSquare {
                 return self._ev(e)
             }
@@ -4532,8 +4528,8 @@ pub class Formatter {
         }
 
         if isa<ListLiteralExpr>(e) {
-            var unsafe *l                 = cast<ListLiteralExpr>(e)
-            var        xs: [unsafe *Expr]
+            var *l          = cast<ListLiteralExpr>(e)
+            var xs: [*Expr]
             for var i: usize = 0; i < l->elements.size(); ++i {
                 xs.push(l->elements[i])
             }
@@ -4548,8 +4544,8 @@ pub class Formatter {
         }
 
         if isa<TupleLiteralExpr>(e) {
-            var unsafe *t                 = cast<TupleLiteralExpr>(e)
-            var        xs: [unsafe *Expr]
+            var *t          = cast<TupleLiteralExpr>(e)
+            var xs: [*Expr]
             for var i: usize = 0; i < t->elements.size(); ++i {
                 xs.push(t->elements[i])
             }
@@ -4565,13 +4561,13 @@ pub class Formatter {
         }
 
         if isa<NamedInitializerExpr>(e) {
-            var unsafe *ni = cast<NamedInitializerExpr>(e)
+            var *ni = cast<NamedInitializerExpr>(e)
             if ni->is_dotted || ni->type_expr == &null || ni->fields.is_empty() {
                 return self._ev(e)
             }
 
             var c = self._sig_before(b)
-            var o = self._sig_after(self._ee(ni->type_expr))
+            var o = self._sig_after(self._ee(unwrap!(ni->type_expr)))
             if self._kind_at(c) != TokenKind::OpRBrace
                 || self._kind_at(o) != TokenKind::OpLBrace
                 || o >= c {
@@ -4642,8 +4638,8 @@ pub class Formatter {
         }
 
         if isa<UnaryOperatorExpr>(e) {
-            var unsafe *u  = cast<UnaryOperatorExpr>(e)
-            var        _op = self._tok(u->op_token)
+            var *u  = cast<UnaryOperatorExpr>(e)
+            var _op = self._tok(u->op_token)
             if u->is_postfix() {
                 return Doc::concat2(
                     self.fxc(
@@ -4679,7 +4675,7 @@ pub class Formatter {
         }
 
         if isa<AssignOperatorExpr>(e) {
-            var unsafe *x = cast<AssignOperatorExpr>(e)
+            var *x = cast<AssignOperatorExpr>(e)
             return Doc::concat3(
                 self.fxc(x->lhs, true, PCtx { kind: 1, prec: 1, right: false }),
                 Doc::text(" " + self._tok(x->op_token) + " "),
@@ -4688,8 +4684,8 @@ pub class Formatter {
         }
 
         if isa<RangeExpr>(e) {
-            var unsafe *r  = cast<RangeExpr>(e)
-            var        _op = if r->is_inclusive => "..=" else => ".."
+            var *r  = cast<RangeExpr>(e)
+            var _op = if r->is_inclusive => "..=" else => ".."
             return Doc::concat3(
                 self.fxc(
                     r->begin,
@@ -4702,7 +4698,7 @@ pub class Formatter {
         }
 
         if isa<TypeCastExpr>(e) {
-            var unsafe *c = cast<TypeCastExpr>(e)
+            var *c = cast<TypeCastExpr>(e)
             if c->mode != CastMode::Default || c->target == &null {
                 return self._ev(e)
             }
@@ -4805,7 +4801,7 @@ pub class Formatter {
         }
 
         if isa<ConstraintExpr>(e) {
-            var unsafe *c = cast<ConstraintExpr>(e)
+            var *c = cast<ConstraintExpr>(e)
             if c->rhs == &null {
                 return self._ev(e)
             }
@@ -4831,7 +4827,7 @@ pub class Formatter {
     /// line while it fits (`_op_form(at, k, fn () { s->spell(at, p) }, t)`
     /// would be three lines per argument under 8.1); any other body is laid
     /// out by 8.1. Either way the body gets 13.1 and 9.5 like any block.
-    priv fn _closure(self, c: unsafe *ClosureExpr) -> Doc {
+    priv fn _closure(self, c: *ClosureExpr) -> Doc {
         var *b? = c->body_block
         if b == &null {
             if self._int_parens(c) {
@@ -4896,7 +4892,7 @@ pub class Formatter {
     /// `=>` form, and only when the tokens between the parts are exactly the
     /// keywords; anything else is copied. The arms keep every paren they
     /// were written with (S077E / S078W ask for them).
-    priv fn _if_expr(self, x: unsafe *IfExpr) -> Doc {
+    priv fn _if_expr(self, x: *IfExpr) -> Doc {
         if x->condition == &null || x->then_expr == &null || x->else_expr == &null {
             return self._ev(x)
         }
@@ -4922,8 +4918,8 @@ pub class Formatter {
         parts.push(Doc::text(" => "))
         parts.push(self.fxc(x->then_expr, true, keep))
 
-        var unsafe *prev       = x->then_expr
-        var        tail: [Doc]
+        var *prev       = x->then_expr
+        var tail: [Doc]
         for var i: usize = 0; i < x->else_ifs.size(); ++i {
             var unsafe *ei = x->else_ifs.get(i)
             if ei->condition == &null || ei->body == &null {
@@ -4993,7 +4989,7 @@ pub class Formatter {
     /// `try`'s column, the arms' `=>` aligned (a section 11 table). Only
     /// when every arm is `catch ... => value` with a one-line head and a
     /// value that is not itself broken; anything else is copied.
-    priv fn _try_expr(self, x: unsafe *TryCatchExpr) -> Doc {
+    priv fn _try_expr(self, x: *TryCatchExpr) -> Doc {
         if x->try_expr == &null || x->catch_arms.size() == 0 {
             return self._ev(x)
         }
@@ -5014,7 +5010,7 @@ pub class Formatter {
         var cells: [Doc]
         flat.push(Doc::text("try "))
         flat.push(opd.copy())
-        var unsafe *prev = x->try_expr
+        var *prev = x->try_expr
         for var i: usize = 0; i < x->catch_arms.size(); ++i {
             var unsafe *arm = x->catch_arms.get(i)
             if arm->body == &null {
@@ -5026,9 +5022,9 @@ pub class Formatter {
                 return self._ev(x)
             }
 
-            var bs = self._es(arm->body)
+            var bs = self._es(unwrap!(arm->body))
             var ar = self._sig_before(bs)
-            var np = self._ext_parens(bs, self._ee(arm->body))
+            var np = self._ext_parens(bs, self._ee(unwrap!(arm->body)))
             for var k: u32 = 0; k < np; ++k {
                 ar = self._sig_before(self.toks[ar].start)
             }
@@ -5053,7 +5049,7 @@ pub class Formatter {
             flat.push(val.copy())
             cells.push(head)
             cells.push(Doc::concat2(Doc::text("=> "), val))
-            prev = arm->body
+            prev = unwrap!(arm->body)
         }
 
         var seps: [string]
@@ -5076,7 +5072,7 @@ pub class Formatter {
     /// match_expr_max_flat() cases is broken, one `case` per line one level
     /// in; with fewer it is copied as written. Only when the arms are
     /// `case ... => value` with nothing but line breaks between them.
-    priv fn _match_expr(self, x: unsafe *MatchExpr) -> Doc {
+    priv fn _match_expr(self, x: *MatchExpr) -> Doc {
         if x->scrutinee == &null || x->cases.size() <= match_expr_max_flat() {
             return self._ev(x)
         }
@@ -5145,9 +5141,11 @@ pub class Formatter {
     }
 
     /// The first code token after `e` with the parens glued around it.
-    priv fn _after_expr(self, e: unsafe *Expr) -> usize {
-        var q = self._sig_after(self._ee(e))
-        var n = self._ext_parens(self._es(e), self._ee(e))
+    priv fn _after_expr(self, e: *Expr?) -> usize {
+        var *e_ = unwrap!(e)
+
+        var q = self._sig_after(self._ee(e_))
+        var n = self._ext_parens(self._es(e_), self._ee(e_))
         for var i: u32 = 0; i < n; ++i {
             q = self._sig_after(self.toks[q].end)
         }
@@ -5156,8 +5154,10 @@ pub class Formatter {
     }
 
     /// `e` (with any parens glued around it) is the next thing after `a`.
-    priv fn _next_is(self, a: u32, e: unsafe *Expr) -> bool {
-        var n = self._ext_parens(self._es(e), self._ee(e))
+    priv fn _next_is(self, a: u32, e: *Expr?) -> bool {
+        var *e_ = unwrap!(e)
+
+        var n = self._ext_parens(self._es(e_), self._ee(e_))
         var f = self._sig_after(a)
         for var i: u32 = 0; i < n; ++i {
             if self._kind_at(f) != TokenKind::OpLParen {
@@ -5167,11 +5167,11 @@ pub class Formatter {
             f = self._sig_after(self.toks[f].end)
         }
 
-        return f < self.toks.size() && self._prefix_start(self.toks[f].start) == self._es(e)
+        return f < self.toks.size() && self._prefix_start(self.toks[f].start) == self._es(e_)
     }
 
     /// `cond => value`: the `=>` right after `c`, then `v`.
-    priv fn _arrow_then(self, c: unsafe *Expr, v: unsafe *Expr) -> bool {
+    priv fn _arrow_then(self, c: *Expr, v: *Expr) -> bool {
         var ar = self._after_expr(c)
         if self._kind_at(ar) != TokenKind::OpFatArrow {
             return false
@@ -5184,10 +5184,10 @@ pub class Formatter {
     /// `open` and `close` tokens: block form when broken (grid where
     /// `flags` allows), trailing comma by form.
     priv fn _seq(self,
-                 e:     unsafe *Expr,
+                 e:     *Expr,
                  open:  TokenKind,
                  close: TokenKind,
-                 items: [unsafe *Expr],
+                 items: [*Expr],
                  flags: u32) -> Doc {
         var o = self._sig_after(self._es(e))
         var c = self._sig_before(self._ee(e))
@@ -5235,7 +5235,7 @@ pub class Formatter {
         return Doc::list(os, cs, keys, vals, Doc::concat(flat), flags)
     }
 
-    priv fn _chain(self, c: unsafe *ChainExpr) -> Doc {
+    priv fn _chain(self, c: *ChainExpr) -> Doc {
         for var i: usize = 0; i < c->steps.size(); ++i {
             if !c->steps.get(i)->generic_args.is_empty() {
                 return self._ev(c)
@@ -5272,7 +5272,7 @@ pub class Formatter {
             if s->is_tuple_index() {
                 parts.push(Doc::text(f"{s->index}"))
             } else if s->name != &null {
-                parts.push(Doc::text(self._tok(s->name->name)))
+                parts.push(Doc::text(self._tok(unwrap!(s->name)->name)))
             } else {
                 return self._ev(c)
             }
@@ -5284,7 +5284,7 @@ pub class Formatter {
     /// Rule 4.1 call: flat only when it ends by the call width (80, or
     /// `--call-width=N`, 2.8);
     /// broken in the block form, named arguments' values in one column (11.3).
-    priv fn _call(self, c: unsafe *CallExpr) -> Doc {
+    priv fn _call(self, c: *CallExpr) -> Doc {
         if c->callee == &null {
             return self._ev(c)
         }
@@ -5322,7 +5322,7 @@ pub class Formatter {
             }
 
             for var i: usize = 0; i < c->args.size(); ++i {
-                var unsafe *a = c->args[i]
+                var *a = c->args[i]
                 if i > 0 {
                     flat.push(Doc::text(", "))
                 }
@@ -5330,10 +5330,10 @@ pub class Formatter {
                 var ok = false
                 if isa<NamedArgExpr>(a) {
                     // `name: value`, the value alone in the rest of the slot
-                    var unsafe *na = cast<NamedArgExpr>(a)
-                    var        nm  = self._sig_after(lo[i])
-                    var        co  = self._sig_after(self.toks[nm].end)
-                    var        val = Doc::nothing()
+                    var *na = cast<NamedArgExpr>(a)
+                    var nm  = self._sig_after(lo[i])
+                    var co  = self._sig_after(self.toks[nm].end)
+                    var val = Doc::nothing()
                     if self.toks[nm].start == na->name.range.start.raw()
                         && self._kind_at(co) == TokenKind::OpColon {
                         val = self._slot_expr(
@@ -5408,7 +5408,7 @@ pub class Formatter {
         return Doc::concat3(callee, mid, lst)
     }
 
-    priv fn _binary(self, b: unsafe *BinaryOperatorExpr) -> Doc {
+    priv fn _binary(self, b: *BinaryOperatorExpr) -> Doc {
         var k   = b->op_token.kind
         var _op = self._tok(b->op_token)
         var p   = infix_prec(k)
@@ -5429,7 +5429,7 @@ pub class Formatter {
         }
 
         if k == TokenKind::OpAmpAmp || k == TokenKind::OpPipePipe {
-            var xs:  [unsafe *Expr]
+            var xs:  [*Expr]
             var ops: [string]
             self._flatten(b->lhs, k, &xs, &ops)
             ops.push(_op)
@@ -5471,8 +5471,8 @@ pub class Formatter {
     }
 
     /// Operands of a run of one logical operator, unparenthesized ones only.
-    priv fn _flatten(self, e: unsafe *Expr, k: TokenKind, xs: *[unsafe *Expr], ops: *[string]) {
-        var unsafe *b = dyn_cast<BinaryOperatorExpr>(e)
+    priv fn _flatten(self, e: *Expr, k: TokenKind, xs: *[*Expr], ops: *[string]) {
+        var *b? = dyn_cast<BinaryOperatorExpr>(e)
         if b != &null
             && b->op_token.kind == k
             && !self._wrapped(e)

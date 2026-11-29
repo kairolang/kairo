@@ -248,7 +248,7 @@ pub class EmitIR {
     /// The closure whose body is being emitted, innermost: a `return` in it
     /// returns from the lambda, with the closure's type. `_cur_fn` stays
     /// the enclosing function, which still decides what `self` is.
-    prot var _closure: unsafe *ClosureExpr = &null
+    prot var _closure: *ClosureExpr? = null
     /// emit_tu's pass (EmitPass); the runtime pass skips what the eval pass
     /// wrote (BodyMark::Done).
     prot var _pass: EmitPass = EmitPass::Runtime
@@ -263,7 +263,7 @@ pub class EmitIR {
     /// The expression that is a whole statement (an ExpressionStmt's, a C
     /// for's update): a binding form there leaves its trailing value out,
     /// which clang warns is unused.
-    prot var _stmt_node: unsafe *Expr = &null
+    prot var _stmt_node: *Expr? = null
     /// A namespace-scope initializer is being emitted in place: no statement
     /// expression is allowed there, so a binding form is the body of a
     /// lambda called on the spot instead (no capture: nothing at namespace
@@ -275,10 +275,10 @@ pub class EmitIR {
     /// closure it was declared in (null: the function itself). A call of
     /// one, written in that same closure, calls the lambda by its own name.
     prot var _dc_decl: [unsafe *Decl]
-    prot var _dc_ctx:  [unsafe *ClosureExpr]
+    prot var _dc_ctx:  [*ClosureExpr?]
     /// The closure _closure_expr writes as the bare lambda, with no `fn`
     /// value around it (_direct_closure).
-    prot var _dc_bare: unsafe *ClosureExpr = &null
+    prot var _dc_bare: *ClosureExpr? = null
     /// A generator's push form is being written (Emit/Push.k): a `yield`
     /// calls the form's sink and a `return` ends the sequence.
     prot var _twin: bool = false
@@ -291,11 +291,11 @@ pub class EmitIR {
     prot var _pf_seq: u32 = 0
     /// The generator call being written as a push-form call: _args appends
     /// `_push_arg`, the loop body, to its arguments and clears this.
-    prot var _push_call: unsafe *CallExpr = &null
-    prot var _push_arg:  string           = ""
+    prot var _push_call: *CallExpr? = null
+    prot var _push_arg:  string     = ""
     /// That call, for _agree: clang resolves it to the push form, which is
     /// not the function Sema bound.
-    prot var _push_site: unsafe *CallExpr = &null
+    prot var _push_site: *CallExpr? = null
     /// The type packs whose `for x in xs` bodies are open, innermost last,
     /// with each one's binding name: a pack element's witness Self
     /// (_witness_member).
@@ -330,14 +330,14 @@ pub class EmitIR {
     /// The value of the `return` being written when it is a union-stored
     /// local's name: spelled as a move, since C++ moves only a returned
     /// NAME on its own and the object is a member here.
-    prot var _ret_move: unsafe *Expr = &null
+    prot var _ret_move: *Expr? = null
     /// The declaration being written is a C-style `for`'s init, where one
     /// declaration is all the syntax holds (_for).
     prot var _in_for_init: bool = false
     /// The condition of the `if` being written, when it is a call: a call of
     /// the Unpredictable lang item there is spelled bare (EmitIR::_call),
     /// since clang drops the hint when anything wraps it.
-    prot var _if_cond: unsafe *Expr = &null
+    prot var _if_cond: *Expr? = null
 
     fn EmitIR(self, cg: unsafe *CodegenContext) {
         self._cg    = cg
@@ -916,8 +916,8 @@ pub class EmitIR {
 
     /// ## Chains
 
-    prot fn _base_is_self(self, e: unsafe *Expr) -> bool {
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(e)
+    prot fn _base_is_self(self, e: *Expr) -> bool {
+        var *ni? = dyn_cast<NamedIdentExpr>(e)
         if ni == &null {
             return false
         }
@@ -961,7 +961,7 @@ pub class EmitIR {
     }
 
     /// An untyped `e` reached codegen: I011W at its source (CodegenICE).
-    prot fn _ice_untyped(self, e: unsafe *Expr, const msg: string) {
+    prot fn _ice_untyped(self, e: *Expr, const msg: string) {
         codegen_ice(
             self._cg->ctx,
             DiagID::I011W,
@@ -1025,8 +1025,8 @@ pub class EmitIR {
     /// C++'s operator.
 
     /// `e`, parens aside.
-    prot fn _strip(self, e: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *x = e
+    prot fn _strip(self, e: *Expr?) -> *Expr? {
+        var *x? = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }

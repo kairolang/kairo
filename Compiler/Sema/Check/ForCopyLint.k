@@ -53,6 +53,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -96,24 +97,24 @@ import Token::TokenKind::TokenKind
 /// The place `e` names is the binder `d` itself or a field path of it
 /// (`d`, `d.a`, `d.a.b`, parentheses allowed). A `->`, a call, a subscript
 /// or a static field leaves the copy: the write lands somewhere shared.
-fn for_copy_place(e: unsafe *Expr, d: unsafe *Decl) -> bool {
-    var unsafe *x = strip_parens(e)
+fn for_copy_place(e: *Expr, d: unsafe *Decl) -> bool {
+    var *x? = strip_parens(e)
 
     if x == &null {
         return false
     }
 
-    var unsafe *ni = dyn_cast<NamedIdentExpr>(x)
+    var *ni? = dyn_cast<NamedIdentExpr>(x)
     if ni != &null {
         return ni->resolved_decl == d
     }
 
-    var unsafe *c = dyn_cast<ChainExpr>(x)
+    var *c? = dyn_cast<ChainExpr>(x)
     if c == &null || c->steps.size() == 0 {
         return false
     }
 
-    var unsafe *head = dyn_cast<NamedIdentExpr>(c->base)
+    var *head? = dyn_cast_if_present<NamedIdentExpr>(c->base)
     if head == &null || head->resolved_decl != d {
         return false
     }
@@ -137,20 +138,20 @@ fn for_copy_place(e: unsafe *Expr, d: unsafe *Decl) -> bool {
 }
 
 /// `e` mentions `d` at its root (`&x.a` takes the copy's address too).
-fn for_copy_rooted(e: unsafe *Expr, d: unsafe *Decl) -> bool {
-    var unsafe *x = strip_parens(e)
+fn for_copy_rooted(e: *Expr, d: unsafe *Decl) -> bool {
+    var *x? = strip_parens(e)
 
-    var unsafe *ni = dyn_cast<NamedIdentExpr>(x)
+    var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(x))
     if ni != &null {
         return ni->resolved_decl == d
     }
 
-    var unsafe *c = dyn_cast<ChainExpr>(x)
+    var *c? = dyn_cast<ChainExpr>(unwrap!(x))
     if c == &null {
         return false
     }
 
-    var unsafe *head = dyn_cast<NamedIdentExpr>(c->base)
+    var *head? = dyn_cast_if_present<NamedIdentExpr>(c->base)
     return head != &null && head->resolved_decl == d
 }
 
@@ -223,7 +224,7 @@ pub class ForCopyScan derives RecursiveASTVisitor<ForCopyScan> {
         // The target itself is not a read, not even for `+=`: the old value
         // it reads feeds only the lost write.
         if n->rhs != &null {
-            n->rhs = self.dyn()->dispatch_expr(n->rhs)
+            n->rhs = unwrap!(self.dyn()->dispatch_expr(n->rhs))
         }
 
         self._write(n->lhs->range)
@@ -246,9 +247,9 @@ pub class ForCopyScan derives RecursiveASTVisitor<ForCopyScan> {
         )
     }
 
-    fn traverse_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *ClosureExpr {
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
         ++self._closure
-        var unsafe *out = RecursiveASTVisitor<ForCopyScan>::traverse_closure_expr(
+        var *out = RecursiveASTVisitor<ForCopyScan>::traverse_closure_expr(
             self,
             n,
         )
@@ -376,7 +377,7 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
                 continue
             }
 
-            self._check_binder(n, b->decl, b->name->range, i)
+            self._check_binder(n, b->decl, unwrap!(b->name)->range, i)
         }
     }
 

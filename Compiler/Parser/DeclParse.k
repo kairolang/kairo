@@ -49,6 +49,7 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     is_recovery,
     isa,
 }
@@ -102,7 +103,7 @@ import Token::TokenKind::{
 /// type parser would have built it: a ChainType in `ctx`, one segment per
 /// name, each with its generic arguments. Null for any other expression.
 /// It reads no parser state, so code outside the parser can call it.
-pub fn expr_as_type(ctx: *ASTContext, e: unsafe *Expr) -> unsafe *Type {
+pub fn expr_as_type(ctx: *ASTContext, e: *Expr) -> unsafe *Type {
     var segs: [ChainType::ChainSegment]
     if isa<NamedIdentExpr>(e) {
         _push_type_segment(
@@ -114,8 +115,11 @@ pub fn expr_as_type(ctx: *ASTContext, e: unsafe *Expr) -> unsafe *Type {
             ChainType::SegmentSeparator::None,
         )
     } else if isa<ChainExpr>(e) {
-        var unsafe *ch   = cast<ChainExpr>(e)
-        var unsafe *base = dyn_cast<NamedIdentExpr>(ch->base)
+        var *ch = cast<ChainExpr>(e)
+        var base: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(
+            ch->base,
+        )
+
         if base == &null {
             return &null
         }
@@ -140,7 +144,7 @@ pub fn expr_as_type(ctx: *ASTContext, e: unsafe *Expr) -> unsafe *Type {
             _push_type_segment(
                 ctx,
                 &segs,
-                st->name->name,
+                unwrap!(st->name)->name,
                 st->generic_args,
                 st->range,
                 ChainType::SegmentSeparator::ColonColon,
@@ -2261,7 +2265,7 @@ pub class <T: type> DeclParse {
         // optional `requires <expr>` constraint
         if self._peek_past_nl(TokenKind::KwRequires) {
             self.dyn()->advance(T::SkipNL::After)
-            var req = self.dyn()->parse_expr()
+            var req: *Expr? = self.dyn()->parse_expr()
             if req != &null && !is_recovery(req) {
                 fd->requires_clause = req
             }
@@ -2275,7 +2279,7 @@ pub class <T: type> DeclParse {
         if self._peek_past_nl(TokenKind::KwWhere) {
             var wh = self._cur_range()
             self.dyn()->advance(T::SkipNL::After)
-            var wex = self.dyn()->parse_guard_expr()
+            var wex: *Expr? = self.dyn()->parse_guard_expr()
             if wex != &null && !is_recovery(wex) {
                 fd->where_clause = wex
             } else if wex == &null {
@@ -2698,7 +2702,7 @@ pub class <T: type> DeclParse {
             // default value
             if self.dyn()->check(TokenKind::OpEqual) {
                 self.dyn()->advance(T::SkipNL::After) // consume `=`
-                var dv = self.dyn()->parse_expr(
+                var dv: *Expr? = self.dyn()->parse_expr(
                     self.dyn()->stop_on(T::ExprStopKind::StopComma),
                 )
 
@@ -3238,7 +3242,7 @@ pub class <T: type> DeclParse {
             }
 
             // expression-bodied
-            var e = self.dyn()->parse_expr()
+            var e: *Expr? = self.dyn()->parse_expr()
             if e != &null && !is_recovery(e) {
                 fd->body_kind = Declarations::FnBodyKind::Expr
                 fd->body_expr = e
@@ -3585,7 +3589,7 @@ pub class <T: type> DeclParse {
         // optional `= init`
         if self.dyn()->check(TokenKind::OpEqual) {
             self.dyn()->advance(T::SkipNL::After) // consume `=`
-            var init = self.dyn()->parse_expr()
+            var init: *Expr? = self.dyn()->parse_expr()
             if init != &null && !is_recovery(init) {
                 vd->init = init
             }
@@ -3762,7 +3766,7 @@ pub class <T: type> DeclParse {
 
         if self.dyn()->check(TokenKind::OpEqual) {
             self.dyn()->advance(T::SkipNL::After) // consume `=`
-            var init = self.dyn()->parse_expr()
+            var init: *Expr? = self.dyn()->parse_expr()
             if init != &null && !is_recovery(init) {
                 fd->init = init
             }
@@ -3864,9 +3868,9 @@ pub class <T: type> DeclParse {
             }
         }
 
-        var tree: unsafe *Expr = &null
+        var tree: *Expr? = null
         while true {
-            var e = self.dyn()->parse_expr(stop)
+            var e: *Expr? = self.dyn()->parse_expr(stop)
             if e == &null || is_recovery(e) {
                 self.dyn()->diag->report(
                     DiagID::S083E,
@@ -3889,8 +3893,8 @@ pub class <T: type> DeclParse {
                 tree = (BinaryOperatorExpr::create(
                     self.dyn()->ctx,
                     tree->range | e->range,
-                    tree,
-                    e,
+                    unwrap!(tree),
+                    unwrap!(e),
                     plus,
                 ))
             }
@@ -3930,10 +3934,10 @@ pub class <T: type> DeclParse {
     /// Check `e` is `+` / `-` / `&` over interface names, appending each leaf
     /// as a type to `out` in source order. False after a diagnostic.
     priv fn _derives_leaves(self,
-                            e_in:     unsafe *Expr,
+                            e_in:     *Expr?,
                             out:      unsafe *llvm::SmallVector<Declarations::InheritEdge, 4>,
                             composed: unsafe *bool) -> bool {
-        var unsafe *e = e_in
+        var e: *Expr? = e_in
         while e != &null && isa<ParenExpr>(e) {
             e = cast<ParenExpr>(e)->inner
         }
@@ -3943,8 +3947,8 @@ pub class <T: type> DeclParse {
         }
 
         if isa<BinaryOperatorExpr>(e) {
-            var unsafe *b = cast<BinaryOperatorExpr>(e)
-            var        k  = b->op_token.kind
+            var *b = cast<BinaryOperatorExpr>(e)
+            var k  = b->op_token.kind
             if k == TokenKind::OpPipe {
                 var pb = self.dyn()->diag->report(
                     DiagID::S084E,
@@ -3996,7 +4000,7 @@ pub class <T: type> DeclParse {
             return false
         }
 
-        var unsafe *t = expr_as_type(self.dyn()->ctx, e)
+        var unsafe *t = expr_as_type(self.dyn()->ctx, unwrap!(e))
         if t == &null {
             self.dyn()->diag->report(
                 DiagID::S083E,
@@ -4017,12 +4021,12 @@ pub class <T: type> DeclParse {
 
     /// `-` and `&` group LOOSER than `+`/`-` here, as in every C expression:
     /// `A + B & C` is `(A + B) & C`. Unparenthesized, that is a guess.
-    priv fn _warn_mixed_amp(self, b: unsafe *BinaryOperatorExpr) {
-        var sides: [unsafe *Expr]
+    priv fn _warn_mixed_amp(self, b: *BinaryOperatorExpr) {
+        var sides: [*Expr]
         sides.push(b->lhs)
         sides.push(b->rhs)
         for var i: usize = 0; i < sides.size(); ++i {
-            var unsafe *o = dyn_cast<BinaryOperatorExpr>(sides[i])
+            var o: *BinaryOperatorExpr? = dyn_cast<BinaryOperatorExpr>(sides[i])
             if o == &null {
                 continue
             }
@@ -4501,7 +4505,7 @@ pub class <T: type> DeclParse {
         var spec_args:      unsafe *FrozenList<unsafe *Type>                           = &null
         var spec_kind:      unsafe *Declarations::SpecKind                             = &null
         var implements:     unsafe *FrozenList<Declarations::InheritEdge>              = &null
-        var requires_clause: unsafe *(unsafe *Expr) = &null
+        var requires_clause: unsafe *(*Expr?) = &null
         var fields:  unsafe *FrozenList<unsafe *Declarations::FieldDecl>    = &null
         var methods: unsafe *FrozenList<unsafe *Declarations::FunctionDecl> = &null
         var dc:      *DeclContext?                                          = null
@@ -4733,7 +4737,7 @@ pub class <T: type> DeclParse {
 
         if self._peek_past_nl(TokenKind::KwRequires) {
             self.dyn()->advance(T::SkipNL::After)
-            var req = self.dyn()->parse_expr(
+            var req: *Expr? = self.dyn()->parse_expr(
                 self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
             )
 
@@ -4887,7 +4891,7 @@ pub class <T: type> DeclParse {
 
         if self._peek_past_nl(TokenKind::KwRequires) {
             self.dyn()->advance(T::SkipNL::After)
-            var req = self.dyn()->parse_expr(
+            var req: *Expr? = self.dyn()->parse_expr(
                 self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
             )
 
@@ -4985,7 +4989,7 @@ pub class <T: type> DeclParse {
         // whole body down with it.
         if self._peek_past_nl(TokenKind::KwRequires) {
             self.dyn()->advance(T::SkipNL::After)
-            var req = self.dyn()->parse_expr(
+            var req: *Expr? = self.dyn()->parse_expr(
                 self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
             )
 
@@ -5090,7 +5094,7 @@ pub class <T: type> DeclParse {
         // the clause parsed as a stray expression and took the body with it.
         if self._peek_past_nl(TokenKind::KwRequires) {
             self.dyn()->advance(T::SkipNL::After)
-            var req = self.dyn()->parse_expr(
+            var req: *Expr? = self.dyn()->parse_expr(
                 self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
             )
 
@@ -5262,7 +5266,7 @@ pub class <T: type> DeclParse {
         } // explicit discriminant: `= <const expr>`
         else if self.dyn()->check(TokenKind::OpEqual) {
             self.dyn()->advance(T::SkipNL::After) // consume `=`
-            var disc = self.dyn()->parse_expr(
+            var disc: *Expr? = self.dyn()->parse_expr(
                 self.dyn()->stop_on(T::ExprStopKind::StopComma),
             )
 
@@ -5343,7 +5347,7 @@ pub class <T: type> DeclParse {
         // `=` is required and `impl` has no meaning.
         var cur:     *DeclContext? = self.dyn()->scope.current_dc()
         var in_iface               = cur != &null && cur->dc_kind == DeclContextKind::Interface
-        var bounds:  unsafe *Expr  = &null
+        var bounds:  *Expr?        = null
         if self.dyn()->check(TokenKind::KwImpl) {
             if !in_iface {
                 var it = self._cur_range()
@@ -5423,10 +5427,10 @@ pub class <T: type> DeclParse {
     /// clause every bound is, `N impl X && N impl Y` (ConstraintExpr
     /// conjuncts), so ConstraintExtraction partitions them as it does any
     /// decl's. Null after a diagnostic.
-    priv fn _parse_assoc_bounds(self, name: Token) -> unsafe *Expr {
+    priv fn _parse_assoc_bounds(self, name: Token) -> *Expr? {
         var impl_tok = self.dyn()->current()
         self.dyn()->advance(T::SkipNL::After) // consume `impl`
-        var clause: unsafe *Expr = &null
+        var clause: *Expr? = null
         while true {
             var ty = self.dyn()->parse_type()
             if ty == &null || is_recovery(ty) {
@@ -5439,7 +5443,14 @@ pub class <T: type> DeclParse {
             }
 
             var lhs = NamedIdentExpr::create(self.dyn()->ctx, name.range, name)
-            var c = unsafe (ConstraintExpr::create(self.dyn()->ctx, name.range | ty->range, lhs, ty, impl_tok) as unsafe *Expr)
+            var c = ConstraintExpr::create(
+                self.dyn()->ctx,
+                name.range | ty->range,
+                lhs,
+                ty,
+                impl_tok,
+            )
+
             if clause == &null {
                 clause = c
             } else {
@@ -5452,7 +5463,7 @@ pub class <T: type> DeclParse {
                 clause = (BinaryOperatorExpr::create(
                     self.dyn()->ctx,
                     clause->range | c->range,
-                    clause,
+                    unwrap!(clause),
                     c,
                     and_tok,
                 ))

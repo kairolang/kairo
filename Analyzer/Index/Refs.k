@@ -638,8 +638,8 @@ extend IndexWalker {
     /// The `&` written for argument `e_in`: the address-of or `@inout`
     /// marker beneath a named argument's label, parentheses and `unsafe`;
     /// null when the argument is anything else.
-    fn arg_amp_(self, e_in: unsafe *Expr) -> unsafe *Expressions::UnaryOperatorExpr {
-        var unsafe *e = e_in
+    fn arg_amp_(self, e_in: *Expr) -> *Expressions::UnaryOperatorExpr? {
+        var *e = e_in
         while e != &null {
             if isa<Expressions::NamedArgExpr>(e) {
                 e = cast<Expressions::NamedArgExpr>(e)->value
@@ -656,7 +656,7 @@ extend IndexWalker {
             return &null
         }
 
-        var unsafe *u = cast<Expressions::UnaryOperatorExpr>(e)
+        var *u = cast<Expressions::UnaryOperatorExpr>(e)
         if (u->op_token.kind as u32) != (TokenKind::OpAmp as u32) {
             return &null
         }
@@ -724,7 +724,7 @@ extend IndexWalker {
     /// Sema accepted a `*T`, so only a `&e` typed `*const T` (a call that
     /// did not check) or the address of a binding that is not mutable is
     /// not one.
-    fn writable_place_(self, u: unsafe *Expressions::UnaryOperatorExpr) -> bool {
+    fn writable_place_(self, u: *Expressions::UnaryOperatorExpr) -> bool {
         var unsafe *t = u->type_
         if (t != &null) && (t->canonical != &null) {
             t = t->canonical
@@ -737,7 +737,7 @@ extend IndexWalker {
             return false
         }
 
-        var unsafe *e = u->operand
+        var *e = u->operand
         while (e != &null) && isa<Expressions::ParenExpr>(e) {
             e = cast<Expressions::ParenExpr>(e)->inner
         }
@@ -763,7 +763,7 @@ extend IndexWalker {
     /// argument is tagged by its own parameter; a call Sema did not map
     /// falls back to position. A pack parameter's arguments, a C variadic's
     /// extra arguments and a call with no selected callee are not tagged.
-    fn mark_amps_(self, c: unsafe *Expressions::CallExpr, d: unsafe *Decl) {
+    fn mark_amps_(self, c: *Expressions::CallExpr, d: unsafe *Decl) {
         if (d == &null) || (!isa<Declarations::FunctionDecl>(d)) {
             return
         }
@@ -799,12 +799,12 @@ extend IndexWalker {
                 continue
             }
 
-            var unsafe *arg = c->args[ai as usize]
+            var *arg = c->args[ai as usize]
             if (!mapped) && (arg != &null) && isa<Expressions::NamedArgExpr>(arg) {
                 continue
             }
 
-            var unsafe *u = self.arg_amp_(arg)
+            var *u? = self.arg_amp_(arg)
             if u == &null {
                 continue
             }
@@ -888,7 +888,7 @@ extend IndexWalker {
 
     // --- completion ------------------------------------------------------
 
-    fn is_marker_(self, n: unsafe *NamedIdentExpr) -> bool {
+    fn is_marker_(self, n: *NamedIdentExpr?) -> bool {
         if n == &null {
             return false
         }

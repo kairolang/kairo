@@ -80,11 +80,8 @@ pub class RangeLowering derives ASTWriter<RangeLowering> {
         ASTWriter<RangeLowering>::run(self, run_tu)
     }
 
-    fn transform_range_expr(self, n: unsafe *RangeExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<RangeLowering>::transform_range_expr(
-            self,
-            n,
-        )
+    fn transform_range_expr(self, n: *RangeExpr) -> *Expr {
+        var *out = ASTWriter<RangeLowering>::transform_range_expr(self, n)
 
         if n->is_poisoned() || n->type_ == &null {
             return out
@@ -104,9 +101,9 @@ pub class RangeLowering derives ASTWriter<RangeLowering> {
             )
         }
 
-        var        at     = n->range
-        var unsafe *init  = NamedInitializerExpr::create(self.ctx, at, &null)
-        var        fields = self.list_builder<InitField>()
+        var at     = n->range
+        var *init  = NamedInitializerExpr::create(self.ctx, at, &null)
+        var fields = self.list_builder<InitField>()
         if n->begin != &null {
             fields.push(self._field(at, LangMembers::range_begin(), n->begin))
         } else if n->end == &null {
@@ -139,13 +136,13 @@ pub class RangeLowering derives ASTWriter<RangeLowering> {
 
         fields.freeze_into(&init->fields)
 
-        init->adopt_sema(unsafe (n as unsafe *Expr))
+        init->adopt_sema(n)
         init->type_          = n->type_
         init->value_category = Expr::ValueCategory::RValue
         return init
     }
 
-    priv fn _field(self, at: SourceRange, const name: string, value: unsafe *Expr) -> InitField {
+    priv fn _field(self, at: SourceRange, const name: string, value: *Expr) -> InitField {
         var f = InitField{}
         f.name  = self.synth.ident(at, name)
         f.value = value

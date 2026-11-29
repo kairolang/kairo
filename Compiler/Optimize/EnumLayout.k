@@ -2219,10 +2219,7 @@ pub class EnumLayoutQuery {
     /// The tag as stored, typed as the tag enum: `x.__kairo_tag`, or
     /// `x.__kairo_which()` where C++ picks the layout. Null when the layout
     /// has no tag.
-    fn tag_read(self,
-                at: SourceRange,
-                x:  unsafe *Expr,
-                en: unsafe *Declarations::EnumDecl) -> unsafe *Expr {
+    fn tag_read(self, at: SourceRange, x: *Expr, en: unsafe *Declarations::EnumDecl) -> *Expr? {
         var unsafe *tag = en->adt_tag_field
         if tag == &null {
             kairo::std::ice_fail(
@@ -2247,12 +2244,12 @@ pub class EnumLayoutQuery {
     /// the common prefix, `x.__kairo_t.__kairo_tag`.
     priv fn _tag_lvalue(self,
                         at: SourceRange,
-                        x:  unsafe *Expr,
-                        en: unsafe *Declarations::EnumDecl) -> unsafe *Expr {
+                        x:  *Expr,
+                        en: unsafe *Declarations::EnumDecl) -> *Expr {
         var unsafe *tag = en->adt_tag_field
         if en->adt_tag_member != &null {
             var unsafe *tm = en->adt_tag_member
-            var unsafe *t  = self.synth.field_of(at, x, tm, tm->type_)
+            var        *t  = self.synth.field_of(at, x, tm, tm->type_)
             return self.synth.field_of(at, t, en->adt_prefix_tag, tag->type_)
         }
 
@@ -2262,11 +2259,8 @@ pub class EnumLayoutQuery {
     /// The tag as a `u32`, which is what a switch dispatches on and a case
     /// label is written in (tag_case). Null when the layout has no tag: a
     /// match then tests each variant in turn (variant_test).
-    pub fn tag_word(self,
-                    at: SourceRange,
-                    x:  unsafe *Expr,
-                    en: unsafe *Declarations::EnumDecl) -> unsafe *Expr {
-        var unsafe *t = self.tag_read(at, x, en)
+    pub fn tag_word(self, at: SourceRange, x: *Expr, en: unsafe *Declarations::EnumDecl) -> *Expr? {
+        var *t? = self.tag_read(at, x, en)
         if t == &null {
             return &null
         }
@@ -2285,7 +2279,7 @@ pub class EnumLayoutQuery {
                     at:    SourceRange,
                     t:     unsafe *Type,
                     en:    unsafe *Declarations::EnumDecl,
-                    index: u32) -> unsafe *Expr {
+                    index: u32) -> *Expr {
         return self.synth.int_literal(
             at,
             self.tag_value(t, en, index),
@@ -2298,10 +2292,10 @@ pub class EnumLayoutQuery {
     /// variant every pattern's absence.
     pub fn variant_test(self,
                         at:    SourceRange,
-                        x:     unsafe *Expr,
+                        x:     *Expr,
                         en:    unsafe *Declarations::EnumDecl,
-                        index: u32) -> unsafe *Expr {
-        var unsafe *w = self.tag_word(at, x, en)
+                        index: u32) -> *Expr? {
+        var *w? = self.tag_word(at, x, en)
         if w != &null {
             return self._bin(
                 at,
@@ -2331,10 +2325,10 @@ pub class EnumLayoutQuery {
             )
         }
 
-        var c: unsafe *Expr = &null
-        var d               = adt_niche_dataless(en)
+        var c: *Expr? = null
+        var d         = adt_niche_dataless(en)
         for var k: u64 = 0; k < d; ++k {
-            var unsafe *one = self._pattern_test(
+            var *one = self._pattern_test(
                 at,
                 self.field_ref(at, x, en, p, f, ft),
                 ft,
@@ -2351,9 +2345,9 @@ pub class EnumLayoutQuery {
     /// `x.__kairo_<V>`. A variant with no payload has nothing to read.
     fn payload_ref(self,
                    at:    SourceRange,
-                   x:     unsafe *Expr,
+                   x:     *Expr,
                    en:    unsafe *Declarations::EnumDecl,
-                   index: u32) -> unsafe *Expr {
+                   index: u32) -> *Expr {
         if !self.has_payload(en, index) {
             kairo::std::ice_fail(
                 "EnumLayoutQuery: payload_ref of a variant with no payload",
@@ -2361,7 +2355,7 @@ pub class EnumLayoutQuery {
         }
 
         var unsafe *m = adt_variant_at(en, index as usize)->adt_member
-        var unsafe *r = self.synth.field_of(at, x, m, m->type_)
+        var        *r = self.synth.field_of(at, x, m, m->type_)
         // Element k's payload is the member's k-th (EmitIR spells the getter).
         var k = adt_expansion_at(en, index as usize)
         if k >= 0 {
@@ -2375,11 +2369,11 @@ pub class EnumLayoutQuery {
     /// instance's field type, not the pattern's).
     pub fn field_ref(self,
                      at:    SourceRange,
-                     x:     unsafe *Expr,
+                     x:     *Expr,
                      en:    unsafe *Declarations::EnumDecl,
                      index: u32,
                      field: unsafe *Declarations::FieldDecl,
-                     ty:    unsafe *Type) -> unsafe *Expr {
+                     ty:    unsafe *Type) -> *Expr {
         return self.synth.field_of(
             at,
             self.payload_ref(at, x, en, index),
@@ -2393,12 +2387,12 @@ pub class EnumLayoutQuery {
     /// a tag, each side's variant is asked of it (`__kairo_which()`).
     pub fn same_variant(self,
                         at:  SourceRange,
-                        a:   unsafe *Expr,
-                        b:   unsafe *Expr,
+                        a:   *Expr,
+                        b:   *Expr,
                         en:  unsafe *Declarations::EnumDecl,
-                        tok: Token) -> unsafe *Expr {
-        var unsafe *l = self.tag_read(a->range, a, en)
-        var unsafe *r = self.tag_read(b->range, b, en)
+                        tok: Token) -> *Expr {
+        var *l? = self.tag_read(a->range, a, en)
+        var *r? = self.tag_read(b->range, b, en)
         if l == &null {
             l = self._which(a->range, a, en)
         }
@@ -2407,29 +2401,20 @@ pub class EnumLayoutQuery {
             r = self._which(b->range, b, en)
         }
 
-        var unsafe *cmp = BinaryOperatorExpr::create(
-            self.sc->ctx,
-            at,
-            l,
-            r,
-            tok,
-        )
+        var *cmp = BinaryOperatorExpr::create(self.sc->ctx, at, l, r, tok)
 
         return cmp
     }
 
     /// `x.__kairo_which()`, typed as the tag enum.
-    priv fn _which(self,
-                   at: SourceRange,
-                   x:  unsafe *Expr,
-                   en: unsafe *Declarations::EnumDecl) -> unsafe *Expr {
+    priv fn _which(self, at: SourceRange, x: *Expr, en: unsafe *Declarations::EnumDecl) -> *Expr {
         if en->adt_which == &null {
             kairo::std::ice_fail(
                 "EnumLayoutQuery: no __kairo_which() on an ADT whose layout needs it; EnumLayoutLowering mints it",
             )
         }
 
-        var args = ListBuilder<unsafe *Expr>(self.sc->ctx)
+        var args = ListBuilder<*Expr>(self.sc->ctx)
         return self.synth.member_call(
             at,
             x,
@@ -2446,10 +2431,10 @@ pub class EnumLayoutQuery {
     /// the ones its dataless variants use.
     priv fn _pattern_test(self,
                           at:  SourceRange,
-                          e:   unsafe *Expr,
+                          e:   *Expr,
                           ft:  unsafe *Type,
                           i:   u64,
-                          neg: bool) -> unsafe *Expr {
+                          neg: bool) -> *Expr {
         var        cmp_op = if (neg) => (TokenKind::OpExclaimEqual) else => TokenKind::OpEqualEqual
         var unsafe *c     = canon_unqual(ft->canonical)
         if isa<NullableType>(c) {
@@ -2463,7 +2448,7 @@ pub class EnumLayoutQuery {
         }
 
         if isa<PointerType>(c) || isa<FunctionPointerType>(c) {
-            var unsafe *nul = NullLiteralExpr::create(self.sc->ctx, at, true)
+            var *nul = NullLiteralExpr::create(self.sc->ctx, at, true)
             nul->type_          = ft
             nul->value_category = Expr::ValueCategory::RValue
             return self._bin(at, e, nul, cmp_op)
@@ -2483,11 +2468,7 @@ pub class EnumLayoutQuery {
         // its first spare tag (EnumNiche), the one place that arithmetic is.
         var n = if (en->is_adt) => (adt_first_spare_tag(en)) else => (en->variants.size() as u64)
         if !en->is_adt {
-            var unsafe *lit = self.synth.int_literal(
-                at,
-                n + i,
-                enum_niche_kind(en),
-            )
+            var *lit = self.synth.int_literal(at, n + i, enum_niche_kind(en))
 
             return self._bin(
                 at,
@@ -2498,7 +2479,7 @@ pub class EnumLayoutQuery {
         }
 
         if self.shape_at(c) == AdtShape::Tagged {
-            var unsafe *tw = self.synth.cast_to(
+            var *tw = self.synth.cast_to(
                 at,
                 self._tag_lvalue(at, e, en),
                 self.sc->builtin(BuiltinKind::U32),
@@ -2574,7 +2555,7 @@ pub class EnumLayoutQuery {
     }
 
     /// `x` is Ok: its tag is 0 (§1.1a).
-    pub fn panic_is_ok(self, at: SourceRange, x: unsafe *Expr) -> unsafe *Expr {
+    pub fn panic_is_ok(self, at: SourceRange, x: *Expr) -> *Expr? {
         var unsafe *en = self.panic_adt(x->type_)
         if en == &null {
             kairo::std::ice_fail(
@@ -2592,7 +2573,7 @@ pub class EnumLayoutQuery {
 
     /// `x` holds error `e`: the tag compared with e's type id, the one
     /// compare a `catch e: E` is in every set that holds E.
-    pub fn panic_holds(self, at: SourceRange, x: unsafe *Expr, e: unsafe *Type) -> unsafe *Expr {
+    pub fn panic_holds(self, at: SourceRange, x: *Expr, e: unsafe *Type) -> *Expr? {
         var unsafe *en = self.panic_adt(x->type_)
         if en == &null {
             kairo::std::ice_fail(
@@ -2634,11 +2615,11 @@ pub class EnumLayoutQuery {
     priv fn _panic_op(self,
                       at: SourceRange,
                       k:  PanicOp,
-                      x:  unsafe *Expr,
+                      x:  *Expr,
                       e:  unsafe *Type,
                       ty: unsafe *Type,
-                      vc: Expr::ValueCategory) -> unsafe *Expr {
-        var unsafe *n = PanicOpExpr::create(self.sc->ctx, at, k, x, &null)
+                      vc: Expr::ValueCategory) -> *Expr {
+        var *n = PanicOpExpr::create(self.sc->ctx, at, k, x, &null)
         n->elem           = canon_unqual(e)
         n->type_          = ty
         n->value_category = vc
@@ -2646,10 +2627,7 @@ pub class EnumLayoutQuery {
     }
 
     /// The Ok value of `x`, an lvalue of `ty` (the result's T).
-    pub fn panic_value_ref(self,
-                           at: SourceRange,
-                           x:  unsafe *Expr,
-                           ty: unsafe *Type) -> unsafe *Expr {
+    pub fn panic_value_ref(self, at: SourceRange, x: *Expr, ty: unsafe *Type) -> *Expr {
         var unsafe *en = self.panic_adt(x->type_)
         if en == &null {
             kairo::std::ice_fail(
@@ -2670,10 +2648,7 @@ pub class EnumLayoutQuery {
 
     /// Error `e` held by `x`, an lvalue of `e`: the union's element at
     /// e's place in the set.
-    pub fn panic_error_ref(self,
-                           at: SourceRange,
-                           x:  unsafe *Expr,
-                           e:  unsafe *Type) -> unsafe *Expr {
+    pub fn panic_error_ref(self, at: SourceRange, x: *Expr, e: unsafe *Type) -> *Expr {
         var unsafe *en = self.panic_adt(x->type_)
         if en == &null {
             kairo::std::ice_fail(
@@ -2704,7 +2679,7 @@ pub class EnumLayoutQuery {
     }
 
     /// The site word of `x` (§1.4), an lvalue `u32`.
-    fn panic_site_ref(self, at: SourceRange, x: unsafe *Expr) -> unsafe *Expr {
+    fn panic_site_ref(self, at: SourceRange, x: *Expr) -> *Expr {
         var unsafe *en = self.panic_adt(x->type_)
         if en == &null || en->adt_site_field == &null {
             kairo::std::ice_fail(
@@ -2718,7 +2693,7 @@ pub class EnumLayoutQuery {
 
     /// `Ok { value: v }` as the panic result `t`; `v` null for a `void`
     /// T, whose unit payload is built empty (§1.6).
-    pub fn panic_ok(self, at: SourceRange, t: unsafe *Type, v: unsafe *Expr) -> unsafe *Expr {
+    pub fn panic_ok(self, at: SourceRange, t: unsafe *Type, v: *Expr?) -> *Expr {
         var unsafe *en = self.panic_adt(t)
         if en == &null {
             kairo::std::ice_fail(
@@ -2727,14 +2702,14 @@ pub class EnumLayoutQuery {
         }
 
         var unsafe *ok = self._panic_ok(en)
-        var unsafe *n = VariantInitExpr::create(
+        var *n = VariantInitExpr::create(
             self.sc->ctx,
             at,
             unsafe (en as unsafe *Decl),
             adt_variant_pos(en, ok) as u32,
         )
 
-        var fs = ListBuilder<unsafe *Expr>(self.sc->ctx)
+        var fs = ListBuilder<*Expr>(self.sc->ctx)
         var so = ListBuilder<u32>(self.sc->ctx)
         if v != &null {
             fs.push(v)
@@ -2755,7 +2730,7 @@ pub class EnumLayoutQuery {
                      t:    unsafe *Type,
                      e:    unsafe *Type,
                      site: u32,
-                     v:    unsafe *Expr) -> unsafe *Expr {
+                     v:    *Expr) -> *Expr {
         var unsafe *en = self.panic_adt(t)
         if en == &null {
             kairo::std::ice_fail(
@@ -2766,14 +2741,9 @@ pub class EnumLayoutQuery {
         var unsafe *pv = adt_pack_variant(en)
         var        pos = adt_variant_pos(en, pv)
         var        idx = self.panic_elem_index(t, e)
-        var unsafe *n = VariantInitExpr::create(
-            self.sc->ctx,
-            at,
-            en,
-            pos as u32,
-        )
+        var *n = VariantInitExpr::create(self.sc->ctx, at, en, pos as u32)
 
-        var fs = ListBuilder<unsafe *Expr>(self.sc->ctx)
+        var fs = ListBuilder<*Expr>(self.sc->ctx)
         var so = ListBuilder<u32>(self.sc->ctx)
         fs.push(v)
         so.push(0 as u32)
@@ -2802,12 +2772,8 @@ pub class EnumLayoutQuery {
         )
     }
 
-    priv fn _bin(self,
-                 at: SourceRange,
-                 l:  unsafe *Expr,
-                 r:  unsafe *Expr,
-                 k:  TokenKind) -> unsafe *Expr {
-        var unsafe *b = BinaryOperatorExpr::create(
+    priv fn _bin(self, at: SourceRange, l: *Expr, r: *Expr, k: TokenKind) -> *Expr {
+        var *b = BinaryOperatorExpr::create(
             self.sc->ctx,
             at,
             l,
@@ -2899,8 +2865,8 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// field moves. The layout is built first if the walk has not reached
     /// the enum yet, so a construction above its enum is decided the same
     /// way as one below it.
-    fn transform_variant_init_expr(self, n: unsafe *VariantInitExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<EnumLayoutLowering>::transform_variant_init_expr(
+    fn transform_variant_init_expr(self, n: *VariantInitExpr) -> *Expr {
+        var *out = ASTWriter<EnumLayoutLowering>::transform_variant_init_expr(
             self,
             n,
         )
@@ -2941,7 +2907,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         // Written out, the conversion makes the field constructor
         // the exact match.
         for var i: usize = 0; i < v->payload.size() && i < n->fields.size(); ++i {
-            var unsafe *fe = n->fields[i]
+            var        *fe = n->fields[i]
             var unsafe *ft = q.field_type_at(en, args, v->payload[i]->type_)
             if fe == &null || fe->type_ == &null || ft == &null {
                 continue
@@ -2970,9 +2936,9 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// reads at another type than `k`, the one Sema gave it: an integer
     /// literal is an `int` to C++ unless typed i32, a floating one a
     /// `double` unless typed f64 (EmitIR::_int_lit spells them bare).
-    priv fn _literal_retyped(self, e: unsafe *Expr, k: BuiltinKind) -> bool {
-        var unsafe *x = self.tu.strip_parens(e)
-        var unsafe *u = if (x != &null) => (dyn_cast<UnaryOperatorExpr>(x)) else => &null
+    priv fn _literal_retyped(self, e: *Expr, k: BuiltinKind) -> bool {
+        var *x? = self.tu.strip_parens(e)
+        var *u? = if (x != &null) => (dyn_cast<UnaryOperatorExpr>(x)) else => &null
         if u != &null && u->op_token.kind == TokenKind::OpMinus {
             x = self.tu.strip_parens(u->operand)
         }
@@ -2995,17 +2961,14 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// `__builtin_niche_of<T>()` -> the count, a `u64` literal (the lang
     /// item's own body is never what answers). The layouts T holds are
     /// built first, so the answer is the one a layout reading it would get.
-    fn transform_call_expr(self, n: unsafe *CallExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<EnumLayoutLowering>::transform_call_expr(
-            self,
-            n,
-        )
+    fn transform_call_expr(self, n: *CallExpr) -> *Expr {
+        var *out = ASTWriter<EnumLayoutLowering>::transform_call_expr(self, n)
 
         if out != n {
             return out
         }
 
-        var unsafe *callee = dyn_cast<NamedIdentExpr>(n->callee)
+        var *callee? = dyn_cast<NamedIdentExpr>(n->callee)
         if callee == &null || callee->resolved_decl == &null {
             return out
         }
@@ -3063,13 +3026,9 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             cnt = 0
         }
 
-        var unsafe *lit = self.synth.int_literal(
-            n->range,
-            cnt,
-            BuiltinKind::U64,
-        )
+        var *lit = self.synth.int_literal(n->range, cnt, BuiltinKind::U64)
 
-        lit->adopt_sema(unsafe (n as unsafe *Expr))
+        lit->adopt_sema(n)
         return lit
     }
 
@@ -3081,7 +3040,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// `__builtin_type_id<T>()` -> T's panic type id, a `u32` literal
     /// (Compiler/Spec/Panic.md#canonical-sets; PanicSets is the one place an id is computed). A
     /// compiler test hook: what a `catch e: T` will compare the tag with.
-    priv fn _type_id_of(self, n: unsafe *CallExpr) -> unsafe *Expr {
+    priv fn _type_id_of(self, n: *CallExpr) -> *Expr {
         var *ie? = n->instance
         if ie != &null && ie->args.size() != 1 {
             kairo::std::ice_fail(
@@ -3111,8 +3070,8 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             b.emit()
         }
 
-        var unsafe *lit = self.synth.int_literal(n->range, id, BuiltinKind::U32)
-        lit->adopt_sema(unsafe (n as unsafe *Expr))
+        var *lit = self.synth.int_literal(n->range, id, BuiltinKind::U32)
+        lit->adopt_sema(n)
         return lit
     }
 
@@ -3157,7 +3116,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// spells a safe and an unsafe pointer, a class, a struct and an ADT
     /// alike), so a T that depends on a generic parameter has none here: the
     /// call is answered before any instantiation, as NicheOf's is.
-    priv fn _kairo_trait(self, n: unsafe *CallExpr, k: WellKnownType) -> unsafe *Expr {
+    priv fn _kairo_trait(self, n: *CallExpr, k: WellKnownType) -> *Expr {
         var *ie?              = n->instance
         var t:   unsafe *Type = &null
         if ie != &null && ie->args.size() == 1 {
@@ -3192,13 +3151,13 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         }
 
         if k == WellKnownType::TupleArity {
-            var unsafe *lit = self.synth.int_literal(
+            var *lit = self.synth.int_literal(
                 n->range,
                 arity as u64,
                 BuiltinKind::USize,
             )
 
-            lit->adopt_sema(unsafe (n as unsafe *Expr))
+            lit->adopt_sema(n)
             return lit
         }
 
@@ -3241,18 +3200,18 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             }
         }
 
-        var unsafe *bl = self.synth.bool_literal(n->range, v)
-        bl->adopt_sema(unsafe (n as unsafe *Expr))
+        var *bl = self.synth.bool_literal(n->range, v)
+        bl->adopt_sema(n)
         return bl
     }
 
     /// `__builtin_panic_site()` -> the id of the site this call is at, a
     /// `u32` literal, registered in the TU's site table as a `panic` is
     /// (Compiler/Spec/Panic.md#site-ids). A compiler test hook until PanicLowering exists.
-    priv fn _panic_site_of(self, n: unsafe *CallExpr) -> unsafe *Expr {
-        var        id   = PanicSets(self.sc).site_id(n->range.start)
-        var unsafe *lit = self.synth.int_literal(n->range, id, BuiltinKind::U32)
-        lit->adopt_sema(unsafe (n as unsafe *Expr))
+    priv fn _panic_site_of(self, n: *CallExpr) -> *Expr {
+        var id   = PanicSets(self.sc).site_id(n->range.start)
+        var *lit = self.synth.int_literal(n->range, id, BuiltinKind::U32)
+        lit->adopt_sema(n)
         return lit
     }
 

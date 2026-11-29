@@ -144,8 +144,8 @@ pub class WhereGuardRemap derives ASTWriter<WhereGuardRemap> {
         self.ctx = ctx
     }
 
-    fn transform_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<WhereGuardRemap>::transform_named_ident_expr(
+    fn transform_named_ident_expr(self, n: *NamedIdentExpr) -> *Expr {
+        var *out = ASTWriter<WhereGuardRemap>::transform_named_ident_expr(
             self,
             n,
         )
@@ -265,7 +265,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
         var name = self.tu.decl_name(unsafe (lead as unsafe *Decl))
         // The guards, and the parameters each was written against, before
         // the candidates take the parameters away.
-        var guards: [unsafe *Expr]
+        var guards: [*Expr?]
         var olds:   [FrozenList<unsafe *ParamDecl>]
         for var i: usize = 0; i < order.size(); ++i {
             var unsafe *m = order[i]
@@ -312,9 +312,9 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
                 continue
             }
 
-            var unsafe *g     = self._retarget(guards[i], olds[i], lead->params)
-            var        *then_ = CompoundStmt::create(self.ctx, g->range)
-            var        tb     = self.list_builder<*Stmt>()
+            var *g     = self._retarget(unwrap!(guards[i]), olds[i], lead->params)
+            var *then_ = CompoundStmt::create(self.ctx, g->range)
+            var tb     = self.list_builder<*Stmt>()
             for var s: usize = 0; s < fwd.size(); ++s {
                 tb.push(fwd[s])
             }
@@ -444,9 +444,9 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
 
     /// `g` with its references to `from` moved to `to`, by position.
     priv fn _retarget(self,
-                      g:          unsafe *Expr,
+                      g:          *Expr,
                       const from: FrozenList<unsafe *ParamDecl>,
-                      const to:   FrozenList<unsafe *ParamDecl>) -> unsafe *Expr {
+                      const to:   FrozenList<unsafe *ParamDecl>) -> *Expr {
         var rm = WhereGuardRemap(self.ctx)
         for var i: usize = 0; i < from.size() && i < to.size(); ++i {
             rm.from.push(unsafe ((from)[i] as unsafe *Decl))
@@ -462,11 +462,11 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
                      lead: unsafe *FunctionDecl,
                      c:    unsafe *FunctionDecl,
                      at:   SourceRange) -> [*Stmt] {
-        var args               = self.list_builder<unsafe *Expr>()
-        var recv: unsafe *Expr = &null
+        var args         = self.list_builder<*Expr>()
+        var recv: *Expr? = null
         for var i: usize = 0; i < lead->params.size(); ++i {
             var unsafe *p   = lead->params[i]
-            var unsafe *use = self._use(p, at)
+            var        *use = self._use(p, at)
             if p->is_self {
                 recv = use
                 continue
@@ -479,8 +479,8 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             args.push(use)
         }
 
-        var unsafe *rt                = self.synth.result_type(c)
-        var        call: unsafe *Expr = &null
+        var unsafe *rt          = self.synth.result_type(c)
+        var        call: *Expr? = null
         if recv != &null {
             call = self.synth.member_call(
                 at,
@@ -523,10 +523,10 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     /// spell the candidate's too. A method's candidate call (`self.m_1<T>()`)
     /// carries them on its one `.` step, which EmitIR writes as
     /// `this->template m_1<T>`.
-    priv fn _write_args(self, lead: unsafe *FunctionDecl, call: unsafe *Expr) {
-        var unsafe *ce = cast<CallExpr>(call)
-        var unsafe *id = dyn_cast<NamedIdentExpr>(ce->callee)
-        var unsafe *ch = dyn_cast<ChainExpr>(ce->callee)
+    priv fn _write_args(self, lead: unsafe *FunctionDecl, call: *Expr) {
+        var *ce  = cast<CallExpr>(call)
+        var *id? = dyn_cast<NamedIdentExpr>(ce->callee)
+        var *ch? = dyn_cast<ChainExpr>(ce->callee)
         if id == &null && (ch == &null || ch->steps.size() != 1) {
             kairo::std::ice_fail(
                 "WhereDispatchLowering: a candidate call whose callee is no name and no one-step member chain",
@@ -555,13 +555,13 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
         if id != &null {
             id->generic_args.from_buf(items, v.size(), self.ctx)
         } else {
-            ch->steps.get(0)->generic_args.from_buf(items, v.size(), self.ctx)
+            unwrap!(ch)->steps.get(0)->generic_args.from_buf(items, v.size(), self.ctx)
         }
     }
 
     /// A read of the dispatcher's parameter `p`, typed as X types one.
-    priv fn _use(self, p: unsafe *ParamDecl, at: SourceRange) -> unsafe *Expr {
-        var unsafe *use = NamedIdentExpr::create(self.ctx, at, p->name)
+    priv fn _use(self, p: unsafe *ParamDecl, at: SourceRange) -> *Expr {
+        var *use = NamedIdentExpr::create(self.ctx, at, p->name)
         use->resolved_decl = p
         var unsafe *t = self.tu.param_value_type(p)
         if p->is_const && !p->is_self && t != &null {

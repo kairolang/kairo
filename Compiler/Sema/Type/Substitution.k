@@ -1535,8 +1535,8 @@ pub class Substitution {
                      iface: unsafe *Type,
                      args:  unsafe *[unsafe *Type],
                      ready: unsafe *bool) -> cxx::std::vector<unsafe *Type> {
-        var out                          = cxx::std::vector<unsafe *Type>()
-        var cs: [unsafe *ConstraintExpr]
+        var out                   = cxx::std::vector<unsafe *Type>()
+        var cs: [*ConstraintExpr]
         self.tu.assoc_own_bounds(ta, &cs)
         if cs.size() == 0 {
             return out
@@ -1552,7 +1552,7 @@ pub class Substitution {
         }
 
         for var i: usize = 0; i < cs.size(); ++i {
-            var unsafe *k = cs[i]
+            var *k = cs[i]
             if k->rhs == &null {
                 continue
             }

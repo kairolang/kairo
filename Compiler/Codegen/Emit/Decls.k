@@ -1098,21 +1098,23 @@ extend EmitIR {
             self._ice(f->range, "EmitIR: null block reached codegen")
         }
 
-        self._cg->sink->synth_at_start(unwrap!(b)->range, clang::tok::l_brace)
-        self._param_guards(f, unwrap!(b)->range)
+        var blk: *CompoundStmt = unwrap!(b)
+
+        self._cg->sink->synth_at_start(blk->range, clang::tok::l_brace)
+        self._param_guards(f, blk->range)
         if ext != &null && f->is_operator {
             var pro = if (f->is_const()) => ("const ") else => ""
             // `[i32; 2]`'s pointer is `int (*self)[2]`: one type-specifier.
             pro += self._spell.type_specifier(
                 ext->target,
             ) + "* " + LowerTargets::ext_receiver_name() + " = &" + LowerTargets::ext_self() + ";"
-            self._cg->sink->spell(unwrap!(b)->range, pro)
+            self._cg->sink->spell(blk->range, pro)
         }
 
         // The value predicates of the function's `requires` (Compiler/Spec/Eval.md#evaluation-model,
         // E10): asserted where C++ can evaluate them, per instance in a
         // template. EvalUsageChecking already refused a run-time one.
-        var vps: [unsafe *Expr]
+        var vps: [*Expr]
         if !self._req_in_head && !self._spell.fn_preds_in_head(f) {
             Speller::value_predicates(f->requires_clause, unsafe &vps)
         }
@@ -1131,12 +1133,12 @@ extend EmitIR {
         if self._is_ctor(f) {
             var cba = self._spell.ctor_bound_asserts(f)
             for var i: usize = 0; i < cba.size(); ++i {
-                self._cg->sink->spell(unwrap!(b)->range, cba[i])
+                self._cg->sink->spell(blk->range, cba[i])
             }
         }
 
         if ext == &null {
-            self._member_spec_dispatch(f, unwrap!(b)->range)
+            self._member_spec_dispatch(f, blk->range)
         }
 
         var egen       = f->is_generator && f->is_eval()
@@ -1152,7 +1154,7 @@ extend EmitIR {
             }
 
             self._cg->sink->spell(
-                unwrap!(b)->range,
+                blk->range,
                 "::" + LowerTargets::eval_buf() + "<" + self._spell._type(
                     et,
                 ) + "> " + LowerTargets::eval_yield_buf() + ";",
@@ -1163,19 +1165,19 @@ extend EmitIR {
         // its mem-initializers (_mem_inits).
         var from: usize = 0
         if self._is_ctor(f) {
-            from = self._lead_base_inits(unwrap!(b)->body)
+            from = self._lead_base_inits(blk->body)
         }
 
         var dl = self._dynamic_layout_of(f)
         if dl != 0 {
-            self._dynamic_layout_body(f, dl, unwrap!(b))
-            from = unwrap!(b)->body.size()
+            self._dynamic_layout_body(f, dl, blk)
+            from = blk->body.size()
         }
 
         var saved_seq = self._pf_seq
         var saved_dc  = self._dc_decl.size()
         self._pf_seq = 0
-        self._stmts(unwrap!(b), from)
+        self._stmts(blk, from)
         self._pf_seq = saved_seq
         while self._dc_decl.size() > saved_dc {
             self._dc_decl.pop()
@@ -1189,18 +1191,18 @@ extend EmitIR {
         // A push form (Emit/Push.k) that reaches its end ran the whole
         // sequence.
         if self._twin {
-            self._cg->sink->spell(unwrap!(b)->range, "return true;")
+            self._cg->sink->spell(blk->range, "return true;")
         } else if egen {
             self._cg->sink->spell(
-                unwrap!(b)->range,
+                blk->range,
                 "return " + LowerTargets::eval_yield_buf() + ";",
             )
         } else if f->is_generator && !f->has_yield {
-            self._cg->sink->spell(unwrap!(b)->range, "co_return;")
+            self._cg->sink->spell(blk->range, "co_return;")
         }
 
         self._ef_gens = saved_gens
-        self._cg->sink->synth_at_end(unwrap!(b)->range, clang::tok::r_brace)
+        self._cg->sink->synth_at_end(blk->range, clang::tok::r_brace)
         self._ul_leave(ul_mark)
         self._cur_fn  = saved_fn
         self._cur_ext = saved_ext

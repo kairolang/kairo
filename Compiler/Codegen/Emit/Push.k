@@ -90,6 +90,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -187,17 +188,20 @@ extend EmitIR {
                 continue
             }
 
-            var unsafe *c = dyn_cast<CallExpr>(self._strip(w->cond))
+            var *c? = dyn_cast_if_present<CallExpr>(self._strip(w->cond))
             if c == &null || c->callee == &null {
                 continue
             }
 
-            var unsafe *ch = dyn_cast<ChainExpr>(c->callee)
+            var *ch? = dyn_cast<ChainExpr>(c->callee)
             if ch == &null || ch->base == &null {
                 continue
             }
 
-            var unsafe *ni = dyn_cast<NamedIdentExpr>(self._strip(ch->base))
+            var *ni? = dyn_cast_if_present<NamedIdentExpr>(
+                self._strip(ch->base),
+            )
+
             if ni != &null && ni->resolved_decl == unsafe (vd as unsafe *Decl) {
                 return w
             }
@@ -224,7 +228,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *c = dyn_cast<CallExpr>(self._strip(vd->init))
+        var *c? = dyn_cast_if_present<CallExpr>(self._strip(vd->init))
         if c == &null
             || c->callee == &null
             || c->finalize != FinalizeKind::None
@@ -357,9 +361,9 @@ extend EmitIR {
 
     /// The loop `w` over generator local `vd`, in push form (file header).
     priv fn _push_for(self, vd: unsafe *VariableDecl, w: *WhileLoopStmt) {
-        var        at = w->range
-        var        s  = self._cg->sink
-        var unsafe *c = cast<CallExpr>(self._strip(vd->init))
+        var at = w->range
+        var s  = self._cg->sink
+        var *c = cast<CallExpr>(unwrap!(self._strip(vd->init)))
         var unsafe *yt = dyn_cast<RecordType>(
             canon_unqual(vd->type_->canonical),
         )
@@ -422,7 +426,7 @@ extend EmitIR {
         self._push_call = c
         var ge = "::" + LowerTargets::gen_each() + "<" + et + ">"
         self._push_arg = "" + ge + "{&" + ge + "::template th<decltype(" + pb + ")>, " + LowerTargets::clang_addressof() + "(" + pb + ")}"
-        self.emit(vd->init)
+        self.emit(unwrap!(vd->init))
         if self._push_call != &null {
             self._ice(
                 at,
@@ -543,11 +547,11 @@ extend EmitIR {
     /// `yield` and `return` (EmitIR::_yield, _return) and the end of the
     /// body (_body).
     priv fn _push_twin_body(self, f: unsafe *FunctionDecl, ext: unsafe *ExtensionDecl) {
-        var        st  = self._twin
-        var        sp  = self._pf_depth
-        var        sd  = self._ef_depth
-        var        sl  = self._ef_loops
-        var unsafe *sc = self._closure
+        var st   = self._twin
+        var sp   = self._pf_depth
+        var sd   = self._ef_depth
+        var sl   = self._ef_loops
+        var *sc? = self._closure
         self._twin     = true
         self._pf_depth = 0
         self._ef_depth = 0

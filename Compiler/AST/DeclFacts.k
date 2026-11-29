@@ -216,7 +216,7 @@ pub fn decl_generic_params(d: unsafe *Decl) -> FrozenList<unsafe *Declarations::
 
 /// The decl's `requires` clause (RequiresDesugar hoisted every inline
 /// bound into it), or null.
-pub fn decl_requires_clause(d: unsafe *Decl) -> unsafe *Expr {
+pub fn decl_requires_clause(d: unsafe *Decl) -> *Expr? {
     if d == &null {
         return &null
     }
@@ -1760,8 +1760,8 @@ pub fn decl_fold_pin(d: unsafe *Decl) -> string {
 /// `const` overload on a const one). Not through `->`, `*p`, a pointer's
 /// `p[i]` or a call: what they reach is another object, whose constness is
 /// its own type's.
-pub fn place_has_const_root(e: unsafe *Expr) -> bool {
-    var unsafe *x = e
+pub fn place_has_const_root(e: *Expr?) -> bool {
+    var *x? = e
     for var guard: usize = 0; x != &null && guard < 256; ++guard {
         if isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
@@ -1769,7 +1769,7 @@ pub fn place_has_const_root(e: unsafe *Expr) -> bool {
         }
 
         if isa<SubscriptExpr>(x) {
-            var unsafe *sx = cast<SubscriptExpr>(x)
+            var *sx = cast<SubscriptExpr>(x)
             var unsafe *opf = dyn_cast<Declarations::FunctionDecl>(
                 sx->resolved_op,
             )
@@ -1819,7 +1819,7 @@ pub fn place_has_const_root(e: unsafe *Expr) -> bool {
             break
         }
 
-        var unsafe *c = cast<ChainExpr>(x)
+        var *c = cast<ChainExpr>(x)
         for var i: usize = 0; i < c->steps.size(); ++i {
             var unsafe *st = c->steps.get(i)
             if st->access_kind != ChainExpr::AccessKind::Dot {

@@ -328,7 +328,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         return out
     }
 
-    fn traverse_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *ClosureExpr {
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
         if n == &null {
             return n
         }
@@ -346,7 +346,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         }
 
         self._join_block = n->body_block
-        var unsafe *out = RecursiveASTVisitor<ShadowCheck>::traverse_closure_expr(
+        var *out = RecursiveASTVisitor<ShadowCheck>::traverse_closure_expr(
             self,
             n,
         )
@@ -441,11 +441,11 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         }
 
         if n->cond != &null {
-            n->cond = self.dyn()->dispatch_expr(n->cond)
+            n->cond = unwrap!(self.dyn()->dispatch_expr(n->cond))
         }
 
         if n->update != &null {
-            n->update = self.dyn()->dispatch_expr(n->update)
+            n->update = unwrap!(self.dyn()->dispatch_expr(n->update))
         }
 
         var *saved_join? = self._join_block
@@ -466,7 +466,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         }
 
         if n->value != &null {
-            n->value = self.dyn()->dispatch_expr(n->value)
+            n->value = unwrap!(self.dyn()->dispatch_expr(n->value))
         }
 
         self._frames.push(ShadowFrame())
@@ -492,7 +492,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         }
 
         if n->value != &null {
-            n->value = self.dyn()->dispatch_expr(n->value)
+            n->value = unwrap!(self.dyn()->dispatch_expr(n->value))
         }
 
         self._declare_bindings(&n->bindings)
@@ -530,7 +530,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         return n
     }
 
-    fn traverse_try_catch_expr(self, n: unsafe *TryCatchExpr) -> unsafe *TryCatchExpr {
+    fn traverse_try_catch_expr(self, n: *TryCatchExpr) -> *TryCatchExpr {
         if n == &null {
             return n
         }
@@ -540,7 +540,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         }
 
         if n->try_expr != &null {
-            n->try_expr = self.dyn()->dispatch_expr(n->try_expr)
+            n->try_expr = unwrap!(self.dyn()->dispatch_expr(n->try_expr))
         }
 
         for var i: usize = 0; i < n->catch_arms.size(); ++i {

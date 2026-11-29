@@ -201,7 +201,7 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
 
     /// `null` and `&null` typed as a nullable: the record's null variant.
     /// `&null` against a plain pointer stays the null pointer.
-    fn transform_null_literal_expr(self, n: unsafe *NullLiteralExpr) -> unsafe *Expr {
+    fn transform_null_literal_expr(self, n: *NullLiteralExpr) -> *Expr {
         if n->is_poisoned() {
             return n
         }
@@ -211,7 +211,7 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
             return n
         }
 
-        var unsafe *vi = VariantInitExpr::create(
+        var *vi = VariantInitExpr::create(
             self.ctx,
             n->range,
             self._en,

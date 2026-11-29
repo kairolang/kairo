@@ -90,9 +90,11 @@ pub fn unwrap_expansion(tok:       Token,
     // wrap_token stamps wrapped tokens with the invocation-site range,
     // so this resolves to the expanding file. pinned for the whole walk:
     // all records of a chain live in one table by construction.
-    var *rec_tbl? = unwrap!(tcm)->get_imm_table_for_token(tok)
+    var *tcm_ = unwrap!(tcm)
+
+    var *rec_tbl? = tcm_->get_imm_table_for_token(tok)
     r.tbl = rec_tbl
-    r.sm  = unwrap!(tcm)->get_source_manager()
+    r.sm  = tcm_->get_source_manager()
 
     while (r.kind as u32) == (TokenKind::TkMacroExpand as u32) {
         if r.imm >= (MacroSentinel::Threshold as u32) {
@@ -123,7 +125,7 @@ pub fn unwrap_expansion(tok:       Token,
     // original token's own range (unwrapped tokens have consistent
     // range/imm), so it resolves to the table that owns r.imm.
     if r.depth > 0 {
-        r.tbl = unwrap!(tcm)->get_imm_table_for_token(Token(r.def_range, r.kind, r.imm))
+        r.tbl = tcm_->get_imm_table_for_token(Token(r.def_range, r.kind, r.imm))
     }
 
     return r

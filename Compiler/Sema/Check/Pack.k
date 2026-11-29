@@ -125,7 +125,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     priv var _tu: TypeUtil
     /// The expansion a call's argument list admits right now: the next
     /// PackExpansionExpr reached is that one, or it is misplaced.
-    priv var _arg_ok: unsafe *Expr = &null
+    priv var _arg_ok: *Expr? = null
     /// Inside an enum variant's payload: its fields are judged by the enum
     /// rules, not as fields.
     priv var _in_variant: bool = false
@@ -482,7 +482,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
 
     /// # pack parameters in expressions
 
-    fn traverse_call_expr(self, n: unsafe *CallExpr) -> unsafe *CallExpr {
+    fn traverse_call_expr(self, n: *CallExpr) -> *CallExpr {
         if n == &null {
             return n
         }
@@ -492,13 +492,13 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         }
 
         for var i: usize = 0; i < n->args.size(); ++i {
-            var unsafe *a     = *n->args.get(i)
-            var unsafe *value = named_call_arg_value(a)
+            var *a      = *n->args.get(i)
+            var *value? = named_call_arg_value(a)
             if value != &null {
                 a = value
             }
 
-            var unsafe *saved = self._arg_ok
+            var *saved? = self._arg_ok
             if isa<PackExpansionExpr>(a) {
                 self._arg_ok = a
             }
@@ -510,16 +510,15 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         return n
     }
 
-    fn traverse_pack_expansion_expr(self,
-                                    n: unsafe *PackExpansionExpr) -> unsafe *PackExpansionExpr {
+    fn traverse_pack_expansion_expr(self, n: *PackExpansionExpr) -> *PackExpansionExpr {
         if n == &null {
             return n
         }
 
-        var unsafe *here  = unsafe (n as unsafe *Expr)
-        var        ok_pos = self._arg_ok == here
+        var *here  = n
+        var ok_pos = self._arg_ok == here
         self._arg_ok = &null
-        var unsafe *opnd = n->operand
+        var *opnd = n->operand
         var unsafe *pk = if (opnd != &null) => (self._type_pack_param(opnd)) else => &null
         if !ok_pos {
             var d = self.sc->diag->report(
@@ -603,8 +602,8 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     }
 
     /// `e` names a type pack parameter, or null.
-    priv fn _type_pack_param(self, e: unsafe *Expr) -> unsafe *ParamDecl {
-        var unsafe *u = self._tu.strip_parens(e)
+    priv fn _type_pack_param(self, e: *Expr?) -> unsafe *ParamDecl {
+        var *u? = self._tu.strip_parens(e)
         if u == &null || !isa<NamedIdentExpr>(u) {
             return &null
         }

@@ -244,7 +244,7 @@ pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
                 continue
             }
 
-            names.push(b->name->name)
+            names.push(unwrap!(b->name)->name)
         }
 
         self._dup_check(names)

@@ -134,7 +134,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
@@ -349,7 +351,7 @@ pub class NameBindingVerifier derives RecursiveASTVisitor<NameBindingVerifier> {
         self.run(self.sc->tu)
     }
 
-    fn visit_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> bool {
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if n == &null {
             return true
         }
@@ -1554,7 +1556,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return false
         }
 
-        var unsafe *rc = decl_requires_clause(d)
+        var *rc? = decl_requires_clause(d)
         return rc != &null && decl_spec_args(d).size() > 0 && decl_generic_params(d).size() > 0
     }
 
@@ -1562,7 +1564,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// the ExtensionDecl (ChainBinding maps that to its target). Not a table
     /// name, not a local. Error home for "outside a type body" in EXPRESSION
     /// position is here; type position is T's.
-    priv fn _bind_self_type(self, n: unsafe *NamedIdentExpr) -> bool {
+    priv fn _bind_self_type(self, n: *NamedIdentExpr) -> bool {
         var imm = self.sc->imm_table()->intern_ident_copy( // trace label only; never a lookup key.
             token_kind_to_readable_string(TokenKind::BiSelf),
         )
@@ -1763,15 +1765,15 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// Uses the shared primitives only: unqualified for the head, then
     /// qualified_step per segment.
     priv fn _resolve_qualifier(self, f: unsafe *Declarations::FunctionDecl) -> *DeclContext? {
-        var unsafe *q = f->qualifier
+        var *q? = f->qualifier
         if q == &null {
             return &null
         }
 
-        var        head:  unsafe *NamedIdentExpr = &null
-        var unsafe *chain                        = dyn_cast<ChainExpr>(q)
+        var head:   *NamedIdentExpr? = null
+        var *chain?                  = dyn_cast<ChainExpr>(q)
         if chain != &null {
-            head = dyn_cast<NamedIdentExpr>(chain->base)
+            head = dyn_cast_if_present<NamedIdentExpr>(chain->base)
         } else {
             head = dyn_cast<NamedIdentExpr>(q)
         }
@@ -1817,7 +1819,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                     return &null
                 }
 
-                var sim = self._name_imm(st->name->name)
+                var sim = self._name_imm(unwrap!(st->name)->name)
                 if sim == u32::MAX {
                     return &null
                 }
@@ -1828,18 +1830,18 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 )
 
                 if !sr.found() {
-                    var snm = self.sc->ctx->get_spelling(st->name->name)
+                    var snm = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
                     self.sc->diag->report(
                         DiagID::R025E,
-                        st->name->range.start,
+                        unwrap!(st->name)->range.start,
                         f"no member named '{snm}' in the qualified scope of this out-of-line definition",
-                    ).first(st->name->range)->emit()
-                    st->name->poison()
+                    ).first(unwrap!(st->name)->range)->emit()
+                    unwrap!(st->name)->poison()
                     return &null
                 }
 
-                cur                     = NameLookup::representative(sr.first())
-                st->name->resolved_decl = cur
+                cur = NameLookup::representative(sr.first())
+                unwrap!(st->name)->resolved_decl = cur
             }
         }
 
@@ -2131,7 +2133,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         return out
     }
 
-    fn traverse_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *ClosureExpr {
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
         if n == &null {
             return n
         }
@@ -2174,7 +2176,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         self._join_block = n->body_block
         self._fn_depth += 1
-        var unsafe *out = RecursiveASTVisitor<NameResolution>::traverse_closure_expr(
+        var *out = RecursiveASTVisitor<NameResolution>::traverse_closure_expr(
             self,
             n,
         )
@@ -2766,11 +2768,11 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         if n->cond != &null {
-            n->cond = self.dyn()->dispatch_expr(n->cond)
+            n->cond = unwrap!(self.dyn()->dispatch_expr(n->cond))
         }
 
         if n->update != &null {
-            n->update = self.dyn()->dispatch_expr(n->update)
+            n->update = unwrap!(self.dyn()->dispatch_expr(n->update))
         }
 
         var *saved_join? = self._join_block
@@ -2792,7 +2794,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         if n->value != &null {
-            n->value = self.dyn()->dispatch_expr(n->value)
+            n->value = unwrap!(self.dyn()->dispatch_expr(n->value))
         }
 
         self.dyn()->traverse_binding_types(&n->bindings)
@@ -2827,7 +2829,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         if n->value != &null {
-            n->value = self.dyn()->dispatch_expr(n->value)
+            n->value = unwrap!(self.dyn()->dispatch_expr(n->value))
         }
 
         self.dyn()->traverse_binding_types(&n->bindings)
@@ -2879,7 +2881,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         return n
     }
 
-    fn traverse_try_catch_expr(self, n: unsafe *TryCatchExpr) -> unsafe *TryCatchExpr {
+    fn traverse_try_catch_expr(self, n: *TryCatchExpr) -> *TryCatchExpr {
         if n == &null {
             return n
         }
@@ -2889,7 +2891,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         if n->try_expr != &null {
-            n->try_expr = self.dyn()->dispatch_expr(n->try_expr)
+            n->try_expr = unwrap!(self.dyn()->dispatch_expr(n->try_expr))
         }
 
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
@@ -3163,7 +3165,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// names, consulted only here, after every Kairo source missed, so a
     /// declaration of the same name always wins. True when the use was
     /// handled (bound, or diagnosed and poisoned); false leaves it to R020E.
-    priv fn _bind_builtin(self, n: unsafe *NamedIdentExpr) -> bool {
+    priv fn _bind_builtin(self, n: *NamedIdentExpr) -> bool {
         var unsafe *bi = self.sc->builtins
         if bi == &null || !bi->ready() {
             return false
@@ -3189,7 +3191,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// `[T]::make()`, `{K: V}::make()`, `{T}::make()`: the head names the
     /// builtin record its type spells, as `[T]` in a type position does;
     /// no lookup, so a user `Vector` cannot capture it.
-    priv fn _bind_container_head(self, n: unsafe *NamedIdentExpr) -> bool {
+    priv fn _bind_container_head(self, n: *NamedIdentExpr) -> bool {
         var k = WellKnownType::Vector
         if n->container_head == TypeKind::MapType {
             k = WellKnownType::HashMap
@@ -3213,7 +3215,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     /// The heart of N. Every unqualified name use lands here.
-    fn visit_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> bool {
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if n == &null {
             return true
         }
@@ -3651,7 +3653,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// The error home for the rule. Poisons the use: leaving it bound would
     /// hand T a member reference with no receiver, and every later pass would
     /// have to re-derive that this name was rejected.
-    priv fn _report_unqualified_member(self, n: unsafe *NamedIdentExpr, h: NameHit) {
+    priv fn _report_unqualified_member(self, n: *NamedIdentExpr, h: NameHit) {
         var        nm  = self.sc->ctx->get_spelling(n->name)
         var unsafe *d  = self._hit_decl(h)
         var        st  = self._is_static_member(d)
@@ -3775,7 +3777,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// (written `priv`, written `prot` outside its module, or its file's
     /// default), a note at the declaration, a fix-it making it `pub`, and
     /// SC272W chained when a `prot` failed for want of a module.k.
-    priv fn _report_overlay_access(self, imm: u32, n: unsafe *NamedIdentExpr) {
+    priv fn _report_overlay_access(self, imm: u32, n: *NamedIdentExpr) {
         var        nm        = self.sc->ctx->get_spelling(n->name)
         var unsafe *entry    = unwrap!(self.sc->tu)->import_overlay->entry(imm)
         var unsafe *t        = unsafe &entry->targets[0]
@@ -3834,14 +3836,14 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// deferred and resolves NOTHING. No lookup, no binding, no diagnostic,
     /// no write to `st->resolved_decl`. T still owns every one of those.
     /// Gated on `trace.enabled` (Compiler/Spec/Pipeline.md invariant #6).
-    fn traverse_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *ChainExpr {
+    fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
         if n == &null {
             return n
         }
 
         // Base first, so the base's own `use` row lands before the steps that
         // hang off it and the section reads left-to-right like the source.
-        var unsafe *out = RecursiveASTVisitor<NameResolution>::traverse_chain_expr(
+        var *out = RecursiveASTVisitor<NameResolution>::traverse_chain_expr(
             self,
             n,
         )
@@ -3864,8 +3866,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             } else if st->is_tuple_index() {
                 mk = TraceMemberKind::TupleIndex
             } else if st->name != &null {
-                imm = self._name_imm(st->name->name)
-                at  = st->name->range
+                imm = self._name_imm(unwrap!(st->name)->name)
+                at  = unwrap!(st->name)->range
             }
 
             var sep = TraceSep::Dot
@@ -4013,7 +4015,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             // Only a bare name gets the `var` hint: `case a::b` is plainly
             // a path, not a binder that lost its keyword.
             var saved = self._in_pattern_head
-            self._in_pattern_head = isa<NamedIdentExpr>(n->head)
+            self._in_pattern_head = isa_and_present<NamedIdentExpr>(n->head)
             n->head               = self.dyn()->dispatch_expr(n->head)
             self._in_pattern_head = saved
         }

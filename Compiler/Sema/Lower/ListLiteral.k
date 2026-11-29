@@ -346,11 +346,11 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         }
 
         if n->cond != &null {
-            n->cond = self.transform_expr(n->cond)
+            n->cond = unwrap!(self.transform_expr(n->cond))
         }
 
         if n->update != &null {
-            n->update = self.transform_expr(n->update)
+            n->update = unwrap!(self.transform_expr(n->update))
         }
 
         n->body = cast<CompoundStmt>(unwrap!(self.transform_stmt_scalar(n->body)))
@@ -359,10 +359,10 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
     /// # the rewrite
 
-    fn transform_list_literal_expr(self, n: unsafe *ListLiteralExpr) -> unsafe *Expr {
+    fn transform_list_literal_expr(self, n: *ListLiteralExpr) -> *Expr {
         // Children first: nested literals are already lowered, and an inner
         // Extended backing is already pending ahead of this one.
-        var unsafe *out = ASTWriter<ListLiteralLowering>::transform_list_literal_expr(
+        var *out = ASTWriter<ListLiteralLowering>::transform_list_literal_expr(
             self,
             n,
         )
@@ -397,9 +397,9 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        if self._built(unsafe (n as unsafe *Expr)) {
+        if self._built(n) {
             return self._build(
-                unsafe (n as unsafe *Expr),
+                n,
                 WellKnownType::Vector,
                 self._exprs(unsafe &n->elements),
             )
@@ -411,7 +411,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        var args = self.list_builder<unsafe *Expr>()
+        var args = self.list_builder<*Expr>()
         if n->elements.size() > 0 {
             var unsafe *st = self.tu.slice_of(elem)
             if st == &null {
@@ -437,8 +437,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// `{a, b}` -> `HashSet(Slice(<array prvalue>, N))`; `{}` typed as a set
     /// -> `HashSet()`. The set's own constructor inserts in order, so a
     /// repeated element keeps its first place.
-    fn transform_set_literal_expr(self, n: unsafe *SetLiteralExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<ListLiteralLowering>::transform_set_literal_expr(
+    fn transform_set_literal_expr(self, n: *SetLiteralExpr) -> *Expr {
+        var *out = ASTWriter<ListLiteralLowering>::transform_set_literal_expr(
             self,
             n,
         )
@@ -447,7 +447,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return out
         }
 
-        var none = self.list_builder<unsafe *Expr>()
+        var none = self.list_builder<*Expr>()
         if self.tu.is_map_like(canon_unqual(n->type_)) { // `{}` as a map.
             return self._hashed(
                 n->range,
@@ -465,15 +465,15 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        if self._built(unsafe (n as unsafe *Expr)) {
+        if self._built(n) {
             return self._build(
-                unsafe (n as unsafe *Expr),
+                n,
                 WellKnownType::HashSet,
                 self._exprs(unsafe &n->elements),
             )
         }
 
-        var elems = self.list_builder<unsafe *Expr>()
+        var elems = self.list_builder<*Expr>()
         for var i: usize = 0; i < n->elements.size(); ++i {
             elems.push(n->elements[i])
         }
@@ -490,8 +490,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// `{k: v, ...}` -> `HashMap(Slice(<array of (k, v) tuples>, N))`: one
     /// braced array, so the entries are evaluated in written order, key
     /// before value. `{}` typed as a map -> `HashMap()`.
-    fn transform_map_literal_expr(self, n: unsafe *MapLiteralExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<ListLiteralLowering>::transform_map_literal_expr(
+    fn transform_map_literal_expr(self, n: *MapLiteralExpr) -> *Expr {
+        var *out = ASTWriter<ListLiteralLowering>::transform_map_literal_expr(
             self,
             n,
         )
@@ -512,21 +512,15 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        if self._built(unsafe (n as unsafe *Expr)) {
-            var keys: [unsafe *Expr]
-            var vals: [unsafe *Expr]
+        if self._built(n) {
+            var keys: [*Expr]
+            var vals: [*Expr]
             for var i: usize = 0; i < n->entries.size(); ++i {
                 keys.push(n->entries.get(i)->key)
                 vals.push(n->entries.get(i)->value)
             }
 
-            return self._build(
-                unsafe (n as unsafe *Expr),
-                WellKnownType::HashMap,
-                vals,
-                keys,
-                kt,
-            )
+            return self._build(n, WellKnownType::HashMap, vals, keys, kt)
         }
 
         var kv: [unsafe *Type]
@@ -539,18 +533,14 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        var elems = self.list_builder<unsafe *Expr>()
+        var elems = self.list_builder<*Expr>()
         for var i: usize = 0; i < n->entries.size(); ++i {
             var unsafe *en = n->entries.get(i)
-            var unsafe *init = NamedInitializerExpr::create(
-                self.ctx,
-                en->range,
-                &null,
-            )
+            var *init = NamedInitializerExpr::create(self.ctx, en->range, &null)
 
             var fields = self.list_builder<InitField>()
             for var j: usize = 0; j < 2; ++j {
-                var unsafe *e  = if (j == 0) => (en->key) else => en->value
+                var        *e  = if (j == 0) => (en->key) else => en->value
                 var unsafe *fd = self.tu.tuple_field(tt, j)
                 if fd == &null {
                     kairo::std::ice_fail(
@@ -593,8 +583,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                     ty:    unsafe *Type,
                     k:     WellKnownType,
                     elem:  unsafe *Type,
-                    elems: *ListBuilder<unsafe *Expr>) -> unsafe *Expr {
-        var args               = self.list_builder<unsafe *Expr>()
+                    elems: *ListBuilder<*Expr>) -> *Expr {
+        var args               = self.list_builder<*Expr>()
         var ctor: unsafe *Decl = &null
         if elems->size() == 0 {
             ctor = self.tu.lang_ctor(k, 0, false)
@@ -607,7 +597,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                 )
             }
 
-            var unsafe *lit = ListLiteralExpr::create(self.ctx, at)
+            var *lit = ListLiteralExpr::create(self.ctx, at)
             elems->freeze_into(&lit->elements)
             lit->type_          = st
             lit->value_category = Expr::ValueCategory::RValue
@@ -634,7 +624,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// # elements that cannot be copied
 
     /// MoveCheck marked `n` as built through TypeUtil::literal_build.
-    priv fn _built(self, n: unsafe *Expr) -> bool {
+    priv fn _built(self, n: *Expr) -> bool {
         return self.sc->built_literals.count(n as usize as u64) != 0
     }
 
@@ -644,11 +634,11 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// so and its DeclStmt sits in a statement list; else in a local of a
     /// statement expression, moved out as its value.
     priv fn _build(self,
-                   n:          unsafe *Expr,
+                   n:          *Expr,
                    k:          WellKnownType,
-                   const vals: [unsafe *Expr],
-                   const keys: [unsafe *Expr] = [],
-                   kt:         unsafe *Type = &null) -> unsafe *Expr {
+                   const vals: [*Expr],
+                   const keys: [*Expr] = [],
+                   kt:         unsafe *Type = &null) -> *Expr {
         var lb = self.tu.literal_build(k)
         self._reserve_inst = &null
         self._add_inst     = &null
@@ -666,9 +656,9 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        var        none = self.list_builder<unsafe *Expr>()
+        var        none = self.list_builder<*Expr>()
         var unsafe *ty  = canon_unqual(n->type_)
-        var unsafe *empty = self._ctor_call(
+        var *empty = self._ctor_call(
             n->range,
             lb.ctor,
             to_string(k),
@@ -730,16 +720,16 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// key is evaluated before its value: when both have an effect the key
     /// is bound first, the two being arguments of one call.
     priv fn _fill_calls(self,
-                        n:          unsafe *Expr,
+                        n:          *Expr,
                         lb:         LiteralBuild,
                         vd:         unsafe *VariableDecl,
-                        const keys: [unsafe *Expr],
-                        const vals: [unsafe *Expr],
+                        const keys: [*Expr],
+                        const vals: [*Expr],
                         kt:         unsafe *Type,
                         out:        unsafe *[*Stmt]) {
         var unsafe *unit = self.sc->builtin(BuiltinKind::Void)
         if lb.reserve != &null {
-            var args = self.list_builder<unsafe *Expr>()
+            var args = self.list_builder<*Expr>()
             self._receiver_first(n->range, vd, lb.reserve, &args)
             args.push(
                 self._cast(
@@ -767,12 +757,12 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         }
 
         for var i: usize = 0; i < vals.size(); ++i {
-            var unsafe *v = vals[i]
-            var args                      = self.list_builder<unsafe *Expr>()
+            var *v                        = vals[i]
+            var args                      = self.list_builder<*Expr>()
             var kd:  unsafe *VariableDecl = &null
             self._receiver_first(v->range, vd, lb.add, &args)
             if keys.size() > 0 {
-                var unsafe *key = keys[i]
+                var *key = keys[i]
                 if !self.synth.pure_read(key) && !self.synth.pure_read(v) {
                     kd = self.synth.local(key->range, "key", kt, key)
                     key = self.synth.rref(
@@ -828,7 +818,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                             at:          SourceRange,
                             vd:          unsafe *VariableDecl,
                             m:           unsafe *Decl,
-                            @inout args: ListBuilder<unsafe *Expr>) {
+                            @inout args: ListBuilder<*Expr>) {
         if decl_extension_of(cast<FunctionDecl>(m)) != &null {
             args.push(
                 self.synth.addr_of(
@@ -845,9 +835,9 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                         vd:          unsafe *VariableDecl,
                         m:           unsafe *Decl,
                         inst:        *InstanceEntry?,
-                        @inout args: ListBuilder<unsafe *Expr>) -> unsafe *Expr {
-        var unsafe *unit              = self.sc->builtin(BuiltinKind::Void)
-        var        call: unsafe *Expr = &null
+                        @inout args: ListBuilder<*Expr>) -> *Expr {
+        var unsafe *unit        = self.sc->builtin(BuiltinKind::Void)
+        var        call: *Expr? = null
         if decl_extension_of(cast<FunctionDecl>(m)) != &null {
             call = self.synth.free_call(at, m, unsafe &args, unit)
         } else {
@@ -860,7 +850,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        var unsafe *c = dyn_cast<CallExpr>(call)
+        var *c? = dyn_cast<CallExpr>(call)
         if c != &null && inst != &null {
             c->instance = inst
         }
@@ -868,8 +858,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         return call
     }
 
-    priv fn _exprs(self, l: unsafe *FrozenList<unsafe *Expr>) -> [unsafe *Expr] {
-        var out: [unsafe *Expr]
+    priv fn _exprs(self, l: unsafe *FrozenList<*Expr>) -> [*Expr] {
+        var out: [*Expr]
         for var i: usize = 0; i < l->size(); ++i {
             out.push((*l)[i])
         }
@@ -877,7 +867,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         return out
     }
 
-    priv fn _expr_stmt(self, e: unsafe *Expr) -> *Stmt {
+    priv fn _expr_stmt(self, e: *Expr) -> *Stmt {
         return Statements::ExpressionStmt::create(self.ctx, e->range, e)
     }
 
@@ -885,10 +875,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
     /// The literal's elements as a braced-init-list typed `arr_ty`. The list
     /// is shared, not copied: the literal node is dropped from the tree.
-    priv fn _init_list(self,
-                       n:      unsafe *ListLiteralExpr,
-                       arr_ty: unsafe *Type) -> unsafe *InitListExpr {
-        var unsafe *il = InitListExpr::create(self.ctx, n->range)
+    priv fn _init_list(self, n: *ListLiteralExpr, arr_ty: unsafe *Type) -> *InitListExpr {
+        var *il = InitListExpr::create(self.ctx, n->range)
         il->elements = n->elements
         il->adopt_sema(n)
         il->type_          = arr_ty
@@ -897,10 +885,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     }
 
     /// `Slice(data, len)` typed `slice_ty`, over the storage X chose.
-    priv fn _slice(self,
-                   n:        unsafe *ListLiteralExpr,
-                   slice_ty: unsafe *Type,
-                   elem:     unsafe *Type) -> unsafe *Expr {
+    priv fn _slice(self, n: *ListLiteralExpr, slice_ty: unsafe *Type, elem: unsafe *Type) -> *Expr {
         if n->slice_ctor == &null {
             kairo::std::ice_fail(
                 "ListLiteralLowering: slice literal with no constructor bound; LiteralTyping must bind it",
@@ -910,10 +895,10 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         var        count = n->elements.size()
         var unsafe *ptr  = self.sc->types->pointer(elem)
 
-        var data: unsafe *Expr = &null
+        var data: *Expr? = null
         if count == 0 {
             // No zero-length array exists to point at.
-            var unsafe *nl = NullLiteralExpr::create(self.ctx, n->range, true)
+            var *nl = NullLiteralExpr::create(self.ctx, n->range, true)
             nl->type_          = ptr
             nl->value_category = Expr::ValueCategory::RValue
             data               = nl
@@ -925,8 +910,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                 )
             }
 
-            var unsafe *il                   = self._init_list(n, arr_ty)
-            var        storage: unsafe *Expr = unsafe (il as unsafe *Expr)
+            var *il            = self._init_list(n, arr_ty)
+            var storage: *Expr = il
             if n->storage == ListStorage::Extended {
                 storage = self._backing_local(n->range, arr_ty, il)
             }
@@ -934,13 +919,13 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             data = self._cast(n->range, storage, ptr)
         }
 
-        var unsafe *len = self._cast(
+        var *len = self._cast(
             n->range,
             self.synth.int_literal(n->range, count as u64, BuiltinKind::USize),
             self.sc->builtin(BuiltinKind::USize),
         )
 
-        var args = self.list_builder<unsafe *Expr>()
+        var args = self.list_builder<*Expr>()
         args.push(data)
         args.push(len)
         return self._ctor_call(
@@ -957,7 +942,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     priv fn _backing_local(self,
                            at:     SourceRange,
                            arr_ty: unsafe *Type,
-                           il:     unsafe *InitListExpr) -> unsafe *Expr {
+                           il:     *InitListExpr) -> *Expr {
         if self._ns_owner != &null {
             var unsafe *gv = self.synth.local(
                 at,
@@ -965,7 +950,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                     unsafe (self._ns_owner as unsafe *Decl),
                 ) + "_",
                 arr_ty,
-                unsafe (il as unsafe *Expr),
+                il,
             )
 
             gv->adopt_sema(unsafe (self._ns_owner as unsafe *Decl))
@@ -981,12 +966,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        var unsafe *vd = self.synth.local(
-            at,
-            "tmp",
-            arr_ty,
-            unsafe (il as unsafe *Expr),
-        )
+        var unsafe *vd = self.synth.local(at, "tmp", arr_ty, il)
 
         // A `static` (or `thread`) local outlives its frame, and so must
         // what it points at: initialized once, with it. A plain local
@@ -1005,8 +985,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     }
 
     /// An explicit cast to the canonical `to`. EmitIR renders `static_cast`.
-    priv fn _cast(self, at: SourceRange, operand: unsafe *Expr, to: unsafe *Type) -> unsafe *Expr {
-        var unsafe *c = TypeCastExpr::create(self.ctx, at, operand, to)
+    priv fn _cast(self, at: SourceRange, operand: *Expr, to: unsafe *Type) -> *Expr {
+        var *c = TypeCastExpr::create(self.ctx, at, operand, to)
         c->type_          = to
         c->value_category = Expr::ValueCategory::RValue
         return c
@@ -1020,8 +1000,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                        at:         SourceRange,
                        ctor:       unsafe *Decl,
                        const name: string,
-                       args:       unsafe *ListBuilder<unsafe *Expr>,
-                       ty:         unsafe *Type) -> unsafe *Expr {
+                       args:       unsafe *ListBuilder<*Expr>,
+                       ty:         unsafe *Type) -> *Expr {
         return self.synth.ctor_call(at, ctor, name, &*args, ty)
     }
 }

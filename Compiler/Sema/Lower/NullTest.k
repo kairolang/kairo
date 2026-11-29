@@ -111,10 +111,10 @@ pub class NullTestLowering derives ASTWriter<NullTestLowering> {
     /// `x?`, and `!` over any null test (`!x?`, `!(x == null)`): classified
     /// whole BEFORE the children are visited, so the outer `!` folds into
     /// the polarity instead of leaving `!!x.is_null()`.
-    fn transform_unary_operator_expr(self, n: unsafe *UnaryOperatorExpr) -> unsafe *Expr {
-        var t = null_test_of(unsafe (n as unsafe *Expr))
+    fn transform_unary_operator_expr(self, n: *UnaryOperatorExpr) -> *Expr {
+        var t = null_test_of(n)
         if t.operand != &null {
-            return self._lower(unsafe (n as unsafe *Expr), t)
+            return self._lower(n, t)
         }
 
         return ASTWriter<NullTestLowering>::transform_unary_operator_expr(
@@ -124,10 +124,10 @@ pub class NullTestLowering derives ASTWriter<NullTestLowering> {
     }
 
     /// `x == null`, `null == x`, `x != null`, `null != x`.
-    fn transform_binary_operator_expr(self, n: unsafe *BinaryOperatorExpr) -> unsafe *Expr {
-        var t = null_test_of(unsafe (n as unsafe *Expr))
+    fn transform_binary_operator_expr(self, n: *BinaryOperatorExpr) -> *Expr {
+        var t = null_test_of(n)
         if t.operand != &null {
-            return self._lower(unsafe (n as unsafe *Expr), t)
+            return self._lower(n, t)
         }
 
         return ASTWriter<NullTestLowering>::transform_binary_operator_expr(
@@ -139,17 +139,17 @@ pub class NullTestLowering derives ASTWriter<NullTestLowering> {
     /// `n`, the test `t` classified, as `x.is_null()` or `!x.is_null()`.
     /// The operand is lowered first: it may hold a test of its own
     /// (`f(a?)?`).
-    priv fn _lower(self, n: unsafe *Expr, t: NullTest) -> unsafe *Expr {
+    priv fn _lower(self, n: *Expr, t: NullTest) -> *Expr {
         if n->is_poisoned() {
             return n
         }
 
-        var unsafe *operand = self.dyn()->transform_expr(t.operand)
-        var unsafe *_bool   = self.sc->builtin(BuiltinKind::Bool)
-        var        args     = self.list_builder<unsafe *Expr>()
-        var unsafe *call = self.synth.member_call(
+        var        *operand? = self.dyn()->transform_expr(t.operand)
+        var unsafe *_bool    = self.sc->builtin(BuiltinKind::Bool)
+        var        args      = self.list_builder<*Expr>()
+        var *call = self.synth.member_call(
             n->range,
-            operand,
+            unwrap!(operand),
             self._is_null,
             &args,
             _bool,
@@ -162,7 +162,7 @@ pub class NullTestLowering derives ASTWriter<NullTestLowering> {
             return call
         }
 
-        var unsafe *no = UnaryOperatorExpr::create(
+        var *no = UnaryOperatorExpr::create(
             self.ctx,
             n->range,
             call,

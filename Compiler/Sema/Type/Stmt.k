@@ -71,8 +71,11 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::{
     cast,
+    cast_present,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -151,10 +154,10 @@ import Token::TokenKind::TokenKind
 /// so it has no parameters to read; this is a language rule, not a lowering
 /// limit.
 pub class DefaultRefScan derives RecursiveASTVisitor<DefaultRefScan> {
-    pub var fn_decl: unsafe *FunctionDecl   = &null
-    pub var hit:     unsafe *NamedIdentExpr = &null
+    pub var fn_decl: unsafe *FunctionDecl = &null
+    pub var hit:     *NamedIdentExpr?     = null
 
-    fn visit_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> bool {
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if self.hit != &null || n == &null {
             return true
         }
@@ -177,7 +180,7 @@ pub class DefaultRefScan derives RecursiveASTVisitor<DefaultRefScan> {
 
 pub class TyperFrame {
     pub var fn_decl:          unsafe *FunctionDecl = &null ///< null for a closure.
-    pub var closure:          unsafe *ClosureExpr  = &null
+    pub var closure:          *ClosureExpr?        = null
     pub var declared:         unsafe *Type         = &null ///< return type, null = infer.
     pub var inferred:         unsafe *Type         = &null ///< join of `return e` seen so far.
     pub var saw_return_value: bool                 = false
@@ -194,7 +197,7 @@ pub class TyperFrame {
     pub var outer_same: cxx::std::vector<unsafe *Type>
     /// SemaContext::clause_bounds as the enclosing body had it, put back
     /// when this frame is popped.
-    pub var outer_clauses: cxx::std::vector<unsafe *ConstraintExpr>
+    pub var outer_clauses: cxx::std::vector<*ConstraintExpr>
     fn TyperFrame(self) { }
 }
 
@@ -240,7 +243,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self.dyn()->flow.enter() // a body starts knowing nothing about any nullable.
     }
 
-    fn push_closure_frame(self, c: unsafe *ClosureExpr, declared: unsafe *Type) {
+    fn push_closure_frame(self, c: *ClosureExpr?, declared: unsafe *Type) {
         var fr = TyperFrame()
         fr.closure  = c
         fr.declared = declared
@@ -352,13 +355,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         if self.dyn()->tu.is_foreign(f) {
             // DAG order: its own TU typed it and wrote the slot. Null here means
             // it failed there, and that TU reported it.
-            return if (f->body_expr->type_ != &null) => (f->body_expr->type_) else => &null
+            return if (unwrap!(f->body_expr)->type_ != &null) => (unwrap!(f->body_expr)->type_) else => &null
         }
 
         var st = self.dyn()->sc->rstate.decl_state(f)
         if st == ResolveState::Resolved {
             return if (f->return_type != &null) => (f->return_type->canonical)
-                   else => f->body_expr->type_
+                   else => unwrap!(f->body_expr)->type_
         }
 
         if st == ResolveState::Errored {
@@ -386,20 +389,20 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self.dyn()->unsafe_depth = 0
         var t = self.dyn()->type_of(f->body_expr, &null)
         if t == &null {
-            self.dyn()->reject_non_value(f->body_expr)
+            self.dyn()->reject_non_value(unwrap!(f->body_expr))
         }
 
         self.dyn()->unsafe_depth = saved_unsafe
         self.pop_frame()
 
-        var ok = t != &null && !f->body_expr->is_poisoned()
+        var ok = t != &null && !unwrap!(f->body_expr)->is_poisoned()
         if ok { // inferred slot := canonical.
             f->return_type = canon_unqual(t)
         }
 
         self.dyn()->sc->rstate.finish_decl(
             f,
-            ok || !f->body_expr->is_poisoned(),
+            ok || !unwrap!(f->body_expr)->is_poisoned(),
         )
 
         return t
@@ -444,7 +447,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if self.dyn()->tu.is_foreign(v) {
-            return v->init->type_
+            return unwrap!(v->init)->type_
         }
 
         var st = self.dyn()->sc->rstate.decl_state(v)
@@ -486,7 +489,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self._reject_non_value(v)
         }
 
-        self.dyn()->mark_list_storage(v->init)
+        self.dyn()->mark_list_storage(unwrap!(v->init))
         self._reject_array_copy(v, t)
         if t != &null {
             v->type_ = self._shorthand_type(v, t)
@@ -603,11 +606,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// ### Returns
     /// reported.
     priv fn _reject_non_value(self, v: unsafe *VariableDecl) -> bool {
-        if v == &null || v->init == &null || v->init->is_poisoned() {
+        if v == &null || v->init == &null || unwrap!(v->init)->is_poisoned() {
             return false
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(
+        var unsafe *ch = dyn_cast_if_present<ChainExpr>(
             self.dyn()->tu.strip_parens(v->init),
         )
 
@@ -615,7 +618,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return false
         }
 
-        if !self.dyn()->reject_non_value(v->init) {
+        if !self.dyn()->reject_non_value(unwrap!(v->init)) {
             return false
         }
 
@@ -636,16 +639,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return t
         }
 
-        var e        = self.dyn()->tu.strip_parens(init)
-        var names_fn = isa<ClosureExpr>(e)
-        var ni       = dyn_cast<NamedIdentExpr>(e)
+        var e                         = self.dyn()->tu.strip_parens(init)
+        var names_fn                  = isa_and_present<ClosureExpr>(e)
+        var ni:      *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(e)
         if ni != &null && ni->resolved_decl != &null && isa<FunctionDecl>(ni->resolved_decl) {
             names_fn = true
         }
 
-        var ch = dyn_cast<ChainExpr>(e)
+        var ch: *ChainExpr? = dyn_cast_if_present<ChainExpr>(e)
         if ch != &null && ch->steps.size() > 0 {
-            var last = ch->steps.get(ch->steps.size() - 1)
+            var unsafe *last = ch->steps.get(ch->steps.size() - 1)
             if last->resolved_decl != &null && isa<FunctionDecl>(last->resolved_decl) {
                 names_fn = true
             }
@@ -679,7 +682,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         if self.dyn()->nullable_unbound() {
             if v->init != &null {
-                self.dyn()->missing_lang_item(v->init, "Null")
+                self.dyn()->missing_lang_item(unwrap!(v->init), "Null")
             }
 
             return self._cxx_referee(c)
@@ -767,7 +770,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             )
 
             b.first(v->name.range)
-            b.second(v->init->range, f"this has type '{self.dyn()->tu.str(c)}'")
+            b.second(unwrap!(v->init)->range, f"this has type '{self.dyn()->tu.str(c)}'")
             if !stars_ok {
                 b.fix(v->pointer_range, want0.copy(), f"write '{want0}'")
             }
@@ -791,7 +794,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             )
 
             b.first(v->pointer_range)
-            b.second(v->init->range, f"this has type '{self.dyn()->tu.str(c)}'")
+            b.second(unwrap!(v->init)->range, f"this has type '{self.dyn()->tu.str(c)}'")
             b.remove(v->pointer_range, "remove the shorthand")
             b.emit()
             return
@@ -821,7 +824,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         )
 
         b.first(v->pointer_range)
-        b.second(v->init->range, f"this has type '{self.dyn()->tu.str(c)}'")
+        b.second(unwrap!(v->init)->range, f"this has type '{self.dyn()->tu.str(c)}'")
         b.fix(v->pointer_range, want, f"write '{want}'")
         b.emit()
     }
@@ -870,19 +873,19 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var e = self.dyn()->tu.strip_parens(v->init)
-        if e == &null || !isa<NullLiteralExpr>(e) {
+        if e == &null || !isa_and_present<NullLiteralExpr>(e) {
             return true
         }
 
         var nm = self.dyn()->tu.decl_name(v)
-        var lit = if (cast<NullLiteralExpr>(e)->is_ref) => ("&null") else => "null"
+        var lit = if (cast_present<NullLiteralExpr>(e)->is_ref) => ("&null") else => "null"
         var b = self.dyn()->sc->diag->report(
             DiagID::SC076E,
-            v->init->range.start,
+            unwrap!(v->init)->range.start,
             f"nothing to infer the nullable's type from: '{nm}?' takes its type from the initializer, and '{lit}' has none",
         )
 
-        b.first(v->init->range)
+        b.first(unwrap!(v->init)->range)
         b.second(v->range, f"declare the type instead: 'var {nm}: T? = null'")
         b.emit()
         v->poison()
@@ -972,7 +975,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// An array is initialized from a list literal and from nothing else
     /// (LiteralTyping::reject_array_copy, shared with a field initializer).
     priv fn _reject_array_copy(self, v: unsafe *VariableDecl, t: unsafe *Type) {
-        self.dyn()->reject_array_copy(v->init, t)
+        self.dyn()->reject_array_copy(unwrap!(v->init), t)
     }
 
     /// # traversal overrides (scope)
@@ -996,11 +999,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
 
             var unsafe *pt = if (p->type_ != &null) => (p->type_->canonical) else => &null
-            self.dyn()->push_null_target(p->default_val, p->type_, p)
+            self.dyn()->push_null_target(unwrap!(p->default_val), p->type_, p)
             self.dyn()->type_of(p->default_val, pt)
             self.dyn()->pop_null_target()
             if self.dyn()->reject_slice_literal(
-                p->default_val,
+                unwrap!(p->default_val),
                 "used as a default argument",
             ) {
                 continue
@@ -1113,7 +1116,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if n->where_clause != &null {
-            self.dyn()->require_bool(n->where_clause, "a 'where' clause")
+            self.dyn()->require_bool(unwrap!(n->where_clause), "a 'where' clause")
         }
 
         var declared: unsafe *Type = &null
@@ -1155,7 +1158,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             var unsafe *want = self.cur_frame()->declared
             var        bt    = self.dyn()->type_of(n->body_expr, want)
             self.dyn()->reject_slice_literal(
-                n->body_expr,
+                unwrap!(n->body_expr),
                 "returned from a function",
             )
 
@@ -1165,9 +1168,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 if bt != &null && !self.dyn()->tu.is_void(bt) && !self.dyn()->tu.is_never(bt) {
                     self.dyn()->sc->diag->report(
                         DiagID::SC050E,
-                        n->body_expr->range.start,
+                        unwrap!(n->body_expr)->range.start,
                         f"an expression body of type '{self.dyn()->tu.str(bt)}' in a function returning 'void'",
-                    ).first(n->body_expr->range)->emit()
+                    ).first(unwrap!(n->body_expr)->range)->emit()
                 }
             } else if want != &null {
                 self.dyn()->check_convertible(n->body_expr, want)
@@ -1322,13 +1325,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         if n->init != &null {
             var unsafe *ft = if (n->type_ != &null) => (n->type_->canonical) else => &null
             self.dyn()->flow.enter() // a default runs in no body's state.
-            self.dyn()->push_null_target(n->init, n->type_, n)
+            self.dyn()->push_null_target(unwrap!(n->init), n->type_, n)
             self.dyn()->type_of(n->init, ft)
             self.dyn()->pop_null_target()
-            self.dyn()->reject_slice_literal(n->init, "used as a field default")
+            self.dyn()->reject_slice_literal(unwrap!(n->init), "used as a field default")
             // An array field is initialized from a list literal, as a `var`
             // is (collections.mdx: an array is not copyable).
-            var copied = ft != &null && self.dyn()->reject_array_copy(n->init, ft)
+            var copied = ft != &null && self.dyn()->reject_array_copy(unwrap!(n->init), ft)
             if ft != &null && !copied {
                 self.dyn()->check_convertible(n->init, ft)
             }
@@ -1402,7 +1405,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         if n->discriminant != &null {
             // X has already said what is wrong with a discriminant that
             // did not type or convert (SC075E for `256` in a u8 enum).
-            if !typed_ok || n->discriminant->is_poisoned() {
+            if !typed_ok || unwrap!(n->discriminant)->is_poisoned() {
                 return
             }
 
@@ -1418,16 +1421,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
 
             if !c.ok {
-                var unsafe *at = if (ce.bad != &null) => (ce.bad) else => n->discriminant
+                var at: *Expr? = if (ce.bad != &null) => (ce.bad) else => n->discriminant
                 var why = if (ce.bad_why.size() > 0) => (ce.bad_why.copy())
                           else => "it is not a constant"
                 var b = self.dyn()->sc->diag->report(
                     DiagID::SC128E,
-                    at->range.start,
+                    unwrap!(at)->range.start,
                     f"an enum discriminant must be an integer constant that fits '{self.dyn()->tu.str(under)}'; this one does not evaluate: {why}",
                 )
 
-                b.first(at->range)
+                b.first(unwrap!(at)->range)
                 if ce.bad_decl != &null {
                     b.note(
                         ce.bad_decl->range.start,
@@ -1444,7 +1447,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self._report_value_misfit(
                 ed,
                 under,
-                n->discriminant->range,
+                unwrap!(n->discriminant)->range,
                 f"it is {ce.str(c)}",
             )
 
@@ -1575,13 +1578,15 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var unsafe *s = dyn_cast<SubscriptExpr>(
+        var s: *SubscriptExpr? = dyn_cast_if_present<SubscriptExpr>(
             self.dyn()->tu.strip_parens(n->init),
         )
 
         if s == &null
             || s->index == &null
-            || !isa<RangeExpr>(self.dyn()->tu.strip_parens(s->index)) {
+            || !isa_and_present<RangeExpr>(
+                self.dyn()->tu.strip_parens(s->index),
+            ) {
             return
         }
 
@@ -1592,7 +1597,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
         }
 
-        self.dyn()->mark_subscript_use(n->init, SUB_BIND)
+        self.dyn()->mark_subscript_use(unwrap!(n->init), SUB_BIND)
     }
 
     fn traverse_variable_decl(self, n: unsafe *VariableDecl) -> unsafe *VariableDecl {
@@ -1650,10 +1655,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         self._mark_range_binding(n, declared)
-        self.dyn()->push_null_target(n->init, n->type_, n)
+        self.dyn()->push_null_target(unwrap!(n->init), n->type_, n)
         var t = self.dyn()->type_of(n->init, declared)
         self.dyn()->pop_null_target()
-        self.dyn()->mark_list_storage(n->init)
+        self.dyn()->mark_list_storage(unwrap!(n->init))
         self._reject_array_copy(
             n,
             if (declared != &null) => (declared) else => t,
@@ -1676,17 +1681,17 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 // *T?` is read as its value, as `var d: *T = x` reads it.
                 // Unproven, `x` stays `*T?` and the shorthand check reports it.
                 if n->pointer_depth > 0 && !n->nullable_shorthand {
-                    t = self.dyn()->value_if_proven(n->init, t)
+                    t = self.dyn()->value_if_proven(unwrap!(n->init), t)
                 }
 
                 n->type_ = self._shorthand_type( // inferred slot := the value's type (a copy has no cv), `?` applied.
                     n,
-                    self._fn_value_decay(n->init, t),
+                    self._fn_value_decay(unwrap!(n->init), t),
                 )
             }
         } else if self._reject_non_value(n) {
             ok = false
-        } else if n->init->is_poisoned() {
+        } else if unwrap!(n->init)->is_poisoned() {
             ok = false
         }
 
@@ -1740,8 +1745,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// assignment's result, so the subscript may store through the setter
     /// form of `op []=`: marked STORE. An assignment in any other position
     /// keeps the place form.
-    priv fn _mark_store(self, e: unsafe *Expr) {
-        var unsafe *asn = dyn_cast<AssignOperatorExpr>(
+    priv fn _mark_store(self, e: *Expr) {
+        var asn: *AssignOperatorExpr? = dyn_cast_if_present<AssignOperatorExpr>(
             self.dyn()->tu.strip_parens(e),
         )
 
@@ -1749,7 +1754,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var unsafe *target = dyn_cast<SubscriptExpr>(
+        var target: *SubscriptExpr? = dyn_cast_if_present<SubscriptExpr>(
             self.dyn()->tu.strip_parens(asn->lhs),
         )
 
@@ -1761,13 +1766,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// `e` computes a value and does nothing else: a literal, a bare name,
     /// or a BUILTIN unary / binary operator (not `++`/`--`, not a user `op`,
     /// which may act, and not `&&` / `||` / `??`, which are control flow).
-    priv fn _discards_pure_value(self, e_in: unsafe *Expr) -> bool {
-        var e = self.dyn()->tu.strip_parens(e_in)
+    priv fn _discards_pure_value(self, e_in: *Expr) -> bool {
+        var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
         if e == &null || e->is_poisoned() || e->is_instantiation_dependent() {
             return false
         }
 
-        if e->range.start.is_invalid() { // synthesized, not written.
+        if !e->range.start.is_valid() { // synthesized, not written.
             return false
         }
 
@@ -1783,7 +1788,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if k == ExprKind::UnaryOperatorExpr {
-            var u = cast<UnaryOperatorExpr>(e)
+            var *u = cast<UnaryOperatorExpr>(e)
             if u->is_mode_marker || u->resolved_op != &null {
                 return false
             }
@@ -1797,7 +1802,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if k == ExprKind::BinaryOperatorExpr {
-            var bo = cast<BinaryOperatorExpr>(e)
+            var *bo = cast<BinaryOperatorExpr>(e)
             if bo->resolved_op != &null {
                 return false
             }
@@ -1891,7 +1896,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         fr->saw_return_value = true
         var rw: unsafe *Type = if (fr->fn_decl != &null) => (fr->fn_decl->return_type) else => &null
-        self.dyn()->push_null_target(n->value, rw, fr->fn_decl)
+        self.dyn()->push_null_target(unwrap!(n->value), rw, fr->fn_decl)
         var t = self.dyn()->type_of(n->value, fr->declared)
         self.dyn()->pop_null_target()
         // Re-read: typing a closure in the value pushes its frame, and a
@@ -1899,7 +1904,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // memory (an inferred return wrote to it), harmless only while
         // nothing reused the block.
         fr = self.cur_frame()
-        self.dyn()->reject_slice_literal(n->value, "returned from a function")
+        self.dyn()->reject_slice_literal(unwrap!(n->value), "returned from a function")
         if fr->declared != &null {
             if self.dyn()->tu.is_never(fr->declared) {
                 self.dyn()->sc->diag->report(
@@ -1929,7 +1934,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         // inferring
         if t == &null {
-            self.dyn()->reject_non_value(n->value)
+            self.dyn()->reject_non_value(unwrap!(n->value))
             return n
         }
 
@@ -2024,17 +2029,17 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// and bool literals: 1 / 0 when it is decided here, 2 when it depends
     /// on a generic parameter, -1 when it is not such a condition (it stays
     /// an ordinary `eval if`).
-    priv fn _type_cmp_truth(self, e0: unsafe *Expr) -> i32 {
-        var e = self.dyn()->tu.strip_parens(e0)
+    priv fn _type_cmp_truth(self, e0: *Expr) -> i32 {
+        var e: *Expr? = self.dyn()->tu.strip_parens(e0)
         if e == &null || e->is_poisoned() {
             return -1
         }
 
-        if isa<BooleanLiteralExpr>(e) {
-            return if (cast<BooleanLiteralExpr>(e)->value) => (1) else => 0
+        if isa_and_present<BooleanLiteralExpr>(e) {
+            return if (cast_present<BooleanLiteralExpr>(e)->value) => (1) else => 0
         }
 
-        var u = dyn_cast<UnaryOperatorExpr>(e)
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(e)
         if u != &null
             && u->is_prefix()
             && (u->op_token.kind == TokenKind::OpExclaim || u->op_token.kind == TokenKind::KwNot) {
@@ -2046,7 +2051,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return v
         }
 
-        var b = dyn_cast<BinaryOperatorExpr>(e)
+        var *b? = dyn_cast_if_present<BinaryOperatorExpr>(e)
         if b == &null {
             return -1
         }
@@ -2186,7 +2191,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// The element type an iterable yields, or null (diagnosed). With `rf`,
     /// also records on the loop how IterLowering walks it.
     fn iter_elem_type(self,
-                      at: unsafe *Expr,
+                      at: *Expr,
                       t:  unsafe *Type,
                       rf: *Statements::RangedForStmt? = null) -> unsafe *Type {
         if t == &null {
@@ -2221,7 +2226,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// is containment and is never picked here. `rf`, when given, is the
     /// loop whose binders may ask for the const form (_binders_take_const).
     priv fn _iter_own_op(self,
-                         at:   unsafe *Expr,
+                         at:   *Expr,
                          t:    unsafe *Type,
                          kind: unsafe *Statements::IterKind,
                          _op:  unsafe *(unsafe *Decl),
@@ -2385,7 +2390,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     priv fn _iter_classify(self,
-                           at:   unsafe *Expr,
+                           at:   *Expr,
                            t:    unsafe *Type,
                            kind: unsafe *Statements::IterKind,
                            _op:  unsafe *(unsafe *Decl),
@@ -2446,7 +2451,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if self.dyn()->tu.is_lang(t, WellKnownType::Range) {
-            var r = dyn_cast<RangeExpr>(self.dyn()->tu.strip_parens(at))
+            var r: *RangeExpr? = dyn_cast_if_present<RangeExpr>(
+                self.dyn()->tu.strip_parens(at),
+            )
+
             if r != &null {
                 if r->begin == &null || r->end == &null {
                     self.dyn()->fail(
@@ -2533,7 +2541,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// Kairo type, or no begin or end anywhere) reports nothing, so the
     /// caller's SC095E speaks; applying and failing reports, and poisons `at`.
     priv fn _cxx_range(self,
-                       at: unsafe *Expr,
+                       at: *Expr,
                        t:  unsafe *Type,
                        rf: *Statements::RangedForStmt?,
                        ok: unsafe *bool) -> unsafe *Type {
@@ -2664,16 +2672,29 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var unsafe *end  = synth.local(r, "end", et, &null)
 
         var ctx = self.dyn()->sc->ctx
-        var cond = (unsafe (BinaryOperatorExpr::create(ctx, r,
-                       synth.use_of(it, r, Expr::ValueCategory::LValue),
-                       synth.use_of(end, r, Expr::ValueCategory::LValue),
-                       synth.punct(r, TokenKind::OpExclaimEqual)) as unsafe *Expr))
-        var deref = (unsafe (UnaryOperatorExpr::create(ctx, r,
-                       synth.use_of(it, r, Expr::ValueCategory::LValue),
-                       synth.punct(r, TokenKind::OpStar), UnaryOperatorExpr::Fix::Prefix) as unsafe *Expr))
-        var next = (unsafe (UnaryOperatorExpr::create(ctx, r,
-                       synth.use_of(it, r, Expr::ValueCategory::LValue),
-                       synth.punct(r, TokenKind::OpPlusPlus), UnaryOperatorExpr::Fix::Prefix) as unsafe *Expr))
+        var cond = (BinaryOperatorExpr::create(
+            ctx,
+            r,
+            synth.use_of(it, r, Expr::ValueCategory::LValue),
+            synth.use_of(end, r, Expr::ValueCategory::LValue),
+            synth.punct(r, TokenKind::OpExclaimEqual),
+        ))
+
+        var deref = (UnaryOperatorExpr::create(
+            ctx,
+            r,
+            synth.use_of(it, r, Expr::ValueCategory::LValue),
+            synth.punct(r, TokenKind::OpStar),
+            UnaryOperatorExpr::Fix::Prefix,
+        ))
+
+        var next = (UnaryOperatorExpr::create(
+            ctx,
+            r,
+            synth.use_of(it, r, Expr::ValueCategory::LValue),
+            synth.punct(r, TokenKind::OpPlusPlus),
+            UnaryOperatorExpr::Fix::Prefix,
+        ))
 
         self.dyn()->require_bool(cond, "a C++ range's 'begin() != end()'")
         var elem = self.dyn()->type_of(deref, &null)
@@ -2787,7 +2808,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// `obj.<name>()` resolved on `obj`'s cv: the method, its result type
     /// read as the value the hidden local holds, and the instance.
     priv fn _cxx_member(self,
-                        at:         unsafe *Expr,
+                        at:         *Expr,
                         obj:        unsafe *Type,
                         cands:      unsafe *cxx::std::vector<unsafe *Decl>,
                         const name: string,
@@ -2821,7 +2842,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// `<name>(r)` among the ADL candidates `cands`, the range as its one
     /// argument.
     priv fn _cxx_free(self,
-                      at:         unsafe *Expr,
+                      at:         *Expr,
                       cands:      unsafe *cxx::std::vector<unsafe *Decl>,
                       const name: string,
                       ty:         unsafe *(unsafe *Type),
@@ -3028,14 +3049,14 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         self.dyn()->mark_subscript_use(
-            n->iterable,
+            unwrap!(n->iterable),
             if (by_ptr) => (SUB_SOFT) else => SUB_RECV,
         )
 
         // Marked before it is typed: a range bound only the instance can type
         // leaves the iterable untyped for `_instance_range` (or EvalUsage) to
         // judge, where a range value would need a type of its own.
-        var unsafe *ri = dyn_cast<RangeExpr>(
+        var ri: *RangeExpr? = dyn_cast_if_present<RangeExpr>(
             self.dyn()->tu.strip_parens(n->iterable),
         )
 
@@ -3044,13 +3065,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var it = self.dyn()->type_of(n->iterable, &null)
-        var elem = if (it != &null) => (self.iter_elem_type(n->iterable, it, n)) else => &null
+        var elem = if (it != &null) => (self.iter_elem_type(unwrap!(n->iterable), it, n)) else => &null
         if it == &null {
             self._instance_range(n)
         }
 
         if !by_ptr {
-            self.dyn()->settle_iterable_subscript(n->iterable, n->iter_op)
+            self.dyn()->settle_iterable_subscript(unwrap!(n->iterable), n->iter_op)
         }
 
         // `for x in xs` over a type pack: one copy of the body per element,
@@ -3074,7 +3095,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self._bind_list(
                 &n->bindings,
                 pe,
-                n->iterable,
+                unwrap!(n->iterable),
                 (of != &null && of->is_const()) || self.dyn()->tu.has_const(pe),
             )
         } else if n->iter_yield == Statements::IterYield::Tuple {
@@ -3091,7 +3112,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self._bind_list(
                 &n->bindings,
                 elem,
-                n->iterable,
+                unwrap!(n->iterable),
                 self._cxx_yields_const(n)
                     || self._const_owner_iter(n, it)
                     || self._user_yields_readonly(n)
@@ -3124,11 +3145,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// no lowering. The binder is untyped, as every value the instance types
     /// is, so it takes no written type and no shorthand.
     priv fn _instance_range(self, n: *Statements::RangedForStmt) {
-        var unsafe *r = dyn_cast<RangeExpr>(
+        var r: *RangeExpr? = dyn_cast_if_present<RangeExpr>(
             self.dyn()->tu.strip_parens(n->iterable),
         )
 
-        if r == &null || n->is_eval || n->iterable->is_poisoned() || r->is_poisoned() {
+        if r == &null || n->is_eval || unwrap!(n->iterable)->is_poisoned() || r->is_poisoned() {
             return
         }
 
@@ -3142,7 +3163,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var own: unsafe *Expr = &null
+        var own: *Expr? = null
         if !b_inst {
             own = r->begin
         } else if !e_inst {
@@ -3215,7 +3236,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         if k == Statements::IterKind::Cxx
             && (n->cxx_deref == &null
-                || n->cxx_deref->value_category != Expr::ValueCategory::LValue) {
+                || unwrap!(n->cxx_deref)->value_category != Expr::ValueCategory::LValue) {
             return
         }
 
@@ -3380,7 +3401,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                                 arity:    usize,
                                 by_const: bool) {
         var nm = if (b->name != &null) => (self.dyn()->sc->ctx->get_spelling(
-                     b->name->name,
+                     unwrap!(b->name)->name,
                  ))
                  else => "_"
         var names = ""
@@ -3439,7 +3460,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var uns = b->shorthand.has(Statements::BindingShorthand::Unsafe)
 
         var nm = if (b->name != &null) => (self.dyn()->sc->ctx->get_spelling(
-                     b->name->name,
+                     unwrap!(b->name)->name,
                  ))
                  else => "_"
         var want_cst = cst
@@ -3486,11 +3507,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                   else => msg + "; it points at a read-only element"
         } else if cst && !want_cst && !by_const {
             var ts = self.dyn()->tu.str(
-                canon_unqual(self.dyn()->tu.as_value(n->iterable->type_)),
+                canon_unqual(self.dyn()->tu.as_value(unwrap!(n->iterable)->type_)),
             )
 
             msg = if (self._has_const_iter_form(
-                      n->iterable->type_,
+                      unwrap!(n->iterable)->type_,
                   )) => (msg + "; a '*' binder beside it keeps the loop on 'op in (self)'")
                   else => msg + f"; '{ts}' declares no 'op in (const self)'"
         }
@@ -3670,7 +3691,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return false
         }
 
-        var unsafe *d = n->cxx_deref->type_
+        var unsafe *d = unwrap!(n->cxx_deref)->type_
         if d == &null {
             return false
         }
@@ -3679,7 +3700,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             d = cast<CXXLValueRefType>(d)->referee
         } else if isa<CXXRValueRefType>(d) {
             d = cast<CXXRValueRefType>(d)->referee
-        } else if n->cxx_deref->value_category != Expr::ValueCategory::LValue {
+        } else if unwrap!(n->cxx_deref)->value_category != Expr::ValueCategory::LValue {
             // A prvalue element is copied into a loop temporary; that copy
             // is the binder's to point at, mutable.
             return false
@@ -3704,7 +3725,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var unsafe *f = dyn_cast<FunctionDecl>(n->iter_op)
         if f == &null {
-            f = self._generator_called(n->iterable)
+            f = self._generator_called(unwrap!(n->iterable))
         }
 
         if f == &null || f->body_kind != FnBodyKind::Block || f->body_block == &null {
@@ -3736,7 +3757,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return false
         }
 
-        var unsafe *g = self._generator_called(n->iterable)
+        var unsafe *g = self._generator_called(unwrap!(n->iterable))
         if g == &null {
             return true
         }
@@ -3754,9 +3775,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// The generator a `Yield<T>` iterable is a direct call of
     /// (`for *x in b.squares()`), or null.
-    priv fn _generator_called(self, e: unsafe *Expr) -> unsafe *FunctionDecl {
+    priv fn _generator_called(self, e: *Expr) -> unsafe *FunctionDecl {
         var unsafe *d = callee_decl(
-            dyn_cast<CallExpr>(self.dyn()->tu.strip_parens(e)),
+            dyn_cast_if_present<CallExpr>(self.dyn()->tu.strip_parens(e)),
         )
 
         var unsafe *f = dyn_cast<FunctionDecl>(d)
@@ -3817,7 +3838,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var bn = self.dyn()->sc->ctx->get_spelling(b->name->name)
+        var bn = self.dyn()->sc->ctx->get_spelling(unwrap!(b->name)->name)
         var tn = self.dyn()->tu.str(elem)
         var d = self.dyn()->sc->diag->report(
             DiagID::SC001E,
@@ -3835,13 +3856,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     /// `e` names a type pack parameter (`xs` of `...xs: T`), or null.
-    priv fn _type_pack_ref(self, e: unsafe *Expr) -> unsafe *ParamDecl {
-        var u = self.dyn()->tu.strip_parens(e)
+    priv fn _type_pack_ref(self, e: *Expr?) -> unsafe *ParamDecl {
+        var u: *Expr? = self.dyn()->tu.strip_parens(e)
         if u == &null || !isa<NamedIdentExpr>(u) {
             return &null
         }
 
-        var p = dyn_cast<ParamDecl>(cast<NamedIdentExpr>(u)->resolved_decl)
+        var unsafe *p = dyn_cast<ParamDecl>(
+            cast<NamedIdentExpr>(u)->resolved_decl,
+        )
+
         return if (param_is_type_pack(p)) => (p) else => &null
     }
 
@@ -3881,8 +3905,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
             var ft: unsafe *Type = &null
             if dc != &null {
-                var spelled = self.dyn()->sc->ctx->get_spelling(b->name->name)
-                var imm     = self.dyn()->sc->ctx->get_ident_imm(b->name->name)
+                var spelled = self.dyn()->sc->ctx->get_spelling(unwrap!(b->name)->name)
+                var imm     = self.dyn()->sc->ctx->get_ident_imm(unwrap!(b->name)->name)
                 var cell = self.dyn()->sc->lookup.in_context(
                     dc,
                     DeclName::ident(imm),
@@ -4254,7 +4278,7 @@ class YieldPlaceScan derives RecursiveASTVisitor<YieldPlaceScan> {
     }
 
     fn visit_yield_stmt(self, n: *Statements::YieldStmt) -> bool {
-        var unsafe *v = n->value
+        var *v = n->value
         if v == &null || v->type_ == &null {
             return true
         }

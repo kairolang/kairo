@@ -150,7 +150,7 @@ class LoopExitFinder derives RecursiveASTVisitor<LoopExitFinder> {
         return n
     }
 
-    fn traverse_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *ClosureExpr {
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
         return n
     }
 
@@ -293,7 +293,7 @@ pub class FallThrough {
 
     /// An expression whose type is `!`: a call to a `-> !` function is the
     /// case that matters. Unknown type is "may return".
-    fn diverges(self, e: unsafe *Expr) -> bool {
+    fn diverges(self, e: *Expr?) -> bool {
         if e == &null {
             return false
         }
@@ -346,7 +346,7 @@ pub class FallThrough {
         return finder.found
     }
 
-    fn is_true_literal(self, e: unsafe *Expr) -> bool {
+    fn is_true_literal(self, e: *Expr?) -> bool {
         if e == &null {
             return false
         }
@@ -544,7 +544,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
                     fold    = self._fold_of(st)
                 }
             } else {
-                var unsafe *e = item.as_expr()
+                var *e = item.as_expr()
                 self.dyn()->dispatch_expr(e) // discard
                 if self._ft.diverges(e) {
                     cut = e->range
@@ -719,7 +719,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
             } case StmtKind::JumpIntrinsicStmt {
                 return "any code after this 'jump!' is never run"
             } case StmtKind::ExpressionStmt {
-                var unsafe *e = cast<Statements::ExpressionStmt>(s)->expr
+                var *e = cast<Statements::ExpressionStmt>(s)->expr
                 if e != &null && isa<CallExpr>(e) {
                     return "this call never returns (its type is '!'), so any code after it is never run"
                 }

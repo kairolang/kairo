@@ -210,7 +210,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -403,7 +405,7 @@ pub class MovedPart {
     pub var kind:     MoveKind    = MoveKind::Transfer
     /// The moved expression, for a Transfer, RefParam or MoveParam; null
     /// for every other kind.
-    pub var site: unsafe *Expr = &null
+    pub var site: *Expr? = null
     /// Moved because -fstrict-cxx-moves took a C++ call it could not
     /// inspect to move it, here or in a callee (MoveOut::cxx_at): that
     /// call. Invalid otherwise.
@@ -443,10 +445,10 @@ pub fn copy_parts(const v: [MovedPart]) -> [MovedPart] {
 /// `.field`, `->field` and `*` steps under it. A subscript ends the path:
 /// which element is not tracked, so the place is the container (`elem`).
 pub class MovePlace {
-    pub var d:     unsafe *Decl           = &null ///< the root binding; null when the expression names none.
-    pub var name:  unsafe *NamedIdentExpr = &null ///< the root's name node.
-    pub var path:  string                 = ""
-    pub var shown: string                 = ""
+    pub var d:     unsafe *Decl     = &null ///< the root binding; null when the expression names none.
+    pub var name:  *NamedIdentExpr? = null ///< the root's name node.
+    pub var path:  string           = ""
+    pub var shown: string           = ""
     /// Every step of the expression is part of the place. False when a
     /// method, a static or an operator step follows: the path is then the
     /// storage that step reads.
@@ -515,7 +517,7 @@ pub class MovePlace {
 pub class PendingMove {
     pub var d:       unsafe *Decl
     pub var path:    string       = ""
-    pub var site:    unsafe *Expr
+    pub var site:    *Expr
     pub var is_pack: bool         = false ///< site is a PackExpansionExpr.
     /// site is the left operand of a derived `op +` (MoveCheck::
     /// _derived_operand): a later read leaves it a copy the type cannot make.
@@ -1170,13 +1172,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// The call whose argument _pass is binding and its callee, for the
     /// parameter's type as that call instantiates it (_pass_dest); null
     /// for an operator's operands.
-    priv var _pass_call: unsafe *Expressions::CallExpr = &null
-    priv var _pass_fn:   unsafe *FunctionDecl          = &null
+    priv var _pass_call: *Expressions::CallExpr? = null
+    priv var _pass_fn:   unsafe *FunctionDecl    = &null
     /// The arguments recorded so far that may hand their storage over
     /// (SemaContext::hand_sites) and name a whole local or parameter, with
     /// that binding: an assignment that builds the binding again from the
     /// call's result takes the hand back (_unhand).
-    priv var _hand_log_e: [unsafe *Expr]
+    priv var _hand_log_e: [*Expr]
     priv var _hand_log_d: [unsafe *Decl]
     /// Arguments whose C++ evaluation order is not the walk's (a call with
     /// a named argument, which C++ evaluates in parameter order) or that run
@@ -1198,20 +1200,20 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// The call that initialises the local being declared, when a test of
     /// the local can split its marks (_link_target); `_link` is what it
     /// marked, filled by _call once `_link_got` is that call.
-    priv var _link_call: unsafe *Expressions::CallExpr = &null
+    priv var _link_call: *Expressions::CallExpr? = null
     /// The variable whose initializer is being walked: a literal that is
     /// that whole initializer fills it (TypeUtil::literal_fills).
     priv var _init_owner: unsafe *VariableDecl = &null
     /// The tuple literal that is the scrutinee of the match being walked.
-    priv var _unbuilt_tuple: unsafe *Expr = &null
+    priv var _unbuilt_tuple: *Expr? = null
     /// The scrutinee of the match whose case patterns are being walked:
     /// each binder they declare inside a constructor pattern
     /// (`.Found(var v)`, `_ctor_depth`) is recorded against it.
-    priv var _pattern_scrut: unsafe *Expr = &null
-    priv var _ctor_depth:    usize        = 0
+    priv var _pattern_scrut: *Expr? = null
+    priv var _ctor_depth:    usize  = 0
     /// A match expression whose value is discarded (an expression
     /// statement): it yields nothing, so no arm transfers its value.
-    priv var _discarded_match: unsafe *Expr = &null
+    priv var _discarded_match: *Expr? = null
     /// Every payload binder seen, to its match's scrutinee (both as u64),
     /// and every match binder seen.
     priv var _binder_scrut:  llvm::DenseMap<u64, u64>
@@ -1220,11 +1222,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// scrutinee (_take_payload). They take the payload by move: written
     /// to the binders once every body is walked (run).
     priv var _taken:    [unsafe *VariableDecl]
-    priv var _link_got: unsafe *Expressions::CallExpr = &null
+    priv var _link_got: *Expressions::CallExpr? = null
     priv var _link:     CondLink
     /// The expression body of the function being walked, until
     /// dispatch_expr meets it and walks it as the body's return (_return).
-    priv var _ret_expr: unsafe *Expr = &null
+    priv var _ret_expr: *Expr? = null
     /// The label of the LabeledStmt being entered, for the loop it wraps
     /// to take onto its frame (_loop); cleared there.
     /// The transfer being checked is an assignment's right-hand side
@@ -1272,11 +1274,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     pub var  n_errored:          usize               = 0
     /// Every non-pack PendingMove site seen, in order, and the ones a later
     /// read demoted. What is left once every body is walked moves (run).
-    priv var _tentative:      [unsafe *Expr]
+    priv var _tentative:      [*Expr]
     priv var _demoted:        llvm::DenseSet<u64>
     priv var _tentative_decl: [unsafe *Decl] ///< parallel to _tentative: the binding moved from.
     /// Every forwarding-pack expansion seen, and its pack.
-    priv var _pack_sites: [unsafe *Expr]
+    priv var _pack_sites: [*Expr]
     priv var _pack_decl:  [unsafe *Decl]
     /// Bindings whose address is taken somewhere (`&x`, `&x.f`, `&x[i]`, a
     /// pointer capture, a C++ `T&` / `@inout` argument). A pending move out
@@ -1294,8 +1296,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// the function (FunctionDecl::move_reuse_site) when its walk ends, for
     /// each instance to judge: the pattern does not know whether the value
     /// can be copied, an instance does.
-    priv var _reuse_site: cxx::std::vector<unsafe *Expr>
-    priv var _reuse_read: cxx::std::vector<unsafe *Expr>
+    priv var _reuse_site: cxx::std::vector<*Expr>
+    priv var _reuse_read: cxx::std::vector<*Expr>
     priv var _reuse_decl: [unsafe *Decl]
     /// The current body's plain binders whose mode each instance decides
     /// (VariableDecl::borrow_inst): their writes are recorded on the
@@ -1304,7 +1306,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// The derived `a + b` whose left operand moves into the result if
     /// nothing reads it again (_derived_operand), and for each demoted one
     /// the read that followed it (site -> read, as u64).
-    priv var _derived_sites: [unsafe *Expressions::BinaryOperatorExpr]
+    priv var _derived_sites: [*Expressions::BinaryOperatorExpr]
     priv var _derived_read:  llvm::DenseMap<u64, u64>
 
     fn MoveCheck(self, sc: *SemaContext) {
@@ -1407,23 +1409,23 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// its type cannot make (SC182E).
     priv fn _settle_derived(self) {
         for var i: usize = 0; i < self._derived_sites.size(); ++i {
-            var unsafe *bo = self._derived_sites[i]
+            var        *bo = self._derived_sites[i]
             var        key = (bo->lhs as usize as u64)
-            var unsafe *x  = self._tu.strip_parens(bo->lhs)
-            var unsafe *d  = cast<NamedIdentExpr>(x)->resolved_decl
+            var        *x? = self._tu.strip_parens(bo->lhs)
+            var unsafe *d  = cast<NamedIdentExpr>(unwrap!(x))->resolved_decl
             if self._demoted.count(key) == 0 && self._addr.count(d as usize as u64) == 0 {
                 self.sc->move_sites.insert(key)
                 self.n_moves += 1
                 continue
             }
 
-            var read: unsafe *Expr = &null
-            var it                 = self._derived_read.find(key)
+            var read: *Expr? = null
+            var it           = self._derived_read.find(key)
             if it != self._derived_read.end() {
-                read = unsafe (it->second as usize as unsafe *Expr)
+                read = unsafe (it->second as usize as unsafe *Expr as *Expr)
             }
 
-            var nm = self._spelled(x)
+            var nm = self._spelled(unwrap!(x))
             var why = if (read != &null) => (f"'{nm}' is read again later, so it cannot be moved into the result")
                       else => f"The address of '{nm}' is taken in this function, so it cannot be moved into the result"
             if bo->op_token.kind == TokenKind::OpQuestionQuestion {
@@ -1461,7 +1463,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var saved_asg   = self._assigning
         var saved_hl    = self._pending_has_label
         var saved_label = self._pending_label
-        var saved_ret   = self._ret_expr
+        var *saved_ret? = self._ret_expr
         var saved_br    = self._body_refusal.copy()
         var saved_nh    = self._no_hand
         self._body_refusal = refusal
@@ -1551,8 +1553,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// first use (a named one at its name in the list); a Move capture
     /// (ownership.md: a MOVE value captured by copy is moved in) then
     /// leaves the binding moved-from here.
-    fn traverse_closure_expr(self,
-                             n: unsafe *Expressions::ClosureExpr) -> unsafe *Expressions::ClosureExpr {
+    fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
         if n == &null {
             return n
         }
@@ -1563,8 +1564,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         if n->caps_resolved {
             for var i: usize = 0; i < n->held.size(); ++i {
-                var        m   = n->held[i].mode
-                var unsafe *at = n->held[i].first_use
+                var m    = n->held[i].mode
+                var *at? = n->held[i].first_use
                 if m == Expressions::CaptureMode::Receiver || at == &null {
                     continue
                 }
@@ -1582,7 +1583,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
 
             for var i: usize = 0; i < n->held.size(); ++i {
-                var unsafe *use = n->held[i].first_use
+                var *use? = n->held[i].first_use
                 if n->held[i].mode == Expressions::CaptureMode::Copy
                     && use != &null
                     && use->type_ != &null {
@@ -1622,10 +1623,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 mp.d    = d
                 mp.path = ""
                 mp.shown = self.sc->ctx->get_spelling(
-                    n->held[i].first_use->name,
+                    unwrap!(n->held[i].first_use)->name,
                 )
 
-                mp.at   = n->held[i].first_use->range
+                mp.at   = unwrap!(n->held[i].first_use)->range
                 mp.how  = "into the closure that captures it"
                 mp.kind = MoveKind::Capture
                 self._mark_part(mp)
@@ -1916,7 +1917,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// state that outcome reaches (_cond), so the function moves what its
     /// callee moves on the outcome it returns: `return q.push(&v)` leaves
     /// `v` moved-from only on `true` when `push` does.
-    priv fn _return(self, v: unsafe *Expr) {
+    priv fn _return(self, v: *Expr?) {
         var kind = self._return_kind(v)
         var nul  = kind == (MOVE_ON_NULL | MOVE_ON_NON_NULL)
         if !self._forwards(v, kind) {
@@ -1964,7 +1965,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// whose own outcome `kind` does not settle: in a `bool` function a
     /// condition _cond splits on a call (_splittable); in a `T?` function a
     /// call of the same `T?` type, its result returned as it is.
-    priv fn _forwards(self, v: unsafe *Expr, kind: u8) -> bool {
+    priv fn _forwards(self, v: *Expr?, kind: u8) -> bool {
         if self._fn == &null || v == &null {
             return false
         }
@@ -1977,16 +1978,16 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *x  = self._tu.strip_parens(v)
+        var        *x? = self._tu.strip_parens(v)
         var unsafe *rt = self._canon(self._fn->return_type)
-        var unsafe *vt = self._canon(x->type_)
+        var unsafe *vt = self._canon(unwrap!(x)->type_)
         return rt != &null && vt != &null && canon_unqual(rt) == canon_unqual(vt)
     }
 
     /// `e` is a condition _cond splits on a call's outcome: a call, alone
     /// or under `!`, `&&`, `||`, a postfix `?` or a comparison with `null`.
-    priv fn _splittable(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _splittable(self, e: *Expr) -> bool {
+        var *x? = self._tu.strip_parens(e)
         if x == &null {
             return false
         }
@@ -1996,7 +1997,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if isa<Expressions::UnaryOperatorExpr>(x) {
-            var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
+            var *u = cast<Expressions::UnaryOperatorExpr>(x)
             if u->resolved_op != &null || u->operand == &null {
                 return false
             }
@@ -2015,8 +2016,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *bo = cast<Expressions::BinaryOperatorExpr>(x)
-        var        k   = bo->op_token.kind
+        var *bo = cast<Expressions::BinaryOperatorExpr>(x)
+        var k   = bo->op_token.kind
         if bo->resolved_op != &null || bo->lhs == &null || bo->rhs == &null {
             return false
         }
@@ -2029,23 +2030,23 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *l  = self._tu.strip_parens(bo->lhs)
-        var unsafe *rr = self._tu.strip_parens(bo->rhs)
+        var *l?  = self._tu.strip_parens(bo->lhs)
+        var *rr? = self._tu.strip_parens(bo->rhs)
         return (self._is_null_literal(rr) && self._null_tested(l))
             || (self._is_null_literal(l) && self._null_tested(rr))
     }
 
     /// `e` is what a test against null splits on (_cond): a call, or a
     /// local holding a `T?` call's link.
-    priv fn _null_tested(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _null_tested(self, e: *Expr?) -> bool {
+        var *x? = self._tu.strip_parens(e)
         return x != &null
             && (isa<Expressions::CallExpr>(x) || self._link_index(x, true) != usize::MAX)
     }
 
     /// `v`, a `T?` value _null_tested splits on, walked as the value
     /// returned: its state when it is not null, and when it is.
-    priv fn _null_cond(self, v: unsafe *Expr) -> CondStates {
+    priv fn _null_cond(self, v: *Expr?) -> CondStates {
         return self._null_split(
             v,
             MOVE_ON_RETURN & ~MOVE_ON_NULL,
@@ -2057,13 +2058,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `true` / `false` literal in a `bool` function, and from a `null`
     /// literal, or a value whose type cannot be null, in a `T?` function.
     /// Any other value may be either outcome of its type.
-    priv fn _return_kind(self, v: unsafe *Expr) -> u8 {
+    priv fn _return_kind(self, v: *Expr?) -> u8 {
         if self._fn == &null {
             return MOVE_ON_RETURN
         }
 
         var unsafe *rt = self._canon(self._fn->return_type)
-        var unsafe *x  = self._tu.strip_parens(v)
+        var        *x? = self._tu.strip_parens(v)
         if rt == &null {
             return MOVE_ON_OTHER
         }
@@ -2233,11 +2234,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `T&&` moves), and an interface method is called through its
     /// conformers.
     priv fn _call_unseen(self,
-                         n:        unsafe *Expressions::CallExpr,
+                         n:        *Expressions::CallExpr,
                          f:        unsafe *FunctionDecl,
                          is_ctor:  bool,
                          const ps: [unsafe *ParamDecl],
-                         const es: [unsafe *Expr]) {
+                         const es: [*Expr]) {
         if f->clang_decl != &null && !f->is_implicit && !is_ctor && !self._st.dead {
             self._call_cxx(n, f, ps, es)
         }
@@ -2294,15 +2295,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 continue
             }
 
-            var unsafe *x = self._tu.strip_parens(es[a])
-            var unsafe *u = dyn_cast<Expressions::UnaryOperatorExpr>(x)
+            var *x? = self._tu.strip_parens(es[a])
+            var *u? = dyn_cast<Expressions::UnaryOperatorExpr>(unwrap!(x))
             var addr = u != &null
                 && u->operand != &null
                 && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
                 && (u->is_mode_marker
                     || u->op_token.kind == TokenKind::OpAmp && u->resolved_op == &null)
             if addr {
-                x = u->operand
+                x = unwrap!(u)->operand
             }
 
             var pl = self._place(x)
@@ -2320,7 +2321,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 pl.through()
             }
 
-            var unsafe *vt = if (by_ref || addr) => (x->type_) else => pt
+            var unsafe *vt = if (by_ref || addr) => (unwrap!(x)->type_) else => pt
             if !self._may_be_moved(vt) {
                 continue
             }
@@ -2339,10 +2340,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// library (CxxMoveKind::Assumed), which borrows on an assumption under
     /// either. A pack parameter is not asked about.
     priv fn _call_cxx(self,
-                      n:        unsafe *Expressions::CallExpr,
+                      n:        *Expressions::CallExpr,
                       f:        unsafe *FunctionDecl,
                       const ps: [unsafe *ParamDecl],
-                      const es: [unsafe *Expr]) {
+                      const es: [*Expr]) {
         if self.sc->foreign == &null {
             return
         }
@@ -2376,21 +2377,21 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
 
             // `unsafe &h` for a C++ `T*` is the address of `h` as well.
-            var unsafe *x = self._tu.strip_parens(es[a])
+            var *x? = self._tu.strip_parens(es[a])
             while x != &null && isa<Expressions::UnsafeExpr>(x) {
                 x = self._tu.strip_parens(
                     cast<Expressions::UnsafeExpr>(x)->operand,
                 )
             }
 
-            var unsafe *u = dyn_cast<Expressions::UnaryOperatorExpr>(x)
+            var *u? = dyn_cast<Expressions::UnaryOperatorExpr>(unwrap!(x))
             var addr = u != &null
                 && u->operand != &null
                 && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
                 && (u->is_mode_marker
                     || u->op_token.kind == TokenKind::OpAmp && u->resolved_op == &null)
             if addr {
-                x = u->operand
+                x = unwrap!(u)->operand
             }
 
             var pl = self._place(x)
@@ -2406,7 +2407,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 pl.through()
             }
 
-            var unsafe *vt = if (by_ref || addr) => (x->type_) else => pt
+            var unsafe *vt = if (by_ref || addr) => (unwrap!(x)->type_) else => pt
             if !self._may_be_moved(vt) {
                 continue
             }
@@ -2431,7 +2432,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// parameter `idx` (-1 the receiver): moved-from, borrowed, or
     /// borrowed on an assumption.
     priv fn _cxx_verdict(self,
-                         n:          unsafe *Expressions::CallExpr,
+                         n:          *Expressions::CallExpr,
                          f:          unsafe *FunctionDecl,
                          const name: string,
                          const pl:   MovePlace,
@@ -2561,18 +2562,18 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// The type of the object `obj.m(...)` / `p->m(...)` runs on; null when
     /// the callee is not such a chain.
-    priv fn _receiver_type(self, callee: unsafe *Expr) -> unsafe *Type {
-        var unsafe *c = self._tu.strip_parens(callee)
+    priv fn _receiver_type(self, callee: *Expr) -> unsafe *Type {
+        var *c? = self._tu.strip_parens(callee)
         if c == &null || !isa<ChainExpr>(c) {
             return &null
         }
 
-        var unsafe *ce = cast<ChainExpr>(c)
+        var *ce = cast<ChainExpr>(c)
         if ce->steps.size() == 0 || ce->base == &null {
             return &null
         }
 
-        var unsafe *t = ce->base->type_
+        var unsafe *t = unwrap!(ce->base)->type_
         if ce->steps.size() >= 2 {
             t = ce->steps.get(ce->steps.size() - 2)->resolved_type
         }
@@ -2617,11 +2618,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// A function with no readable body marks its worst case here, on every
     /// outcome (_call_unseen).
     priv fn _call_leaves(self,
-                         n:        unsafe *Expressions::CallExpr,
+                         n:        *Expressions::CallExpr,
                          f:        unsafe *FunctionDecl,
                          is_ctor:  bool,
                          const ps: [unsafe *ParamDecl],
-                         const es: [unsafe *Expr]) -> CallMarks {
+                         const es: [*Expr]) -> CallMarks {
         var        cm   = CallMarks{}
         var unsafe *def = f->definition()
         if def == &null || def->body_kind == FnBodyKind::None {
@@ -2664,9 +2665,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                             continue
                         }
 
-                        var unsafe *x = self._tu.strip_parens(es[a])
-                        var unsafe *u = dyn_cast<Expressions::UnaryOperatorExpr>(
-                            x,
+                        var *x? = self._tu.strip_parens(es[a])
+                        var *u? = dyn_cast<Expressions::UnaryOperatorExpr>(
+                            unwrap!(x),
                         )
 
                         if u != &null
@@ -2865,12 +2866,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// The type a `panic` of `p` raises, or null when it is not known
     /// statically: a type parameter, or a rethrow of what a bare arm caught.
-    priv fn _panic_type(self, p: unsafe *Expr) -> unsafe *Type {
+    priv fn _panic_type(self, p: *Expr?) -> unsafe *Type {
         if p == &null || p->is_poisoned() || p->type_ == &null {
             return &null
         }
 
-        var unsafe *x = self._tu.strip_parens(p)
+        var *x? = self._tu.strip_parens(p)
         if x != &null && isa<NamedIdentExpr>(x) {
             var unsafe *d = cast<NamedIdentExpr>(x)->resolved_decl
             if d != &null && self._bare_binds.count(d as usize as u64) != 0 {
@@ -3082,9 +3083,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return n
         }
 
-        var unsafe *saved_lc = self._link_call
-        var unsafe *saved_io = self._init_owner
-        var unsafe *target   = self._link_target(n)
+        var        *saved_lc? = self._link_call
+        var unsafe *saved_io  = self._init_owner
+        var        *target?   = self._link_target(n)
         self._link_call  = target
         self._init_owner = n
         var unsafe *out = RecursiveASTVisitor<MoveCheck>::traverse_variable_decl(
@@ -3299,12 +3300,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// a test of the call: a local of the body, the call its whole
     /// initializer, of type `bool` or `T?`, and the local declared with
     /// that type or none.
-    priv fn _link_target(self, n: unsafe *VariableDecl) -> unsafe *Expressions::CallExpr {
+    priv fn _link_target(self, n: unsafe *VariableDecl) -> *Expressions::CallExpr? {
         if n->init == &null || n->is_static() || self._blocks.is_empty() {
             return &null
         }
 
-        var unsafe *x = self._tu.strip_parens(n->init)
+        var *x? = self._tu.strip_parens(n->init)
         if x == &null || !isa<Expressions::CallExpr>(x) || x->type_ == &null {
             return &null
         }
@@ -3330,7 +3331,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// The call `n` initialises the local being declared (_link_target):
     /// what it marks on every outcome, of what was whole before it, is
     /// kept for the local's link.
-    priv fn _link_from(self, n: unsafe *Expressions::CallExpr, const cm: CallMarks) {
+    priv fn _link_from(self, n: *Expressions::CallExpr, const cm: CallMarks) {
         var l = CondLink()
         l.site = n->range
         if n->type_ != &null {
@@ -3359,12 +3360,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// A field of a struct literal or a variant's payload is initialized
     /// from its value, as a variable is.
     fn traverse_named_initializer_expr(self,
-                                       n: unsafe *Expressions::NamedInitializerExpr) -> unsafe *Expressions::NamedInitializerExpr {
+                                       n: *Expressions::NamedInitializerExpr) -> *Expressions::NamedInitializerExpr {
         if n == &null {
             return n
         }
 
-        var unsafe *out = RecursiveASTVisitor<MoveCheck>::traverse_named_initializer_expr(
+        var *out = RecursiveASTVisitor<MoveCheck>::traverse_named_initializer_expr(
             self,
             n,
         )
@@ -3383,12 +3384,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     fn traverse_anon_initializer_expr(self,
-                                      n: unsafe *Expressions::AnonInitializerExpr) -> unsafe *Expressions::AnonInitializerExpr {
+                                      n: *Expressions::AnonInitializerExpr) -> *Expressions::AnonInitializerExpr {
         if n == &null {
             return n
         }
 
-        var unsafe *out = RecursiveASTVisitor<MoveCheck>::traverse_anon_initializer_expr(
+        var *out = RecursiveASTVisitor<MoveCheck>::traverse_anon_initializer_expr(
             self,
             n,
         )
@@ -3405,10 +3406,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// # expressions
 
-    fn dispatch_expr(self, e: unsafe *Expr) -> unsafe *Expr {
-        if e == &null {
-            return e
+    fn dispatch_expr(self, en: *Expr?) -> *Expr? {
+        if en == null {
+            return null
         }
+
+        var e: *Expr = en
 
         if self.stop {
             return e
@@ -3426,10 +3429,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             || e->kind == ExprKind::SpawnExpr
             || e->kind == ExprKind::ThreadExpr {
             self._uneval += 1
-            var unsafe *uo = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
-                self,
-                e,
-            )
+            var *uo? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(self, e)
 
             self._uneval -= 1
             return uo
@@ -3454,10 +3454,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                     )
                 }
 
-                self._read_part(pl.name, pl.d, pl.path, pl.shown)
+                self._read_part(unwrap!(pl.name), pl.d, pl.path, pl.shown)
                 return e
             } case ExprKind::AssignOperatorExpr {
-                var unsafe *asn = cast<Expressions::AssignOperatorExpr>(e)
+                var *asn = cast<Expressions::AssignOperatorExpr>(e)
                 // `x = e` / `p.a = e`: the value first (it may read x, or move
                 // it: `x = f(x)`), then that storage is whole again.
                 if asn->op_token.kind == TokenKind::OpEqual
@@ -3468,7 +3468,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                         // A store through a pointer reads the pointer.
                         if pl.has_ptr {
                             self._read_part(
-                                pl.name,
+                                unwrap!(pl.name),
                                 pl.d,
                                 pl.ptr_path,
                                 pl.ptr_shown,
@@ -3507,7 +3507,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                         // certain; `T(x)` is the move constructor run on
                         // the storage it reads (guaranteed elision).
                         if self._ends.visits_of(pl.d) != visits && pl.path.size() == 0 {
-                            var unsafe *rx = self._tu.strip_parens(asn->rhs)
+                            var *rx? = self._tu.strip_parens(asn->rhs)
                             if rx == &null
                                 || !isa<Expressions::CallExpr>(rx)
                                 || cast<Expressions::CallExpr>(rx)->ctor_decl != &null
@@ -3547,9 +3547,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                         if fi != usize::MAX
                             && !self._st.dead
                             && !self._st.was_reported(pl.d)
-                            && !pl.name->is_poisoned() {
+                            && !unwrap!(pl.name)->is_poisoned() {
                             self._st.reported.push(pl.d)
-                            self._finalized_use(pl.name, self._st.moved[fi])
+                            self._finalized_use(unwrap!(pl.name), self._st.moved[fi])
                         }
 
                         return e
@@ -3594,7 +3594,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 }
 
                 // `acc += s` through a user `op +=` is a call taking `s`.
-                var unsafe *cout = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                var *cout? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
                     self,
                     e,
                 )
@@ -3610,8 +3610,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
                 return cout
             } case ExprKind::BinaryOperatorExpr {
-                var unsafe *bo = cast<Expressions::BinaryOperatorExpr>(e)
-                var        k   = bo->op_token.kind
+                var *bo = cast<Expressions::BinaryOperatorExpr>(e)
+                var k   = bo->op_token.kind
                 if k == TokenKind::OpAmpAmp || k == TokenKind::OpPipePipe {
                     // The right operand runs on one path only.
                     if bo->lhs != &null {
@@ -3647,7 +3647,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                     return e
                 }
 
-                var unsafe *out = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                var *out? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
                     self,
                     e,
                 )
@@ -3664,7 +3664,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
                 return out
             } case ExprKind::UnaryOperatorExpr {
-                var unsafe *u = cast<Expressions::UnaryOperatorExpr>(e)
+                var *u = cast<Expressions::UnaryOperatorExpr>(e)
                 if u->op_token.kind == TokenKind::OpAmp && u->operand != &null {
                     self._mark_addr(u->operand)
                 }
@@ -3673,12 +3673,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 if self._is_deref(u) {
                     var pl = self._place(e)
                     if pl.d != &null && !pl.elem {
-                        self._read_part(pl.name, pl.d, pl.path, pl.shown)
+                        self._read_part(unwrap!(pl.name), pl.d, pl.path, pl.shown)
                         return e
                     }
                 }
 
-                var unsafe *uout = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                var *uout? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
                     self,
                     e,
                 )
@@ -3686,7 +3686,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._operator_panics(u->resolved_op)
                 return uout
             } case ExprKind::TypeCastExpr {
-                var unsafe *tout = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                var *tout? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
                     self,
                     e,
                 )
@@ -3697,8 +3697,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
                 return tout
             } case ExprKind::SubscriptExpr {
-                var unsafe *sx = cast<Expressions::SubscriptExpr>(e)
-                var unsafe *out = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                var *sx = cast<Expressions::SubscriptExpr>(e)
+                var *out? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
                     self,
                     e,
                 )
@@ -3719,12 +3719,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 // so a later read of the pack (a second expansion, a `for`
                 // over it, the same expansion on a loop's next iteration)
                 // leaves this one a plain copy.
-                var unsafe *out = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                var *out? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
                     self,
                     e,
                 )
 
-                var unsafe *x = self._tu.strip_parens(
+                var *x? = self._tu.strip_parens(
                     cast<Expressions::PackExpansionExpr>(e)->operand,
                 )
 
@@ -3744,7 +3744,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
                 return out
             } case ExprKind::CallExpr {
-                var unsafe *ce = cast<Expressions::CallExpr>(e)
+                var *ce = cast<Expressions::CallExpr>(e)
                 if ce->finalize != Expressions::FinalizeKind::None {
                     self._finally_call(ce)
                     return e
@@ -3756,9 +3756,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._if_expr(cast<Expressions::IfExpr>(e))
                 return e
             } case ExprKind::MatchExpr {
-                var unsafe *m = cast<Expressions::MatchExpr>(e)
+                var *m = cast<Expressions::MatchExpr>(e)
                 if m->scrutinee != &null {
-                    var unsafe *saved_ut = self._unbuilt_tuple
+                    var *saved_ut? = self._unbuilt_tuple
                     self._unbuilt_tuple = self._tu.strip_parens(m->scrutinee)
                     self.dispatch_expr(m->scrutinee)
                     self._unbuilt_tuple = saved_ut
@@ -3775,10 +3775,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._arms_finish(false)
                 return e
             } case ExprKind::TryCatchExpr {
-                var unsafe *t     = cast<Expressions::TryCatchExpr>(e)
-                var        before = self._st.copy()
-                var        frame  = TryFrame()
-                var        cxx    = false
+                var *t     = cast<Expressions::TryCatchExpr>(e)
+                var before = self._st.copy()
+                var frame  = TryFrame()
+                var cxx    = false
                 frame.block_depth = self._blocks.size()
                 for var i: usize = 0; i < t->catch_arms.size(); ++i {
                     var unsafe *arm = t->catch_arms.get(i)
@@ -3829,7 +3829,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Each arm runs on its condition's true state; the next condition, and
     /// the `else`, on the previous one's false state. The expression is a
     /// value, so an arm is transferred into it (_if_arm) in that arm's state.
-    priv fn _if_expr(self, n: unsafe *Expressions::IfExpr) {
+    priv fn _if_expr(self, n: *Expressions::IfExpr) {
         var r   = self._cond(n->condition)
         var acc = MoveState()
         acc.dead = true
@@ -3870,12 +3870,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// transfer is; any other place (a field, an element, a dereference)
     /// is refused, since moving out of it would leave it moved-from where
     /// nothing tracks it. A COPY arm is left to C++'s copy.
-    priv fn _if_arm(self, e: unsafe *Expr) {
+    priv fn _if_arm(self, e: *Expr?) {
         if e == &null || e->is_poisoned() || !moves_on_pass(self.sc, e->type_) {
             return
         }
 
-        var unsafe *x = self._tu.strip_parens(e)
+        var *x? = self._tu.strip_parens(e)
         if x == &null || x->value_category != Expr::ValueCategory::LValue {
             return
         }
@@ -3935,8 +3935,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// One case of a match over `scrut`: its patterns' binders are recorded
     /// against `scrut`, and in a match that yields a value (`value`) an arm
     /// whose value is a binder transfers it out of the match.
-    priv fn _match_case(self, mc: unsafe *Statements::MatchCase, scrut: unsafe *Expr, value: bool) {
-        var unsafe *saved = self._pattern_scrut
+    priv fn _match_case(self, mc: unsafe *Statements::MatchCase, scrut: *Expr?, value: bool) {
+        var *saved? = self._pattern_scrut
         self._pattern_scrut = scrut
         for var i: usize = 0; i < mc->patterns.size(); ++i {
             if self.stop {
@@ -3962,7 +3962,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         if mc->expression != &null {
             self.dispatch_expr(mc->expression)
             if value {
-                self._yield_binder(mc->expression)
+                self._yield_binder(unwrap!(mc->expression))
             }
         }
     }
@@ -3972,8 +3972,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// that holds a value of its own); one that borrows moves only out of
     /// a match that owns its scrutinee (_take_payload), and is a copy its
     /// type cannot make otherwise.
-    priv fn _yield_binder(self, e: unsafe *Expr) {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _yield_binder(self, e: *Expr) {
+        var *x? = self._tu.strip_parens(e)
         if x == &null || x->is_poisoned() || !isa<NamedIdentExpr>(x) {
             return
         }
@@ -4001,8 +4001,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// or by-value parameter of the body, read in place and left
     /// moved-from. A tuple literal is never built (each element is its own
     /// column) and anything else is storage the match does not own.
-    priv fn _owned_scrutinee(self, s: unsafe *Expr) -> bool {
-        var unsafe *x = self._tu.strip_parens(s)
+    priv fn _owned_scrutinee(self, s: *Expr) -> bool {
+        var *x? = self._tu.strip_parens(s)
         if x == &null || isa<Expressions::TupleLiteralExpr>(x) {
             return false
         }
@@ -4025,7 +4025,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *s = unsafe (it->second as usize as unsafe *Expr)
+        var *s = unsafe (it->second as usize as unsafe *Expr as *Expr)
         if !self._owned_scrutinee(s) {
             return false
         }
@@ -4044,8 +4044,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         // A scrutinee already reported (read after a move) is not moved
         // again: one error for the one mistake.
-        var unsafe *sx = self._tu.strip_parens(s)
-        if sx->value_category == Expr::ValueCategory::LValue && !sx->is_poisoned() {
+        var *sx? = self._tu.strip_parens(s)
+        if unwrap!(sx)->value_category == Expr::ValueCategory::LValue && !unwrap!(sx)->is_poisoned() {
             var nm = self.sc->ctx->get_spelling(bb->name)
             self._mark(
                 s,
@@ -4073,7 +4073,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         // A match whose value is discarded is lowered as the statement
         // form: its arms' values go nowhere (_match_case).
         if isa<Statements::ExpressionStmt>(s) {
-            var unsafe *ex = self._tu.strip_parens(
+            var *ex? = self._tu.strip_parens(
                 cast<Statements::ExpressionStmt>(s)->expr,
             )
 
@@ -4191,7 +4191,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 if n->iterable != &null {
                     self.dispatch_expr(n->iterable)
                     // An element's address is an address into what is iterated.
-                    var unsafe *it = self._tu.strip_parens(n->iterable)
+                    var *it? = self._tu.strip_parens(n->iterable)
                     if it != &null
                         && isa<NamedIdentExpr>(it)
                         && cast<NamedIdentExpr>(it)->resolved_decl != &null {
@@ -4363,9 +4363,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// neither the entry state nor the back edge reaches past it, and with
     /// no break the code after it is dead.
     priv fn _loop(self,
-                  cond:   unsafe *Expr,
+                  cond:   *Expr?,
                   body:   *Statements::CompoundStmt,
-                  update: unsafe *Expr,
+                  update: *Expr?,
                   finite: bool,
                   rf:     *Statements::RangedForStmt?) {
         var entry = self._st.copy()
@@ -4501,7 +4501,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         return usize::MAX
     }
 
-    priv fn _is_true_literal(self, e: unsafe *Expr) -> bool {
+    priv fn _is_true_literal(self, e: *Expr?) -> bool {
         if e == &null {
             return false
         }
@@ -4516,9 +4516,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// One walk of cond -> body -> update, from the current state; returns
     /// the back-edge state (body exit joined with every `continue`).
     priv fn _loop_pass(self,
-                       cond:   unsafe *Expr,
+                       cond:   *Expr?,
                        body:   *Statements::CompoundStmt,
-                       update: unsafe *Expr,
+                       update: *Expr?,
                        rf:     *Statements::RangedForStmt?) -> MoveState {
         var top = self._loops.size() - 1
         self._loops[top].continues.clear()
@@ -4559,7 +4559,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// # calls
 
-    priv fn _call(self, n: unsafe *Expressions::CallExpr) {
+    priv fn _call(self, n: *Expressions::CallExpr) {
         // Only this call is the condition, not one inside its operands.
         var split = self._split_req
         self._split_req = false
@@ -4611,9 +4611,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         // The places this call borrows (a `const` or `@inout` argument, the
         // receiver of a method), live when borrowed: another argument that
         // moves one leaves the callee reading a moved-from value.
-        var borrowed: [unsafe *Expr]
+        var borrowed: [*Expr]
         if f != &null && !is_ctor && f->is_method() && n->callee != &null {
-            var unsafe *ch = dyn_cast<ChainExpr>(
+            var *ch? = dyn_cast_if_present<ChainExpr>(
                 self._tu.strip_parens(n->callee),
             )
 
@@ -4623,7 +4623,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         var bound_p:      [unsafe *ParamDecl]
-        var bound_e:      [unsafe *Expr]
+        var bound_e:      [*Expr]
         var pos:          usize               = 0
         var saved_handoff                     = self._handoff
         self._handoff = decl_is_cxx_handoff(f, self.sc->ctx)
@@ -4642,16 +4642,16 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         var leaves0                     = self._leaves
-        var hand_e: [unsafe *Expr]
+        var hand_e: [*Expr]
         var hand_p: [unsafe *ParamDecl]
         for var i: usize = 0; i < n->args.size(); ++i {
-            var unsafe *a = n->args[i]
+            var *a = n->args[i]
             if a == &null {
                 continue
             }
 
-            var unsafe *value = named_call_arg_value(a)
-            var unsafe *e     = if (value != &null) => (value) else => a
+            var *value? = named_call_arg_value(a)
+            var *e      = if (value != &null) => (value) else => a
 
             var mode                   = ParamMode::Value
             var p:   unsafe *ParamDecl = &null
@@ -4695,7 +4695,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
             // `&x` committed as the `@inout` marker (a Kairo `@inout`, or a
             // C++ `T&` read as one) borrows; it moves nothing.
-            var unsafe *mk = dyn_cast<Expressions::UnaryOperatorExpr>(
+            var *mk? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(
                 self._tu.strip_parens(e),
             )
 
@@ -4711,8 +4711,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 continue
             }
 
-            var unsafe *saved_pc = self._pass_call
-            var unsafe *saved_pf = self._pass_fn
+            var        *saved_pc? = self._pass_call
+            var unsafe *saved_pf  = self._pass_fn
             self._pass_call = n
             self._pass_fn   = f
             if mode == ParamMode::Value
@@ -4849,8 +4849,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// `e`, a callee, is reached through `?.` / `?->`: the call is made only
     /// when the receiver is not null.
-    priv fn _optional_callee(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _optional_callee(self, e: *Expr) -> bool {
+        var *x? = self._tu.strip_parens(e)
         while x != &null {
             if isa<ChainExpr>(x) {
                 if cast<ChainExpr>(x)->has_optional_chaining() {
@@ -4876,10 +4876,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// `e`, an argument the call borrows, is a live place of a MOVE type:
     /// appended to `out` (_moved_while_borrowed).
-    priv fn _note_borrow(self, e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
+    priv fn _note_borrow(self, e: *Expr?, out: unsafe *[*Expr]) {
         // `&x` committed as the `@inout` marker borrows `x`.
-        var unsafe *x  = self._tu.strip_parens(e)
-        var unsafe *mk = dyn_cast<Expressions::UnaryOperatorExpr>(x)
+        var *x?  = self._tu.strip_parens(e)
+        var *mk? = dyn_cast<Expressions::UnaryOperatorExpr>(unwrap!(x))
         if mk != &null && mk->is_mode_marker {
             x = self._tu.strip_parens(mk->operand)
         }
@@ -4897,9 +4897,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// A place one argument of a call borrows and a later argument moves:
     /// the callee reads it moved-from, so the call is an error at the
     /// borrowing argument, with the move as its note.
-    priv fn _moved_while_borrowed(self, const borrowed: [unsafe *Expr]) {
+    priv fn _moved_while_borrowed(self, const borrowed: [*Expr]) {
         for var i: usize = 0; i < borrowed.size(); ++i {
-            var unsafe *e = borrowed[i]
+            var *e = borrowed[i]
             if e->is_poisoned() || self._st.dead {
                 continue
             }
@@ -4911,7 +4911,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
 
             var mp   = self._st.moved[k].copy()
-            var name = self._spelled(self._tu.strip_parens(e))
+            var name = self._spelled(unwrap!(self._tu.strip_parens(e)))
             var b = self.sc->diag->report(
                 DiagID::SC001E,
                 e->range.start,
@@ -4943,9 +4943,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `&&`, `||`, a postfix `?` or a comparison with `null`, marks what
     /// its callee leaves moved-from only on the branch whose outcomes move
     /// it (MoveOut::when). Any other condition is one state for both.
-    priv fn _cond(self, e: unsafe *Expr) -> CondStates {
-        var unsafe *x = self._tu.strip_parens(e)
-        var        r  = CondStates{}
+    priv fn _cond(self, e: *Expr?) -> CondStates {
+        var *x? = self._tu.strip_parens(e)
+        var r   = CondStates{}
         if x == &null {
             r.t = self._st.copy()
             r.f = self._st.copy()
@@ -4953,7 +4953,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if isa<Expressions::UnaryOperatorExpr>(x) {
-            var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
+            var *u = cast<Expressions::UnaryOperatorExpr>(x)
             if u->resolved_op == &null && u->operand != &null {
                 if u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
                     && u->op_token.kind == TokenKind::OpExclaim {
@@ -4977,8 +4977,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if isa<Expressions::BinaryOperatorExpr>(x) {
-            var unsafe *bo = cast<Expressions::BinaryOperatorExpr>(x)
-            var        k   = bo->op_token.kind
+            var *bo = cast<Expressions::BinaryOperatorExpr>(x)
+            var k   = bo->op_token.kind
             if bo->resolved_op == &null && bo->lhs != &null && bo->rhs != &null {
                 if k == TokenKind::OpAmpAmp {
                     var a = self._cond(bo->lhs)
@@ -5001,9 +5001,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 }
 
                 if k == TokenKind::OpEqualEqual || k == TokenKind::OpExclaimEqual {
-                    var unsafe *l               = self._tu.strip_parens(bo->lhs)
-                    var unsafe *rr              = self._tu.strip_parens(bo->rhs)
-                    var        c:  unsafe *Expr = &null
+                    var *l?         = self._tu.strip_parens(bo->lhs)
+                    var *rr?        = self._tu.strip_parens(bo->rhs)
+                    var c:   *Expr? = null
                     if self._is_null_literal(rr) && self._null_tested(l) {
                         c = l
                     } else if self._is_null_literal(l) && self._null_tested(rr) {
@@ -5049,8 +5049,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// The index of `e`'s link (CondLink) when `e` names a local that
     /// holds one of the kind `nul`; usize(-1) otherwise.
-    priv fn _link_index(self, e: unsafe *Expr, nul: bool) -> usize {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _link_index(self, e: *Expr?, nul: bool) -> usize {
+        var *x? = self._tu.strip_parens(e)
         if x == &null || !isa<NamedIdentExpr>(x) {
             return usize::MAX
         }
@@ -5073,11 +5073,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// reach it (`on_t`, `on_f`), as _split_call marks a call's. A part
     /// marked since by anything else keeps that mark on both. The link
     /// stays: the test changes neither the local nor the parts.
-    priv fn _link_cond(self,
-                       n:    unsafe *NamedIdentExpr,
-                       li:   usize,
-                       on_t: u8,
-                       on_f: u8) -> CondStates {
+    priv fn _link_cond(self, n: *NamedIdentExpr, li: usize, on_t: u8, on_f: u8) -> CondStates {
         var link = self._st.links[li].copy()
         self._read(n)
         var r    = CondStates{}
@@ -5109,14 +5105,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `e`, a call or a local holding a `T?` call's link (_null_tested),
     /// tested against null: `on_t` and `on_f` are the returns that make
     /// the test true and false.
-    priv fn _null_split(self, e: unsafe *Expr, on_t: u8, on_f: u8) -> CondStates {
-        var unsafe *x = self._tu.strip_parens(e)
-        if isa<Expressions::CallExpr>(x) {
-            return self._split_call(cast<Expressions::CallExpr>(x), on_t, on_f)
+    priv fn _null_split(self, e: *Expr?, on_t: u8, on_f: u8) -> CondStates {
+        var *x? = self._tu.strip_parens(e)
+        if isa<Expressions::CallExpr>(unwrap!(x)) {
+            return self._split_call(cast<Expressions::CallExpr>(unwrap!(x)), on_t, on_f)
         }
 
         return self._link_cond(
-            cast<NamedIdentExpr>(x),
+            cast<NamedIdentExpr>(unwrap!(x)),
             self._link_index(x, true),
             on_t,
             on_f,
@@ -5125,7 +5121,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// The call `c` is a condition: `on_t` and `on_f` are the returns
     /// that make it true and false.
-    priv fn _split_call(self, c: unsafe *Expressions::CallExpr, on_t: u8, on_f: u8) -> CondStates {
+    priv fn _split_call(self, c: *Expressions::CallExpr, on_t: u8, on_f: u8) -> CondStates {
         var r = CondStates{}
         self._split_req  = true
         self._split_done = false
@@ -5150,7 +5146,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         return r
     }
 
-    priv fn _is_null_literal(self, e: unsafe *Expr) -> bool {
+    priv fn _is_null_literal(self, e: *Expr?) -> bool {
         return e != &null && isa<NullLiteralExpr>(e) && !cast<NullLiteralExpr>(e)->is_ref
     }
 
@@ -5159,7 +5155,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// MOVE argument binds as an xvalue (CallTyping::arg_info). A C++
     /// `const T&` / `T&` borrows. A COPY argument is copied, or against a
     /// forwarding reference deduces `T&`; _transfer passes over it.
-    priv fn _pass(self, e: unsafe *Expr, p: unsafe *ParamDecl, mode: ParamMode) {
+    priv fn _pass(self, e: *Expr, p: unsafe *ParamDecl, mode: ParamMode) {
         if mode == ParamMode::Move {
             self._move_arg(e)
             return
@@ -5243,7 +5239,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return p->type_
         }
 
-        var unsafe *n    = self._pass_call
+        var        *n?   = self._pass_call
         var unsafe *f    = self._pass_fn
         var unsafe *recv = panic_call_receiver(unsafe &self._tu, n, f)
         var        d     = Deduction(self.sc, &null)
@@ -5271,9 +5267,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// `e` is the single value `__builtin_construct_at<T>(ptr, e)` builds
     /// its object from and is itself a `T` (`_pass_call` is that call).
-    priv fn _constructs_from(self, e: unsafe *Expr) -> bool {
-        var unsafe *n = self._pass_call
-        var unsafe *f = self._pass_fn
+    priv fn _constructs_from(self, e: *Expr?) -> bool {
+        var        *n? = self._pass_call
+        var unsafe *f  = self._pass_fn
         if n == &null || f == &null || e == &null || e->type_ == &null || n->args.size() != 2 {
             return false
         }
@@ -5290,9 +5286,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         } else if n->dep_args.size() > 0 {
             built = n->dep_args[0]
         } else {
-            var unsafe *c  = self._tu.strip_parens(n->callee)
-            var unsafe *ni = dyn_cast<NamedIdentExpr>(c)
-            var unsafe *ch = dyn_cast<ChainExpr>(c)
+            var *c?  = self._tu.strip_parens(n->callee)
+            var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(c))
+            var *ch? = dyn_cast<ChainExpr>(unwrap!(c))
             if ni != &null && ni->generic_args.size() > 0 {
                 built = ni->generic_args.get(0)->ty
             } else if ch != &null
@@ -5309,8 +5305,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// returned local or parameter, and a cast there would cost it the
     /// elision. Anything else (a field, a dereference) is a copy unless
     /// cast.
-    priv fn _return_value(self, v: unsafe *Expr) {
-        if !isa<NamedIdentExpr>(self._tu.strip_parens(v)) {
+    priv fn _return_value(self, v: *Expr?) {
+        if !isa_and_present<NamedIdentExpr>(self._tu.strip_parens(v)) {
             self._transfer(
                 v,
                 "out of the function",
@@ -5323,7 +5319,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         // A borrowing binder is no local C++ moves on its own: returning it
         // copies the element it borrows.
         var unsafe *bv = dyn_cast<VariableDecl>(
-            cast<NamedIdentExpr>(self._tu.strip_parens(v))->resolved_decl,
+            cast<NamedIdentExpr>(unwrap!(self._tu.strip_parens(v)))->resolved_decl,
         )
 
         if v != &null && bv != &null && (bv->borrows || bv->borrow_inst) {
@@ -5361,7 +5357,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             && self._fn != &null
             && self._fn->return_type != &null
             && self._same_type(self._fn->return_type, v->type_) {
-            var unsafe *rd = cast<NamedIdentExpr>(self._tu.strip_parens(v))->resolved_decl
+            var unsafe *rd = cast<NamedIdentExpr>(unwrap!(self._tu.strip_parens(v)))->resolved_decl
             if rd != &null
                 && (isa<VariableDecl>(rd) || self._ends.is_param(rd))
                 && self._ends.is_cand(rd) {
@@ -5379,7 +5375,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             && self._fn != &null
             && self._fn->return_type != &null
             && self._same_type(self._fn->return_type, v->type_) {
-            var unsafe *dd = cast<NamedIdentExpr>(self._tu.strip_parens(v))->resolved_decl
+            var unsafe *dd = cast<NamedIdentExpr>(unwrap!(self._tu.strip_parens(v)))->resolved_decl
             if dd != &null && self._ends.is_dep_param(dd) {
                 self._disarm_site(dd, v, true)
                 self._returning = dd
@@ -5404,7 +5400,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
             // A returned local or by-value parameter is moved by C++; any
             // other name (a `const` parameter, a global) is copied.
-            var unsafe *nx = cast<NamedIdentExpr>(self._tu.strip_parens(v))
+            var        *nx = cast<NamedIdentExpr>(unwrap!(self._tu.strip_parens(v)))
             var unsafe *pd = dyn_cast<ParamDecl>(nx->resolved_decl)
             if !self._returned_local(nx) || pd != &null && pd->is_const {
                 self._deprecated_copy_place(v, "out of the function")
@@ -5431,11 +5427,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// one the receiver when the operator is a member. Binary operators,
     /// compound assignments (`acc += s`) and subscripts (`acc[t]`, the base
     /// the left operand) alike.
-    priv fn _operator_operands(self,
-                               opd:      unsafe *Decl,
-                               via_free: bool,
-                               lhs:      unsafe *Expr,
-                               rhs:      unsafe *Expr) {
+    priv fn _operator_operands(self, opd: unsafe *Decl, via_free: bool, lhs: *Expr, rhs: *Expr) {
         var unsafe *f = dyn_cast<FunctionDecl>(opd)
         if f == &null {
             return
@@ -5448,7 +5440,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
         }
 
-        var ops: [unsafe *Expr]
+        var ops: [*Expr]
         if via_free || !f->is_method() {
             ops.push(lhs)
         }
@@ -5465,9 +5457,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// The value parameter of the setter (`op []=` with no return type) the
     /// plain `=` `asn` stores through, or null: its last parameter.
-    priv fn _setter_value_param(self,
-                                asn: unsafe *Expressions::AssignOperatorExpr) -> unsafe *ParamDecl {
-        var unsafe *sx = setter_store_target(asn)
+    priv fn _setter_value_param(self, asn: *Expressions::AssignOperatorExpr) -> unsafe *ParamDecl {
+        var *sx? = setter_store_target(asn)
         if sx == &null {
             return &null
         }
@@ -5512,13 +5503,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// `obj.m(...)` / `p->m(...)` bind the receiver; `Type::m(obj, ...)` does not.
-    priv fn _callee_binds_receiver(self, callee: unsafe *Expr) -> bool {
-        var unsafe *c = self._tu.strip_parens(callee)
+    priv fn _callee_binds_receiver(self, callee: *Expr) -> bool {
+        var *c? = self._tu.strip_parens(callee)
         if c == &null || !isa<ChainExpr>(c) {
             return false
         }
 
-        var unsafe *ce = cast<ChainExpr>(c)
+        var *ce = cast<ChainExpr>(c)
         if ce->steps.size() == 0 {
             return false
         }
@@ -5528,7 +5519,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// (a) movability of the type; (b) the binding becomes moved-from.
-    priv fn _move_arg(self, e: unsafe *Expr) {
+    priv fn _move_arg(self, e: *Expr) {
         if e->is_poisoned() {
             return
         }
@@ -5570,7 +5561,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         // A const place cannot be left moved-from (and C++ binds no `T&&`
         // to it), whatever its type.
-        var unsafe *x = self._tu.strip_parens(e)
+        var *x? = self._tu.strip_parens(e)
         if x != &null
             && x->value_category == Expr::ValueCategory::LValue
             && (self._const_place(x) || self._const_root(e) || place_has_const_root(x)) {
@@ -5612,14 +5603,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// to, when the caller knows it: only a transfer into the same type is
     /// a real one (MoveKind::Transfer); a converting constructor or `op =`
     /// may take the source by reference.
-    priv fn _transfer(self, e: unsafe *Expr, const how: string, dest: unsafe *Type = &null) {
+    priv fn _transfer(self, e: *Expr?, const how: string, dest: unsafe *Type = &null) {
         self._transfer_checked(e, how, true, MoveKind::Transfer, dest)
     }
 
     /// _transfer; `copies` is false when the receiving slot is a reference
     /// (no copy happens, so _uncopyable_place has nothing to reject).
     priv fn _transfer_checked(self,
-                              e:         unsafe *Expr,
+                              e:         *Expr?,
                               const how: string,
                               copies:    bool,
                               kind:      MoveKind     = MoveKind::Transfer,
@@ -5653,7 +5644,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return
         }
 
-        var unsafe *x = self._tu.strip_parens(e)
+        var *x? = self._tu.strip_parens(e)
         if x == &null || x->value_category != Expr::ValueCategory::LValue {
             return
         }
@@ -5720,7 +5711,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// nothing tracks it. A local or a by-value parameter moves, as does a
     /// part of one reached without a pointer; `cxx::std::move(...)` is the
     /// explicit hand-off and is never refused. True when reported.
-    priv fn _unowned_move(self, e: unsafe *Expr, x: unsafe *Expr, const how: string) -> bool {
+    priv fn _unowned_move(self, e: *Expr, x: *Expr, const how: string) -> bool {
         if self._returned_local(x) {
             return false
         }
@@ -5762,8 +5753,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// through a pointer or a reference: a dereference, a `->` step, a
     /// subscript of a pointer, or a call (an lvalue call returns a
     /// reference). A global, a static and an `unwrap!` of a local are not.
-    priv fn _reached_through(self, x: unsafe *Expr) -> bool {
-        var unsafe *e = self._tu.strip_parens(x)
+    priv fn _reached_through(self, x: *Expr) -> bool {
+        var *e? = self._tu.strip_parens(x)
         if e == &null {
             return false
         }
@@ -5777,7 +5768,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if isa<Expressions::SubscriptExpr>(e) {
-            var unsafe *sx = cast<Expressions::SubscriptExpr>(e)
+            var *sx = cast<Expressions::SubscriptExpr>(e)
             if sx->base == &null || sx->base->type_ == &null {
                 return false
             }
@@ -5789,20 +5780,20 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *c = cast<ChainExpr>(e)
+        var *c = cast<ChainExpr>(e)
         for var i: usize = 0; i < c->steps.size(); ++i {
             if c->steps.get(i)->access_kind == ChainExpr::AccessKind::Arrow {
                 return true
             }
         }
 
-        return c->base != &null && self._reached_through(c->base)
+        return c->base != &null && self._reached_through(unwrap!(c->base))
     }
 
     /// The borrow fix-it of _unowned_move when `e` is the whole
     /// initializer of a `var` with no written type: `var x = p->f` becomes
     /// `var *x = &p->f`.
-    priv fn _offer_borrow(self, b: *DiagBuilder, e: unsafe *Expr) {
+    priv fn _offer_borrow(self, b: *DiagBuilder, e: *Expr) {
         var unsafe *v = self._init_var
         if v == &null
             || v->init != e
@@ -5823,7 +5814,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         // A range that starts inside parentheses (`(*p).b`) has no
         // position where `&` takes the whole place.
-        var shown = self._spelled(self._tu.strip_parens(e))
+        var shown = self._spelled(unwrap!(self._tu.strip_parens(e)))
         if shown != self.sc->ctx->get_spelling(e->range) {
             return
         }
@@ -5846,7 +5837,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// ExprTyper accepted an implicit conversion of `e` through a
     /// conversion operator of its own type (SemaContext::implicit_convs).
-    priv fn _converted_by_op_as(self, e: unsafe *Expr) -> bool {
+    priv fn _converted_by_op_as(self, e: *Expr) -> bool {
         if self.sc->implicit_convs.empty() {
             return false
         }
@@ -5866,8 +5857,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// (the semantic-independence rule). A prvalue is elided, never copied,
     /// and a reference parameter takes no transfer, so neither reaches here;
     /// a MOVE record moves (moves_on_pass) and never asks.
-    priv fn _uncopyable_place(self, e: unsafe *Expr, const how: string) -> bool {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _uncopyable_place(self, e: *Expr, const how: string) -> bool {
+        var *x? = self._tu.strip_parens(e)
         if x == &null || x->value_category != Expr::ValueCategory::LValue {
             return false
         }
@@ -5953,13 +5944,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// copied), or, with `returned`, a returned local or by-value
     /// parameter, which C++ treats as an rvalue. SC302E with the `const`
     /// fix at the constructor. True when reported.
-    priv fn _mutable_copy_place(self, e: unsafe *Expr, const how: string, returned: bool) -> bool {
+    priv fn _mutable_copy_place(self, e: *Expr?, const how: string, returned: bool) -> bool {
         if e == &null || e->is_poisoned() {
             return false
         }
 
-        var unsafe *x = self._tu.strip_parens(e)
-        var unsafe *c = self._tu.as_value(e->type_)
+        var        *x? = self._tu.strip_parens(e)
+        var unsafe *c  = self._tu.as_value(e->type_)
         if x == &null || c == &null || c->is_dependent() || self._tu.is_tuple(c) {
             return false
         }
@@ -6049,12 +6040,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// `x` names a local variable or a by-value parameter of the function
     /// being checked: what C++ moves from when it is returned by name.
-    priv fn _returned_local(self, x: unsafe *Expr) -> bool {
-        if !isa<NamedIdentExpr>(x) || self._fn == &null {
+    priv fn _returned_local(self, x: *Expr?) -> bool {
+        if !isa<NamedIdentExpr>(unwrap!(x)) || self._fn == &null {
             return false
         }
 
-        var unsafe *d = cast<NamedIdentExpr>(x)->resolved_decl
+        var unsafe *d = cast<NamedIdentExpr>(unwrap!(x))->resolved_decl
         if d == &null {
             return false
         }
@@ -6087,7 +6078,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// reported too: the derived `op =` is constrained the same way, and no
     /// other check sees it.
     priv fn _dropped_copy_place(self,
-                                e:         unsafe *Expr,
+                                e:         *Expr,
                                 c:         unsafe *Type,
                                 rd:        unsafe *Decl,
                                 const how: string) -> bool {
@@ -6162,11 +6153,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// gets its own note (BinderBorrow). `later`: a read of `e` after the
     /// copy, which is why it cannot be a move.
     priv fn _no_copy(self,
-                     e:         unsafe *Expr,
+                     e:         *Expr,
                      const why: string,
                      offer:     bool                 = true,
                      bb:        unsafe *VariableDecl = &null,
-                     later:     unsafe *Expr         = &null) -> bool {
+                     later:     *Expr?         = null) -> bool {
         var tf               = LifecycleFacts()
         var rd: unsafe *Decl = &null
         var unsafe *facts = self._uncopyable_facts(
@@ -6218,8 +6209,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// (`v[i]` of a `[T]` or a class), parens aside. A builtin array's or a
     /// pointer's subscript is not one: `arr[0] = arr[1]` compiles
     /// as a move, and is not refused here, like every other such move.
-    priv fn _is_element(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _is_element(self, e: *Expr) -> bool {
+        var *x? = self._tu.strip_parens(e)
         return x != &null
             && isa<Expressions::SubscriptExpr>(x)
             && cast<Expressions::SubscriptExpr>(x)->resolved_op != &null
@@ -6259,7 +6250,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return out
         }
 
-        var unsafe *x = self._tu.strip_parens(n->value)
+        var *x? = self._tu.strip_parens(n->value)
         if x == &null || x->value_category != Expr::ValueCategory::LValue {
             return out
         }
@@ -6332,7 +6323,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         if k == IterKind::Cxx
             && (n->cxx_deref == &null
-                || n->cxx_deref->value_category != Expr::ValueCategory::LValue) {
+                || unwrap!(n->cxx_deref)->value_category != Expr::ValueCategory::LValue) {
             return
         }
 
@@ -6477,7 +6468,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             var ins = if (bn->is_explicit) => ("*") else => ("const *")
             if !bn->is_explicit || bn->is_const {
                 b.insert(
-                    bn->name->range.start,
+                    unwrap!(bn->name)->range.start,
                     ins,
                     f"bind a pointer to the part",
                 )
@@ -6506,7 +6497,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// a copy. Any other place (a field, `*p`, an element, a const binding,
     /// a global, a local captured by a closure) is refused here, with the
     /// `.copy()` fix-it.
-    priv fn _derived_operand(self, bo: unsafe *Expressions::BinaryOperatorExpr) {
+    priv fn _derived_operand(self, bo: *Expressions::BinaryOperatorExpr) {
         var unsafe *f = dyn_cast<FunctionDecl>(bo->resolved_op)
         if f == &null || bo->lhs == &null || bo->lhs->is_poisoned() {
             return
@@ -6517,7 +6508,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return
         }
 
-        var unsafe *x = self._tu.strip_parens(bo->lhs)
+        var *x? = self._tu.strip_parens(bo->lhs)
         if x == &null || x->value_category != Expr::ValueCategory::LValue {
             return
         }
@@ -6578,12 +6569,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// the result (a PendingMove settled by _settle_derived), and
     /// CopyMoveLowering's `x as T?&&` is the operand CoalesceLowering binds
     /// and moves from. Any other place, or one read again, is SC182E.
-    priv fn _coalesce_operand(self, bo: unsafe *Expressions::BinaryOperatorExpr) {
+    priv fn _coalesce_operand(self, bo: *Expressions::BinaryOperatorExpr) {
         if bo->lhs == &null || bo->lhs->is_poisoned() || bo->lhs->type_ == &null {
             return
         }
 
-        var unsafe *x = self._tu.strip_parens(bo->lhs)
+        var *x? = self._tu.strip_parens(bo->lhs)
         if x == &null || x->value_category != Expr::ValueCategory::LValue {
             return
         }
@@ -6655,15 +6646,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// (or null) is the read that follows it. The fix-it takes a copy
     /// with `x?.copy()` where the payload copies itself.
     priv fn _coalesce_copy_error(self,
-                                 bo:        unsafe *Expressions::BinaryOperatorExpr,
+                                 bo:        *Expressions::BinaryOperatorExpr,
                                  const why: string,
-                                 read:      unsafe *Expr) {
-        var unsafe *x = self._tu.strip_parens(bo->lhs)
+                                 read:      *Expr?) {
+        var *x? = self._tu.strip_parens(bo->lhs)
         var unsafe *inner = self._tu.nullable_inner(
             self._tu.as_value(bo->lhs->type_),
         )
 
-        var nm = self._spelled(x)
+        var nm = self._spelled(unwrap!(x))
         var b = self.sc->diag->report(
             DiagID::SC182E,
             bo->lhs->range.start,
@@ -6684,13 +6675,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// parameter whose value (a `T?`'s payload, for a nullable `y`) cannot
     /// be copied moves into the result, and is moved-from after the `??`
     /// on the path that ran it. Any other such place is SC182E.
-    priv fn _coalesce_fallback(self, bo: unsafe *Expressions::BinaryOperatorExpr) {
-        var unsafe *y = bo->rhs
+    priv fn _coalesce_fallback(self, bo: *Expressions::BinaryOperatorExpr) {
+        var *y = bo->rhs
         if y == &null || y->is_poisoned() || y->type_ == &null || bo->is_poisoned() {
             return
         }
 
-        var unsafe *x = self._tu.strip_parens(y)
+        var *x? = self._tu.strip_parens(y)
         if x == &null || x->value_category != Expr::ValueCategory::LValue {
             return
         }
@@ -6747,12 +6738,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// On `b`, the fix-it that copies the payload `inner` of the nullable
     /// place `e` (`e?.copy()`, a `T?` again) when `inner` copies itself.
-    priv fn _payload_copy_fix(self, b: *DiagBuilder, e: unsafe *Expr, inner: unsafe *Type) {
+    priv fn _payload_copy_fix(self, b: *DiagBuilder, e: *Expr, inner: unsafe *Type) {
         if ConformanceChecking(self.sc).copy_method(inner) == &null {
             return
         }
 
-        var shown = self._spelled(self._tu.strip_parens(e))
+        var shown = self._spelled(unwrap!(self._tu.strip_parens(e)))
         var text = if (self._copy_bare(e)) => (shown + "?.copy()") else => "(" + shown + ")?.copy()"
         b->note(
             e->range.end,
@@ -6784,11 +6775,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// On `b`, reported at `at`: why `t` cannot be copied, the read that
     /// follows the copy (`read`, or null) and where `t` is declared.
-    priv fn _payload_copy_notes(self,
-                                b:    *DiagBuilder,
-                                at:   unsafe *Expr,
-                                t:    unsafe *Type,
-                                read: unsafe *Expr) {
+    priv fn _payload_copy_notes(self, b: *DiagBuilder, at: *Expr, t: unsafe *Type, read: *Expr?) {
         var tf               = LifecycleFacts()
         var rd: unsafe *Decl = &null
         var unsafe *facts = self._uncopyable_facts(t, unsafe &tf, unsafe &rd)
@@ -6816,13 +6803,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `why` says why it cannot move instead, `read` (or null) is the read
     /// that follows it.
     priv fn _derived_copy_error(self,
-                                bo:        unsafe *Expressions::BinaryOperatorExpr,
+                                bo:        *Expressions::BinaryOperatorExpr,
                                 const why: string,
-                                read:      unsafe *Expr) {
-        var unsafe *x   = self._tu.strip_parens(bo->lhs)
-        var        nm   = self._spelled(x)
-        var        sym  = self.sc->ctx->get_spelling(bo->op_token)
-        var        csym = sym.copy() + "="
+                                read:      *Expr?) {
+        var *x?  = self._tu.strip_parens(bo->lhs)
+        var nm   = self._spelled(unwrap!(x))
+        var sym  = self.sc->ctx->get_spelling(bo->op_token)
+        var csym = sym.copy() + "="
         if self._no_copy(
             bo->lhs,
             f"'{sym}' is derived from 'op {csym}': it copies its left operand '{nm}', applies '{csym}' to the copy and yields it; write '{nm} {csym} ...' to change it in place. {why}",
@@ -6835,7 +6822,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// `e` names the binding `d` anywhere.
-    priv fn _names(self, e: unsafe *Expr, d: unsafe *Decl) -> bool {
+    priv fn _names(self, e: *Expr?, d: unsafe *Decl) -> bool {
         if e == &null || d == &null {
             return false
         }
@@ -6856,7 +6843,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var vec = n->elements.size() > 0 && n->type_ != &null && self._tu.is_vector_like(n->type_)
         var moved = vec
             && self._owner_literal(
-                unsafe (n as unsafe *Expr),
+                n,
                 WellKnownType::Vector,
                 "vector",
                 self._tu.container_elem(n->type_),
@@ -6868,7 +6855,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 break
             }
 
-            var unsafe *el = n->elements[i]
+            var *el = n->elements[i]
             self.dispatch_expr(el)
             if moved {
                 self._move_elem(el, "vector literal")
@@ -6887,13 +6874,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// elements.
     fn traverse_tuple_literal_expr(self,
                                    n: *Expressions::TupleLiteralExpr) -> *Expressions::TupleLiteralExpr {
-        var built = unsafe (n as unsafe *Expr) != self._unbuilt_tuple
+        var built = n != self._unbuilt_tuple
         for var i: usize = 0; i < n->elements.size(); ++i {
             if self.stop {
                 break
             }
 
-            var unsafe *el = n->elements[i]
+            var *el = n->elements[i]
             self.dispatch_expr(el)
             if !built || el == &null {
                 continue
@@ -6916,7 +6903,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             && n->type_ != &null
             && self._tu.is_set_like(n->type_)
             && self._owner_literal(
-                unsafe (n as unsafe *Expr),
+                n,
                 WellKnownType::HashSet,
                 "set",
                 self._tu.container_elem(n->type_),
@@ -6944,13 +6931,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var moved = n->entries.size() > 0
             && n->type_ != &null
             && self._tu.map_key_value(n->type_, unsafe &kt, unsafe &vt)
-            && self._owner_literal(
-                unsafe (n as unsafe *Expr),
-                WellKnownType::HashMap,
-                "map",
-                kt,
-                vt,
-            )
+            && self._owner_literal(n, WellKnownType::HashMap, "map", kt, vt)
 
         for var i: usize = 0; i < n->entries.size(); ++i {
             if self.stop {
@@ -6990,7 +6971,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// and moved out of the expression, so its container must be a MOVE
     /// type.
     priv fn _owner_literal(self,
-                           e:          unsafe *Expr,
+                           e:          *Expr,
                            k:          WellKnownType,
                            const what: string,
                            a:          unsafe *Type,
@@ -7082,12 +7063,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// The element `e` of a literal (`what`) that takes its elements by
     /// move: a transfer into it. A const element cannot be moved from, and
     /// only an explicit copy can stand in its place.
-    priv fn _move_elem(self, e: unsafe *Expr, const what: string) {
+    priv fn _move_elem(self, e: *Expr?, const what: string) {
         if e == &null || e->is_poisoned() {
             return
         }
 
-        var unsafe *x = self._tu.strip_parens(e)
+        var *x? = self._tu.strip_parens(e)
         if x == &null
             || x->value_category != Expr::ValueCategory::LValue
             || !moves_on_pass(self.sc, e->type_)
@@ -7133,7 +7114,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// The copy-out build of a vector, set or map literal: SC182E when
     /// `elem` cannot be copied (true), else the deprecated-copy warning.
-    priv fn _literal_elems(self, e: unsafe *Expr, elem: unsafe *Type, const what: string) -> bool {
+    priv fn _literal_elems(self, e: *Expr, elem: unsafe *Type, const what: string) -> bool {
         if elem == &null || e->is_poisoned() {
             return false
         }
@@ -7256,12 +7237,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// assignment). A pending move of a parameter's row is then a site the
     /// row counts (LocalEnds::moved_at), and on a live path the parameter
     /// joins the must-set as a MOVE value's real transfer does.
-    priv fn _dependent_transfer(self, e: unsafe *Expr, real: bool = false) {
+    priv fn _dependent_transfer(self, e: *Expr, real: bool = false) {
         if e->type_ == &null || self._st.dead {
             return
         }
 
-        var unsafe *x = self._tu.strip_parens(e)
+        var *x? = self._tu.strip_parens(e)
         if x == &null || isa<Expressions::PackExpansionExpr>(x) {
             return
         }
@@ -7386,7 +7367,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// is marked moved (MoveKind::Instance) so a read before it is
     /// assigned again is kept with the site (_read_part) for the instance
     /// check, which reports it as a use after move.
-    priv fn _instance_move(self, e: unsafe *Expr, const pl: MovePlace) {
+    priv fn _instance_move(self, e: *Expr, const pl: MovePlace) {
         self.sc->instance_move_sites.insert(e as usize as u64)
         var mp = MovedPart()
         mp.kind  = MoveKind::Instance
@@ -7403,20 +7384,20 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// itself as the read (_reuse_site), so an instance that cannot copy
     /// the value reports the copy (ConformanceChecking::_reuse_in) rather
     /// than leave it to clang.
-    priv fn _instance_copy(self, e: unsafe *Expr) {
+    priv fn _instance_copy(self, e: *Expr) {
         self._keep_reuse(e, e)
     }
 
     /// `read` follows `site`, a transfer whose instance decides whether it
     /// moved; once per site.
-    priv fn _keep_reuse(self, site: unsafe *Expr, read: unsafe *Expr) {
+    priv fn _keep_reuse(self, site: *Expr?, read: *Expr) {
         for var r: usize = 0; r < self._reuse_site.size(); ++r {
             if self._reuse_site[r] == site {
                 return
             }
         }
 
-        self._reuse_site.push_back(site)
+        self._reuse_site.push_back(unwrap!(site))
         self._reuse_read.push_back(read)
         self._reuse_decl.push(&null)
     }
@@ -7425,7 +7406,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// it overlaps was not the last use, so it stays a copy.
     /// `at` is the read, kept with the site for the instance check
     /// (_reuse_site): at a MOVE instance the read is a use after move.
-    priv fn _demote_pending(self, d: unsafe *Decl, const path: string, at: unsafe *Expr) {
+    priv fn _demote_pending(self, d: unsafe *Decl, const path: string, at: *Expr?) {
         var k: usize = 0
         while k < self._st.pend.size() {
             var pm = self._st.pend[k].copy()
@@ -7464,7 +7445,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `e` is a part of a const binding (`other.v` in a copy constructor's
     /// `const other`): its fields are not typed const, but C++ makes them
     /// so, and a `T&&` cast of one does not compile.
-    priv fn _const_root(self, e: unsafe *Expr) -> bool {
+    priv fn _const_root(self, e: *Expr) -> bool {
         // What a const pointer binding points at is not const by it.
         var pl = self._place(e)
         if pl.d == &null || !pl.whole || pl.elem || pl.has_ptr {
@@ -7486,8 +7467,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// `e`, or the binding it is a part of (`x`, `x.f`, `x[i]`, through
     /// any steps), has its address taken: see _addr.
-    priv fn _mark_addr(self, e: unsafe *Expr) {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _mark_addr(self, e: *Expr) {
+        var *x? = self._tu.strip_parens(e)
         while x != &null {
             if isa<Expressions::UnaryOperatorExpr>(x)
                 && cast<Expressions::UnaryOperatorExpr>(x)->is_mode_marker {
@@ -7529,7 +7510,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// A const binding, or a place typed const.
-    priv fn _const_place(self, x: unsafe *Expr) -> bool {
+    priv fn _const_place(self, x: *Expr) -> bool {
         if x->type_ != &null && canon_has_const(x->type_) {
             return true
         }
@@ -7559,7 +7540,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// or, for an element (`v[i]`, `h.items[0].s`), the container it is in.
     /// A temporary or a call's result records nothing.
     priv fn _mark(self,
-                  e:         unsafe *Expr,
+                  e:         *Expr,
                   const how: string,
                   kind:      MoveKind     = MoveKind::Transfer,
                   dest:      unsafe *Type = &null) {
@@ -7602,7 +7583,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// operand C++ never evaluates, rules out all of `d`'s. On a live path
     /// the local joins the must-set, unless the walk cannot place the
     /// site on every path it stands on (_no_must).
-    priv fn _disarm_site(self, d: unsafe *Decl, e: unsafe *Expr, ret: bool) {
+    priv fn _disarm_site(self, d: unsafe *Decl, e: *Expr, ret: bool) {
         if !self._ends.is_cand(d) {
             return
         }
@@ -7625,7 +7606,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// part_moved_refusal, and the walk places it on every path it stands
     /// on, outside a `finally { }` body and an unevaluated operand, in a
     /// function's own body. On a live path the part joins the must-set.
-    priv fn _part_site(self, const pl: MovePlace, e: unsafe *Expr, dest: unsafe *Type) {
+    priv fn _part_site(self, const pl: MovePlace, e: *Expr, dest: unsafe *Type) {
         if !self._ends.is_pcand(pl.d) {
             return
         }
@@ -7652,8 +7633,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `e` is `x.f1. ... .fn` on the local `pl.d`: `.` steps naming
     /// by-value fields (no tuple ordinal), each record on the way and the
     /// moved field's type as _part_site requires.
-    priv fn _part_chain_ok(self, const pl: MovePlace, e: unsafe *Expr) -> bool {
-        var unsafe *c = dyn_cast<ChainExpr>(self._tu.strip_parens(e))
+    priv fn _part_chain_ok(self, const pl: MovePlace, e: *Expr) -> bool {
+        var *c? = dyn_cast_if_present<ChainExpr>(self._tu.strip_parens(e))
         if c == &null
             || c->base == &null
             || c->steps.size() == 0
@@ -7661,12 +7642,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *b = dyn_cast<NamedIdentExpr>(self._tu.strip_parens(c->base))
+        var *b? = dyn_cast_if_present<NamedIdentExpr>(
+            self._tu.strip_parens(c->base),
+        )
+
         if b == &null || b->resolved_decl != pl.d {
             return false
         }
 
-        var unsafe *rec = c->base->type_
+        var unsafe *rec = unwrap!(c->base)->type_
         for var i: usize = 0; i < c->steps.size(); ++i {
             var unsafe *st = c->steps.get(i)
             var unsafe *fd = dyn_cast<FieldDecl>(st->resolved_decl)
@@ -7750,7 +7734,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// `*p` on a pointer: the builtin dereference, not a user `op *` and not
     /// a call-site mode marker.
-    priv fn _is_deref(self, u: unsafe *Expressions::UnaryOperatorExpr) -> bool {
+    priv fn _is_deref(self, u: *Expressions::UnaryOperatorExpr) -> bool {
         return u->op_token.kind == TokenKind::OpStar
             && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
             && !u->is_mode_marker
@@ -7762,15 +7746,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// The place `e` names (MovePlace); its `d` is null when `e` is not
     /// rooted at a tracked binding.
-    priv fn _place(self, e: unsafe *Expr) -> MovePlace {
-        var        out = MovePlace()
-        var unsafe *x  = self._tu.strip_parens(e)
+    priv fn _place(self, e: *Expr?) -> MovePlace {
+        var out = MovePlace()
+        var *x? = self._tu.strip_parens(e)
         if x == &null {
             return out
         }
 
         if isa<NamedIdentExpr>(x) {
-            var unsafe *n = cast<NamedIdentExpr>(x)
+            var        *n = cast<NamedIdentExpr>(x)
             var unsafe *d = n->resolved_decl
             if d == &null || !self._tracked(d) {
                 return out
@@ -7784,7 +7768,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if isa<Expressions::UnaryOperatorExpr>(x) {
-            var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
+            var *u = cast<Expressions::UnaryOperatorExpr>(x)
             if !self._is_deref(u) {
                 return out
             }
@@ -7799,7 +7783,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if isa<Expressions::SubscriptExpr>(x) {
-            var unsafe *sx = cast<Expressions::SubscriptExpr>(x)
+            var *sx = cast<Expressions::SubscriptExpr>(x)
             // `p[i]` on a pointer is pointer arithmetic over storage the
             // program manages itself (a container's buffer, moved out of
             // and destroyed element by element): which elements are live
@@ -7823,7 +7807,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return out
         }
 
-        var unsafe *c = cast<ChainExpr>(x)
+        var *c = cast<ChainExpr>(x)
         if c->base == &null {
             return out
         }
@@ -7833,7 +7817,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return MovePlace()
         }
 
-        var unsafe *cur       = c->base->type_
+        var unsafe *cur       = unwrap!(c->base)->type_
         var        i:   usize = 0
         while i < c->steps.size() {
             var unsafe *st   = c->steps.get(i)
@@ -7862,7 +7846,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             if st->is_tuple_index() {
                 out.field(f"{st->index}", fd)
             } else {
-                out.field(self.sc->ctx->get_spelling(st->name->name), fd)
+                out.field(self.sc->ctx->get_spelling(unwrap!(st->name)->name), fd)
             }
 
             cur = st->resolved_type
@@ -7875,7 +7859,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// The source text of `e`, for a note.
-    priv fn _spelled(self, e: unsafe *Expr) -> string {
+    priv fn _spelled(self, e: *Expr) -> string {
         var text = self.sc->ctx->get_spelling(e->range)
         // A chain whose base is parenthesized (`(*p).b`) has a range that
         // starts inside the parentheses: each `)` with no `(` before it
@@ -7969,13 +7953,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// A local moved (or partly moved) on a path that reaches the call is
     /// used after the move, SC052E as for a read: a move is destructive, so
     /// no object may be there to destroy.
-    priv fn _finally_call(self, n: unsafe *Expressions::CallExpr) {
+    priv fn _finally_call(self, n: *Expressions::CallExpr) {
         if n->is_poisoned() {
             return
         }
 
-        var unsafe *ce = cast<ChainExpr>(self._tu.strip_parens(n->callee))
-        var unsafe *ni = cast<NamedIdentExpr>(self._tu.strip_parens(ce->base))
+        var        *ce = cast<ChainExpr>(unwrap!(self._tu.strip_parens(n->callee)))
+        var        *ni = cast<NamedIdentExpr>(unwrap!(self._tu.strip_parens(ce->base)))
         var unsafe *d  = ni->resolved_decl
         if d == &null {
             return
@@ -8070,7 +8054,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Decides what `finally()` on `d` does (CallExpr::finalize: Ends or
     /// NoEffect), or reports why it cannot run and poisons the call.
     priv fn _finally_legal(self,
-                           n:          unsafe *Expressions::CallExpr,
+                           n:          *Expressions::CallExpr,
                            d:          unsafe *Decl,
                            const name: string) -> bool {
         var unsafe *v       = dyn_cast<VariableDecl>(d)
@@ -8179,7 +8163,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// the moves are disarmed. False for anything else: a write to a part
     /// of a finalized local stays SC303E.
     priv fn _remake(self,
-                    asn:      unsafe *Expressions::AssignOperatorExpr,
+                    asn:      *Expressions::AssignOperatorExpr,
                     const pl: MovePlace,
                     moved:    u8) -> bool {
         if pl.path.size() != 0 || pl.has_ptr || !self._ends.has(pl.d) {
@@ -8216,7 +8200,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// A read of, or a store into, `n` after the `finally()` `mp`: SC303E.
     /// The caller keeps it to one per binding (MoveState::reported).
-    priv fn _finalized_use(self, n: unsafe *NamedIdentExpr, const mp: MovedPart) {
+    priv fn _finalized_use(self, n: *NamedIdentExpr, const mp: MovedPart) {
         var b = self.sc->diag->report(
             DiagID::SC303E,
             n->range.start,
@@ -8236,12 +8220,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// _deprecated_copy for a transfer of the lvalue `e`: a temporary is
     /// built in place and copies nothing.
-    priv fn _deprecated_copy_place(self, e: unsafe *Expr, const how: string) {
+    priv fn _deprecated_copy_place(self, e: *Expr?, const how: string) {
         if e == &null || e->is_poisoned() || e->type_ == &null {
             return
         }
 
-        var unsafe *x = self._tu.strip_parens(e)
+        var *x? = self._tu.strip_parens(e)
         if x == &null || x->value_category != Expr::ValueCategory::LValue {
             return
         }
@@ -8265,7 +8249,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                              at:        SourceRange,
                              t:         unsafe *Type,
                              const why: string,
-                             src:       unsafe *Expr) {
+                             src:       *Expr?) {
         if t == &null || !at.is_valid() {
             return
         }
@@ -8309,7 +8293,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         b.first(at)
         var *n = b.note(at.end, why)
         if src != &null && facts.deprecated_copy_via.is_empty() && self._copies_itself(src) {
-            var unsafe *x = src
+            var *x? = src
             if isa<NamedIdentExpr>(x)
                 || isa<ChainExpr>(x)
                 || isa<Expressions::CallExpr>(x)
@@ -8341,7 +8325,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `e` reads as the receiver of a `.copy()` written after it: a name,
     /// a member, a call, an element or a parenthesized expression. Any other
     /// form (`*p`, `a as T`) binds looser than `.copy()` and is wrapped.
-    priv fn _copy_bare(self, e: unsafe *Expr) -> bool {
+    priv fn _copy_bare(self, e: *Expr) -> bool {
         return isa<NamedIdentExpr>(e)
             || isa<ChainExpr>(e)
             || isa<Expressions::CallExpr>(e)
@@ -8350,8 +8334,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// The explicit copy of `e` as source text: `x.copy()`, `(*p).copy()`.
-    priv fn _copy_text(self, e: unsafe *Expr) -> string {
-        var shown = self._spelled(self._tu.strip_parens(e))
+    priv fn _copy_text(self, e: *Expr) -> string {
+        var shown = self._spelled(unwrap!(self._tu.strip_parens(e)))
         if self._copy_bare(e) {
             return shown + ".copy()"
         }
@@ -8361,11 +8345,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// A note `text` at the end of `e` on `b`, with the fix-it (`msg`)
     /// that makes `e` an explicit copy (_copy_text).
-    priv fn _copy_fix(self,
-                      b:          *DiagBuilder,
-                      e:          unsafe *Expr,
-                      const text: string,
-                      const msg:  string) {
+    priv fn _copy_fix(self, b: *DiagBuilder, e: *Expr, const text: string, const msg: string) {
         b->note(e->range.end, text)
         if !self._copy_bare(e) {
             b->child_fix(SourceRange(e->range.start, e->range.start), "(", msg)
@@ -8383,8 +8363,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// A copy of place `e` is refused on `b`: when its type copies itself,
     /// the note at its end with the fix-it writing the explicit copy.
-    priv fn _offer_copy(self, b: *DiagBuilder, e: unsafe *Expr) {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _offer_copy(self, b: *DiagBuilder, e: *Expr) {
+        var *x? = self._tu.strip_parens(e)
         if x == &null
             || x->value_category != Expr::ValueCategory::LValue
             || !self._copies_itself(e) {
@@ -8406,7 +8386,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// meets. A COPY type with no such method also takes `.copy()` (the
     /// Copyable lang item), but that is its copy constructor again, which an
     /// implicit copy already runs: no `.copy()` is offered for it.
-    priv fn _copies_itself(self, e: unsafe *Expr) -> bool {
+    priv fn _copies_itself(self, e: *Expr) -> bool {
         if e->type_ == &null {
             return false
         }
@@ -8421,7 +8401,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// # reads
 
-    priv fn _read(self, n: unsafe *NamedIdentExpr) {
+    priv fn _read(self, n: *NamedIdentExpr) {
         var unsafe *d = n->resolved_decl
         if d == &null {
             return
@@ -8435,7 +8415,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// when it touches a moved part (read_touches): the part itself,
     /// something inside it, or storage that holds the part by value.
     priv fn _read_part(self,
-                       n:           unsafe *NamedIdentExpr,
+                       n:           *NamedIdentExpr,
                        d:           unsafe *Decl,
                        const path:  string,
                        const shown: string) {
@@ -8557,15 +8537,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 /// (ConformanceChecking::_check_reuse).
 pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
     pub var binders: [unsafe *Decl]
-    pub var sites:   cxx::std::vector<unsafe *Expr>
+    pub var sites:   cxx::std::vector<*Expr>
     pub var of:      cxx::std::vector<unsafe *Decl>
 
     fn BinderWriteScan(self) { }
 
     /// The binder of `binders` that `e`, a place, is rooted at: `x`,
     /// `x.f`, `x[i]`, parens aside.
-    priv fn _root(self, e: unsafe *Expr) -> unsafe *Decl {
-        var unsafe *x = e
+    priv fn _root(self, e: *Expr?) -> unsafe *Decl {
+        var *x? = e
         while x != &null {
             if isa<Expressions::ParenExpr>(x) {
                 x = cast<Expressions::ParenExpr>(x)->inner
@@ -8592,7 +8572,7 @@ pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
         return &null
     }
 
-    priv fn _note(self, site: unsafe *Expr, place: unsafe *Expr) {
+    priv fn _note(self, site: *Expr, place: *Expr?) {
         var unsafe *d = self._root(place)
         if d != &null {
             self.sites.push_back(site)
@@ -8601,7 +8581,7 @@ pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
     }
 
     fn visit_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> bool {
-        self._note(unsafe (n as unsafe *Expr), n->lhs)
+        self._note(n, n->lhs)
         return true
     }
 
@@ -8610,14 +8590,14 @@ pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
         if k == TokenKind::OpPlusPlus
             || k == TokenKind::OpMinusMinus
             || k == TokenKind::OpAmp && !n->const_addr {
-            self._note(unsafe (n as unsafe *Expr), n->operand)
+            self._note(n, n->operand)
         }
 
         return true
     }
 
     fn visit_call_expr(self, n: *Expressions::CallExpr) -> bool {
-        var unsafe *c = dyn_cast<ChainExpr>(n->callee)
+        var *c? = dyn_cast<ChainExpr>(n->callee)
         if c == &null || c->steps.size() == 0 {
             return true
         }
@@ -8627,7 +8607,7 @@ pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
         )
 
         if f != &null && f->is_method() && !f->is_const() {
-            self._note(unsafe (n as unsafe *Expr), c->base)
+            self._note(n, c->base)
         }
 
         return true

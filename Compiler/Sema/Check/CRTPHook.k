@@ -79,6 +79,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -143,7 +144,7 @@ pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
     }
 
     fn visit_call_expr(self, n: *CallExpr) -> bool {
-        var unsafe *ch = dyn_cast<ChainExpr>(n->callee)
+        var *ch? = dyn_cast<ChainExpr>(n->callee)
         if ch == &null || ch->steps.size() != 1 || self.ctx == &null {
             return true
         }
@@ -153,20 +154,20 @@ pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
             return true
         }
 
-        var unsafe *inner = dyn_cast<CallExpr>(ch->base)
+        var *inner? = dyn_cast_if_present<CallExpr>(ch->base)
         if inner == &null || inner->args.size() != 0 {
             return true
         }
 
-        var        via = ""
-        var unsafe *ic = dyn_cast<ChainExpr>(inner->callee)
+        var via  = ""
+        var *ic? = dyn_cast<ChainExpr>(inner->callee)
         if ic != &null && ic->steps.size() > 0 {
             var unsafe *last = ic->steps.get(ic->steps.size() - 1)
             if last->name != &null {
-                via = self.ctx->get_spelling(last->name->name)
+                via = self.ctx->get_spelling(unwrap!(last->name)->name)
             }
         } else {
-            var unsafe *id = dyn_cast<NamedIdentExpr>(inner->callee)
+            var *id? = dyn_cast<NamedIdentExpr>(inner->callee)
             if id != &null {
                 via = self.ctx->get_spelling(id->name)
             }
@@ -177,8 +178,8 @@ pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
         }
 
         var c = CRTPCall{}
-        c.via   = via.copy()
-        c.name  = self.ctx->get_spelling(st->name->name)
+        c.via = via.copy()
+        c.name  = self.ctx->get_spelling(unwrap!(st->name)->name)
         c.arity = n->args.size()
         c.at    = n->range
         self.calls.push(c)

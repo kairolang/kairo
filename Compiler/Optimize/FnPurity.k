@@ -183,6 +183,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -753,15 +754,15 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// with no user operator: a zero divisor stops the program, so the
     /// function is speculatable only when `b` is a literal other than zero
     /// or the operands are floats.
-    priv fn _divides(self, lhs: unsafe *Expr, rhs: unsafe *Expr) {
+    priv fn _divides(self, lhs: *Expr, rhs: *Expr) {
         var unsafe *t = self._expr_type(lhs)
         if t != &null && self._tu.is_float(t) {
             return
         }
 
-        var unsafe *r = self._tu.strip_parens(rhs)
+        var *r? = self._tu.strip_parens(rhs)
         if r != &null && isa<IntegerLiteralExpr>(r) {
-            var unsafe *lit = cast<IntegerLiteralExpr>(r)
+            var *lit = cast<IntegerLiteralExpr>(r)
             if lit->imm != &null
                 && (lit->imm->value_lo != 0 || lit->imm->value_hi != 0 || lit->imm->big != &null) {
                 return
@@ -786,8 +787,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// of a path or of a plain value. A pointer such a path gives is one
     /// the arguments reach (header, "Speculation"); a local, an arithmetic
     /// result and a call's result are not paths.
-    priv fn _path(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _path(self, e: *Expr?) -> bool {
+        var *x? = self._tu.strip_parens(e)
         if x == &null {
             return false
         }
@@ -811,7 +812,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         if isa<Expressions::UnaryOperatorExpr>(x) {
-            var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
+            var *u = cast<Expressions::UnaryOperatorExpr>(x)
             if u->resolved_op != &null || u->fix != Expressions::UnaryOperatorExpr::Fix::Prefix {
                 return false
             }
@@ -824,7 +825,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         if isa<ChainExpr>(x) {
-            var unsafe *c = cast<ChainExpr>(x)
+            var *c = cast<ChainExpr>(x)
             return self._chain_path(c, c->steps.size())
         }
 
@@ -832,7 +833,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// The first `upto` steps of `c` read fields of a path.
-    priv fn _chain_path(self, c: unsafe *ChainExpr, upto: usize) -> bool {
+    priv fn _chain_path(self, c: *ChainExpr, upto: usize) -> bool {
         if c->base == &null || !self._path(c->base) {
             return false
         }
@@ -854,12 +855,12 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// `e` may be handed to code that reads through what it is given: a
     /// plain value, or a path.
-    priv fn _sound(self, e: unsafe *Expr) -> bool {
+    priv fn _sound(self, e: *Expr?) -> bool {
         return self._plain(self._expr_type(e)) || self._path(e)
     }
 
     /// The Prove walk reached a dereference of `e`.
-    priv fn _follows(self, e: unsafe *Expr) {
+    priv fn _follows(self, e: *Expr) {
         if self._walk == PurityWalk::Prove && !self._path(e) {
             self._traps = true
         }
@@ -867,7 +868,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// The Prove walk reached `e` handed to a callee: an argument, a
     /// receiver, a user operator's operand.
-    priv fn _hands(self, e: unsafe *Expr) {
+    priv fn _hands(self, e: *Expr?) {
         if self._walk == PurityWalk::Prove && !self._sound(e) {
             self._traps = true
         }
@@ -877,7 +878,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// it, with no user operator. A parameter that holds a pointer is a
     /// path only while it keeps the value it was passed, so nothing but a
     /// plain value is written.
-    priv fn _rebinds(self, e: unsafe *Expr) {
+    priv fn _rebinds(self, e: *Expr) {
         if self._walk == PurityWalk::Prove && !self._plain(self._expr_type(e)) {
             self._traps = true
         }
@@ -885,13 +886,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// The Prove walk reached the call `n`: every argument and the receiver
     /// of a method are handed to the callee.
-    priv fn _hands_call(self, n: unsafe *Expressions::CallExpr) {
+    priv fn _hands_call(self, n: *Expressions::CallExpr) {
         if self._walk != PurityWalk::Prove {
             return
         }
 
         for var i: usize = 0; i < n->args.size(); ++i {
-            var unsafe *a = self._tu.strip_parens(*n->args.get(i))
+            var *a? = self._tu.strip_parens(*n->args.get(i))
             if a != &null && isa<Expressions::NamedArgExpr>(a) {
                 a = cast<Expressions::NamedArgExpr>(a)->value
             }
@@ -899,7 +900,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             self._hands(a)
         }
 
-        var unsafe *c = dyn_cast<ChainExpr>(self._tu.strip_parens(n->callee))
+        var *c? = dyn_cast_if_present<ChainExpr>(
+            self._tu.strip_parens(n->callee),
+        )
+
         if c == &null || c->steps.size() == 0 {
             return
         }
@@ -1245,7 +1249,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             var it = self.sc->implicit_convs.find(n as usize as u64)
             if it != self.sc->implicit_convs.end() {
                 self._callee(n->range, unsafe (it->second as unsafe *Decl))
-                self._hands(unsafe (n as unsafe *Expr))
+                self._hands(n)
             }
         }
 
@@ -1321,7 +1325,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> bool {
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if self._level == PurityLevel::None || n == &null {
             return true
         }
@@ -1364,7 +1368,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_chain_expr(self, n: unsafe *ChainExpr) -> bool {
+    fn visit_chain_expr(self, n: *ChainExpr) -> bool {
         if self._level == PurityLevel::None || n == &null {
             return true
         }
@@ -1398,7 +1402,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_subscript_expr(self, n: unsafe *Expressions::SubscriptExpr) -> bool {
+    fn visit_subscript_expr(self, n: *Expressions::SubscriptExpr) -> bool {
         if self._level == PurityLevel::None || n == &null {
             return true
         }
@@ -1426,7 +1430,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_unary_operator_expr(self, n: unsafe *Expressions::UnaryOperatorExpr) -> bool {
+    fn visit_unary_operator_expr(self, n: *Expressions::UnaryOperatorExpr) -> bool {
         if self._level == PurityLevel::None || n == &null {
             return true
         }
@@ -1457,7 +1461,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_binary_operator_expr(self, n: unsafe *Expressions::BinaryOperatorExpr) -> bool {
+    fn visit_binary_operator_expr(self, n: *Expressions::BinaryOperatorExpr) -> bool {
         if self._level == PurityLevel::None || n == &null {
             return true
         }
@@ -1475,7 +1479,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_assign_operator_expr(self, n: unsafe *Expressions::AssignOperatorExpr) -> bool {
+    fn visit_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> bool {
         if self._level == PurityLevel::None || n == &null {
             return true
         }
@@ -1500,7 +1504,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_type_cast_expr(self, n: unsafe *Expressions::TypeCastExpr) -> bool {
+    fn visit_type_cast_expr(self, n: *Expressions::TypeCastExpr) -> bool {
         if self._level == PurityLevel::None || n == &null {
             return true
         }
@@ -1531,7 +1535,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_call_expr(self, n: unsafe *Expressions::CallExpr) -> bool {
+    fn visit_call_expr(self, n: *Expressions::CallExpr) -> bool {
         if self._level == PurityLevel::None || n == &null {
             return true
         }
@@ -1549,7 +1553,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         if d == &null {
             // A function value or a closure: nothing says what it does.
             // A callee the typer already rejected is its own error.
-            var unsafe *ce = self._tu.strip_parens(n->callee)
+            var *ce? = self._tu.strip_parens(n->callee)
             if self._silent() || ce != &null && !ce->is_poisoned() {
                 self._call(n->range, "a function value")
             }
@@ -1585,7 +1589,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_string_literal_expr(self, n: unsafe *StringLiteralExpr) -> bool {
+    fn visit_string_literal_expr(self, n: *StringLiteralExpr) -> bool {
         if self._level == PurityLevel::None || n == &null {
             return true
         }
@@ -1599,7 +1603,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_named_initializer_expr(self, n: unsafe *Expressions::NamedInitializerExpr) -> bool {
+    fn visit_named_initializer_expr(self, n: *Expressions::NamedInitializerExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._made(n, n->range)
         }
@@ -1607,7 +1611,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_anon_initializer_expr(self, n: unsafe *Expressions::AnonInitializerExpr) -> bool {
+    fn visit_anon_initializer_expr(self, n: *Expressions::AnonInitializerExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._made(n, n->range)
         }
@@ -1615,7 +1619,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_init_list_expr(self, n: unsafe *Expressions::InitListExpr) -> bool {
+    fn visit_init_list_expr(self, n: *Expressions::InitListExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._made(n, n->range)
         }
@@ -1623,7 +1627,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_list_literal_expr(self, n: unsafe *Expressions::ListLiteralExpr) -> bool {
+    fn visit_list_literal_expr(self, n: *Expressions::ListLiteralExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._made(n, n->range)
         }
@@ -1631,7 +1635,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_set_literal_expr(self, n: unsafe *Expressions::SetLiteralExpr) -> bool {
+    fn visit_set_literal_expr(self, n: *Expressions::SetLiteralExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._made(n, n->range)
         }
@@ -1639,7 +1643,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_map_literal_expr(self, n: unsafe *Expressions::MapLiteralExpr) -> bool {
+    fn visit_map_literal_expr(self, n: *Expressions::MapLiteralExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._made(n, n->range)
         }
@@ -1647,7 +1651,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_tuple_literal_expr(self, n: unsafe *Expressions::TupleLiteralExpr) -> bool {
+    fn visit_tuple_literal_expr(self, n: *Expressions::TupleLiteralExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._made(n, n->range)
         }
@@ -1655,7 +1659,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_variant_init_expr(self, n: unsafe *Expressions::VariantInitExpr) -> bool {
+    fn visit_variant_init_expr(self, n: *Expressions::VariantInitExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._made(n, n->range)
         }
@@ -1663,7 +1667,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_unwrap_expr(self, n: unsafe *Expressions::UnwrapExpr) -> bool {
+    fn visit_unwrap_expr(self, n: *Expressions::UnwrapExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._report(
                 n->range,
@@ -1674,7 +1678,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_delete_expr(self, n: unsafe *Expressions::DeleteExpr) -> bool {
+    fn visit_delete_expr(self, n: *Expressions::DeleteExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._report(n->range, "free memory")
         }
@@ -1682,7 +1686,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_cxx_new_expr(self, n: unsafe *Expressions::CxxNewExpr) -> bool {
+    fn visit_cxx_new_expr(self, n: *Expressions::CxxNewExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._report(n->range, "allocate memory")
         }
@@ -1690,7 +1694,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_verbatim_expr(self, n: unsafe *Expressions::VerbatimExpr) -> bool {
+    fn visit_verbatim_expr(self, n: *Expressions::VerbatimExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._report(
                 n->range,
@@ -1701,7 +1705,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_spawn_expr(self, n: unsafe *Expressions::SpawnExpr) -> bool {
+    fn visit_spawn_expr(self, n: *Expressions::SpawnExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._report(n->range, "spawn a task")
         }
@@ -1709,7 +1713,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_thread_expr(self, n: unsafe *Expressions::ThreadExpr) -> bool {
+    fn visit_thread_expr(self, n: *Expressions::ThreadExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._report(n->range, "start a thread")
         }
@@ -1717,7 +1721,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
-    fn visit_await_expr(self, n: unsafe *Expressions::AwaitExpr) -> bool {
+    fn visit_await_expr(self, n: *Expressions::AwaitExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._report(n->range, "await")
         }
@@ -1869,8 +1873,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// # queries
 
-    priv fn _expr_type(self, e: unsafe *Expr) -> unsafe *Type {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _expr_type(self, e: *Expr?) -> unsafe *Type {
+        var *x? = self._tu.strip_parens(e)
         if x == &null {
             return &null
         }
@@ -1946,7 +1950,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// `e` makes a new value: one that owns memory breaks both promises.
-    priv fn _made(self, e: unsafe *Expr, at: SourceRange) {
+    priv fn _made(self, e: *Expr, at: SourceRange) {
         var unsafe *t = e->type_
         if t == &null || !self._owns(t) {
             return
@@ -1967,7 +1971,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// (the copy constructor runs in the caller, which is this function).
     /// A temporary argument is moved, and was reported where it was made.
     /// An omitted argument runs the parameter's default here too.
-    priv fn _arg_copies(self, n: unsafe *Expressions::CallExpr, f: unsafe *FunctionDecl) {
+    priv fn _arg_copies(self, n: *Expressions::CallExpr, f: unsafe *FunctionDecl) {
         var np = f->params.size()
         if n->arg_map.size() < np {
             np = n->arg_map.size()
@@ -2006,7 +2010,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 continue
             }
 
-            var unsafe *a = self._tu.strip_parens(*n->args.get(ai as usize))
+            var *a? = self._tu.strip_parens(*n->args.get(ai as usize))
             if a == &null {
                 continue
             }
@@ -2079,9 +2083,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// call's caller never sees, which `@pure` (memory(read)) allows. A
     /// const fn reads no memory, so not there; any other `dst` is the
     /// ordinary call, refused.
-    priv fn _copy_into_local(self,
-                             n: unsafe *Expressions::CallExpr,
-                             f: unsafe *FunctionDecl) -> bool {
+    priv fn _copy_into_local(self, n: *Expressions::CallExpr, f: unsafe *FunctionDecl) -> bool {
         if self._level != PurityLevel::Pure || n->args.size() != 3 || self.sc->g == &null {
             return false
         }
@@ -2093,14 +2095,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        var unsafe *dst = self._tu.strip_parens(*n->args.get(0))
+        var *dst? = self._tu.strip_parens(*n->args.get(0))
         while dst != &null && isa<Expressions::TypeCastExpr>(dst) {
             dst = self._tu.strip_parens(
                 cast<Expressions::TypeCastExpr>(dst)->operand,
             )
         }
 
-        var unsafe *u = dyn_cast<Expressions::UnaryOperatorExpr>(dst)
+        var *u? = dyn_cast<Expressions::UnaryOperatorExpr>(unwrap!(dst))
         if u == &null
             || u->op_token.kind != TokenKind::OpAmp
             || u->resolved_op != &null
@@ -2114,14 +2116,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// `e` names storage of the function being checked: a local (not a
     /// static, a global or a parameter), an element of a local array, or a
     /// field of one reached by `.` steps.
-    priv fn _local_storage(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = self._tu.strip_parens(e)
+    priv fn _local_storage(self, e: *Expr?) -> bool {
+        var *x? = self._tu.strip_parens(e)
         if x == &null {
             return false
         }
 
         if isa<Expressions::SubscriptExpr>(x) {
-            var unsafe *s = cast<Expressions::SubscriptExpr>(x)
+            var *s = cast<Expressions::SubscriptExpr>(x)
             if s->resolved_op != &null || self._tu.pointee(self._expr_type(s->base)) != &null {
                 return false
             }
@@ -2130,7 +2132,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         if isa<ChainExpr>(x) {
-            var unsafe *ch = cast<ChainExpr>(x)
+            var *ch = cast<ChainExpr>(x)
             for var i: usize = 0; i < ch->steps.size(); ++i {
                 if ch->steps.get(i)->access_kind != ChainExpr::AccessKind::Dot {
                     return false
@@ -2273,14 +2275,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// `target` is assigned (or incremented): a write to a global or
     /// through a pointer breaks `@pure`; a write to a local does not.
-    priv fn _write(self, target: unsafe *Expr, at: SourceRange) {
-        var unsafe *e = self._tu.strip_parens(target)
+    priv fn _write(self, target: *Expr?, at: SourceRange) {
+        var *e? = self._tu.strip_parens(target)
         if e == &null {
             return
         }
 
         if isa<Expressions::UnaryOperatorExpr>(e) {
-            var unsafe *u = cast<Expressions::UnaryOperatorExpr>(e)
+            var *u = cast<Expressions::UnaryOperatorExpr>(e)
             if u->op_token.kind == TokenKind::OpStar
                 && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix {
                 self._deref(at, "assign through a pointer")
@@ -2290,7 +2292,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         if isa<Expressions::SubscriptExpr>(e) {
-            var unsafe *s = cast<Expressions::SubscriptExpr>(e)
+            var *s = cast<Expressions::SubscriptExpr>(e)
             if self._tu.pointee(self._expr_type(s->base)) != &null {
                 self._deref(at, "assign through a pointer")
                 return
@@ -2317,7 +2319,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         if isa<ChainExpr>(e) {
-            var unsafe *ch = cast<ChainExpr>(e)
+            var *ch = cast<ChainExpr>(e)
             for var i: usize = 0; i < ch->steps.size(); ++i {
                 var unsafe *st = ch->steps.get(i)
                 if st->access_kind == ChainExpr::AccessKind::Arrow
@@ -2335,7 +2337,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
             if ch->base != &null {
                 // `self.x = v` on a method: self is the caller's object.
-                var unsafe *b = self._tu.strip_parens(ch->base)
+                var *b? = self._tu.strip_parens(ch->base)
                 if b != &null && isa<NamedIdentExpr>(b) {
                     var unsafe *p = dyn_cast<ParamDecl>(
                         cast<NamedIdentExpr>(b)->resolved_decl,

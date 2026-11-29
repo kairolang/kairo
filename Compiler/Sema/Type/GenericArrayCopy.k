@@ -66,8 +66,8 @@ pub class GenericArrayCopyScan derives RecursiveASTVisitor<GenericArrayCopyScan>
     priv var _bindings: cxx::std::vector<DeducedBinding>
 
     /// The first copy found, or null; `copied` says what it is.
-    pub var site:   unsafe *Expr = &null
-    pub var copied: string       = ""
+    pub var site:   *Expr? = null
+    pub var copied: string = ""
     /// The parameter it copies, and the array the call binds it to.
     pub var param: unsafe *GenericParamType = &null
     pub var array: unsafe *Type             = &null
@@ -114,7 +114,7 @@ pub class GenericArrayCopyScan derives RecursiveASTVisitor<GenericArrayCopyScan>
             return true
         }
 
-        var unsafe *v = n->init
+        var *v? = n->init
         while v != &null && isa<ParenExpr>(v) {
             v = cast<ParenExpr>(v)->inner
         }
@@ -139,7 +139,7 @@ pub class GenericArrayCopyScan derives RecursiveASTVisitor<GenericArrayCopyScan>
         }
 
         if self.array_param(self._place_type(n->lhs)) {
-            self.site   = unsafe (n as unsafe *Expr)
+            self.site   = n
             self.copied = "this assignment copies"
         }
 
@@ -148,8 +148,8 @@ pub class GenericArrayCopyScan derives RecursiveASTVisitor<GenericArrayCopyScan>
 
     /// The type of the place `e`: its own, or, before the body is typed,
     /// the declared type of the binding it names.
-    priv fn _place_type(self, e: unsafe *Expr) -> unsafe *Type {
-        var unsafe *x = e
+    priv fn _place_type(self, e: *Expr?) -> unsafe *Type {
+        var *x? = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }

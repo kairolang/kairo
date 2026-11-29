@@ -72,6 +72,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions
@@ -817,7 +818,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     }
 
     pub fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        var unsafe *e = unsafe (n as unsafe *NamedIdentExpr)
+        var *e = n
         if self.is_marker_(e) {
             self.complete_scope_(
                 self.own_off_(self.ast_()->unwrap_token(e->name).range.start),
@@ -836,7 +837,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     }
 
     pub fn visit_chain_expr(self, n: *ChainExpr) -> bool {
-        var unsafe *c = unsafe (n as unsafe *ChainExpr)
+        var *c = n
         for var i: usize = 0; i < c->steps.size(); ++i {
             var unsafe *st = c->steps.get(i)
             if st->name == &null {
@@ -853,9 +854,9 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
                 if (i == 0)
                     && (st->access_kind == ChainExpr::AccessKind::ColonColon)
                     && (c->base != &null)
-                    && isa<NamedIdentExpr>(c->base) {
+                    && isa_and_present<NamedIdentExpr>(c->base) {
                     var pb = builtin_for_token(
-                        cast<NamedIdentExpr>(c->base)->name.kind,
+                        cast<NamedIdentExpr>(unwrap!(c->base))->name.kind,
                     )
 
                     if pb != BuiltinKind::COUNT {
@@ -871,9 +872,9 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
                     rt = prev->resolved_type
                     rd = prev->resolved_decl
                 } else if c->base != &null {
-                    rt = c->base->type_
-                    if isa<NamedIdentExpr>(c->base) {
-                        rd = cast<NamedIdentExpr>(c->base)->resolved_decl
+                    rt = unwrap!(c->base)->type_
+                    if isa_and_present<NamedIdentExpr>(c->base) {
+                        rd = cast<NamedIdentExpr>(unwrap!(c->base))->resolved_decl
                     }
                 }
 
@@ -887,7 +888,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
             }
 
             if st->resolved_decl != &null {
-                self.use_(st->name->name, st->resolved_decl, 0)
+                self.use_(unwrap!(st->name)->name, st->resolved_decl, 0)
             }
         }
 
@@ -944,22 +945,22 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     }
 
     pub fn visit_call_expr(self, n: *Expressions::CallExpr) -> bool {
-        var unsafe *c = unsafe (n as unsafe *Expressions::CallExpr)
+        var *c = n
         if c->callee == &null {
             return true
         }
 
         var callee: unsafe *Decl = &null
         if isa<NamedIdentExpr>(c->callee) {
-            var unsafe *id = cast<NamedIdentExpr>(c->callee)
+            var *id = cast<NamedIdentExpr>(c->callee)
             self.mark_call_(id->name, id->resolved_decl)
             callee = id->resolved_decl
         } else if isa<ChainExpr>(c->callee) {
-            var unsafe *ch = cast<ChainExpr>(c->callee)
+            var *ch = cast<ChainExpr>(c->callee)
             if ch->steps.size() > 0 {
                 var unsafe *last = ch->steps.get(ch->steps.size() - 1)
                 if last->name != &null {
-                    self.mark_call_(last->name->name, last->resolved_decl)
+                    self.mark_call_(unwrap!(last->name)->name, last->resolved_decl)
                 }
 
                 callee = last->resolved_decl
@@ -1023,7 +1024,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     /// `unsafe &x`, `unsafe *p`: the operator the block permits is bold too.
     pub fn visit_unsafe_expr(self, n: *Expressions::UnsafeExpr) -> bool {
-        var unsafe *e = n->operand
+        var *e = n->operand
         if (e != &null) && isa<Expressions::UnaryOperatorExpr>(e) {
             self.op_mod_(
                 cast<Expressions::UnaryOperatorExpr>(e)->op_token,

@@ -440,13 +440,13 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
     /// # arguments
 
-    priv fn _arg(self, e: unsafe *AnnotationEntry, i: usize) -> unsafe *Expr {
+    priv fn _arg(self, e: unsafe *AnnotationEntry, i: usize) -> *Expr {
         return e->args[i]
     }
 
     /// A `@no_warn` argument's code as written: an identifier (`SC031W`)
     /// or a string literal; "" for anything else.
-    priv fn _code_text(self, a: unsafe *Expr) -> string {
+    priv fn _code_text(self, a: *Expr?) -> string {
         if a == &null {
             return ""
         }
@@ -456,7 +456,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         if isa<StringLiteralExpr>(a) {
-            var unsafe *sl = cast<StringLiteralExpr>(a)
+            var *sl = cast<StringLiteralExpr>(a)
             if sl->is_format() || sl->is_bytes() {
                 return ""
             }
@@ -467,7 +467,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return ""
     }
 
-    priv fn _string_text(self, sl: unsafe *StringLiteralExpr) -> string {
+    priv fn _string_text(self, sl: *StringLiteralExpr) -> string {
         var out = ""
         if sl->imm != &null && sl->imm->has_owned_text() {
             return string::from_bytes_unchecked(
@@ -526,9 +526,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         for var i: usize = 0; i < e->args.size(); ++i {
-            var unsafe *a  = self._arg(e, i)
-            var        why = ""
-            var        id  = self._warning_code(self._code_text(a), &why)
+            var *a  = self._arg(e, i)
+            var why = ""
+            var id  = self._warning_code(self._code_text(a), &why)
             if id != DiagID::Invalid {
                 continue
             }
@@ -549,7 +549,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         var at = e->range
         if e->args.size() == 1 {
-            var unsafe *a = self._arg(e, 0)
+            var *a = self._arg(e, 0)
             if a != &null {
                 at = a->range
             }
@@ -567,7 +567,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        var unsafe *a = self._arg(e, 0)
+        var *a = self._arg(e, 0)
         var ok = e->args.size() == 1
             && a != &null
             && isa<StringLiteralExpr>(a)
@@ -737,10 +737,10 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         // The name: one plain string literal that is a C identifier.
-        var at                            = e->range
-        var sl: unsafe *StringLiteralExpr = &null
+        var at                      = e->range
+        var sl: *StringLiteralExpr? = null
         if e->args.size() >= 1 && self._arg(e, 0) != &null {
-            var unsafe *a0 = self._arg(e, 0)
+            var *a0 = self._arg(e, 0)
             at = a0->range
             if isa<StringLiteralExpr>(a0) {
                 sl = cast<StringLiteralExpr>(a0)
@@ -1307,7 +1307,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return true
     }
 
-    fn visit_expr(self, n: unsafe *Expr) -> bool {
+    fn visit_expr(self, n: *Expr) -> bool {
         if n == &null || self._mode != 1 || !n->has_attribute() {
             return true
         }
@@ -1426,7 +1426,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var name = self._tu.decl_name(carrier)
         var msg  = "'" + name + "' is deprecated"
         if e->args.size() == 1 {
-            var unsafe *a = self._arg(e, 0)
+            var *a = self._arg(e, 0)
             if a != &null && isa<StringLiteralExpr>(a) && !cast<StringLiteralExpr>(a)->is_format() {
                 msg += ": " + self._string_text(cast<StringLiteralExpr>(a))
             }

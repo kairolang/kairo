@@ -107,7 +107,7 @@ import Token::TokenKind::TokenKind
 /// (MoveKind::Transfer: a Kairo move construction, move assignment or
 /// return of its value). MoveCheck records it as it marks the move, for a
 /// provider to ask after the walk (is_real_transfer).
-pub fn record_real_transfer(sc: *SemaContext, site: unsafe *Expr, d: unsafe *Decl) {
+pub fn record_real_transfer(sc: *SemaContext, site: *Expr, d: unsafe *Decl) {
     var unsafe *v = dyn_cast<VariableDecl>(d)
     if v == &null || v->is_static() {
         return
@@ -119,7 +119,7 @@ pub fn record_real_transfer(sc: *SemaContext, site: unsafe *Expr, d: unsafe *Dec
 /// The query a provider asks before it disarms: the move at `site` is a
 /// real transfer of the WHOLE local `v`. Every other move MoveCheck
 /// counts (MoveKind) may leave the object owning its resource.
-pub fn is_real_transfer(sc: *SemaContext, site: unsafe *Expr, v: unsafe *VariableDecl) -> bool {
+pub fn is_real_transfer(sc: *SemaContext, site: *Expr, v: unsafe *VariableDecl) -> bool {
     var it = sc->real_moves.find(site as usize as u64)
     return it != sc->real_moves.end() && it->second == (v as usize as u64)
 }
@@ -140,10 +140,7 @@ pub fn is_real_transfer(sc: *SemaContext, site: unsafe *Expr, v: unsafe *Variabl
 /// destructor call: flagged, it clears `live` with the move; elided,
 /// nothing runs at the scope's end. A site on a local whose mode does
 /// not end it, or an ending mode with no site, is an ICE there.
-pub fn disarm_local_at(sc:   *SemaContext,
-                       site: unsafe *Expr,
-                       v:    unsafe *VariableDecl,
-                       mode: LocalDtor) {
+pub fn disarm_local_at(sc: *SemaContext, site: *Expr, v: unsafe *VariableDecl, mode: LocalDtor) {
     if mode != LocalDtor::Elided && mode != LocalDtor::Flagged {
         kairo::std::ice_fail(
             "LocalDisposition: a disarmed move with a mode that destroys the object",
@@ -464,11 +461,11 @@ pub class LocalEndRow {
     pub var bad: bool = false
     /// Its real transfers other than `return x`, each once, a dead path's
     /// included (EmitIR writes every one), and its `return x` values.
-    pub var sites: [unsafe *Expr]
-    pub var rets:  [unsafe *Expr]
+    pub var sites: [*Expr]
+    pub var rets:  [*Expr]
     /// Its Move captures: the closure and the index of the capture row
     /// (ClosureExpr::Held::disarms, written by settle), each once.
-    pub var caps:   [unsafe *Expressions::ClosureExpr]
+    pub var caps:   [*Expressions::ClosureExpr]
     pub var cap_at: [usize]
     /// Visits of its sites, loop passes included: an assignment to it
     /// compares the count before and after its right-hand side.
@@ -478,12 +475,12 @@ pub class LocalEndRow {
     pub var alive_unmoved: bool = false
     /// Whole assignments that construct it again after a `finally()`
     /// (AssignOperatorExpr::remake).
-    pub var remakes: [unsafe *Expressions::AssignOperatorExpr]
+    pub var remakes: [*Expressions::AssignOperatorExpr]
     /// Whole assignments reached after a move of it, with the states they
     /// are reached in (REMAKE_DEAD / REMAKE_MAYBE): written onto the node
     /// only when its moves are disarmed (settle), since until then the
     /// moved-from object is still there and `op =` is what runs.
-    pub var mremakes: [unsafe *Expressions::AssignOperatorExpr]
+    pub var mremakes: [*Expressions::AssignOperatorExpr]
     pub var mbits:    [u8]
     /// A move of a field out of it may leave that field out of its
     /// destruction (disarm_storage_refusal and the body's own refusals
@@ -602,7 +599,7 @@ pub class LocalEnds {
 
     /// `e` is one of the real transfers the row of `d` counts (a site or a
     /// `return`).
-    pub fn is_site(self, d: unsafe *Decl, e: unsafe *Expr) -> bool {
+    pub fn is_site(self, d: unsafe *Decl, e: *Expr?) -> bool {
         var i = self.index_of(d)
         if i == usize::MAX || e == &null {
             return false
@@ -735,7 +732,7 @@ pub class LocalEnds {
 
     /// `site` is a real transfer of the whole local `d`; `ok` false when
     /// this one cannot disarm, which rules out all of them.
-    pub fn moved_at(self, d: unsafe *Decl, site: unsafe *Expr, ok: bool) {
+    pub fn moved_at(self, d: unsafe *Decl, site: *Expr, ok: bool) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].cand {
             return
@@ -757,11 +754,7 @@ pub class LocalEnds {
 
     /// Capture row `k` of closure `c` moves the whole local `d` in; `ok`
     /// as for moved_at.
-    pub fn captured_at(self,
-                       d:  unsafe *Decl,
-                       c:  unsafe *Expressions::ClosureExpr,
-                       k:  usize,
-                       ok: bool) {
+    pub fn captured_at(self, d: unsafe *Decl, c: *Expressions::ClosureExpr, k: usize, ok: bool) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].cand {
             return
@@ -783,7 +776,7 @@ pub class LocalEnds {
     }
 
     /// `v` is a `return d` of the whole local `d`.
-    pub fn returned_at(self, d: unsafe *Decl, v: unsafe *Expr, ok: bool) {
+    pub fn returned_at(self, d: unsafe *Decl, v: *Expr, ok: bool) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].cand {
             return
@@ -817,7 +810,7 @@ pub class LocalEnds {
     }
 
     /// `asn` constructs `d` again after a `finally()`.
-    pub fn remade_at(self, d: unsafe *Decl, asn: unsafe *Expressions::AssignOperatorExpr) {
+    pub fn remade_at(self, d: unsafe *Decl, asn: *Expressions::AssignOperatorExpr) {
         var i = self.index_of(d)
         if i == usize::MAX {
             return
@@ -835,10 +828,7 @@ pub class LocalEnds {
     /// `asn` assigns the whole of `d` reached after a move of it, in the
     /// state `bit` (REMAKE_DEAD: moved by a real transfer on every path;
     /// REMAKE_MAYBE: on some, or by another kind of move).
-    pub fn move_remade_at(self,
-                          d:   unsafe *Decl,
-                          asn: unsafe *Expressions::AssignOperatorExpr,
-                          bit: u8) {
+    pub fn move_remade_at(self, d: unsafe *Decl, asn: *Expressions::AssignOperatorExpr, bit: u8) {
         var i = self.index_of(d)
         if i == usize::MAX {
             return
@@ -899,7 +889,7 @@ pub class LocalEnds {
             }
 
             for var k: usize = 0; k < r->mremakes.size(); ++k {
-                var unsafe *asn = r->mremakes[k]
+                var *asn = r->mremakes[k]
                 asn->remake = asn->remake | (if (managed) => (r->mbits[k])
                                              else => Expressions::REMAKE_LIVE)
             }
@@ -962,7 +952,7 @@ pub class LocalEnds {
 priv fn _settle_param(sc: *SemaContext, const r: LocalEndRow, may_unwind: bool) {
     r.p->owner = ParamOwner::Caller
     for var k: usize = 0; k < r.mremakes.size(); ++k {
-        var unsafe *asn = r.mremakes[k]
+        var *asn = r.mremakes[k]
         asn->remake = asn->remake | Expressions::REMAKE_LIVE
     }
 
@@ -1078,7 +1068,7 @@ priv fn _paths_overlap(const v: [string]) -> bool {
 
 /// Some assignment of `v` is reached maybe dead: MAYBE, or DEAD on one
 /// visit and LIVE on another.
-priv fn _maybe_remade(const v: [unsafe *Expressions::AssignOperatorExpr]) -> bool {
+priv fn _maybe_remade(const v: [*Expressions::AssignOperatorExpr]) -> bool {
     for var k: usize = 0; k < v.size(); ++k {
         var b = v[k]->remake
         if (b & Expressions::REMAKE_MAYBE) != 0

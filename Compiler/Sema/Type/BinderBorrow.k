@@ -60,8 +60,8 @@ pub fn is_borrowing_binder(vd: unsafe *VariableDecl) -> bool {
 /// The borrowing plain binder a change through `e` reaches: `x`, a field
 /// path or an element of it (`x.f`, `x[i]`), its address (`&x`), parens
 /// aside. Null for anything else.
-pub fn borrowed_binder_of(e: unsafe *Expr) -> unsafe *VariableDecl {
-    var unsafe *x = e
+pub fn borrowed_binder_of(e: *Expr) -> unsafe *VariableDecl {
+    var *x = e
     while x != &null {
         if isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
@@ -69,7 +69,7 @@ pub fn borrowed_binder_of(e: unsafe *Expr) -> unsafe *VariableDecl {
         }
 
         if isa<ChainExpr>(x) {
-            x = cast<ChainExpr>(x)->base
+            x = unwrap!(cast<ChainExpr>(x)->base)
             continue
         }
 

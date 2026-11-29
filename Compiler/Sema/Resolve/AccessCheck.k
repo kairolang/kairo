@@ -98,6 +98,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -357,7 +358,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// The type of the value a chain starts at. Null for a head that is no
     /// value (`Acc::hidden` names a type): that member is reached through
     /// no object, and _head_record names the record its path starts at.
-    priv fn _chain_head_type(self, e: unsafe *Expr) -> unsafe *Type {
+    priv fn _chain_head_type(self, e: *Expr?) -> unsafe *Type {
         if e == &null {
             return &null
         }
@@ -367,8 +368,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
     /// The record a chain's head names when the head is a type
     /// (`Der::make()`, `Der::LIMIT`); null for a value head.
-    priv fn _head_record(self, e: unsafe *Expr) -> unsafe *Decl {
-        var unsafe *id = dyn_cast<NamedIdentExpr>(e)
+    priv fn _head_record(self, e: *Expr?) -> unsafe *Decl {
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(e)
         if id == &null {
             return &null
         }
@@ -419,7 +420,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     // reached through its left (or only) operand, as `a.op+(b)` would be.
     // A free operator found by ADL is no member: nothing to check here.
 
-    fn visit_binary_operator_expr(self, n: unsafe *BinaryOperatorExpr) -> bool {
+    fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
         if n->is_poisoned() || n->resolved_op == &null || n->op_via_free {
             return true
         }
@@ -428,7 +429,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         return true
     }
 
-    fn visit_assign_operator_expr(self, n: unsafe *AssignOperatorExpr) -> bool {
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
         if n->is_poisoned() || n->resolved_op == &null || n->op_via_free {
             return true
         }
@@ -437,7 +438,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         return true
     }
 
-    fn visit_unary_operator_expr(self, n: unsafe *UnaryOperatorExpr) -> bool {
+    fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
         if n->is_poisoned() || n->resolved_op == &null || n->op_via_free {
             return true
         }
@@ -451,7 +452,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         return true
     }
 
-    fn visit_subscript_expr(self, n: unsafe *SubscriptExpr) -> bool {
+    fn visit_subscript_expr(self, n: *SubscriptExpr) -> bool {
         if n->is_poisoned() || n->resolved_op == &null || n->op_via_free {
             return true
         }
@@ -462,7 +463,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
     /// `x as T` through a conversion operator of x's class, or a
     /// converting constructor of T's: a construction like any other.
-    fn visit_type_cast_expr(self, n: unsafe *TypeCastExpr) -> bool {
+    fn visit_type_cast_expr(self, n: *TypeCastExpr) -> bool {
         if n->is_poisoned() {
             return true
         }
@@ -495,11 +496,11 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         return true
     }
 
-    priv fn _type_of(self, e: unsafe *Expr) -> unsafe *Type {
+    priv fn _type_of(self, e: *Expr?) -> unsafe *Type {
         return if (e != &null) => (e->type_) else => &null
     }
 
-    fn visit_named_initializer_expr(self, n: unsafe *NamedInitializerExpr) -> bool {
+    fn visit_named_initializer_expr(self, n: *NamedInitializerExpr) -> bool {
         if n->is_poisoned() || n->type_ == &null {
             return true
         }

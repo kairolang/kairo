@@ -107,7 +107,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
     /// The scrutinee of the match being rewritten, parens stripped, or null.
     /// A tuple literal there is MatchLowering's (file header).
-    priv var _scrutinee: unsafe *Expr = &null
+    priv var _scrutinee: *Expr? = null
 
     fn TupleLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -129,9 +129,9 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
     /// # literals
 
-    fn transform_tuple_literal_expr(self, n: unsafe *TupleLiteralExpr) -> unsafe *Expr {
+    fn transform_tuple_literal_expr(self, n: *TupleLiteralExpr) -> *Expr {
         // Children first: a nested tuple is lowered on its own.
-        var unsafe *out = ASTWriter<TupleLowering>::transform_tuple_literal_expr(
+        var *out = ASTWriter<TupleLowering>::transform_tuple_literal_expr(
             self,
             n,
         )
@@ -158,15 +158,11 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             )
         }
 
-        var unsafe *init = NamedInitializerExpr::create(
-            self.ctx,
-            n->range,
-            &null,
-        )
+        var *init = NamedInitializerExpr::create(self.ctx, n->range, &null)
 
         var fields = self.list_builder<InitField>()
         for var i: usize = 0; i < count; ++i {
-            var unsafe *e  = n->elements[i]
+            var        *e  = n->elements[i]
             var unsafe *fd = self.tu.tuple_field(t, i)
             if fd == &null {
                 kairo::std::ice_fail(
@@ -217,11 +213,8 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
     /// the FieldDecl and typed the step; the step only lacked a name to
     /// spell, since an ordinal is not an identifier. Rewritten in place: the
     /// node keeps its identity for every record keyed on it (move_sites).
-    fn transform_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<TupleLowering>::transform_chain_expr(
-            self,
-            n,
-        )
+    fn transform_chain_expr(self, n: *ChainExpr) -> *Expr {
+        var *out = ASTWriter<TupleLowering>::transform_chain_expr(self, n)
 
         if n->is_poisoned() {
             return out
@@ -252,8 +245,8 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
                 nm_s = self.tu.decl_name(st->resolved_decl)
             }
 
-            var        nm  = self.synth.ident(st->range, nm_s)
-            var unsafe *id = NamedIdentExpr::create(self.ctx, st->range, nm)
+            var nm  = self.synth.ident(st->range, nm_s)
+            var *id = NamedIdentExpr::create(self.ctx, st->range, nm)
             id->resolved_decl = st->resolved_decl
             st->name          = id
             st->target        = ChainExpr::StepTarget::Name
@@ -341,7 +334,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
                 )
             }
 
-            var unsafe *place = self.synth.field_of(
+            var *place = self.synth.field_of(
                 b->range,
                 self.synth.use_of(tmp, b->range, Expr::ValueCategory::LValue),
                 unsafe (fd as unsafe *Decl),
@@ -373,7 +366,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
     /// An element of a by-value local nothing else reads: moved into its
     /// binder. A record only; a scalar or pointer copies as cheaply.
-    priv fn _moved(self, place: unsafe *Expr) -> unsafe *Expr {
+    priv fn _moved(self, place: *Expr) -> *Expr {
         var unsafe *c = canon_unqual(place->type_)
         if !self.synth.is_class_value(c) {
             return place
@@ -385,20 +378,17 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
     /// # match scrutinees
 
     fn transform_match_stmt(self, n: *MatchStmt) -> cxx::std::vector<*Stmt> {
-        var unsafe *saved = self._scrutinee
+        var *saved? = self._scrutinee
         self._scrutinee = self.tu.strip_parens(n->scrutinee)
         var out = ASTWriter<TupleLowering>::transform_match_stmt(self, n)
         self._scrutinee = saved
         return out
     }
 
-    fn transform_match_expr(self, n: unsafe *MatchExpr) -> unsafe *Expr {
-        var unsafe *saved = self._scrutinee
+    fn transform_match_expr(self, n: *MatchExpr) -> *Expr {
+        var *saved? = self._scrutinee
         self._scrutinee = self.tu.strip_parens(n->scrutinee)
-        var unsafe *out = ASTWriter<TupleLowering>::transform_match_expr(
-            self,
-            n,
-        )
+        var *out = ASTWriter<TupleLowering>::transform_match_expr(self, n)
 
         self._scrutinee = saved
         return out

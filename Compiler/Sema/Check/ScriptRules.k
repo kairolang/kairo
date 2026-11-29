@@ -184,7 +184,7 @@ pub class ScriptRules {
             return false
         }
 
-        if v->init == &null || v->init->is_poisoned() {
+        if v->init == &null || unwrap!(v->init)->is_poisoned() {
             return false
         }
 
@@ -199,8 +199,8 @@ pub class ScriptRules {
     /// statement could change first: the static initializer C++ runs before
     /// main loses nothing by running early. FieldInitLowering::_fold's
     /// constants plus the other literals.
-    fn constant(self, e: unsafe *Expr, t: unsafe *Type) -> bool {
-        var unsafe *x = self.tu.strip_parens(e)
+    fn constant(self, e: *Expr?, t: unsafe *Type) -> bool {
+        var *x? = self.tu.strip_parens(e)
         if x == &null {
             return false
         }
@@ -235,7 +235,7 @@ pub class ScriptRules {
     /// A list literal initializing a fixed array, every element constant:
     /// C++'s static `{...}` initializer. A deferred array would need
     /// `Null<T[N]>` storage, which the library cannot build.
-    priv fn _constant_array(self, l: unsafe *ListLiteralExpr, t: unsafe *Type) -> bool {
+    priv fn _constant_array(self, l: *ListLiteralExpr, t: unsafe *Type) -> bool {
         var unsafe *a = dyn_cast<FixedArrayType>(canon_unqual(t))
         if a == &null || a->element == &null {
             return false
@@ -254,7 +254,7 @@ pub class ScriptRules {
 
     /// An integer ConstEval folds and that fits `t` (a `-1`, an `eval`
     /// name, `1 << 4`).
-    priv fn _constant_int(self, x: unsafe *Expr, t: unsafe *Type) -> bool {
+    priv fn _constant_int(self, x: *Expr, t: unsafe *Type) -> bool {
         if !self.tu.is_integer(t) {
             return false
         }

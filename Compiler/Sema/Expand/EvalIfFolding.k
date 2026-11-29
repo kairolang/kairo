@@ -138,6 +138,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
@@ -274,7 +275,7 @@ pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
         }
     }
 
-    fn visit_named_ident_expr(self, n: unsafe *NamedIdentExpr) -> bool {
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if n == &null || n->is_poisoned() {
             return true
         }
@@ -317,7 +318,7 @@ pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
     /// declaration) was declared in: its new table holds the survivors only.
     /// One is bound as N binds one; several stay a cell, as N leaves an
     /// overload set; none is the undeclared name it now is.
-    priv fn _rebind(self, n: unsafe *NamedIdentExpr, was: unsafe *Decl) {
+    priv fn _rebind(self, n: *NamedIdentExpr, was: unsafe *Decl) {
         n->resolved_decl  = &null
         n->candidate_cell = &null
         var *dc? = was->semantic_dc
@@ -372,7 +373,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     priv var _dirty: [*DeclContext]
     /// Why the last condition did not fold, and where.
     priv var _why:    string
-    priv var _why_at: unsafe *Expr = &null
+    priv var _why_at: *Expr? = null
     /// The declaration the reason is about (a non-eval name), for a note.
     priv var _why_decl: unsafe *Decl = &null
     /// The branch the last _choose took.
@@ -382,7 +383,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     priv var _folded: [SourceRange]
     /// Each condition the last _choose decided, and its truth, in chain
     /// order: what a late body fold pins (_body_pins).
-    priv var _decided:     [unsafe *Expr]
+    priv var _decided:     [*Expr]
     priv var _decided_val: [u8]
     /// The last lookup found only declarations a deferred `eval if` may
     /// still discard: the condition waits for it rather than fails.
@@ -601,12 +602,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return out
     }
 
-    fn transform_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *Expr {
+    fn transform_closure_expr(self, n: *ClosureExpr) -> *Expr {
         self._body_depth += 1
-        var unsafe *out = ASTWriter<EvalIfFolding>::transform_closure_expr(
-            self,
-            n,
-        )
+        var *out = ASTWriter<EvalIfFolding>::transform_closure_expr(self, n)
 
         self._body_depth -= 1
         return out
@@ -735,7 +733,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var out   = cxx::std::vector<*Stmt>()
         var synth = LowerSynth(self.sc)
         for var i: usize = 0; i < self._decided.size(); ++i {
-            var unsafe *c = self._decided[i]
+            var *c = self._decided[i]
             if c == &null {
                 continue
             }
@@ -925,7 +923,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     priv fn _report(self, c: *ConditionalStmt) {
-        var unsafe *at = if (self._why_at != &null) => (self._why_at) else => c->cond
+        var *at = if (self._why_at != &null) => (self._why_at) else => c->cond
         if self._dep {
             self._report_dependent(at)
             return
@@ -979,7 +977,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// members of one cannot differ per instance. What can: a partial
     /// specialization per member set, chosen by a requires clause, which C++
     /// selects for each instance. The note spells it on the generic.
-    priv fn _report_dependent(self, at: unsafe *Expr) {
+    priv fn _report_dependent(self, at: *Expr) {
         var b = self.sc->diag->report(
             DiagID::SC132E,
             at->range.start,
@@ -1108,7 +1106,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var *c = head
         while c != &null {
             if c->cond != &null {
-                c->cond = self.dyn()->transform_expr(c->cond)
+                c->cond = unwrap!(self.dyn()->transform_expr(c->cond))
             }
 
             if c->then_ != &null {
@@ -1304,8 +1302,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// Every `defined!` the preprocessor passed on, wherever it stands, is a
     /// bool literal from here on: nothing after this pass sees one.
-    fn transform_defined_expr(self, n: *DefinedExpr) -> unsafe *Expr {
-        var unsafe *b = BooleanLiteralExpr::create(
+    fn transform_defined_expr(self, n: *DefinedExpr) -> *Expr {
+        var *b = BooleanLiteralExpr::create(
             self.ctx,
             n->range,
             self._macro(n->name),
@@ -1337,7 +1335,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// # conditions
 
-    priv fn _no(self, at: unsafe *Expr, const why: string) -> FoldVal {
+    priv fn _no(self, at: *Expr?, const why: string) -> FoldVal {
         if self._why_at == &null {
             self._why_at = at
             self._why    = why.copy()
@@ -1350,7 +1348,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// Not decided yet (FoldVal::deferred). In the last late round (_final)
     /// nothing may wait any more: it is a failure, with `why`.
-    priv fn _defer(self, at: unsafe *Expr, const why: string) -> FoldVal {
+    priv fn _defer(self, at: *Expr?, const why: string) -> FoldVal {
         if self._final() {
             return self._no(at, why)
         }
@@ -1369,7 +1367,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// A lookup that found nothing usable: it waits when what it found is a
     /// deferred `eval if`'s to keep or discard (_one_live), else it fails.
-    priv fn _no_or_wait(self, at: unsafe *Expr) -> FoldVal {
+    priv fn _no_or_wait(self, at: *Expr?) -> FoldVal {
         if self._pending_name {
             self._pending_name = false
             return self._defer(at, self._why)
@@ -1392,25 +1390,25 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return v
     }
 
-    priv fn _fold(self, e0: unsafe *Expr, depth: u32) -> FoldVal {
+    priv fn _fold(self, e0: *Expr?, depth: u32) -> FoldVal {
         if e0 == &null {
-            return self._no(e0, "it is empty")
+            return self._no(null, "it is empty")
         }
 
-        var unsafe *e = e0
+        var *e? = e0
         while e != &null && isa<ParenExpr>(e) {
             e = cast<ParenExpr>(e)->inner
         }
 
-        if isa<BooleanLiteralExpr>(e) {
-            return self._bool(cast<BooleanLiteralExpr>(e)->value)
+        if isa<BooleanLiteralExpr>(unwrap!(e)) {
+            return self._bool(cast<BooleanLiteralExpr>(unwrap!(e))->value)
         }
 
-        if isa<DefinedExpr>(e) {
-            return self._bool(self._macro(cast<DefinedExpr>(e)->name))
+        if isa<DefinedExpr>(unwrap!(e)) {
+            return self._bool(self._macro(cast<DefinedExpr>(unwrap!(e))->name))
         }
 
-        if isa<IntegerLiteralExpr>(e) {
+        if isa<IntegerLiteralExpr>(unwrap!(e)) {
             var r = self._ce.eval_int(e)
             if !r.ok {
                 return self._no(e, "this literal has no value")
@@ -1419,10 +1417,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._int(r)
         }
 
-        if isa<UnaryOperatorExpr>(e) {
-            var unsafe *u = cast<UnaryOperatorExpr>(e)
-            var        k  = u->op_token.kind
-            var        x  = self._fold(u->operand, depth)
+        if isa<UnaryOperatorExpr>(unwrap!(e)) {
+            var *u = cast<UnaryOperatorExpr>(unwrap!(e))
+            var k  = u->op_token.kind
+            var x  = self._fold(u->operand, depth)
             if !fold_ok(x) {
                 return x
             }
@@ -1445,12 +1443,12 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             )
         }
 
-        if isa<BinaryOperatorExpr>(e) {
-            return self._binary(cast<BinaryOperatorExpr>(e), depth)
+        if isa<BinaryOperatorExpr>(unwrap!(e)) {
+            return self._binary(cast<BinaryOperatorExpr>(unwrap!(e)), depth)
         }
 
-        if isa<NamedIdentExpr>(e) {
-            var unsafe *d = self._lookup(cast<NamedIdentExpr>(e)->name, e)
+        if isa<NamedIdentExpr>(unwrap!(e)) {
+            var unsafe *d = self._lookup(cast<NamedIdentExpr>(unwrap!(e))->name, e)
             if d == &null {
                 return self._no_or_wait(e)
             }
@@ -1458,8 +1456,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._ref(e, d, depth)
         }
 
-        if isa<ChainExpr>(e) {
-            var unsafe *d = self._chain(cast<ChainExpr>(e))
+        if isa<ChainExpr>(unwrap!(e)) {
+            var unsafe *d = self._chain(cast<ChainExpr>(unwrap!(e)))
             if d == &null {
                 if self._pending_name {
                     return self._no_or_wait(e)
@@ -1474,11 +1472,11 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._ref(e, d, depth)
         }
 
-        if isa<CallExpr>(e) && self._dq.call_of(e) != &null {
-            return self._declared(cast<CallExpr>(e))
+        if isa<CallExpr>(unwrap!(e)) && self._dq.call_of(unwrap!(e)) != &null {
+            return self._declared(cast<CallExpr>(unwrap!(e)))
         }
 
-        if isa<CallExpr>(e) {
+        if isa<CallExpr>(unwrap!(e)) {
             return self._no(
                 e,
                 "a call is computed by C++ after names are resolved; use an 'eval' constant, a literal or 'defined!' here",
@@ -1487,23 +1485,23 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         // Compiler/Spec/Eval.md#deferred-conditions: a type fact. E cannot answer one (types are not
         // resolved), so the `eval if` waits for the late fold, which can.
-        if isa<SizeOfExpr>(e) || isa<AlignOfExpr>(e) {
+        if isa<SizeOfExpr>(unwrap!(e)) || isa<AlignOfExpr>(unwrap!(e)) {
             if !self._late() {
                 return self._defer(e, "")
             }
 
-            var is_size = isa<SizeOfExpr>(e)
-            var unsafe *ta = if (is_size) => (cast<SizeOfExpr>(e)->type_arg)
-                             else => cast<AlignOfExpr>(e)->type_arg
+            var is_size = isa<SizeOfExpr>(unwrap!(e))
+            var unsafe *ta = if (is_size) => (cast<SizeOfExpr>(unwrap!(e))->type_arg)
+                             else => cast<AlignOfExpr>(unwrap!(e))->type_arg
             return self._layout_fact(e, ta, is_size)
         }
 
-        if isa<TypeTraitExpr>(e) {
+        if isa<TypeTraitExpr>(unwrap!(e)) {
             if !self._late() {
                 return self._defer(e, "")
             }
 
-            return self._trait_fact(cast<TypeTraitExpr>(e))
+            return self._trait_fact(cast<TypeTraitExpr>(unwrap!(e)))
         }
 
         return self._no(e, "this does not fold before names are resolved")
@@ -1512,8 +1510,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// `__builtin_is_declared<P>()` in a condition: P looked up from the
     /// scope the `eval if` stands in, minus what this pass discarded. A path
     /// only an undecided `eval if` declares waits for it.
-    priv fn _declared(self, c: unsafe *CallExpr) -> FoldVal {
-        var unsafe *e = unsafe (c as unsafe *Expr)
+    priv fn _declared(self, c: *CallExpr) -> FoldVal {
+        var *e = c
         // A type has one member list in every file that sees it, so the
         // list cannot follow what the file asking happens to declare. The
         // answer here would be this file's, once, which reads as if it were
@@ -1555,10 +1553,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return self._bool(false)
     }
 
-    priv fn _binary(self, b: unsafe *BinaryOperatorExpr, depth: u32) -> FoldVal {
-        var unsafe *e = unsafe (b as unsafe *Expr)
-        var        k  = b->op_token.kind
-        var        l  = self._fold(b->lhs, depth)
+    priv fn _binary(self, b: *BinaryOperatorExpr, depth: u32) -> FoldVal {
+        var *e = b
+        var k  = b->op_token.kind
+        var l  = self._fold(b->lhs, depth)
         // A failure decides; a side that waits does not, unless the other
         // side fails (reported now) or settles `&&` / `||` by itself.
         if !fold_ok(l) && !fold_deferred(l) {
@@ -1716,7 +1714,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// types whose layout is target arithmetic (EnumLayoutQuery::size_of).
     /// Any other layout is C++'s to choose, so a declaration-scope
     /// condition cannot read it.
-    priv fn _layout_fact(self, e: unsafe *Expr, ta: unsafe *Type, is_size: bool) -> FoldVal {
+    priv fn _layout_fact(self, e: *Expr, ta: unsafe *Type, is_size: bool) -> FoldVal {
         var kw = if (is_size) => ("sizeof") else => "alignof"
         if ta == &null || ta->canonical == &null {
             return self._no(e, f"the type of this '{kw}' is not resolved")
@@ -1749,8 +1747,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// `is_trivially_copyable!` / `is_trivially_destructible!` of a concrete
     /// type: ClassLifecycle's facts, which C++'s builtins agree with.
-    priv fn _trait_fact(self, n: unsafe *TypeTraitExpr) -> FoldVal {
-        var unsafe *e  = unsafe (n as unsafe *Expr)
+    priv fn _trait_fact(self, n: *TypeTraitExpr) -> FoldVal {
+        var        *e  = n
         var unsafe *ta = n->type_arg
         if ta == &null || ta->canonical == &null {
             return self._no(e, "the type of this fact is not resolved")
@@ -1793,7 +1791,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// A fact about a type parameter: one answer per instance, while a
     /// declaration-scope `eval if` chooses members once for all of them.
-    priv fn _dependent_fact(self, e: unsafe *Expr) -> FoldVal {
+    priv fn _dependent_fact(self, e: *Expr) -> FoldVal {
         if self._why_at == &null {
             self._dep = true
         }
@@ -1972,15 +1970,15 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     /// An `eval` variable or field: its initializer, folded where IT stands.
-    priv fn _ref(self, at: unsafe *Expr, d: unsafe *Decl, depth: u32) -> FoldVal {
+    priv fn _ref(self, at: *Expr, d: unsafe *Decl, depth: u32) -> FoldVal {
         if depth > 16 {
             return self._no(at, "its initializer refers back to itself")
         }
 
-        var        init: unsafe *Expr = &null
-        var        nm                 = ""
-        var unsafe *vd                = dyn_cast<Declarations::VariableDecl>(d)
-        var unsafe *fd                = dyn_cast<Declarations::FieldDecl>(d)
+        var        init: *Expr? = null
+        var        nm           = ""
+        var unsafe *vd          = dyn_cast<Declarations::VariableDecl>(d)
+        var unsafe *fd          = dyn_cast<Declarations::FieldDecl>(d)
         if vd != &null {
             nm = self.ctx->get_spelling(vd->name)
             if !vd->is_eval() {
@@ -2033,7 +2031,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// `tok` looked up from the innermost scope, as N would, skipping what
     /// this pass discarded. A body local is in no table, so it is not found.
-    priv fn _lookup(self, tok: Token, at: unsafe *Expr) -> unsafe *Decl {
+    priv fn _lookup(self, tok: Token, at: *Expr?) -> unsafe *Decl {
         var nm  = self.ctx->get_spelling(tok)
         var imm = self.ctx->get_ident_imm(tok)
         if imm == u32::MAX {
@@ -2092,13 +2090,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     /// `m::K`: the head looked up, then each `::` step in the scope before it.
-    priv fn _chain(self, ch: unsafe *ChainExpr) -> unsafe *Decl {
-        if ch->base == &null || !isa<NamedIdentExpr>(ch->base) {
+    priv fn _chain(self, ch: *ChainExpr) -> unsafe *Decl {
+        if ch->base == &null || !isa_and_present<NamedIdentExpr>(ch->base) {
             return &null
         }
 
         var unsafe *d = self._lookup(
-            cast<NamedIdentExpr>(ch->base)->name,
+            cast<NamedIdentExpr>(unwrap!(ch->base))->name,
             ch->base,
         )
 
@@ -2110,12 +2108,12 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 return &null
             }
 
-            var imm = self.ctx->get_ident_imm(st->name->name)
+            var imm = self.ctx->get_ident_imm(unwrap!(st->name)->name)
             if imm == u32::MAX {
                 return &null
             }
 
-            var nm     = self.ctx->get_spelling(st->name->name)
+            var nm     = self.ctx->get_spelling(unwrap!(st->name)->name)
             var scopes = cxx::std::vector<*DeclContext>()
             if isa<Declarations::ModuleDecl>(d) {
                 NameLookup::module_scopes(d, &scopes)

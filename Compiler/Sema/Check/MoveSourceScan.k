@@ -30,6 +30,7 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::FieldDecl
@@ -48,27 +49,27 @@ import Token::TokenKind::TokenKind
 
 /// The identifier a place expression is rooted at (`x`, `x.a`, `x.a[i]`,
 /// `*x.p`, parentheses allowed); null for anything else.
-fn place_root(e: unsafe *Expr) -> unsafe *Decl {
-    var unsafe *x = strip_parens(e)
+fn place_root(e: *Expr) -> unsafe *Decl {
+    var *x? = strip_parens(e)
     while x != &null {
-        var unsafe *ni = dyn_cast<NamedIdentExpr>(x)
+        var *ni? = dyn_cast<NamedIdentExpr>(x)
         if ni != &null {
             return ni->resolved_decl
         }
 
-        var unsafe *c = dyn_cast<ChainExpr>(x)
+        var *c? = dyn_cast<ChainExpr>(x)
         if c != &null {
             x = strip_parens(c->base)
             continue
         }
 
-        var unsafe *s = dyn_cast<SubscriptExpr>(x)
+        var *s? = dyn_cast<SubscriptExpr>(x)
         if s != &null {
             x = strip_parens(s->base)
             continue
         }
 
-        var unsafe *u = dyn_cast<UnaryOperatorExpr>(x)
+        var *u? = dyn_cast<UnaryOperatorExpr>(x)
         if u != &null {
             x = strip_parens(u->operand)
             continue
@@ -108,8 +109,8 @@ pub class MoveSourceScan derives RecursiveASTVisitor<MoveSourceScan> {
         return true
     }
 
-    fn traverse_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *ChainExpr {
-        var unsafe *head = dyn_cast<NamedIdentExpr>(n->base)
+    fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
+        var *head? = dyn_cast_if_present<NamedIdentExpr>(n->base)
         if head != &null && head->resolved_decl == self.target {
             var plain = true
             for var i: usize = 0; i < n->steps.size(); ++i {

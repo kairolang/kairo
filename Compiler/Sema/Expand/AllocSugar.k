@@ -109,13 +109,13 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
         ASTWriter<AllocSugarDesugar>::run(self, run_tu)
     }
 
-    fn transform_attributed_expr(self, n: unsafe *AttributedExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<AllocSugarDesugar>::transform_attributed_expr(
+    fn transform_attributed_expr(self, n: *AttributedExpr) -> *Expr {
+        var *out = ASTWriter<AllocSugarDesugar>::transform_attributed_expr(
             self,
             n,
         )
 
-        if out != (unsafe (n as unsafe *Expr)) {
+        if out != (n) {
             return out
         }
 
@@ -126,10 +126,10 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
 
         // The generic form of `@create` / `@destroy`: the parser already
         // built `name<T>(args)`, with the attribute's token as the callee's.
-        var unsafe *opd = n->operand
+        var *opd = n->operand
         if !n->has_args && opd != &null && isa<CallExpr>(opd) {
-            var unsafe *c   = cast<CallExpr>(opd)
-            var unsafe *cid = dyn_cast<NamedIdentExpr>(c->callee)
+            var *c    = cast<CallExpr>(opd)
+            var *cid? = dyn_cast<NamedIdentExpr>(c->callee)
             if cid != &null && cid->name.range == n->name.range {
                 self._bind_callee(
                     cid,
@@ -149,7 +149,7 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
         var target = if (u.kw_in != &null) => (row.target_in) else => row.target
 
         // The callee, spelled as alloc.k declares it, with T then A.
-        var unsafe *callee = NamedIdentExpr::create(
+        var *callee = NamedIdentExpr::create(
             self.sc->ctx,
             n->name.range,
             self._synth.ident(n->name.range, alloc_fn_name(target)),
@@ -187,7 +187,7 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
         }
 
         self._bind_callee(callee, target)
-        var unsafe *call = CallExpr::create(self.sc->ctx, n->range, callee)
+        var *call = CallExpr::create(self.sc->ctx, n->range, callee)
 
         // `T(args)` passes its constructor arguments; `T { f: v }` is itself
         // the one argument. No row with a Construction takes a value
@@ -198,7 +198,7 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
                 return call
             }
 
-            var unsafe **one = self.sc->ctx->alloc_array<unsafe *Expr>(1)
+            var unsafe **one = self.sc->ctx->alloc_array<*Expr>(1)
             one[0] = opd
             call->args.from_raw(one, 1)
             return call
@@ -219,7 +219,7 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
             return call
         }
 
-        var unsafe **av       = self.sc->ctx->alloc_array<unsafe *Expr>(argc)
+        var unsafe **av       = self.sc->ctx->alloc_array<*Expr>(argc)
         var        ai:  usize = 0
         if row.node == AllocNode::Value {
             av[ai] = opd
@@ -228,7 +228,7 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
 
         for var vi: usize = 0; vi < ALLOC_KW_VALUES; ++vi {
             if u.values[vi] != &null {
-                av[ai] = u.values[vi]->value
+                av[ai] = unwrap!(u.values[vi])->value
                 ai += 1
             }
         }
@@ -242,7 +242,7 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
     /// is filled by now; when it is not, the name stays unbound and N looks
     /// it up as written. An entry with several overloads is bound to its
     /// first: the call typer adds the others (CallTyping::type_call).
-    priv fn _bind_callee(self, id: unsafe *NamedIdentExpr, k: AllocFn) {
+    priv fn _bind_callee(self, id: *NamedIdentExpr?, k: AllocFn) {
         if id == &null || id->is_bound() || self.sc->well_known == &null {
             return
         }

@@ -82,7 +82,7 @@ pub class TopLevelItem {
         return unsafe (self.ptr as unsafe *Stmt as *Stmt)
     }
 
-    pub inline fn as_expr(self) -> unsafe *Expr {
+    pub inline fn as_expr(self) -> *Expr {
         eval if defined!(DEBUG) {
             if !(self.kind == TopLevelKind::Expr) {
                 kairo::std::ice_fail(
@@ -91,7 +91,7 @@ pub class TopLevelItem {
             }
         }
 
-        return unsafe (self.ptr as unsafe *Expr)
+        return unsafe (self.ptr as unsafe *Expr as *Expr)
     }
 
     pub inline fn get_kind(self) -> TopLevelKind {

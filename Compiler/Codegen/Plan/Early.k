@@ -335,13 +335,13 @@ extend EmitPlan {
         // the template, as a computed field type's are. EvalUsageChecking::
         // _check_record has refused an item that needs the record back.
         // An ADT enum's clause is the enum's, not its layout record's.
-        var unsafe *rq = DeclFacts::decl_requires_clause(d)
+        var *rq? = DeclFacts::decl_requires_clause(d)
         if rq == &null {
             rq = DeclFacts::decl_requires_clause(rec)
         }
 
         if Speller::template_params(rec).size() > 0 || Speller::template_params(d).size() > 0 {
-            var vps: [unsafe *Expr]
+            var vps: [*Expr]
             Speller::value_predicates(rq, unsafe &vps)
             for var i: usize = 0; i < vps.size(); ++i {
                 var n = EarlyNeeds()

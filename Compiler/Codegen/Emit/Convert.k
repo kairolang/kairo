@@ -46,6 +46,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -86,7 +87,7 @@ extend EmitIR {
     /// Emit `e` where a value of `want` is required: the exactness cast
     /// if the canonicals differ. Initializers, returns and arguments all go
     /// through here.
-    prot fn _value(self, e: unsafe *Expr, want: unsafe *Type, subst: *InstanceEntry? = null) {
+    prot fn _value(self, e: *Expr?, want: unsafe *Type, subst: *InstanceEntry? = null) {
         if self._array_view(e, want, subst) || self._const_slice_view(e, want, subst) {
             return
         }
@@ -108,11 +109,11 @@ extend EmitIR {
                 return
             }
 
-            self._cast_to(want, e, "static_cast", subst)
+            self._cast_to(want, unwrap!(e), "static_cast", subst)
             return
         }
 
-        self.emit(e)
+        self.emit(unwrap!(e))
     }
 
     /// `T? -> U?` with different inners that convert (`*D? -> *B?`,
@@ -127,10 +128,7 @@ extend EmitIR {
     ///
     /// A nested `T??` is left alone: which level a null belongs to is not
     /// this conversion's to decide. True when it emitted.
-    priv fn _nullable_convert(self,
-                              e:     unsafe *Expr,
-                              want:  unsafe *Type,
-                              subst: *InstanceEntry?) -> bool {
+    priv fn _nullable_convert(self, e: *Expr?, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -170,7 +168,7 @@ extend EmitIR {
     /// parameter that IS one of `subst`'s generic parameters is read as the
     /// instance's argument for it; any other dependent parameter is left to
     /// the instantiation.
-    prot fn _needs_cast(self, e: unsafe *Expr, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
+    prot fn _needs_cast(self, e: *Expr?, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null {
             return false
         }
@@ -271,7 +269,7 @@ extend EmitIR {
     /// null: a parameter lambda (one with no capture-default, so it is valid
     /// in a global's initializer too) tests it once and wraps only the
     /// value, `__kairo_h.__value()`.
-    priv fn _fn_effect_value(self, e: unsafe *Expr, want: unsafe *Type) -> bool {
+    priv fn _fn_effect_value(self, e: *Expr?, want: unsafe *Type) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -349,7 +347,7 @@ extend EmitIR {
     /// cross-TU rule). The one cost is the argument's copy into the adapter,
     /// which a by-value call through a `fn` value always made. True when it
     /// emitted.
-    priv fn _fn_ref_adapter(self, e: unsafe *Expr, want: unsafe *Type) -> bool {
+    priv fn _fn_ref_adapter(self, e: *Expr?, want: unsafe *Type) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -364,12 +362,12 @@ extend EmitIR {
                 return false
             }
 
-            var unsafe *x = e
+            var *x? = e
             while x != &null && isa<ParenExpr>(x) {
                 x = cast<ParenExpr>(x)->inner
             }
 
-            targs = self._spell.args_str(self._written_targs(x))
+            targs = self._spell.args_str(self._written_targs(unwrap!(x)))
         }
 
         var unsafe *h  = dyn_cast<FunctionPointerType>(canon_unqual(e->type_))
@@ -491,7 +489,7 @@ extend EmitIR {
     /// not convert either). Every other route to a `fn` value keeps its
     /// spelling and makes a value that says no, which is always a correct
     /// answer. True when it emitted.
-    priv fn _fn_spec_value(self, e: unsafe *Expr, want: unsafe *Type) -> bool {
+    priv fn _fn_spec_value(self, e: *Expr?, want: unsafe *Type) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -593,8 +591,8 @@ extend EmitIR {
     /// with its type arguments written (`f<C>`, `ns::f<C>`), or null. Its
     /// arguments are the last name's; a qualifier that takes arguments, or
     /// goes through a value or a witness, is not one.
-    priv fn _fn_ref_generic(self, e: unsafe *Expr) -> unsafe *FunctionDecl {
-        var unsafe *x = e
+    priv fn _fn_ref_generic(self, e: *Expr) -> unsafe *FunctionDecl {
+        var *x = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
@@ -605,7 +603,7 @@ extend EmitIR {
 
         var d: unsafe *Decl = &null
         if isa<NamedIdentExpr>(x) {
-            var unsafe *ni = cast<NamedIdentExpr>(x)
+            var *ni = cast<NamedIdentExpr>(x)
             if ni->generic_args.size() == 0 {
                 return &null
             }
@@ -615,13 +613,13 @@ extend EmitIR {
                 return &null
             }
         } else if isa<ChainExpr>(x) {
-            var unsafe *ce = cast<ChainExpr>(x)
+            var *ce = cast<ChainExpr>(x)
             if ce->steps.size() == 0 {
                 return &null
             }
 
             if ce->base != &null {
-                var unsafe *hb = dyn_cast<NamedIdentExpr>(ce->base)
+                var *hb? = dyn_cast_if_present<NamedIdentExpr>(ce->base)
                 if hb == &null || hb->resolved_decl == &null || hb->generic_args.size() > 0 {
                     return &null
                 }
@@ -659,8 +657,8 @@ extend EmitIR {
 
     /// The non-generic free function or static member `e` names as a
     /// value (`f`, `ns::f`, `T::make`), or null.
-    priv fn _fn_ref_decl(self, e: unsafe *Expr) -> unsafe *FunctionDecl {
-        var unsafe *x = e
+    priv fn _fn_ref_decl(self, e: *Expr) -> unsafe *FunctionDecl {
+        var *x = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
@@ -671,7 +669,7 @@ extend EmitIR {
 
         var d: unsafe *Decl = &null
         if isa<NamedIdentExpr>(x) {
-            var unsafe *ni = cast<NamedIdentExpr>(x)
+            var *ni = cast<NamedIdentExpr>(x)
             if ni->generic_args.size() > 0 {
                 return &null
             }
@@ -681,14 +679,14 @@ extend EmitIR {
                 return &null
             }
         } else if isa<ChainExpr>(x) {
-            var unsafe *ce = cast<ChainExpr>(x)
+            var *ce = cast<ChainExpr>(x)
             if ce->steps.size() == 0 {
                 return &null
             }
 
             // `ns::f` / `T::make`: the head names a module or a type, never a value.
             if ce->base != &null {
-                var unsafe *hb = dyn_cast<NamedIdentExpr>(ce->base)
+                var *hb? = dyn_cast_if_present<NamedIdentExpr>(ce->base)
                 if hb == &null || hb->resolved_decl == &null {
                     return &null
                 }
@@ -751,7 +749,7 @@ extend EmitIR {
     /// _fn_effect_value's owned wrapper lambda of `h` as `w`, holding
     /// `e`, or, when `src` is not empty, that C++ text in its place.
     priv fn _fn_effect_wrap(self,
-                            e:         unsafe *Expr,
+                            e:         *Expr?,
                             w:         unsafe *FunctionPointerType,
                             h:         unsafe *FunctionPointerType,
                             const src: string) {
@@ -773,7 +771,7 @@ extend EmitIR {
         var fv = "::" + LowerTargets::fn_value()
         var wn = LowerTargets::panic_wrapped()
         self._cg->sink->spell(
-            e->range,
+            unwrap!(e)->range,
             fv.copy() + "<" + self._spell.fn_signature(
                 w,
             ) + ">::" + LowerTargets::fn_value_own() + "(new auto([" + wn + " = " + fv + "<" + self._spell.fn_signature(
@@ -782,13 +780,13 @@ extend EmitIR {
         )
 
         if src.size() > 0 {
-            self._cg->sink->spell(e->range, src)
+            self._cg->sink->spell(unwrap!(e)->range, src)
         } else {
-            self.emit(e)
+            self.emit(unwrap!(e))
         }
 
         self._cg->sink->spell(
-            e->range,
+            unwrap!(e)->range,
             ")](" + ps + ") mutable" + nx + " -> " + rw + " { return ::" + LowerTargets::panic_call_as() + "<" + rw + ">(" + wn + fa + "); }))",
         )
     }
@@ -804,7 +802,7 @@ extend EmitIR {
     /// generic callee (`[const T;]` of an `extend <T> Slice<T>` member) is
     /// spelled through the call's instance `subst` (_slice_in): C++ deduces
     /// no template argument through the conversion. True when it emitted.
-    prot fn _array_view(self, e: unsafe *Expr, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
+    prot fn _array_view(self, e: *Expr?, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -859,10 +857,7 @@ extend EmitIR {
     /// through the call's instance `subst`, as _array_view does: C++
     /// deduces no template argument through the conversion. True when it
     /// emitted.
-    priv fn _const_slice_view(self,
-                              e:     unsafe *Expr,
-                              want:  unsafe *Type,
-                              subst: *InstanceEntry?) -> bool {
+    priv fn _const_slice_view(self, e: *Expr?, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -931,7 +926,7 @@ extend EmitIR {
 
     prot fn _cast_to(self,
                      t:          unsafe *Type,
-                     e:          unsafe *Expr,
+                     e:          *Expr,
                      const kind: string,
                      subst:      *InstanceEntry? = null) {
         // A target that names a C++ class's private/protected member type
@@ -984,17 +979,17 @@ extend EmitIR {
     }
 
     /// `e` is the `&null` literal, through parentheses or an implicit retyping.
-    priv fn _is_null_literal(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = e
+    priv fn _is_null_literal(self, e: *Expr) -> bool {
+        var *x = e
         while x != &null {
-            var unsafe *pe = dyn_cast<ParenExpr>(x)
+            var *pe? = dyn_cast<ParenExpr>(x)
             if pe != &null {
                 x = pe->inner
                 continue
             }
 
             // Sema's own implicit retyping of the literal to the target.
-            var unsafe *tc = dyn_cast<TypeCastExpr>(x)
+            var *tc? = dyn_cast<TypeCastExpr>(x)
             if tc != &null && tc->operand != &null && isa<NullLiteralExpr>(tc->operand) {
                 return true
             }
@@ -1012,7 +1007,7 @@ extend EmitIR {
     /// expanded by OperatorLowering (Compiler/Spec/Panic.md#crashes-are-not-panics) around a `dynamic_only`
     /// cast, spelled `dynamic_cast` as is; a user `op as` or a converting
     /// ctor is OperatorLowering's.
-    prot fn _cast(self, n: unsafe *TypeCastExpr) {
+    prot fn _cast(self, n: *TypeCastExpr) {
         if n->checked_downcast {
             self._checked_downcast(n)
             return
@@ -1310,7 +1305,7 @@ extend EmitIR {
     ///
     /// ### Returns
     /// Whether the cast was emitted here.
-    priv fn _fp_to_int(self, n: unsafe *TypeCastExpr) -> bool {
+    priv fn _fp_to_int(self, n: *TypeCastExpr) -> bool {
         if n->mode != CastMode::Default && n->mode != CastMode::Static {
             return false
         }
@@ -1434,7 +1429,7 @@ extend EmitIR {
     ///
     /// ### Returns
     /// Whether the cast was emitted here.
-    priv fn _int_to_bf16(self, n: unsafe *TypeCastExpr) -> bool {
+    priv fn _int_to_bf16(self, n: *TypeCastExpr) -> bool {
         if n->mode != CastMode::Default && n->mode != CastMode::Static {
             return false
         }
@@ -1528,7 +1523,7 @@ extend EmitIR {
 
     /// spell() of `text` with each `<<` and `>>` in it one shift token:
     /// spell() alone splits both in two, as a template's closing `>>`.
-    priv fn _spell_shifts(self, at: unsafe *Expr, const text: string) {
+    priv fn _spell_shifts(self, at: *Expr, const text: string) {
         var n           = text.size()
         var i:   usize  = 0
         var seg: string = ""
@@ -1592,7 +1587,7 @@ extend EmitIR {
     ///
     /// `N()` is Null's null (AdtRole::NullDefault). With the pointer
     /// niche (G2b) this becomes the dynamic_cast alone.
-    priv fn _checked_downcast(self, n: unsafe *TypeCastExpr) {
+    priv fn _checked_downcast(self, n: *TypeCastExpr) {
         var unsafe *tc = n->target->canonical
         var unsafe *nt = if (tc != &null
                              && canon_unqual(tc) != &null

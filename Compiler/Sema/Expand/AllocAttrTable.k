@@ -163,17 +163,17 @@ pub struct AllocAttrUse {
     pub var row: i32 = -1
     pub var kws: u8  = 0
     /// The value keywords as written, indexed by bit position.
-    pub var values: [unsafe *NamedArgExpr; 4]
-    pub var kw_in:  unsafe *NamedArgExpr      = &null
-    pub var in_ty:  unsafe *Type              = &null
+    pub var values: [*NamedArgExpr?; 4]
+    pub var kw_in:  *NamedArgExpr?      = null
+    pub var in_ty:  unsafe *Type        = &null
     /// T, for a row whose node is a Type or a Construction.
-    pub var ty:             unsafe *Type         = &null
-    pub var positional:     unsafe *Expr         = &null
-    pub var unknown:        unsafe *NamedArgExpr = &null
-    pub var repeated:       unsafe *NamedArgExpr = &null
-    pub var repeated_first: unsafe *NamedArgExpr = &null
-    pub var missing:        u8                   = 0
-    pub var extra:          u8                   = 0
+    pub var ty:             unsafe *Type   = &null
+    pub var positional:     *Expr?         = null
+    pub var unknown:        *NamedArgExpr? = null
+    pub var repeated:       *NamedArgExpr? = null
+    pub var repeated_first: *NamedArgExpr? = null
+    pub var missing:        u8             = 0
+    pub var extra:          u8             = 0
 }
 
 pub class AllocAttrTable {
@@ -416,22 +416,22 @@ pub class AllocAttrTable {
 
     /// The type a Construction names: the callee of `T(args)`, the head of
     /// `T { field: value }`. Null for any other expression.
-    pub static fn constructed_type(ctx: *ASTContext, e: unsafe *Expr) -> unsafe *Type {
+    pub static fn constructed_type(ctx: *ASTContext, e: *Expr?) -> unsafe *Type {
         if e == &null {
             return &null
         }
 
         if isa<NamedInitializerExpr>(e) {
-            var unsafe *ini = cast<NamedInitializerExpr>(e)
+            var *ini = cast<NamedInitializerExpr>(e)
             if ini->is_dotted || ini->type_expr == &null {
                 return &null
             }
 
-            return expr_as_type(ctx, ini->type_expr)
+            return expr_as_type(ctx, unwrap!(ini->type_expr))
         }
 
         if isa<CallExpr>(e) {
-            var unsafe *c = cast<CallExpr>(e)
+            var *c = cast<CallExpr>(e)
             if c->callee == &null {
                 return &null
             }
@@ -444,7 +444,7 @@ pub class AllocAttrTable {
 
     /// Reads the use `n` against the table. `n` is an AttributedExpr whose
     /// name is an allocation attribute.
-    pub static fn classify(ctx: *ASTContext, n: unsafe *AttributedExpr) -> AllocAttrUse {
+    pub static fn classify(ctx: *ASTContext, n: *AttributedExpr) -> AllocAttrUse {
         var u = AllocAttrUse{}
         for var vi: usize = 0; vi < ALLOC_KW_VALUES; ++vi {
             u.values[vi] = &null
@@ -457,7 +457,7 @@ pub class AllocAttrTable {
 
         var allowed = AllocAttrTable::kws_of(u.attr) | ALLOC_KW_IN
         for var i: usize = 0; i < n->args.size(); ++i {
-            var unsafe *a = n->args[i]
+            var *a = n->args[i]
             if a == &null {
                 continue
             }
@@ -470,8 +470,8 @@ pub class AllocAttrTable {
                 continue
             }
 
-            var unsafe *na = cast<NamedArgExpr>(a)
-            var        bit = AllocAttrTable::kw_of(ctx->get_spelling(na->name))
+            var *na = cast<NamedArgExpr>(a)
+            var bit = AllocAttrTable::kw_of(ctx->get_spelling(na->name))
             if bit == 0 || (allowed & bit) == 0 {
                 if u.unknown == &null {
                     u.unknown = na

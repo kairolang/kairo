@@ -1583,11 +1583,11 @@ pub class ASTArchive {
     /// chain of nodes in a loop instead of recursing down it: the left
     /// spine of `a + b + c + ...` is as deep as the expression is long,
     /// and the parser builds it without recursion.
-    pub fn expr_begin(self, @inout p: unsafe *Expr) -> bool {
+    pub fn expr_begin(self, @inout p: *Expr) -> bool {
         if self.reading() {
             var q:    unsafe *void = &null
             var fresh              = self._begin_read(CAT_EXPR, &q)
-            p = unsafe (q as unsafe *Expr)
+            p = unsafe (q as unsafe *Expr as *Expr)
             return fresh
         }
 
@@ -1638,21 +1638,41 @@ pub class ASTArchive {
         self._write_ref(CAT_DECL, unsafe (d as unsafe *void))
     }
 
-    pub fn <T: type> expr(self, @inout p: unsafe *T) {
+    /// An expression field a valid tree always has. A recovery node may leave it unset, so a
+    /// read stores what was written, null included.
+    pub fn <T: type> expr(self, @inout p: *T) {
         if self.reading() {
-            var unsafe *e = unsafe (self._read_ref(CAT_EXPR) as unsafe *Expr)
-            if e != &null && !self._expr_is<T>(e) {
-                self.fail("expression of the wrong class for its field")
-                p = &null
-                return
-            }
-
-            p = unsafe (e as unsafe *T)
+            p = unsafe (self._read_expr<T>() as *T)
             return
         }
 
-        var e: unsafe *Expr = unsafe (p as unsafe *Expr)
-        self._write_ref(CAT_EXPR, unsafe (e as unsafe *void))
+        self._write_ref(CAT_EXPR, unsafe (p as unsafe *void))
+    }
+
+    /// An expression field that may be absent.
+    pub fn <T: type> expr(self, @inout p: *T?) {
+        if self.reading() {
+            p = unsafe (self._read_expr<T>() as *T?)
+            return
+        }
+
+        var w: unsafe *void = &null
+        if p? {
+            var q: *T = p
+            w = unsafe (q as unsafe *void)
+        }
+
+        self._write_ref(CAT_EXPR, w)
+    }
+
+    priv fn <T: type> _read_expr(self) -> unsafe *T {
+        var unsafe *e = unsafe (self._read_ref(CAT_EXPR) as unsafe *Expr)
+        if e != &null && !self._expr_is<T>(e) {
+            self.fail("expression of the wrong class for its field")
+            return &null
+        }
+
+        return unsafe (e as unsafe *T)
     }
 
     /// A statement field a valid tree always has. A recovery node may leave it unset, so a read
@@ -1818,8 +1838,8 @@ pub class ASTArchive {
         }
     }
 
-    pub fn <T: type> expr_list(self, @inout l: FrozenList<unsafe *T>) {
-        var n = self.list<unsafe *T>(&l)
+    pub fn <T: type> expr_list(self, @inout l: FrozenList<*T>) {
+        var n = self.list<*T>(&l)
         for var i: usize = 0; i < n; ++i {
             self.expr<T>(&l.items[i])
         }

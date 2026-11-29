@@ -99,10 +99,10 @@ pub enum FinalizeKind derives u8 {
 ///
 pub class CallExpr derives Expr {
     /// the expression being called.
-    pub var callee: unsafe *Expr
+    pub var callee: *Expr
 
     /// the argument list. empty for no-arg calls like `foo()`.
-    pub var args: FrozenList<unsafe *Expr>
+    pub var args: FrozenList<*Expr>
 
     /// Parallel to the CALLEE'S PARAMETERS (`f->params`, `self` included and
     /// occupying slot 0 on a method): the index into `args` of the argument
@@ -221,10 +221,8 @@ pub class CallExpr derives Expr {
     /// decides Ends or NoEffect, or reports. EmitIR reads it.
     pub var finalize: FinalizeKind = FinalizeKind::None
 
-    pub static fn create(ctx:    *ASTContext,
-                         range:  SourceRange,
-                         callee: unsafe *Expr) -> unsafe *CallExpr {
-        var unsafe *node = ctx->alloc<CallExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, callee: *Expr) -> *CallExpr {
+        var *node = unsafe (ctx->alloc<CallExpr>() as *CallExpr)
         node->kind          = ExprKind::CallExpr
         node->range         = range
         node->callee        = callee
@@ -246,12 +244,11 @@ pub class CallExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *CallExpr {
-        var unsafe *node = ctx->alloc<CallExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *CallExpr {
+        var *node = unsafe (ctx->alloc<CallExpr>() as *CallExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::CallExpr
         node->range         = range
-        node->callee        = &null
         node->pack_len      = 0
         node->arg_map       = create_empty_frozen_list<i32>() // a minted call is positional; nothing may read an unset list.
         node->instance      = &null
@@ -296,13 +293,13 @@ pub class NamedArgExpr derives Expr {
     pub var name: Token
 
     /// the argument value.
-    pub var value: unsafe *Expr
+    pub var value: *Expr
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          name:  Token,
-                         value: unsafe *Expr) -> unsafe *NamedArgExpr {
-        var unsafe *node = ctx->alloc<NamedArgExpr>()
+                         value: *Expr) -> *NamedArgExpr {
+        var *node = unsafe (ctx->alloc<NamedArgExpr>() as *NamedArgExpr)
         node->kind  = ExprKind::NamedArgExpr
         node->range = range
         node->name  = name
@@ -311,12 +308,11 @@ pub class NamedArgExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *NamedArgExpr {
-        var unsafe *node = ctx->alloc<NamedArgExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *NamedArgExpr {
+        var *node = unsafe (ctx->alloc<NamedArgExpr>() as *NamedArgExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::NamedArgExpr
         node->range         = range
-        node->value         = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
@@ -355,10 +351,10 @@ pub enum PlaceCtx derives u8 {
 ///
 pub class SubscriptExpr derives Expr {
     /// the expression being indexed.
-    pub var base: unsafe *Expr
+    pub var base: *Expr
 
     /// the index or range expression inside the brackets.
-    pub var index: unsafe *Expr
+    pub var index: *Expr
 
     /// The user operator overload resolution selected, or null for a builtin
     /// operator. Written by X (OperatorTyping / MemberTyping / CastTyping),
@@ -383,9 +379,9 @@ pub class SubscriptExpr derives Expr {
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         base:  unsafe *Expr,
-                         index: unsafe *Expr) -> unsafe *SubscriptExpr {
-        var unsafe *node = ctx->alloc<SubscriptExpr>()
+                         base:  *Expr,
+                         index: *Expr) -> *SubscriptExpr {
+        var *node = unsafe (ctx->alloc<SubscriptExpr>() as *SubscriptExpr)
         node->kind        = ExprKind::SubscriptExpr
         node->range       = range
         node->base        = base
@@ -399,13 +395,11 @@ pub class SubscriptExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *SubscriptExpr {
-        var unsafe *node = ctx->alloc<SubscriptExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *SubscriptExpr {
+        var *node = unsafe (ctx->alloc<SubscriptExpr>() as *SubscriptExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::SubscriptExpr
         node->range         = range
-        node->base          = &null
-        node->index         = &null
         node->resolved_op   = &null
         node->op_via_free   = false
         node->op_instance   = &null
@@ -435,7 +429,7 @@ pub enum ListStorage derives u8 {
 ///  [1, 2, 3]
 ///
 pub class ListLiteralExpr derives Expr {
-    pub var elements: FrozenList<unsafe *Expr>
+    pub var elements: FrozenList<*Expr>
 
     /// Written by X (LiteralTyping / StmtTyping), read by ListLiteralLowering.
     /// The TARGET is `type_` itself: `[T; N]`, Slice or Vector.
@@ -443,8 +437,8 @@ pub class ListLiteralExpr derives Expr {
     pub var slice_ctor: unsafe *Decl = &null ///< Slice(data, len); set for a Slice or non-empty Vector target.
     pub var owner_ctor: unsafe *Decl = &null ///< Vector(items), or Vector() when empty; set for a Vector target.
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *ListLiteralExpr {
-        var unsafe *node = ctx->alloc<ListLiteralExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *ListLiteralExpr {
+        var *node = unsafe (ctx->alloc<ListLiteralExpr>() as *ListLiteralExpr)
         node->kind       = ExprKind::ListLiteralExpr
         node->range      = range
         node->storage    = ListStorage::FullExpr
@@ -454,8 +448,8 @@ pub class ListLiteralExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ListLiteralExpr {
-        var unsafe *node = ctx->alloc<ListLiteralExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ListLiteralExpr {
+        var *node = unsafe (ctx->alloc<ListLiteralExpr>() as *ListLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::ListLiteralExpr
         node->range         = range
@@ -480,10 +474,10 @@ pub class ListLiteralExpr derives Expr {
 ///  { a, b, c }: the C++ braced-init-list. Lower/ mints it; nothing parses into it.
 ///
 pub class InitListExpr derives Expr {
-    pub var elements: FrozenList<unsafe *Expr>
+    pub var elements: FrozenList<*Expr>
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *InitListExpr {
-        var unsafe *node = ctx->alloc<InitListExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *InitListExpr {
+        var *node = unsafe (ctx->alloc<InitListExpr>() as *InitListExpr)
         node->kind  = ExprKind::InitListExpr
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -514,10 +508,8 @@ pub class StmtExpr derives Expr {
     /// enclosing function, §4.5a E).
     pub var is_jump: bool = false
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         body:  *CompoundStmt) -> unsafe *StmtExpr {
-        var unsafe *node = ctx->alloc<StmtExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, body: *CompoundStmt) -> *StmtExpr {
+        var *node = unsafe (ctx->alloc<StmtExpr>() as *StmtExpr)
         node->kind  = ExprKind::StmtExpr
         node->range = range
         node->body  = body
@@ -547,9 +539,9 @@ pub class StmtExpr derives Expr {
 ///
 pub class VariantInitExpr derives Expr {
     /// The pattern EnumDecl: a `*Decl`, as every decl link in this file is.
-    pub var en:           unsafe *Decl             = &null
-    pub var variant:      u32                      = 0 ///< position in en->variants.
-    pub var fields:       FrozenList<unsafe *Expr> ///< declaration order; empty for a nullary variant.
+    pub var en:           unsafe *Decl      = &null
+    pub var variant:      u32               = 0 ///< position in en->variants.
+    pub var fields:       FrozenList<*Expr> ///< declaration order; empty for a nullary variant.
     pub var source_order: FrozenList<u32> ///< parallel to fields.
     /// A generic ADT's variant (AdtCtorForm::Both): this site's instance is
     /// concrete and every field moves, so the field constructor is called.
@@ -570,27 +562,27 @@ pub class VariantInitExpr derives Expr {
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          en:      unsafe *Decl,
-                         variant: u32) -> unsafe *VariantInitExpr {
-        var unsafe *node = ctx->alloc<VariantInitExpr>()
+                         variant: u32) -> *VariantInitExpr {
+        var *node = unsafe (ctx->alloc<VariantInitExpr>() as *VariantInitExpr)
         node->kind         = ExprKind::VariantInitExpr
         node->range        = range
         node->en           = en
         node->variant      = variant
-        node->fields       = create_empty_frozen_list<unsafe *Expr>()
+        node->fields       = create_empty_frozen_list<*Expr>()
         node->source_order = create_empty_frozen_list<u32>()
         node->field_ctor   = false
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *VariantInitExpr {
-        var unsafe *node = ctx->alloc<VariantInitExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *VariantInitExpr {
+        var *node = unsafe (ctx->alloc<VariantInitExpr>() as *VariantInitExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::VariantInitExpr
         node->range         = range
         node->en            = &null
         node->variant       = 0
-        node->fields        = create_empty_frozen_list<unsafe *Expr>()
+        node->fields        = create_empty_frozen_list<*Expr>()
         node->source_order  = create_empty_frozen_list<u32>()
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
@@ -610,18 +602,18 @@ pub class VariantInitExpr derives Expr {
 ///  (1, "two", 3.0)
 ///
 pub class TupleLiteralExpr derives Expr {
-    pub var elements: FrozenList<unsafe *Expr>
+    pub var elements: FrozenList<*Expr>
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *TupleLiteralExpr {
-        var unsafe *node = ctx->alloc<TupleLiteralExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *TupleLiteralExpr {
+        var *node = unsafe (ctx->alloc<TupleLiteralExpr>() as *TupleLiteralExpr)
         node->kind  = ExprKind::TupleLiteralExpr
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *TupleLiteralExpr {
-        var unsafe *node = ctx->alloc<TupleLiteralExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *TupleLiteralExpr {
+        var *node = unsafe (ctx->alloc<TupleLiteralExpr>() as *TupleLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::TupleLiteralExpr
         node->range         = range
@@ -643,18 +635,18 @@ pub class TupleLiteralExpr derives Expr {
 ///  {1, 2, 3}
 ///
 pub class SetLiteralExpr derives Expr {
-    pub var elements: FrozenList<unsafe *Expr>
+    pub var elements: FrozenList<*Expr>
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *SetLiteralExpr {
-        var unsafe *node = ctx->alloc<SetLiteralExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *SetLiteralExpr {
+        var *node = unsafe (ctx->alloc<SetLiteralExpr>() as *SetLiteralExpr)
         node->kind  = ExprKind::SetLiteralExpr
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *SetLiteralExpr {
-        var unsafe *node = ctx->alloc<SetLiteralExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *SetLiteralExpr {
+        var *node = unsafe (ctx->alloc<SetLiteralExpr>() as *SetLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::SetLiteralExpr
         node->range         = range
@@ -677,23 +669,23 @@ pub class SetLiteralExpr derives Expr {
 ///
 pub class MapLiteralExpr derives Expr {
     pub struct Entry {
-        pub var key:   unsafe *Expr
-        pub var value: unsafe *Expr
+        pub var key:   *Expr
+        pub var value: *Expr
         pub var range: SourceRange
     }
 
     pub var entries: FrozenList<Self::Entry>
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *MapLiteralExpr {
-        var unsafe *node = ctx->alloc<MapLiteralExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *MapLiteralExpr {
+        var *node = unsafe (ctx->alloc<MapLiteralExpr>() as *MapLiteralExpr)
         node->kind  = ExprKind::MapLiteralExpr
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *MapLiteralExpr {
-        var unsafe *node = ctx->alloc<MapLiteralExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *MapLiteralExpr {
+        var *node = unsafe (ctx->alloc<MapLiteralExpr>() as *MapLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::MapLiteralExpr
         node->range         = range
@@ -711,9 +703,9 @@ pub class MapLiteralExpr derives Expr {
 }
 
 pub struct InitField {
-    pub var name:  Token        ///< field name token
-    pub var value: unsafe *Expr ///< initializer expression
-    pub var range: SourceRange  ///< range covering `name: value`
+    pub var name:  Token       ///< field name token
+    pub var value: *Expr?      ///< initializer expression
+    pub var range: SourceRange ///< range covering `name: value`
     /// On a variant construction's field: the payload FieldDecl it fills.
     /// Null on a record's initializer, whose fields EmitIR matches by name.
     /// One writer: X (ControlTyping); read by VariantInitLowering.
@@ -728,7 +720,7 @@ pub class NamedInitializerExpr derives Expr {
     /// the type being initialized. ChainExpr or NamedIdentExpr; null for the
     /// dotted form, and for an initializer Lower/ mints (RangeLowering), which
     /// EmitIR spells from `type_`.
-    pub var type_expr: unsafe *Expr
+    pub var type_expr: *Expr?
     pub var ctx:       *ASTContext
     /// field initializers in source order.
     pub var fields: FrozenList<InitField>
@@ -755,8 +747,8 @@ pub class NamedInitializerExpr derives Expr {
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
-                         type_expr: unsafe *Expr) -> unsafe *NamedInitializerExpr {
-        var unsafe *node = ctx->alloc<NamedInitializerExpr>()
+                         type_expr: *Expr?) -> *NamedInitializerExpr {
+        var *node = unsafe (ctx->alloc<NamedInitializerExpr>() as *NamedInitializerExpr)
         node->kind         = ExprKind::NamedInitializerExpr
         node->range        = range
         node->type_expr    = type_expr
@@ -770,13 +762,11 @@ pub class NamedInitializerExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx:   *ASTContext,
-                               range: SourceRange) -> unsafe *NamedInitializerExpr {
-        var unsafe *node = ctx->alloc<NamedInitializerExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *NamedInitializerExpr {
+        var *node = unsafe (ctx->alloc<NamedInitializerExpr>() as *NamedInitializerExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::NamedInitializerExpr
         node->range         = range
-        node->type_expr     = &null
         node->ctx           = ctx
         node->fields        = create_empty_frozen_list<InitField>()
         node->is_dotted     = false
@@ -801,7 +791,7 @@ pub class NamedInitializerExpr derives Expr {
 /// (`E::V { .. }`, `.V`), a path (`Opt::None`), a bare name (`None` inside its
 /// enum), and each carries the fact as its own `variant_decl`. One reader
 /// for the three.
-pub fn variant_decl_of(e: unsafe *Expr) -> unsafe *Decl {
+pub fn variant_decl_of(e: *Expr?) -> unsafe *Decl {
     if e == &null {
         return &null
     }
@@ -830,8 +820,8 @@ pub class AnonInitializerExpr derives Expr {
     pub var fields: FrozenList<InitField>
     pub var ctx:    *ASTContext
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *AnonInitializerExpr {
-        var unsafe *node = ctx->alloc<AnonInitializerExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *AnonInitializerExpr {
+        var *node = unsafe (ctx->alloc<AnonInitializerExpr>() as *AnonInitializerExpr)
         node->kind  = ExprKind::AnonInitializerExpr
         node->range = range
         node->ctx   = ctx
@@ -839,8 +829,8 @@ pub class AnonInitializerExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *AnonInitializerExpr {
-        var unsafe *node = ctx->alloc<AnonInitializerExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *AnonInitializerExpr {
+        var *node = unsafe (ctx->alloc<AnonInitializerExpr>() as *AnonInitializerExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::AnonInitializerExpr
         node->range         = range
@@ -869,8 +859,8 @@ pub class UnaryOperatorExpr derives Expr {
         Postfix,
     }
 
-    pub var operand:  unsafe *Expr
-    pub var op_token: Token        ///< the operator token (!, -, *, &, ++, --, etc.)
+    pub var operand:  *Expr
+    pub var op_token: Token     ///< the operator token (!, -, *, &, ++, --, etc.)
     pub var fix:      Self::Fix
     /// `&x` in argument position, bound to an `@inout` parameter: the `&` is
     /// the call-site MARKER, not address-of. Set by CallTyping after overload
@@ -910,13 +900,13 @@ pub class UnaryOperatorExpr derives Expr {
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
-                         operand:  unsafe *Expr,
+                         operand:  *Expr?,
                          op_token: Token,
-                         fix:      Self::Fix) -> unsafe *UnaryOperatorExpr {
-        var unsafe *node = ctx->alloc<UnaryOperatorExpr>()
-        node->kind    = ExprKind::UnaryOperatorExpr
-        node->range   = range
-        node->operand = operand
+                         fix:      Self::Fix) -> *UnaryOperatorExpr {
+        var *node = unsafe (ctx->alloc<UnaryOperatorExpr>() as *UnaryOperatorExpr)
+        node->kind  = ExprKind::UnaryOperatorExpr
+        node->range = range
+        node->operand = unwrap!(operand)
         // Unwrapped: an operator from a macro body arrives as TkMacroExpand,
         // and every reader of op_token.kind (Sema's operator typing, the
         // printer, EmitIR) wants the operator. The range stays the wrapped
@@ -935,12 +925,11 @@ pub class UnaryOperatorExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *UnaryOperatorExpr {
-        var unsafe *node = ctx->alloc<UnaryOperatorExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *UnaryOperatorExpr {
+        var *node = unsafe (ctx->alloc<UnaryOperatorExpr>() as *UnaryOperatorExpr)
         node->kind           = ExprKind::RecoveryExpr
         node->recovery_kind  = ExprKind::UnaryOperatorExpr
         node->range          = range
-        node->operand        = &null
         node->is_mode_marker = false
         node->materialize    = false
         node->no_wrap        = false
@@ -984,8 +973,8 @@ pub enum OpRewrite derives u8 {
 ///  x + y | x && y | x == y | x << y | x ** y | etc.
 ///
 pub class BinaryOperatorExpr derives Expr {
-    pub var lhs:      unsafe *Expr
-    pub var rhs:      unsafe *Expr
+    pub var lhs:      *Expr
+    pub var rhs:      *Expr
     pub var op_token: Token
 
     /// The user operator overload resolution selected, or null for a builtin
@@ -1019,14 +1008,14 @@ pub class BinaryOperatorExpr derives Expr {
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
-                         lhs:      unsafe *Expr,
-                         rhs:      unsafe *Expr,
-                         op_token: Token) -> unsafe *BinaryOperatorExpr {
-        var unsafe *node = ctx->alloc<BinaryOperatorExpr>()
+                         lhs:      *Expr?,
+                         rhs:      *Expr,
+                         op_token: Token) -> *BinaryOperatorExpr {
+        var *node = unsafe (ctx->alloc<BinaryOperatorExpr>() as *BinaryOperatorExpr)
         node->kind  = ExprKind::BinaryOperatorExpr
         node->range = range
-        node->lhs   = lhs
-        node->rhs   = rhs
+        node->lhs   = unwrap!(lhs)
+        node->rhs = rhs
         // Unwrapped, as in UnaryOperatorExpr::create.
         node->op_token     = ctx->unwrap_token(op_token)
         node->resolved_op  = &null
@@ -1041,13 +1030,11 @@ pub class BinaryOperatorExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *BinaryOperatorExpr {
-        var unsafe *node = ctx->alloc<BinaryOperatorExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *BinaryOperatorExpr {
+        var *node = unsafe (ctx->alloc<BinaryOperatorExpr>() as *BinaryOperatorExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::BinaryOperatorExpr
         node->range         = range
-        node->lhs           = &null
-        node->rhs           = &null
         node->resolved_op   = &null
         node->op_via_free   = false
         node->op_rewrite    = OpRewrite::None
@@ -1075,8 +1062,8 @@ pub class BinaryOperatorExpr derives Expr {
 ///  Right-associative. Distinct from BinaryOperatorExpr for visitor dispatch.
 ///
 pub class AssignOperatorExpr derives Expr {
-    pub var lhs: unsafe *Expr
-    pub var rhs: unsafe *Expr
+    pub var lhs: *Expr
+    pub var rhs: *Expr
     /// Never `:`: a `name: value` argument is a NamedArgExpr, and `create`
     /// rejects that shape.
     pub var op_token: Token
@@ -1107,16 +1094,16 @@ pub class AssignOperatorExpr derives Expr {
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
-                         lhs:      unsafe *Expr,
-                         rhs:      unsafe *Expr,
-                         op_token: Token) -> unsafe *AssignOperatorExpr {
+                         lhs:      *Expr,
+                         rhs:      *Expr,
+                         op_token: Token) -> *AssignOperatorExpr {
         if ctx->unwrap_token(op_token).kind == TokenKind::OpColon {
             kairo::std::ice_fail(
                 "AssignOperatorExpr: `:` is not an assignment; a named argument is a NamedArgExpr",
             )
         }
 
-        var unsafe *node = ctx->alloc<AssignOperatorExpr>()
+        var *node = unsafe (ctx->alloc<AssignOperatorExpr>() as *AssignOperatorExpr)
         node->kind  = ExprKind::AssignOperatorExpr
         node->range = range
         node->lhs   = lhs
@@ -1131,13 +1118,11 @@ pub class AssignOperatorExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *AssignOperatorExpr {
-        var unsafe *node = ctx->alloc<AssignOperatorExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *AssignOperatorExpr {
+        var *node = unsafe (ctx->alloc<AssignOperatorExpr>() as *AssignOperatorExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::AssignOperatorExpr
         node->range         = range
-        node->lhs           = &null
-        node->rhs           = &null
         node->resolved_op   = &null
         node->op_via_free   = false
         node->no_wrap       = false
@@ -1172,22 +1157,22 @@ pub class AssignOperatorExpr derives Expr {
 ///
 pub class IfExpr derives Expr {
     pub struct ElseIf {
-        pub var condition: unsafe *Expr ///< the `else if` guard.
-        pub var body:      unsafe *Expr ///< single-expression value for this arm.
+        pub var condition: *Expr       ///< the `else if` guard.
+        pub var body:      *Expr       ///< single-expression value for this arm.
         pub var range:     SourceRange
     }
 
-    pub var condition: unsafe *Expr
-    pub var then_expr: unsafe *Expr
+    pub var condition: *Expr
+    pub var then_expr: *Expr
     pub var else_ifs:  FrozenList<Self::ElseIf> ///< zero or more `else if` arms, in order.
-    pub var else_expr: unsafe *Expr             ///< mandatory final else value.
+    pub var else_expr: *Expr                    ///< mandatory final else value.
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
-                         condition: unsafe *Expr,
-                         then_expr: unsafe *Expr,
-                         else_expr: unsafe *Expr) -> unsafe *IfExpr {
-        var unsafe *node = ctx->alloc<IfExpr>()
+                         condition: *Expr,
+                         then_expr: *Expr,
+                         else_expr: *Expr) -> *IfExpr {
+        var *node = unsafe (ctx->alloc<IfExpr>() as *IfExpr)
         node->kind  = ExprKind::IfExpr
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1197,8 +1182,8 @@ pub class IfExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *IfExpr {
-        var unsafe *node = ctx->alloc<IfExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *IfExpr {
+        var *node = unsafe (ctx->alloc<IfExpr>() as *IfExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::IfExpr
         node->range         = range
@@ -1273,18 +1258,18 @@ pub fn panic_op_name(k: PanicOp) -> string {
 }
 
 pub class PanicOpExpr derives Expr {
-    pub var which:   PanicOp      = PanicOp::Fwd
-    pub var operand: unsafe *Expr = &null
-    pub var slot:    unsafe *Expr = &null
+    pub var which:   PanicOp = PanicOp::Fwd
+    pub var operand: *Expr?  = null
+    pub var slot:    *Expr?  = null
     /// Holds / ErrorRef: the error type asked about (dependent).
     pub var elem: unsafe *Type = &null
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          which:   PanicOp,
-                         operand: unsafe *Expr,
-                         slot:    unsafe *Expr) -> unsafe *PanicOpExpr {
-        var unsafe *node = ctx->alloc<PanicOpExpr>()
+                         operand: *Expr?,
+                         slot:    *Expr?) -> *PanicOpExpr {
+        var *node = unsafe (ctx->alloc<PanicOpExpr>() as *PanicOpExpr)
         node->kind    = ExprKind::PanicOpExpr
         node->range   = range
         node->which   = which
@@ -1324,11 +1309,11 @@ pub class PanicOpExpr derives Expr {
 ///
 pub class TryCatchExpr derives Expr {
     pub struct CatchArm {
-        pub var has_binding: bool                   ///< false for bare `catch { }`.
-        pub var is_const:    bool                   ///< `const e`; false for `e` / `var e`.
-        pub var binding:     unsafe *NamedIdentExpr ///< null when !has_binding.
-        pub var filter:      unsafe *Type           ///< null for a default (untyped) arm.
-        pub var body:        unsafe *Expr           ///< single-expression branch value.
+        pub var has_binding: bool             ///< false for bare `catch { }`.
+        pub var is_const:    bool             ///< `const e`; false for `e` / `var e`.
+        pub var binding:     *NamedIdentExpr? ///< null when !has_binding.
+        pub var filter:      unsafe *Type     ///< null for a default (untyped) arm.
+        pub var body:        *Expr?           ///< single-expression branch value.
         pub var range:       SourceRange
         /// Declaration introduced by `binding`; see Statements.k Binding::decl.
         /// Null when !has_binding.
@@ -1339,15 +1324,13 @@ pub class TryCatchExpr derives Expr {
         pub var is_cxx: bool = false
     }
 
-    pub var try_expr:   unsafe *Expr
+    pub var try_expr:   *Expr
     pub var catch_arms: FrozenList<Self::CatchArm>
     /// The operand's panic set (Statements.k TryCatchStmt::reach).
     pub var reach: FrozenList<unsafe *Type>
 
-    pub static fn create(ctx:      *ASTContext,
-                         range:    SourceRange,
-                         try_expr: unsafe *Expr) -> unsafe *TryCatchExpr {
-        var unsafe *node = ctx->alloc<TryCatchExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, try_expr: *Expr) -> *TryCatchExpr {
+        var *node = unsafe (ctx->alloc<TryCatchExpr>() as *TryCatchExpr)
         node->kind  = ExprKind::TryCatchExpr
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1355,8 +1338,8 @@ pub class TryCatchExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *TryCatchExpr {
-        var unsafe *node = ctx->alloc<TryCatchExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *TryCatchExpr {
+        var *node = unsafe (ctx->alloc<TryCatchExpr>() as *TryCatchExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::TryCatchExpr
         node->range         = range
@@ -1381,7 +1364,7 @@ pub class TryCatchExpr derives Expr {
 ///  MatchCase.expression; body stays null in expr form). Exhaustiveness is a
 ///  sema concern. The scrutinee is the matched operand.
 pub class MatchExpr derives Expr {
-    pub var scrutinee: unsafe *Expr          = &null
+    pub var scrutinee: *Expr?                = null
     pub var cases:     FrozenList<MatchCase>
 
     /// Facts about this match. One writer: PatternChecking.
@@ -1402,10 +1385,8 @@ pub class MatchExpr derives Expr {
     /// is `T`), CoalesceLowering (which splits arm 0 off) and SemaDump.
     pub var null_arm: bool = false
 
-    pub static fn create(ctx:       *ASTContext,
-                         range:     SourceRange,
-                         scrutinee: unsafe *Expr) -> unsafe *MatchExpr {
-        var unsafe *node = ctx->alloc<MatchExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, scrutinee: *Expr) -> *MatchExpr {
+        var *node = unsafe (ctx->alloc<MatchExpr>() as *MatchExpr)
         node->kind      = ExprKind::MatchExpr
         node->range     = range
         node->scrutinee = scrutinee
@@ -1417,8 +1398,8 @@ pub class MatchExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *MatchExpr {
-        var unsafe *node = ctx->alloc<MatchExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *MatchExpr {
+        var *node = unsafe (ctx->alloc<MatchExpr>() as *MatchExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::MatchExpr
         node->range         = range
@@ -1447,18 +1428,18 @@ pub class MatchExpr derives Expr {
 ///  x..y | x..=y | ..y | x.. | ..
 ///
 pub class RangeExpr derives Expr {
-    pub var begin:        unsafe *Expr ///< null for `..y` or `..`
-    pub var end:          unsafe *Expr ///< null for `x..` or `..`
+    pub var begin:        *Expr ///< null for `..y` or `..`
+    pub var end:          *Expr ///< null for `x..` or `..`
     pub var is_inclusive: bool ///< true for `..=`
-    pub var as_index:     bool         = false ///< the index of a subscript (`a[i..j]`); written by X (MemberTyping).
-    pub var as_iterable:  bool         = false ///< the iterable of a ranged for (`for i in a..b`); written by X (StmtTyping).
+    pub var as_index:     bool  = false ///< the index of a subscript (`a[i..j]`); written by X (MemberTyping).
+    pub var as_iterable:  bool  = false ///< the iterable of a ranged for (`for i in a..b`); written by X (StmtTyping).
 
     pub static fn create(ctx:          *ASTContext,
                          range:        SourceRange,
-                         begin:        unsafe *Expr,
-                         end:          unsafe *Expr,
-                         is_inclusive: bool) -> unsafe *RangeExpr {
-        var unsafe *node = ctx->alloc<RangeExpr>()
+                         begin:        *Expr,
+                         end:          *Expr,
+                         is_inclusive: bool) -> *RangeExpr {
+        var *node = unsafe (ctx->alloc<RangeExpr>() as *RangeExpr)
         node->kind         = ExprKind::RangeExpr
         node->range        = range
         node->begin        = begin
@@ -1470,8 +1451,8 @@ pub class RangeExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *RangeExpr {
-        var unsafe *node = ctx->alloc<RangeExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *RangeExpr {
+        var *node = unsafe (ctx->alloc<RangeExpr>() as *RangeExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::RangeExpr
         node->range         = range
@@ -1500,12 +1481,10 @@ pub class RangeExpr derives Expr {
 ///  quotes.
 ///
 pub class UnwrapExpr derives Expr {
-    pub var operand: unsafe *Expr
+    pub var operand: *Expr
 
-    pub static fn create(ctx:     *ASTContext,
-                         range:   SourceRange,
-                         operand: unsafe *Expr) -> unsafe *UnwrapExpr {
-        var unsafe *node = ctx->alloc<UnwrapExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *UnwrapExpr {
+        var *node = unsafe (ctx->alloc<UnwrapExpr>() as *UnwrapExpr)
         node->kind    = ExprKind::UnwrapExpr
         node->range   = range
         node->operand = operand
@@ -1513,12 +1492,11 @@ pub class UnwrapExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *UnwrapExpr {
-        var unsafe *node = ctx->alloc<UnwrapExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *UnwrapExpr {
+        var *node = unsafe (ctx->alloc<UnwrapExpr>() as *UnwrapExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::UnwrapExpr
         node->range         = range
-        node->operand       = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
@@ -1541,8 +1519,8 @@ pub class UnwrapExpr derives Expr {
 pub class DefinedExpr derives Expr {
     pub var name: Token
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange, name: Token) -> unsafe *DefinedExpr {
-        var unsafe *node = ctx->alloc<DefinedExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, name: Token) -> *DefinedExpr {
+        var *node = unsafe (ctx->alloc<DefinedExpr>() as *DefinedExpr)
         node->kind  = ExprKind::DefinedExpr
         node->range = range
         node->name  = name
@@ -1569,33 +1547,32 @@ pub class DefinedExpr derives Expr {
 ///
 pub class AttributedExpr derives Expr {
     pub var name:     Token
-    pub var args:     FrozenList<unsafe *Expr>
-    pub var has_args: bool                     = false
-    pub var operand:  unsafe *Expr
+    pub var args:     FrozenList<*Expr>
+    pub var has_args: bool              = false
+    pub var operand:  *Expr
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          name:    Token,
-                         operand: unsafe *Expr) -> unsafe *AttributedExpr {
-        var unsafe *node = ctx->alloc<AttributedExpr>()
+                         operand: *Expr) -> *AttributedExpr {
+        var *node = unsafe (ctx->alloc<AttributedExpr>() as *AttributedExpr)
         node->kind     = ExprKind::AttributedExpr
         node->range    = range
         node->name     = name
-        node->args     = create_empty_frozen_list<unsafe *Expr>()
+        node->args     = create_empty_frozen_list<*Expr>()
         node->has_args = false
         node->operand  = operand
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *AttributedExpr {
-        var unsafe *node = ctx->alloc<AttributedExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *AttributedExpr {
+        var *node = unsafe (ctx->alloc<AttributedExpr>() as *AttributedExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::AttributedExpr
         node->range         = range
-        node->args          = create_empty_frozen_list<unsafe *Expr>()
+        node->args          = create_empty_frozen_list<*Expr>()
         node->has_args      = false
-        node->operand       = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
@@ -1614,12 +1591,10 @@ pub class AttributedExpr derives Expr {
 ///  await expr
 ///
 pub class AwaitExpr derives Expr {
-    pub var operand: unsafe *Expr
+    pub var operand: *Expr
 
-    pub static fn create(ctx:     *ASTContext,
-                         range:   SourceRange,
-                         operand: unsafe *Expr) -> unsafe *AwaitExpr {
-        var unsafe *node = ctx->alloc<AwaitExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *AwaitExpr {
+        var *node = unsafe (ctx->alloc<AwaitExpr>() as *AwaitExpr)
         node->kind    = ExprKind::AwaitExpr
         node->range   = range
         node->operand = operand
@@ -1627,8 +1602,8 @@ pub class AwaitExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *AwaitExpr {
-        var unsafe *node = ctx->alloc<AwaitExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *AwaitExpr {
+        var *node = unsafe (ctx->alloc<AwaitExpr>() as *AwaitExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::AwaitExpr
         node->range         = range
@@ -1650,12 +1625,10 @@ pub class AwaitExpr derives Expr {
 ///  spawn expr
 ///
 pub class SpawnExpr derives Expr {
-    pub var operand: unsafe *Expr
+    pub var operand: *Expr
 
-    pub static fn create(ctx:     *ASTContext,
-                         range:   SourceRange,
-                         operand: unsafe *Expr) -> unsafe *SpawnExpr {
-        var unsafe *node = ctx->alloc<SpawnExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *SpawnExpr {
+        var *node = unsafe (ctx->alloc<SpawnExpr>() as *SpawnExpr)
         node->kind    = ExprKind::SpawnExpr
         node->range   = range
         node->operand = operand
@@ -1663,8 +1636,8 @@ pub class SpawnExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *SpawnExpr {
-        var unsafe *node = ctx->alloc<SpawnExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *SpawnExpr {
+        var *node = unsafe (ctx->alloc<SpawnExpr>() as *SpawnExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::SpawnExpr
         node->range         = range
@@ -1686,12 +1659,10 @@ pub class SpawnExpr derives Expr {
 ///  thread expr
 ///
 pub class ThreadExpr derives Expr {
-    pub var operand: unsafe *Expr
+    pub var operand: *Expr
 
-    pub static fn create(ctx:     *ASTContext,
-                         range:   SourceRange,
-                         operand: unsafe *Expr) -> unsafe *ThreadExpr {
-        var unsafe *node = ctx->alloc<ThreadExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *ThreadExpr {
+        var *node = unsafe (ctx->alloc<ThreadExpr>() as *ThreadExpr)
         node->kind    = ExprKind::ThreadExpr
         node->range   = range
         node->operand = operand
@@ -1699,8 +1670,8 @@ pub class ThreadExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ThreadExpr {
-        var unsafe *node = ctx->alloc<ThreadExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ThreadExpr {
+        var *node = unsafe (ctx->alloc<ThreadExpr>() as *ThreadExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::ThreadExpr
         node->range         = range
@@ -1733,16 +1704,16 @@ pub class ThreadExpr derives Expr {
 ///  as opposed to value predicates like `sizeof T > 10`.
 ///
 pub class ConstraintExpr derives Expr {
-    pub var lhs:      unsafe *Expr ///< the constrained operand (names a type).
+    pub var lhs:      *Expr        ///< the constrained operand (names a type).
     pub var rhs:      unsafe *Type ///< the interface/base type.
     pub var op_token: Token        ///< KwImpl or KwDerives.
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
-                         lhs:      unsafe *Expr,
+                         lhs:      *Expr,
                          rhs:      unsafe *Type,
-                         op_token: Token) -> unsafe *ConstraintExpr {
-        var unsafe *node = ctx->alloc<ConstraintExpr>()
+                         op_token: Token) -> *ConstraintExpr {
+        var *node = unsafe (ctx->alloc<ConstraintExpr>() as *ConstraintExpr)
         node->kind  = ExprKind::ConstraintExpr
         node->range = range
         node->lhs   = lhs
@@ -1753,13 +1724,11 @@ pub class ConstraintExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ConstraintExpr {
-        var unsafe *node = ctx->alloc<ConstraintExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ConstraintExpr {
+        var *node = unsafe (ctx->alloc<ConstraintExpr>() as *ConstraintExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::ConstraintExpr
         node->range         = range
-        node->lhs           = &null
-        node->rhs           = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
@@ -1783,8 +1752,8 @@ pub class SizeOfExpr derives Expr {
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
-                         type_arg: unsafe *Type) -> unsafe *SizeOfExpr {
-        var unsafe *node = ctx->alloc<SizeOfExpr>()
+                         type_arg: unsafe *Type) -> *SizeOfExpr {
+        var *node = unsafe (ctx->alloc<SizeOfExpr>() as *SizeOfExpr)
         node->kind     = ExprKind::SizeOfExpr
         node->range    = range
         node->type_arg = type_arg
@@ -1792,8 +1761,8 @@ pub class SizeOfExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *SizeOfExpr {
-        var unsafe *node = ctx->alloc<SizeOfExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *SizeOfExpr {
+        var *node = unsafe (ctx->alloc<SizeOfExpr>() as *SizeOfExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::SizeOfExpr
         node->range         = range
@@ -1819,8 +1788,8 @@ pub class AlignOfExpr derives Expr {
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
-                         type_arg: unsafe *Type) -> unsafe *AlignOfExpr {
-        var unsafe *node = ctx->alloc<AlignOfExpr>()
+                         type_arg: unsafe *Type) -> *AlignOfExpr {
+        var *node = unsafe (ctx->alloc<AlignOfExpr>() as *AlignOfExpr)
         node->kind     = ExprKind::AlignOfExpr
         node->range    = range
         node->type_arg = type_arg
@@ -1828,8 +1797,8 @@ pub class AlignOfExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *AlignOfExpr {
-        var unsafe *node = ctx->alloc<AlignOfExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *AlignOfExpr {
+        var *node = unsafe (ctx->alloc<AlignOfExpr>() as *AlignOfExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::AlignOfExpr
         node->range         = range
@@ -1907,8 +1876,8 @@ pub class TypeTraitExpr derives Expr {
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
                          fact:     TypeTraitKind,
-                         type_arg: unsafe *Type) -> unsafe *TypeTraitExpr {
-        var unsafe *node = ctx->alloc<TypeTraitExpr>()
+                         type_arg: unsafe *Type) -> *TypeTraitExpr {
+        var *node = unsafe (ctx->alloc<TypeTraitExpr>() as *TypeTraitExpr)
         node->kind     = ExprKind::TypeTraitExpr
         node->range    = range
         node->fact     = fact
@@ -1931,13 +1900,11 @@ pub class TypeTraitExpr derives Expr {
 ///  typeof expr | typeof(expr)
 ///
 pub class TypeOfExpr derives Expr {
-    pub var operand:       unsafe *Expr
-    pub var resolved_type: *Type?       = &null ///< set by sema.
+    pub var operand:       *Expr
+    pub var resolved_type: *Type? = &null ///< set by sema.
 
-    pub static fn create(ctx:     *ASTContext,
-                         range:   SourceRange,
-                         operand: unsafe *Expr) -> unsafe *TypeOfExpr {
-        var unsafe *node = ctx->alloc<TypeOfExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *TypeOfExpr {
+        var *node = unsafe (ctx->alloc<TypeOfExpr>() as *TypeOfExpr)
         node->kind    = ExprKind::TypeOfExpr
         node->range   = range
         node->operand = operand
@@ -1945,8 +1912,8 @@ pub class TypeOfExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *TypeOfExpr {
-        var unsafe *node = ctx->alloc<TypeOfExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *TypeOfExpr {
+        var *node = unsafe (ctx->alloc<TypeOfExpr>() as *TypeOfExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::TypeOfExpr
         node->range         = range
@@ -1968,12 +1935,10 @@ pub class TypeOfExpr derives Expr {
 ///  eval expr forces compile-time evaluation.
 ///
 pub class EvalExpr derives Expr {
-    pub var operand: unsafe *Expr
+    pub var operand: *Expr
 
-    pub static fn create(ctx:     *ASTContext,
-                         range:   SourceRange,
-                         operand: unsafe *Expr) -> unsafe *EvalExpr {
-        var unsafe *node = ctx->alloc<EvalExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *EvalExpr {
+        var *node = unsafe (ctx->alloc<EvalExpr>() as *EvalExpr)
         node->kind    = ExprKind::EvalExpr
         node->range   = range
         node->operand = operand
@@ -1981,8 +1946,8 @@ pub class EvalExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *EvalExpr {
-        var unsafe *node = ctx->alloc<EvalExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *EvalExpr {
+        var *node = unsafe (ctx->alloc<EvalExpr>() as *EvalExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::EvalExpr
         node->range         = range
@@ -2004,12 +1969,10 @@ pub class EvalExpr derives Expr {
 ///  unsafe expr permits otherwise-restricted operations.
 ///
 pub class UnsafeExpr derives Expr {
-    pub var operand: unsafe *Expr
+    pub var operand: *Expr
 
-    pub static fn create(ctx:     *ASTContext,
-                         range:   SourceRange,
-                         operand: unsafe *Expr) -> unsafe *UnsafeExpr {
-        var unsafe *node = ctx->alloc<UnsafeExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *UnsafeExpr {
+        var *node = unsafe (ctx->alloc<UnsafeExpr>() as *UnsafeExpr)
         node->kind    = ExprKind::UnsafeExpr
         node->range   = range
         node->operand = operand
@@ -2017,8 +1980,8 @@ pub class UnsafeExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *UnsafeExpr {
-        var unsafe *node = ctx->alloc<UnsafeExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *UnsafeExpr {
+        var *node = unsafe (ctx->alloc<UnsafeExpr>() as *UnsafeExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::UnsafeExpr
         node->range         = range
@@ -2045,16 +2008,16 @@ pub class UnsafeExpr derives Expr {
 ///  made (c-cpp-memory.mdx, "Memory that belongs to C++").
 ///
 pub class DeleteExpr derives Expr {
-    pub var operand:  unsafe *Expr
+    pub var operand:  *Expr
     pub var is_array: bool
     /// Written `@cxx::delete`: the only form that reaches codegen.
     pub var is_cxx: bool = false
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
-                         operand:  unsafe *Expr,
-                         is_array: bool) -> unsafe *DeleteExpr {
-        var unsafe *node = ctx->alloc<DeleteExpr>()
+                         operand:  *Expr,
+                         is_array: bool) -> *DeleteExpr {
+        var *node = unsafe (ctx->alloc<DeleteExpr>() as *DeleteExpr)
         node->kind     = ExprKind::DeleteExpr
         node->range    = range
         node->operand  = operand
@@ -2064,8 +2027,8 @@ pub class DeleteExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *DeleteExpr {
-        var unsafe *node = ctx->alloc<DeleteExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *DeleteExpr {
+        var *node = unsafe (ctx->alloc<DeleteExpr>() as *DeleteExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::DeleteExpr
         node->range         = range
@@ -2096,14 +2059,12 @@ pub class DeleteExpr derives Expr {
 ///  complete, as `new T[n]` needs; and the count.
 ///
 pub class CxxNewExpr derives Expr {
-    pub var init:      unsafe *Expr = &null ///< single form: `T(args)`
-    pub var elem_size: unsafe *Expr = &null ///< array form: `sizeof T`
-    pub var count:     unsafe *Expr = &null ///< array form: n
+    pub var init:      *Expr? = null ///< single form: `T(args)`
+    pub var elem_size: *Expr? = null ///< array form: `sizeof T`
+    pub var count:     *Expr? = null ///< array form: n
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         init:  unsafe *Expr) -> unsafe *CxxNewExpr {
-        var unsafe *node = ctx->alloc<CxxNewExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, init: *Expr) -> *CxxNewExpr {
+        var *node = unsafe (ctx->alloc<CxxNewExpr>() as *CxxNewExpr)
         node->kind      = ExprKind::CxxNewExpr
         node->range     = range
         node->init      = init
@@ -2115,9 +2076,9 @@ pub class CxxNewExpr derives Expr {
 
     pub static fn create_array(ctx:       *ASTContext,
                                range:     SourceRange,
-                               elem_size: unsafe *Expr,
-                               count:     unsafe *Expr) -> unsafe *CxxNewExpr {
-        var unsafe *node = ctx->alloc<CxxNewExpr>()
+                               elem_size: *Expr,
+                               count:     *Expr) -> *CxxNewExpr {
+        var *node = unsafe (ctx->alloc<CxxNewExpr>() as *CxxNewExpr)
         node->kind      = ExprKind::CxxNewExpr
         node->range     = range
         node->init      = &null
@@ -2127,8 +2088,8 @@ pub class CxxNewExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *CxxNewExpr {
-        var unsafe *node = ctx->alloc<CxxNewExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *CxxNewExpr {
+        var *node = unsafe (ctx->alloc<CxxNewExpr>() as *CxxNewExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::CxxNewExpr
         node->range         = range
@@ -2166,7 +2127,7 @@ pub class CxxNewExpr derives Expr {
 ///  foo... variadic unpack expansion.
 ///
 pub class PackExpansionExpr derives Expr {
-    pub var operand: unsafe *Expr
+    pub var operand: *Expr
     /// The pack is read again after this expansion on some path (MoveCheck),
     /// so it must not forward (a forward moves each element), and
     /// EmitIR spells it `xs...`, which copies into a by-value parameter.
@@ -2174,8 +2135,8 @@ pub class PackExpansionExpr derives Expr {
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
-                         operand: unsafe *Expr) -> unsafe *PackExpansionExpr {
-        var unsafe *node = ctx->alloc<PackExpansionExpr>()
+                         operand: *Expr) -> *PackExpansionExpr {
+        var *node = unsafe (ctx->alloc<PackExpansionExpr>() as *PackExpansionExpr)
         node->kind    = ExprKind::PackExpansionExpr
         node->range   = range
         node->operand = operand
@@ -2184,8 +2145,8 @@ pub class PackExpansionExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *PackExpansionExpr {
-        var unsafe *node = ctx->alloc<PackExpansionExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *PackExpansionExpr {
+        var *node = unsafe (ctx->alloc<PackExpansionExpr>() as *PackExpansionExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::PackExpansionExpr
         node->range         = range
@@ -2221,7 +2182,7 @@ pub enum CastMode derives u8 {
 ///  expr as unsafe *Derived   (unsafe pointer cast)
 ///
 pub class TypeCastExpr derives Expr {
-    pub var operand: unsafe *Expr
+    pub var operand: *Expr
     pub var target:  unsafe *Type
 
     /// Mirrors `mode == CastMode::Unsafe`; the printer and ClangDiagAdapter
@@ -2323,11 +2284,11 @@ pub class TypeCastExpr derives Expr {
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
-                         operand:   unsafe *Expr,
+                         operand:   *Expr,
                          target:    unsafe *Type,
                          is_unsafe: bool = false,
-                         mode:      CastMode = CastMode::Default) -> unsafe *TypeCastExpr {
-        var unsafe *node = ctx->alloc<TypeCastExpr>()
+                         mode:      CastMode = CastMode::Default) -> *TypeCastExpr {
+        var *node = unsafe (ctx->alloc<TypeCastExpr>() as *TypeCastExpr)
         node->kind          = ExprKind::TypeCastExpr
         node->range         = range
         node->operand       = operand
@@ -2342,8 +2303,8 @@ pub class TypeCastExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *TypeCastExpr {
-        var unsafe *node = ctx->alloc<TypeCastExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *TypeCastExpr {
+        var *node = unsafe (ctx->alloc<TypeCastExpr>() as *TypeCastExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::TypeCastExpr
         node->range         = range
@@ -2370,16 +2331,16 @@ pub class TypeCastExpr derives Expr {
 ///  Carries original expr + source type + target ABI type for codegen.
 ///
 pub class ImplicitBoundaryCastExpr derives Expr {
-    pub var original:    unsafe *Expr
+    pub var original:    *Expr
     pub var source_type: unsafe *Type
     pub var target_type: unsafe *Type
 
     pub static fn create(ctx:         *ASTContext,
                          range:       SourceRange,
-                         original:    unsafe *Expr,
+                         original:    *Expr,
                          source_type: unsafe *Type,
-                         target_type: unsafe *Type) -> unsafe *ImplicitBoundaryCastExpr {
-        var unsafe *node = ctx->alloc<ImplicitBoundaryCastExpr>()
+                         target_type: unsafe *Type) -> *ImplicitBoundaryCastExpr {
+        var *node = unsafe (ctx->alloc<ImplicitBoundaryCastExpr>() as *ImplicitBoundaryCastExpr)
         node->kind        = ExprKind::ImplicitBoundaryCastExpr
         node->range       = range
         node->original    = original
@@ -2449,12 +2410,10 @@ pub class ImplicitBoundaryCastExpr derives Expr {
 ///  Source-fidelity only. See ExprKind::ParenExpr.
 ///
 pub class ParenExpr derives Expr {
-    pub var inner: unsafe *Expr
+    pub var inner: *Expr
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         inner: unsafe *Expr) -> unsafe *ParenExpr {
-        var unsafe *node = ctx->alloc<ParenExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, inner: *Expr) -> *ParenExpr {
+        var *node = unsafe (ctx->alloc<ParenExpr>() as *ParenExpr)
         node->kind  = ExprKind::ParenExpr
         node->range = range
         node->inner = inner
@@ -2462,8 +2421,8 @@ pub class ParenExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ParenExpr {
-        var unsafe *node = ctx->alloc<ParenExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ParenExpr {
+        var *node = unsafe (ctx->alloc<ParenExpr>() as *ParenExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::ParenExpr
         node->range         = range
@@ -2473,7 +2432,7 @@ pub class ParenExpr derives Expr {
 
     /// Strips any number of nested ParenExpr layers. What sema/codegen want
     /// whenever a Verbatim-parsed tree reaches them.
-    fn strip(self) -> unsafe *Expr {
+    fn strip(self) -> *Expr? {
         return strip_parens(self.inner)
     }
 
@@ -2498,10 +2457,8 @@ pub class VerbatimExpr derives Expr {
     /// without losing what to print.
     pub var span: SourceRange
 
-    static fn create(ctx:   *ASTContext,
-                     range: SourceRange,
-                     span:  SourceRange) -> unsafe *VerbatimExpr {
-        var unsafe *node = ctx->alloc<VerbatimExpr>()
+    static fn create(ctx: *ASTContext, range: SourceRange, span: SourceRange) -> *VerbatimExpr {
+        var *node = unsafe (ctx->alloc<VerbatimExpr>() as *VerbatimExpr)
         node->kind  = ExprKind::VerbatimExpr
         node->range = range
         node->span  = span
@@ -2509,8 +2466,8 @@ pub class VerbatimExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *VerbatimExpr {
-        var unsafe *node = ctx->alloc<VerbatimExpr>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *VerbatimExpr {
+        var *node = unsafe (ctx->alloc<VerbatimExpr>() as *VerbatimExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::VerbatimExpr
         node->range         = range
@@ -2563,16 +2520,16 @@ pub enum CaptureMode derives u8 {
 ///
 pub class ClosureExpr derives Expr {
     pub struct Capture {
-        pub var name:     unsafe *NamedIdentExpr ///< the captured variable's name token.
-        pub var by_ptr:   bool                   = false ///< true if `|&captured|`, false if `|captured|`.
-        pub var is_const: bool                   = false ///< true if `|const &captured|`, false otherwise.
+        pub var name:     *NamedIdentExpr? ///< the captured variable's name token.
+        pub var by_ptr:   bool             = false ///< true if `|&captured|`, false if `|captured|`.
+        pub var is_const: bool             = false ///< true if `|const &captured|`, false otherwise.
     }
 
     pub var captures:       FrozenList<Self::Capture> ///< captured variables, in source order.
     pub var params:         FrozenList<unsafe *ParamDecl>
     pub var generic_params: FrozenList<unsafe *GenericParamDecl>
     pub var body_block:     *CompoundStmt?                       = null
-    pub var body_expr:      unsafe *Expr                         = &null
+    pub var body_expr:      *Expr?                               = null
     pub var return_type:    unsafe *Type ///< null if inferred.
     pub var body_kind:      FnBodyKind                           = FnBodyKind::None
     pub var modifiers:      FnModifier                           = FnModifier::None
@@ -2602,7 +2559,7 @@ pub class ClosureExpr derives Expr {
         /// The first use of the capture in the closure (a named capture's
         /// own name in the list): what MoveCheck reads as the capture's
         /// read. The tree's, before any lowering rebuilds it.
-        pub var first_use: unsafe *NamedIdentExpr = &null
+        pub var first_use: *NamedIdentExpr? = null
         /// A Move capture that empties a local whose moves are disarmed
         /// (LocalEnds::settle): EmitIR builds the capture out of the
         /// local's union storage and clears its flag there, so the
@@ -2617,8 +2574,8 @@ pub class ClosureExpr derives Expr {
     pub var held:          FrozenList<Self::Held>
     pub var caps_resolved: bool                   = false
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *ClosureExpr {
-        var unsafe *node = ctx->alloc<ClosureExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *ClosureExpr {
+        var *node = unsafe (ctx->alloc<ClosureExpr>() as *ClosureExpr)
         node->kind          = ExprKind::ClosureExpr
         node->range         = range
         node->body_kind     = FnBodyKind::None
@@ -2631,8 +2588,8 @@ pub class ClosureExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ClosureExpr {
-        var unsafe *node = ctx->alloc<ClosureExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ClosureExpr {
+        var *node = unsafe (ctx->alloc<ClosureExpr>() as *ClosureExpr)
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::ClosureExpr
         node->range         = range

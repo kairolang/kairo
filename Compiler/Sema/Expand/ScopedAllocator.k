@@ -111,6 +111,7 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -199,7 +200,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             return &null
         }
 
-        var unsafe *a = e->args[0]
+        var *a = e->args[0]
         if a == &null || isa<NamedArgExpr>(a) {
             return &null
         }
@@ -276,7 +277,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
                 continue
             }
 
-            var unsafe *nm = ct->segments.get(0)->name
+            var *nm = ct->segments.get(0)->name
             if nm != &null && nm->resolved_decl == cls {
                 return f
             }
@@ -295,12 +296,12 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             return false
         }
 
-        var unsafe *call = dyn_cast<CallExpr>(es->expr)
+        var *call? = dyn_cast<CallExpr>(es->expr)
         if call == &null {
             return false
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(call->callee)
+        var *ch? = dyn_cast<ChainExpr>(call->callee)
         if ch == &null || ch->steps.size() == 0 {
             return false
         }
@@ -310,11 +311,11 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             return false
         }
 
-        var owner: unsafe *NamedIdentExpr = &null
+        var owner: *NamedIdentExpr? = null
         if ch->steps.size() >= 2 {
             owner = ch->steps.get(ch->steps.size() - 2)->name
         } else {
-            owner = dyn_cast<NamedIdentExpr>(ch->base)
+            owner = dyn_cast_if_present<NamedIdentExpr>(ch->base)
         }
 
         if owner == &null {
@@ -322,7 +323,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         }
 
         return sc->ctx->get_spelling(owner->name) == sc->ctx->get_spelling(
-            last->name->name,
+            unwrap!(last->name)->name,
         )
     }
 
@@ -362,17 +363,17 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// makes it: `{ return e }`, or `{ e }` for `-> !`. The function has a
     /// written return type, or is `-> !`.
     pub static fn expr_body_to_block(sc: *SemaContext, n: unsafe *FunctionDecl) {
-        var unsafe *e        = n->body_expr
-        var        s: *Stmt? = null
+        var *e?        = n->body_expr
+        var s:  *Stmt? = null
         if n->is_noreturn {
-            s = ExpressionStmt::create(sc->ctx, e->range, e)
+            s = ExpressionStmt::create(sc->ctx, unwrap!(e)->range, e)
         } else {
-            s = ReturnStmt::create(sc->ctx, e->range, e)
+            s = ReturnStmt::create(sc->ctx, unwrap!(e)->range, e)
         }
 
         var stmts = ListBuilder<*Stmt>(sc->ctx)
         stmts.push(s)
-        var *body = CompoundStmt::create(sc->ctx, e->range)
+        var *body = CompoundStmt::create(sc->ctx, unwrap!(e)->range)
         stmts.freeze_into(&body->body)
         n->body_block = body
         n->body_expr  = &null
@@ -540,7 +541,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         }
 
         var at = e->range
-        var unsafe *callee = NamedIdentExpr::create(
+        var *callee = NamedIdentExpr::create(
             self.sc->ctx,
             at,
             self._synth.ident(at, alloc_fn_name(AllocFn::Scope)),
@@ -561,7 +562,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             }
         }
 
-        var unsafe *call = CallExpr::create(self.sc->ctx, at, callee)
+        var *call = CallExpr::create(self.sc->ctx, at, callee)
         var unsafe *vd = VariableDecl::create(
             self.sc->ctx,
             at,
@@ -654,7 +655,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
                    const name: string,
                    at:         SourceRange) -> unsafe *FieldDecl {
         var spot = e->range
-        var unsafe *head = NamedIdentExpr::create(
+        var *head = NamedIdentExpr::create(
             self.sc->ctx,
             spot,
             self._synth.ident(spot, alloc_fn_name(k)),

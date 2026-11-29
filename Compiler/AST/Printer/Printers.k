@@ -52,11 +52,11 @@ pub class TypePrinter {
 }
 
 pub class ExprPrinter {
-    static fn print(e: unsafe *Expr, ctx: *ASTContext) -> string {
+    static fn print(e: *Expr, ctx: *ASTContext) -> string {
         return ExprPrinter::print(e, ctx, PrintOptions::diag())
     }
 
-    pub static fn print(e: unsafe *Expr, ctx: *ASTContext, opts: PrintOptions) -> string {
+    pub static fn print(e: *Expr, ctx: *ASTContext, opts: PrintOptions) -> string {
         var d = AstDumper(ctx, opts)
         if opts.is_debug() {
             d.dump_expr(e, true)

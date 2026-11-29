@@ -173,6 +173,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AbiKind,
@@ -253,11 +254,11 @@ pub struct PointeeCand {
 /// of the level-`obj` object. `detached` once a path goes through a
 /// pointer held in such a member: what it reaches is no level of `ref`.
 pub struct PointeePath {
-    pub var ref:      unsafe *NamedIdentExpr = &null
-    pub var k:        u32                    = 0
-    pub var member:   bool                   = false
-    pub var obj:      u32                    = 0
-    pub var detached: bool                   = false
+    pub var ref:      *NamedIdentExpr? = null
+    pub var k:        u32              = 0
+    pub var member:   bool             = false
+    pub var obj:      u32              = 0
+    pub var detached: bool             = false
 }
 
 /// The pass. Writes ParamDecl::inferred_const; warns SC224W.
@@ -418,10 +419,9 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         return out
     }
 
-    fn traverse_closure_expr(self,
-                             n: unsafe *Expressions::ClosureExpr) -> unsafe *Expressions::ClosureExpr {
+    fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
         self._closures += 1
-        var unsafe *out = RecursiveASTVisitor<ParamPassInference>::traverse_closure_expr(
+        var *out = RecursiveASTVisitor<ParamPassInference>::traverse_closure_expr(
             self,
             n,
         )
@@ -693,7 +693,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// `m` that is not `const self`: for a lint candidate, an edge to m
     /// (m's own verdict decides), and the reference is approved. Nothing for
     /// SC224W's candidates, whose rule has no edges.
-    priv fn _defer(self, r: unsafe *NamedIdentExpr, m: unsafe *FunctionDecl) {
+    priv fn _defer(self, r: *NamedIdentExpr, m: unsafe *FunctionDecl) {
         var k = self._cand_of(r->resolved_decl)
         if k == usize::MAX || self._cand[k].slot == usize::MAX {
             return
@@ -917,9 +917,9 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// `unsafe`, `.field` / `.0` steps and fixed-array subscripts, the
     /// parameter's own storage. `thru` is set when the path then steps
     /// through a pointer: what follows is the pointee, not the parameter.
-    priv fn _root(self, e: unsafe *Expr, thru: unsafe *bool) -> unsafe *NamedIdentExpr {
-        var unsafe *x           = e
-        var        guard: usize = 0
+    priv fn _root(self, e: *Expr?, thru: unsafe *bool) -> *NamedIdentExpr? {
+        var *x?          = e
+        var guard: usize = 0
         while x != &null && guard < 256 {
             guard += 1
             if isa<Expressions::ParenExpr>(x) {
@@ -933,7 +933,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             }
 
             if isa<NamedIdentExpr>(x) {
-                var unsafe *ni = cast<NamedIdentExpr>(x)
+                var *ni = cast<NamedIdentExpr>(x)
                 if self._cand_of(ni->resolved_decl) == usize::MAX {
                     return &null
                 }
@@ -942,12 +942,12 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             }
 
             if isa<ChainExpr>(x) {
-                var unsafe *ce = cast<ChainExpr>(x)
+                var *ce = cast<ChainExpr>(x)
                 return self._root_chain(ce, ce->steps.size(), thru)
             }
 
             if isa<Expressions::SubscriptExpr>(x) {
-                var unsafe *se = cast<Expressions::SubscriptExpr>(x)
+                var *se = cast<Expressions::SubscriptExpr>(x)
                 if se->resolved_op != &null {
                     return &null
                 }
@@ -967,7 +967,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                 }
 
                 if bt->kind == TypeKind::PointerType {
-                    var unsafe *r = self._root(se->base, thru)
+                    var *r? = self._root(se->base, thru)
                     if r != &null {
                         *thru = true
                     }
@@ -986,19 +986,19 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
     /// _root of `ce` cut to its first `nsteps` steps.
     priv fn _root_chain(self,
-                        ce:     unsafe *ChainExpr,
+                        ce:     *ChainExpr,
                         nsteps: usize,
-                        thru:   unsafe *bool) -> unsafe *NamedIdentExpr {
+                        thru:   unsafe *bool) -> *NamedIdentExpr? {
         if ce->base == &null {
             return &null
         }
 
-        var unsafe *r = self._root(ce->base, thru)
+        var *r? = self._root(ce->base, thru)
         if r == &null {
             return &null
         }
 
-        var unsafe *prev = ce->base->type_
+        var unsafe *prev = unwrap!(ce->base)->type_
         for var i: usize = 0; i < nsteps; ++i {
             var unsafe *st = ce->steps.get(i)
             if st->access_kind == ChainExpr::AccessKind::Arrow {
@@ -1035,13 +1035,13 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     /// Claim `e`'s candidate reference, if it has one, as a read.
-    priv fn _approve(self, e: unsafe *Expr) {
+    priv fn _approve(self, e: *Expr?) {
         if e == &null {
             return
         }
 
-        var        thru = false
-        var unsafe *r   = self._root(e, unsafe &thru)
+        var thru = false
+        var *r?  = self._root(e, unsafe &thru)
         if r == &null {
             return
         }
@@ -1049,7 +1049,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         self._claim(r)
     }
 
-    priv fn _claim(self, r: unsafe *NamedIdentExpr) {
+    priv fn _claim(self, r: *NamedIdentExpr) {
         var key = (r as usize as u64)
         if self._approved.count(key) != 0 {
             return
@@ -1142,10 +1142,10 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             f = cast<FunctionDecl>(n->ctor_decl)
         }
 
-        var unsafe *callee = self._tu.strip_parens(n->callee)
-        var        bound   = false
+        var *callee? = self._tu.strip_parens(n->callee)
+        var bound    = false
         if !is_ctor && f != &null && callee != &null && isa<ChainExpr>(callee) {
-            var unsafe *ce   = cast<ChainExpr>(callee)
+            var        *ce   = cast<ChainExpr>(callee)
             var unsafe *last = ce->steps.get(ce->steps.size() - 1)
             var dotted = last->access_kind == ChainExpr::AccessKind::Dot
                 || last->access_kind == ChainExpr::AccessKind::Arrow
@@ -1153,8 +1153,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                 bound = true
                 // The receiver: `p.m()` / `p.f.m()`, read when m is const
                 // (or reached through a pointer, so it is the pointee m runs on).
-                var thru                        = false
-                var r:   unsafe *NamedIdentExpr = &null
+                var thru                  = false
+                var r:   *NamedIdentExpr? = null
                 if last->access_kind == ChainExpr::AccessKind::Arrow {
                     r = self._root_chain(ce, ce->steps.size() - 1, unsafe &thru)
                     if r != &null {
@@ -1193,7 +1193,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             }
 
             for var i: usize = 0; i < n->args.size(); ++i {
-                var unsafe *a = n->args[i]
+                var *a = n->args[i]
                 if a == &null {
                     continue
                 }
@@ -1351,7 +1351,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
         // `&x as *const T` (IterLowering's call of `op in (const self)` on
         // a mutable object): the address is taken only to read through it.
-        var unsafe *amp = self._tu.strip_parens(n->operand)
+        var *amp? = self._tu.strip_parens(n->operand)
         if amp != &null
             && isa<Expressions::UnaryOperatorExpr>(amp)
             && cast<Expressions::UnaryOperatorExpr>(amp)->resolved_op == &null
@@ -1366,7 +1366,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     /// `r` names a method's `self`.
-    priv fn _is_self_ref(self, r: unsafe *NamedIdentExpr) -> bool {
+    priv fn _is_self_ref(self, r: *NamedIdentExpr?) -> bool {
         if r == &null {
             return false
         }
@@ -1472,7 +1472,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         // A closure's `return` leaves with the closure's type, which _ret
         // does not hold: a pointer it returns is taken as kept as it is.
         if self._pl.size() > 0 && self._closures > 0 {
-            self._pl_read(n->value, n->value->type_)
+            self._pl_read(n->value, unwrap!(n->value)->type_)
         } else if self._pl.size() > 0 && self._ret.size() > 0 {
             var unsafe *rt = self._ret[self._ret.size() - 1]
             if self._is_ref(rt) {
@@ -1485,7 +1485,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         // `return p` moves a by-value parameter out (C++ treats it as an
         // rvalue); a `const T&` one would be copied, for a caller that
         // passed a temporary a copy it never paid before.
-        if isa<NamedIdentExpr>(self._tu.strip_parens(n->value)) {
+        if isa_and_present<NamedIdentExpr>(self._tu.strip_parens(n->value)) {
             return true
         }
 
@@ -1651,9 +1651,9 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     /// The path from a candidate reference to `e`, or one with no `ref`.
-    priv fn _pl_path(self, e: unsafe *Expr) -> PointeePath {
-        var        none = PointeePath{}
-        var unsafe *x   = e
+    priv fn _pl_path(self, e: *Expr?) -> PointeePath {
+        var none = PointeePath{}
+        var *x?  = e
         if x == &null {
             return none
         }
@@ -1667,7 +1667,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         if isa<NamedIdentExpr>(x) {
-            var unsafe *ni = cast<NamedIdentExpr>(x)
+            var *ni = cast<NamedIdentExpr>(x)
             if self._pl_of(ni->resolved_decl) == usize::MAX {
                 return none
             }
@@ -1678,7 +1678,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         if isa<Expressions::UnaryOperatorExpr>(x) {
-            var unsafe *u = cast<Expressions::UnaryOperatorExpr>(x)
+            var *u = cast<Expressions::UnaryOperatorExpr>(x)
             if u->resolved_op != &null || u->op_token.kind != TokenKind::OpStar {
                 return none
             }
@@ -1688,12 +1688,12 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         if isa<ChainExpr>(x) {
-            var unsafe *ce = cast<ChainExpr>(x)
+            var *ce = cast<ChainExpr>(x)
             return self._pl_chain(ce, ce->steps.size())
         }
 
         if isa<Expressions::SubscriptExpr>(x) {
-            var unsafe *se = cast<Expressions::SubscriptExpr>(x)
+            var *se = cast<Expressions::SubscriptExpr>(x)
             if se->resolved_op != &null {
                 return none
             }
@@ -1759,7 +1759,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     /// _pl_path of `ce` cut to its first `nsteps` steps.
-    priv fn _pl_chain(self, ce: unsafe *ChainExpr, nsteps: usize) -> PointeePath {
+    priv fn _pl_chain(self, ce: *ChainExpr, nsteps: usize) -> PointeePath {
         var none = PointeePath{}
         var r    = self._pl_path(ce->base)
         if r.ref == &null {
@@ -1795,7 +1795,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// Record that the use at `e`'s reference leaves `levels` unwritten.
     /// The outermost use claims first: a parent is visited before its
     /// operands.
-    priv fn _pl_claim(self, e: unsafe *Expr, levels: u32) {
+    priv fn _pl_claim(self, e: *Expr, levels: u32) {
         var r = self._pl_path(e)
         self._pl_claim_path(r, levels)
     }
@@ -1815,7 +1815,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
     /// `e`'s value is read, and when it is a pointer it is copied into a
     /// place of type `dest` (null: compared or tested, never kept).
-    priv fn _pl_read(self, e: unsafe *Expr, dest: unsafe *Type) {
+    priv fn _pl_read(self, e: *Expr?, dest: unsafe *Type) {
         var r = self._pl_path(e)
         if r.ref == &null {
             return
@@ -1833,7 +1833,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// `e` is written, or its address escapes as a mutable one (`rebind`:
     /// written by an assignment or `++`, where the candidate itself is
     /// only repointed).
-    priv fn _pl_write(self, e: unsafe *Expr, rebind: bool) {
+    priv fn _pl_write(self, e: *Expr?, rebind: bool) {
         var r = self._pl_path(e)
         if r.ref == &null {
             return
@@ -1882,10 +1882,10 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             f = cast<FunctionDecl>(n->ctor_decl)
         }
 
-        var unsafe *callee = self._tu.strip_parens(n->callee)
-        var        bound   = false
+        var *callee? = self._tu.strip_parens(n->callee)
+        var bound    = false
         if f != &null && f->is_method() && callee != &null && isa<ChainExpr>(callee) {
-            var unsafe *ce   = cast<ChainExpr>(callee)
+            var        *ce   = cast<ChainExpr>(callee)
             var unsafe *last = ce->steps.get(ce->steps.size() - 1)
             var        arrow = last->access_kind == ChainExpr::AccessKind::Arrow
             if arrow || last->access_kind == ChainExpr::AccessKind::Dot {
@@ -1922,7 +1922,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             }
 
             for var i: usize = 0; i < n->args.size(); ++i {
-                var unsafe *a = n->args[i]
+                var *a = n->args[i]
                 if a == &null {
                     continue
                 }
@@ -1964,7 +1964,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                          ))
                          else => &null
         for var i: usize = 0; i < n->args.size(); ++i {
-            var unsafe *a = n->args[i]
+            var *a = n->args[i]
             if fp == &null || i >= fp->params.size() || i >= fp->modes.size() {
                 self._pl_read(a, if (a != &null) => (a->type_) else => &null)
                 continue

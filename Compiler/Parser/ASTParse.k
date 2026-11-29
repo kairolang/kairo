@@ -3337,14 +3337,14 @@ pub class ASTParse
                 self.advance() // consume identifier
 
                 var end_range = name_tok.range
-                var frozen    = create_empty_frozen_list<unsafe *Expr>()
+                var frozen    = create_empty_frozen_list<*Expr>()
 
                 if self.check(TokenKind::OpLParen) {
                     var lparen = self.current_ptr()->range
                     self.advance(Self::SkipNL::After) // consume `(`
                     self.nl_push()
 
-                    var args: llvm::SmallVector<unsafe *Expr, 8>
+                    var args: llvm::SmallVector<*Expr, 8>
                     if !self.check(TokenKind::OpRParen) {
                         self._parse_call_args(unsafe &args, lparen)
                     }
@@ -3575,8 +3575,8 @@ pub class ASTParse
             }
 
             for var j: usize = 0; j < e->args.size(); ++j {
-                var unsafe *a   = e->args[j]
-                var        text = ""
+                var *a   = e->args[j]
+                var text = ""
                 if a != &null && isa<NamedIdentExpr>(a) {
                     text = self.ctx->get_spelling(cast<NamedIdentExpr>(a)->name)
                 } else if a != &null && isa<StringLiteralExpr>(a) {
@@ -3866,9 +3866,7 @@ pub class ASTParse
     }
 
     /// transfers annotations to an expression node.
-    pub fn apply_annotations_to_node(self,
-                                     node:  unsafe *Expr,
-                                     annot: unsafe *Self::PendingAnnotations) {
+    pub fn apply_annotations_to_node(self, node: *Expr, annot: unsafe *Self::PendingAnnotations) {
         if annot->empty() {
             return
         }

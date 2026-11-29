@@ -164,7 +164,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
         return true
     }
 
-    fn visit_closure_expr(self, n: unsafe *ClosureExpr) -> bool {
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
         if n == &null {
             return true
         }
@@ -219,7 +219,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
 
     /// The call a block ends in (`f(x)` as its last statement, through nested
     /// blocks); null when its last statement is anything else.
-    priv fn _tail_call(self, body: *CompoundStmt) -> unsafe *CallExpr {
+    priv fn _tail_call(self, body: *CompoundStmt) -> *CallExpr? {
         var *b = body
         while b != &null {
             var s: *Stmt? = null
@@ -243,8 +243,8 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
                 return &null
             }
 
-            var unsafe *e = self._tu.strip_parens(cast<ExpressionStmt>(s)->expr)
-            return dyn_cast<CallExpr>(e)
+            var *e? = self._tu.strip_parens(cast<ExpressionStmt>(s)->expr)
+            return dyn_cast<CallExpr>(unwrap!(e))
         }
 
         return &null
@@ -307,13 +307,13 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
             // clang's isNoReturn() says so, DeclImport). Name that, in
             // Kairo's terms, rather than leave the user to wonder why the
             // call is not '!', or reach for the C++ to find out.
-            var unsafe *call = self._tail_call(body)
-            var unsafe *ff   = dyn_cast<FunctionDecl>(callee_decl(call))
+            var        *call? = self._tail_call(body)
+            var unsafe *ff    = dyn_cast<FunctionDecl>(callee_decl(call))
             if ff != &null && ff->is_imported() && !ff->is_noreturn {
                 var nm = self._tu.decl_name(ff)
                 b.note(
                     DiagCode(DiagID::SC105N),
-                    call->range.start,
+                    unwrap!(call)->range.start,
                     f"'{nm}' is a C/C++ function its header does not declare '[[noreturn]]', so in Kairo this call returns and does not end the path",
                 )->child_first(call->range)
                 b.note(

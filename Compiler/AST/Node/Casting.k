@@ -191,166 +191,212 @@ macro node_casts!(Base_, Kind_, Recovery_, kind_fn_) {
         return &null
     }
 
-    pub fn <T: type> isa_recovery(ptr: unsafe *Base_) -> bool {
-        if ptr == &null {
-            return false
-        }
-
-        if ptr->kind != Kind_::Recovery_ {
-            return false
-        }
-
-        return ptr->recovery_kind == T::kind_fn_()
+/// isa on a pointer that may be absent: false for null.
+pub fn <T: type> isa_and_present(ptr: *Base_?) -> bool {
+    if ptr? {
+        var p: *Base_ = ptr
+        return T::classof(p)
     }
 
-    pub fn <T: type> cast_recovery(ptr: unsafe *Base_) -> unsafe *T {
-        eval if defined!(DEBUG) {
-            if !(ptr != &null) {
-                kairo::std::ice_fail(r"cast_recovery<>: null pointer")
-            }
-        }
+    return false
+}
 
-        eval if defined!(DEBUG) {
-            if !(ptr->kind == Kind_::Recovery_) {
-                kairo::std::ice_fail(r"cast_recovery<>: not a recovery node")
-            }
+/// dyn_cast on a pointer that may be absent: null for null.
+pub fn <T: type> dyn_cast_if_present(ptr: *Base_?) -> *T? {
+    if ptr? {
+        var p: *Base_ = ptr
+        if T::classof(p) {
+            return unsafe (p as unsafe *T as *T)
         }
+    }
 
-        eval if defined!(DEBUG) {
-            if !(ptr->recovery_kind == T::kind_fn_()) {
-                kairo::std::ice_fail(r"cast_recovery<>: wrong recovery_kind")
-            }
+    return null
+}
+
+/// cast on a pointer typed as possibly absent that is present here: null is a panic.
+/// The body does not call cast<T> (a dependent T with its defaulted tag does not lower).
+pub fn <T: type> cast_present(ptr: *Base_?) -> *T {
+    var p: *Base_ = unwrap!(ptr)
+    eval if defined!(DEBUG) {
+        if !T::classof(p) {
+            kairo::std::ice_fail(r"cast<>: incorrect type")
         }
+    }
 
+    return unsafe (p as unsafe *T as *T)
+}
+
+/// is_recovery on a pointer that may be absent: false for null.
+pub fn is_recovery_if_present(ptr: *Base_?) -> bool {
+    if ptr? {
+        var p: *Base_ = ptr
+        return p->kind == Kind_::Recovery_
+    }
+
+    return false
+}
+
+
+pub fn <T: type> isa_recovery(ptr: unsafe *Base_) -> bool {
+    if ptr == &null {
+        return false
+    }
+
+    if ptr->kind != Kind_::Recovery_ {
+        return false
+    }
+
+    return ptr->recovery_kind == T::kind_fn_()
+}
+
+pub fn <T: type> cast_recovery(ptr: unsafe *Base_) -> unsafe *T {
+    eval if defined!(DEBUG) {
+        if !(ptr != &null) {
+            kairo::std::ice_fail(r"cast_recovery<>: null pointer")
+        }
+    }
+
+    eval if defined!(DEBUG) {
+        if !(ptr->kind == Kind_::Recovery_) {
+            kairo::std::ice_fail(r"cast_recovery<>: not a recovery node")
+        }
+    }
+
+    eval if defined!(DEBUG) {
+        if !(ptr->recovery_kind == T::kind_fn_()) {
+            kairo::std::ice_fail(r"cast_recovery<>: wrong recovery_kind")
+        }
+    }
+
+    return unsafe (ptr as unsafe *T)
+}
+
+pub fn <T: type> dyn_cast_recovery(ptr: unsafe *Base_) -> unsafe *T {
+    if ptr != &null && ptr->kind == Kind_::Recovery_ && ptr->recovery_kind == T::kind_fn_() {
         return unsafe (ptr as unsafe *T)
     }
 
-    pub fn <T: type> dyn_cast_recovery(ptr: unsafe *Base_) -> unsafe *T {
-        if ptr != &null && ptr->kind == Kind_::Recovery_ && ptr->recovery_kind == T::kind_fn_() {
-            return unsafe (ptr as unsafe *T)
-        }
+    return &null
+}
 
-        return &null
+pub fn <T: type> isa_recovery(ptr: unsafe *const Base_) -> bool {
+    if ptr == &null {
+        return false
     }
 
-    pub fn <T: type> isa_recovery(ptr: unsafe *const Base_) -> bool {
-        if ptr == &null {
-            return false
-        }
-
-        if ptr->kind != Kind_::Recovery_ {
-            return false
-        }
-
-        return ptr->recovery_kind == T::kind_fn_()
+    if ptr->kind != Kind_::Recovery_ {
+        return false
     }
 
-    pub fn <T: type> cast_recovery(ptr: unsafe *const Base_) -> unsafe *const T {
-        eval if defined!(DEBUG) {
-            if !(ptr != &null) {
-                kairo::std::ice_fail(r"cast_recovery<>: null pointer")
-            }
-        }
+    return ptr->recovery_kind == T::kind_fn_()
+}
 
-        eval if defined!(DEBUG) {
-            if !(ptr->kind == Kind_::Recovery_) {
-                kairo::std::ice_fail(r"cast_recovery<>: not a recovery node")
-            }
+pub fn <T: type> cast_recovery(ptr: unsafe *const Base_) -> unsafe *const T {
+    eval if defined!(DEBUG) {
+        if !(ptr != &null) {
+            kairo::std::ice_fail(r"cast_recovery<>: null pointer")
         }
+    }
 
-        eval if defined!(DEBUG) {
-            if !(ptr->recovery_kind == T::kind_fn_()) {
-                kairo::std::ice_fail(r"cast_recovery<>: wrong recovery_kind")
-            }
+    eval if defined!(DEBUG) {
+        if !(ptr->kind == Kind_::Recovery_) {
+            kairo::std::ice_fail(r"cast_recovery<>: not a recovery node")
         }
+    }
 
+    eval if defined!(DEBUG) {
+        if !(ptr->recovery_kind == T::kind_fn_()) {
+            kairo::std::ice_fail(r"cast_recovery<>: wrong recovery_kind")
+        }
+    }
+
+    return unsafe (ptr as unsafe *const T)
+}
+
+pub fn <T: type> dyn_cast_recovery(ptr: unsafe *const Base_) -> unsafe *const T {
+    if ptr != &null && ptr->kind == Kind_::Recovery_ && ptr->recovery_kind == T::kind_fn_() {
         return unsafe (ptr as unsafe *const T)
     }
 
-    pub fn <T: type> dyn_cast_recovery(ptr: unsafe *const Base_) -> unsafe *const T {
-        if ptr != &null && ptr->kind == Kind_::Recovery_ && ptr->recovery_kind == T::kind_fn_() {
-            return unsafe (ptr as unsafe *const T)
-        }
+    return &null
+}
 
-        return &null
+pub fn is_recovery(ptr: unsafe *Base_) -> bool {
+    return ptr != &null && ptr->kind == Kind_::Recovery_
+}
+
+pub fn is_recovery(ptr: unsafe *const Base_) -> bool {
+    return ptr != &null && ptr->kind == Kind_::Recovery_
+}
+
+pub fn is_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> bool {
+    return ptr != &null && ptr->kind == Kind_::Recovery_
+}
+
+pub fn <T: type> isa_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> bool {
+    if ptr == &null {
+        return false
     }
 
-    pub fn is_recovery(ptr: unsafe *Base_) -> bool {
-        return ptr != &null && ptr->kind == Kind_::Recovery_
+    var p: *const Base_ = ptr
+    if p->kind != Kind_::Recovery_ {
+        return false
     }
 
-    pub fn is_recovery(ptr: unsafe *const Base_) -> bool {
-        return ptr != &null && ptr->kind == Kind_::Recovery_
+    return p->recovery_kind == T::kind_fn_()
+}
+
+pub fn <T: type> cast_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> *const T {
+    eval if defined!(DEBUG) {
+        if !(ptr != &null) {
+            kairo::std::ice_fail(r"cast_recovery<>: null pointer")
+        }
     }
 
-    pub fn is_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> bool {
-        return ptr != &null && ptr->kind == Kind_::Recovery_
+    eval if defined!(DEBUG) {
+        if !(ptr->kind == Kind_::Recovery_) {
+            kairo::std::ice_fail(r"cast_recovery<>: not a recovery node")
+        }
     }
 
-    pub fn <T: type> isa_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> bool {
-        if ptr == &null {
-            return false
+    eval if defined!(DEBUG) {
+        if !(ptr->recovery_kind == T::kind_fn_()) {
+            kairo::std::ice_fail(r"cast_recovery<>: wrong recovery_kind")
         }
-
-        var p: *const Base_ = ptr
-        if p->kind != Kind_::Recovery_ {
-            return false
-        }
-
-        return p->recovery_kind == T::kind_fn_()
     }
 
-    pub fn <T: type> cast_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> *const T {
-        eval if defined!(DEBUG) {
-            if !(ptr != &null) {
-                kairo::std::ice_fail(r"cast_recovery<>: null pointer")
-            }
-        }
+    return unsafe (ptr as unsafe *const T as *const T)
+}
 
-        eval if defined!(DEBUG) {
-            if !(ptr->kind == Kind_::Recovery_) {
-                kairo::std::ice_fail(r"cast_recovery<>: not a recovery node")
-            }
+pub fn <T: type> cast_recovery(ptr: *Base_, tag: SafePtrTag = SafePtrTag()) -> *T {
+    eval if defined!(DEBUG) {
+        if !(ptr != &null) {
+            kairo::std::ice_fail(r"cast_recovery<>: null pointer")
         }
-
-        eval if defined!(DEBUG) {
-            if !(ptr->recovery_kind == T::kind_fn_()) {
-                kairo::std::ice_fail(r"cast_recovery<>: wrong recovery_kind")
-            }
-        }
-
-        return unsafe (ptr as unsafe *const T as *const T)
     }
 
-    pub fn <T: type> cast_recovery(ptr: *Base_, tag: SafePtrTag = SafePtrTag()) -> *T {
-        eval if defined!(DEBUG) {
-            if !(ptr != &null) {
-                kairo::std::ice_fail(r"cast_recovery<>: null pointer")
-            }
+    eval if defined!(DEBUG) {
+        if !(ptr->kind == Kind_::Recovery_) {
+            kairo::std::ice_fail(r"cast_recovery<>: not a recovery node")
         }
+    }
 
-        eval if defined!(DEBUG) {
-            if !(ptr->kind == Kind_::Recovery_) {
-                kairo::std::ice_fail(r"cast_recovery<>: not a recovery node")
-            }
+    eval if defined!(DEBUG) {
+        if !(ptr->recovery_kind == T::kind_fn_()) {
+            kairo::std::ice_fail(r"cast_recovery<>: wrong recovery_kind")
         }
+    }
 
-        eval if defined!(DEBUG) {
-            if !(ptr->recovery_kind == T::kind_fn_()) {
-                kairo::std::ice_fail(r"cast_recovery<>: wrong recovery_kind")
-            }
-        }
+    return unsafe (ptr as unsafe *T as *T)
+}
 
+pub fn <T: type> dyn_cast_recovery(ptr: *Base_, tag: SafePtrTag = SafePtrTag()) -> *T? {
+    if ptr != &null && ptr->kind == Kind_::Recovery_ && ptr->recovery_kind == T::kind_fn_() {
         return unsafe (ptr as unsafe *T as *T)
     }
 
-    pub fn <T: type> dyn_cast_recovery(ptr: *Base_, tag: SafePtrTag = SafePtrTag()) -> *T? {
-        if ptr != &null && ptr->kind == Kind_::Recovery_ && ptr->recovery_kind == T::kind_fn_() {
-            return unsafe (ptr as unsafe *T as *T)
-        }
-
-        return &null
-    }
+    return &null
+}
 }
 
 node_casts!(Expr, ExprKind, RecoveryExpr, expr_kind)

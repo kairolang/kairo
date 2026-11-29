@@ -106,7 +106,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -286,11 +288,11 @@ pub class ListShape {
 }
 
 pub class ArgInfo {
-    pub var expr: unsafe *Expr = &null
+    pub var expr: *Expr? = null
     /// The node as it sits in `CallExpr::args`. Differs from `expr` only for
     /// a named argument, where the parser wraps the value (see
     /// CallTyping::arg_info); everything but the dump wants `expr`.
-    pub var carrier:    unsafe *Expr = &null
+    pub var carrier:    *Expr?       = null
     pub var ty:         unsafe *Type = &null ///< canonical, null for an untyped literal / unknown.
     pub var range:      SourceRange
     pub var name:       string       = "" ///< named argument spelling; "" for positional.
@@ -688,7 +690,7 @@ pub class OverloadResolution {
     /// The callee of the call being resolved (`x.bump` of `x.bump()`), so a
     /// failure on a borrowing binder's constness can say why it is const
     /// (BinderBorrow). Set by CallTyping around its resolution only.
-    pub var call_callee: unsafe *Expr       = &null
+    pub var call_callee: *Expr?             = null
     pub var sc:          *SemaContext
     pub var conv:        unsafe *Conversion
     pub var tu:          TypeUtil
@@ -1034,7 +1036,7 @@ pub class OverloadResolution {
             var any_poisoned = false
             if margs != &null {
                 for var i: usize = 0; i < margs->size(); ++i {
-                    if (*margs)[i].expr != &null && (*margs)[i].expr->is_poisoned() {
+                    if (*margs)[i].expr != &null && unwrap!((*margs)[i].expr)->is_poisoned() {
                         any_poisoned = true
                     }
                 }
@@ -1042,7 +1044,7 @@ pub class OverloadResolution {
 
             if fargs != &null {
                 for var i: usize = 0; i < fargs->size(); ++i {
-                    if (*fargs)[i].expr != &null && (*fargs)[i].expr->is_poisoned() {
+                    if (*fargs)[i].expr != &null && unwrap!((*fargs)[i].expr)->is_poisoned() {
                         any_poisoned = true
                     }
                 }
@@ -2692,7 +2694,7 @@ pub class OverloadResolution {
             // C++ template. Flagged, so a tie it leaves defers (resolve_mixed).
             if t->is_dependent() || t->is_instantiation_dependent() {
                 c->note(Verdict::SfinaeDeferred)
-                var unsafe *ue = dyn_cast<UnaryOperatorExpr>(a->expr)
+                var *ue? = dyn_cast_if_present<UnaryOperatorExpr>(a->expr)
                 if ue != &null && ue->op_token.kind == TokenKind::OpStar {
                     c->deref_dep = true
                 }
@@ -3586,17 +3588,17 @@ pub class OverloadResolution {
                     c->reason = f"parameter '{pn}' is {LangAttrs::quoted(LangAttrs::param_inout())} and needs a mutable lvalue of type '{self.tu.str(pt)}'; got '{iv}'"
                     c->const_reject = a->ty != &null && canon_has_const(a->ty)
                         || a->inner_ty != &null && canon_has_const(a->inner_ty)
-                    var unsafe *ca = dyn_cast<UnaryOperatorExpr>(a->expr)
+                    var *ca? = dyn_cast_if_present<UnaryOperatorExpr>(a->expr)
                     if ca != &null && ca->const_addr {
                         c->reason = f"parameter '{pn}' is {LangAttrs::quoted(LangAttrs::param_inout())} and writes its argument; 'const &' makes a pointer to const, not the '&' marker"
                     }
 
                     // `&x[k]` where the type's `op []=` is only the setter
                     // form took the read form: there is no place to pass.
-                    var unsafe *cs = if (ca != &null) => (dyn_cast<SubscriptExpr>(
-                                         self.tu.strip_parens(ca->operand),
-                                     ))
-                                     else => (unsafe (&null as unsafe *SubscriptExpr))
+                    var *cs? = if (ca != &null) => (dyn_cast_if_present<SubscriptExpr>(
+                                   self.tu.strip_parens(ca->operand),
+                               ))
+                               else => (&null)
                     var unsafe *cf = if (cs != &null
                                          && cs->resolved_op != &null) => (dyn_cast<FunctionDecl>(
                                          cs->resolved_op,
@@ -3647,7 +3649,10 @@ pub class OverloadResolution {
                     // SC258E's wording, which a declaration's initializer
                     // gets: as a bare SC063E a capturing closure handed to
                     // `qsort` said only that the types differ.
-                    if a->expr != &null && isa<ClosureExpr>(self.tu.strip_parens(a->expr)) {
+                    if a->expr != &null
+                        && isa_and_present<ClosureExpr>(
+                            self.tu.strip_parens(a->expr),
+                        ) {
                         c->reason += "; this closure captures, so it has no function pointer: only a named function or a closure that captures nothing is a raw 'unsafe fn'"
                     } else {
                         c->reason += "; a 'fn' value may hold a capturing closure, which has no function pointer: only a named function or a closure that captures nothing is a raw 'unsafe fn'"
@@ -4866,7 +4871,7 @@ pub class OverloadResolution {
 
     /// `e` binds looser than a postfix `as`, so a cast appended to it
     /// needs parentheses around it.
-    priv fn _needs_parens_for_as(self, e: unsafe *Expr) -> bool {
+    priv fn _needs_parens_for_as(self, e: *Expr?) -> bool {
         if e == &null {
             return false
         }
@@ -4941,12 +4946,12 @@ pub class OverloadResolution {
             }
 
             for var i: usize = 0; i < as_->size(); ++i {
-                var unsafe *e = (*as_)[i].expr
+                var *e? = (*as_)[i].expr
                 if e == &null {
                     continue
                 }
 
-                var unsafe *x = self.tu.strip_parens(e)
+                var *x? = self.tu.strip_parens(e)
                 var addr = x != &null
                     && isa<UnaryOperatorExpr>(x)
                     && cast<UnaryOperatorExpr>(x)->op_token.kind == TokenKind::OpAmp
@@ -5188,12 +5193,12 @@ pub class OverloadResolution {
                              winners:    *[usize],
                              at:         SourceRange,
                              const name: string) -> bool {
-        var cc = ConformanceChecking(self.sc)
-        var opens: [cxx::std::vector<unsafe *Expr>]
-        var any                                     = false
+        var cc                               = ConformanceChecking(self.sc)
+        var opens: [cxx::std::vector<*Expr>]
+        var any                              = false
         for var i: usize = 0; i < winners->size(); ++i {
             var *c = &(*cs)[(*winners)[i]]
-            var os = cxx::std::vector<unsafe *Expr>()
+            var os = cxx::std::vector<*Expr>()
             if c->generic && c->f != &null && !c->f->is_imported() {
                 cc.open_conjuncts(c->f, unsafe &c->ded, unsafe &os)
             }

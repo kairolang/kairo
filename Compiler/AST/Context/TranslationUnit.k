@@ -141,7 +141,7 @@ pub class ParentRef {
         return unsafe (self.ptr as unsafe *DisambigEntry)
     }
 
-    fn as_expr(self) -> unsafe *Expr {
+    fn as_expr(self) -> *Expr {
         eval if defined!(DEBUG) {
             if !(self.kind == ParentKind::Expr) {
                 kairo::std::ice_fail(
@@ -150,7 +150,7 @@ pub class ParentRef {
             }
         }
 
-        return unsafe (self.ptr as unsafe *Expr)
+        return unsafe (self.ptr as unsafe *Expr as *Expr)
     }
 
     fn as_stmt(self) -> *Stmt {

@@ -114,11 +114,11 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     priv var _tu: TypeUtil
     /// The closures around the one being resolved, innermost last; each is
     /// resolved before anything nested in it.
-    priv var _open:     [unsafe *ClosureExpr]
-    pub var  n_errored: usize                 = 0
+    priv var _open:     [*ClosureExpr]
+    pub var  n_errored: usize          = 0
     /// Uses already reported by an inner function's scan: an enclosing
     /// local function's scan sees them free too.
-    priv var _reported: [unsafe *NamedIdentExpr]
+    priv var _reported: [*NamedIdentExpr]
     /// Functions around the walk: 0 is a script's top-level code, where its
     /// top-level `var`s read as locals.
     priv var _fn_depth: usize = 0
@@ -142,14 +142,14 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         self.run(tu)
     }
 
-    fn traverse_closure_expr(self, n: unsafe *ClosureExpr) -> unsafe *ClosureExpr {
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
         if n == &null {
             return n
         }
 
         self._resolve(n)
         self._open.push(n)
-        var unsafe *out = RecursiveASTVisitor<ClosureCaptures>::traverse_closure_expr(
+        var *out = RecursiveASTVisitor<ClosureCaptures>::traverse_closure_expr(
             self,
             n,
         )
@@ -228,7 +228,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         inner.dispatch_decl(unsafe (f as unsafe *Decl))
         for var i: usize = 0; i < inner.free.size(); ++i {
             var unsafe *d  = inner.free[i]
-            var unsafe *at = inner.free_at[i]
+            var        *at = inner.free_at[i]
             if !self._outer_local(d) {
                 continue
             }
@@ -289,7 +289,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
     /// # the decision
 
-    priv fn _resolve(self, n: unsafe *ClosureExpr) {
+    priv fn _resolve(self, n: *ClosureExpr) {
         var scan = FreeVarScan()
         scan.run_closure(n)
 
@@ -311,7 +311,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         var held = cxx::std::vector<ClosureExpr::Held>()
         for var i: usize = 0; i < scan.free.size(); ++i {
             var unsafe *d      = scan.free[i]
-            var unsafe *at_use = scan.free_at[i]
+            var        *at_use = scan.free_at[i]
             // A script's top-level `var` from its top-level code: a copy
             // when the list asks for one; any other form names the global
             // in place.
@@ -381,7 +381,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     /// `n` and every closure around it copy the script variable `d`:
     /// under a `|*|` one the name is that closure's pointer view
     /// (ExprTyper::_capture_view), which the inner closure reads in place.
-    priv fn _open_copy(self, n: unsafe *ClosureExpr, d: unsafe *Decl) -> bool {
+    priv fn _open_copy(self, n: *ClosureExpr, d: unsafe *Decl) -> bool {
         if !copies_script_var(n, d) {
             return false
         }
@@ -422,10 +422,10 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     }
 
     /// The capture-list entry naming `d`, or usize(-1).
-    priv fn _named_index(self, n: unsafe *ClosureExpr, d: unsafe *Decl) -> usize {
+    priv fn _named_index(self, n: *ClosureExpr, d: unsafe *Decl) -> usize {
         for var i: usize = 0; i < n->captures.size(); ++i {
             var unsafe *c = n->captures.get(i)
-            if c->name != &null && c->name->resolved_decl == d {
+            if c->name != &null && unwrap!(c->name)->resolved_decl == d {
                 return i
             }
         }
@@ -465,7 +465,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         var i = self._open.size()
         while i > 0 {
             i = i - 1
-            var unsafe *c = self._open[i]
+            var *c = self._open[i]
             for var k: usize = 0; k < c->held.size(); ++k {
                 if c->held[k].decl != d {
                     continue
@@ -483,10 +483,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
     /// `d` is used in `n`, and `n`'s list (`||` or a named one) does not
     /// capture it.
-    priv fn _not_captured(self,
-                          n:      unsafe *ClosureExpr,
-                          d:      unsafe *Decl,
-                          at_use: unsafe *NamedIdentExpr) {
+    priv fn _not_captured(self, n: *ClosureExpr, d: unsafe *Decl, at_use: *NamedIdentExpr) {
         var        nm      = self._tu.decl_name(d)
         var unsafe *p      = dyn_cast<ParamDecl>(d)
         var        is_self = p != &null && p->is_self
@@ -522,7 +519,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
                 }
             }
         } else {
-            var last: unsafe *NamedIdentExpr = &null
+            var last: *NamedIdentExpr? = null
             for var i: usize = 0; i < n->captures.size(); ++i {
                 var unsafe *c = n->captures.get(i)
                 if c->name != &null {

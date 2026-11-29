@@ -353,7 +353,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
         }
     }
 
-    fn visit_expr(self, e: unsafe *Expr) -> bool {
+    fn visit_expr(self, e: *Expr) -> bool {
         if e == &null {
             return true
         }
@@ -365,7 +365,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
         if isa<NamedIdentExpr>(e) {
             self.named(cast<NamedIdentExpr>(e)->resolved_decl, e->range)
         } else if isa<ChainExpr>(e) {
-            var unsafe *ch = cast<ChainExpr>(e)
+            var *ch = cast<ChainExpr>(e)
             for var i: usize = 0; i < ch->steps.size(); ++i {
                 var unsafe *st = ch->steps.get(i)
                 if st == &null {
@@ -374,7 +374,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
 
                 var unsafe *d = st->resolved_decl
                 if d == &null && st->name != &null {
-                    d = st->name->resolved_decl
+                    d = unwrap!(st->name)->resolved_decl
                 }
 
                 self.named(d, e->range)
@@ -499,7 +499,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     priv var _ef_binds: [unsafe *Decl]
     /// The iterables of those `eval for`s: the one place an eval generator
     /// may be called.
-    priv var _ef_iters: [unsafe *Expr]
+    priv var _ef_iters: [*Expr]
     /// `eval for` bodies around the walk (outside an eval fn).
     priv var _ef_depth: u32 = 0
     /// > 0 inside an eval CONTEXT (file header): an eval fn's body or an
@@ -885,12 +885,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// parameter, a variable) is requires.mdx's hard error. The predicate
     /// itself is evaluated by C++ (EmitIR's static_assert for a function,
     /// the template head or a body static_assert for a record).
-    priv fn _check_requires(self, e: unsafe *Expr) {
+    priv fn _check_requires(self, e: *Expr?) {
         if e == &null || e->is_poisoned() {
             return
         }
 
-        var unsafe *b = dyn_cast<Expressions::BinaryOperatorExpr>(e)
+        var *b? = dyn_cast<Expressions::BinaryOperatorExpr>(e)
         if b != &null
             && (b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd) {
             self._check_requires(b->lhs)
@@ -902,7 +902,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return
         }
 
-        var unsafe *bad = self._first_runtime(e)
+        var *bad? = self._first_runtime(e)
         if bad == &null {
             return
         }
@@ -950,11 +950,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         if n->where_clause != &null {
             var b = self.sc->diag->report(
                 DiagID::SC187E,
-                n->where_clause->range.start,
+                unwrap!(n->where_clause)->range.start,
                 f"an 'eval' function cannot have a 'where' clause; bound '{nm}' with 'requires'",
             )
 
-            b.first(n->where_clause->range)
+            b.first(unwrap!(n->where_clause)->range)
             b.emit()
         }
 
@@ -1145,7 +1145,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// A call in an eval context: of an eval fn, an eval constructor, or a
     /// struct's implicit one.
-    priv fn _check_ctx_call(self, n: unsafe *Expressions::CallExpr) {
+    priv fn _check_ctx_call(self, n: *Expressions::CallExpr) {
         var unsafe *f = self._callee_fn(n)
         if f == &null { // a constructor no one wrote, or untyped: nothing to say.
             return
@@ -1478,7 +1478,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         self._check_eval_for(n)
         if n->iterable != &null {
-            self._ef_iters.push(n->iterable)
+            self._ef_iters.push(unwrap!(n->iterable))
             n->iterable = self.dyn()->dispatch_expr(n->iterable)
             self._ef_iters.pop()
         }
@@ -1543,7 +1543,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         self._check_return_slot(n)
-        var unsafe *it = n->iterable
+        var *it? = n->iterable
         if it == &null || it->is_poisoned() {
             return
         }
@@ -1551,16 +1551,16 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // A range left untyped has a bound only the instance can type (a duck
         // call in a mixin body): its bounds are still checked, and such a
         // bound is no compile-time value.
-        var unsafe *e = self.tu.strip_parens(it)
-        if it->type_ == &null && !isa<Expressions::RangeExpr>(e) {
+        var *e? = self.tu.strip_parens(it)
+        if it->type_ == &null && !isa<Expressions::RangeExpr>(unwrap!(e)) {
             return
         }
 
-        if isa<Expressions::RangeExpr>(e) {
-            var unsafe *r = cast<Expressions::RangeExpr>(e)
+        if isa<Expressions::RangeExpr>(unwrap!(e)) {
+            var *r = cast<Expressions::RangeExpr>(unwrap!(e))
             if r->begin == &null || r->end == &null {
                 self._err(
-                    e->range,
+                    unwrap!(e)->range,
                     "an 'eval for' over a range needs both bounds",
                 )
 
@@ -1573,7 +1573,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         // An eval generator: a call of an `eval fn ... -> yield T`.
-        var unsafe *call = dyn_cast<Expressions::CallExpr>(e)
+        var *call? = dyn_cast<Expressions::CallExpr>(unwrap!(e))
         if call != &null {
             var unsafe *f = self._callee_fn(call)
             if f != &null && f->is_generator {
@@ -1581,11 +1581,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                     var nm = self.tu.decl_name(f)
                     var b = self.sc->diag->report(
                         DiagID::SC190E,
-                        e->range.start,
+                        unwrap!(e)->range.start,
                         f"an 'eval for' iterates an eval generator; '{nm}' is not 'eval'",
                     )
 
-                    b.first(e->range)
+                    b.first(unwrap!(e)->range)
                     b.note(
                         DiagCode(DiagID::SC190N),
                         f->range.start,
@@ -1617,8 +1617,8 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // An array: an eval constant, or a list literal of eval-able elements.
         var unsafe *at = canon_unqual(it->type_)
         if at != &null && isa<FixedArrayType>(at) && !cast<FixedArrayType>(at)->is_incomplete {
-            if isa<Expressions::ListLiteralExpr>(e) {
-                var unsafe *ll = cast<Expressions::ListLiteralExpr>(e)
+            if isa<Expressions::ListLiteralExpr>(unwrap!(e)) {
+                var *ll = cast<Expressions::ListLiteralExpr>(unwrap!(e))
                 for var i: usize = 0; i < ll->elements.size(); ++i {
                     self._need_eval(
                         ll->elements[i],
@@ -1636,11 +1636,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         var b = self.sc->diag->report(
             DiagID::SC190E,
-            e->range.start,
+            unwrap!(e)->range.start,
             f"an 'eval for' iterates a range with eval bounds, an eval array or an eval generator; this is '{self.tu.str(it->type_)}'",
         )
 
-        b.first(e->range)
+        b.first(unwrap!(e)->range)
         var unsafe *pv = self._plain_var(e)
         if pv != &null {
             var pn = self.sc->ctx->get_spelling(pv->name)
@@ -1699,7 +1699,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// lowering writes it as one: nothing in it is read at run time, so the
     /// call and its receiver are no part of the eval context's check.
     fn traverse_call_expr(self, n: *Expressions::CallExpr) -> *Expressions::CallExpr {
-        if self._ctx > 0 && self._extent_call(unsafe (n as unsafe *Expr)) {
+        if self._ctx > 0 && self._extent_call(n) {
             return n
         }
 
@@ -1709,14 +1709,14 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         )
     }
 
-    priv fn _extent_call(self, e: unsafe *Expr) -> bool {
+    priv fn _extent_call(self, e: *Expr) -> bool {
         var extent: u64 = 0
         return ConstEval(self.sc).array_extent_call(e, &extent) != ArrayExtentCall::None
     }
 
     /// # eval generators
 
-    fn visit_call_expr(self, n: unsafe *Expressions::CallExpr) -> bool {
+    fn visit_call_expr(self, n: *Expressions::CallExpr) -> bool {
         if self._ctx > 0 {
             self._check_ctx_call(n)
         }
@@ -1735,7 +1735,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return true
         }
 
-        var unsafe *e = unsafe (n as unsafe *Expr)
+        var *e = n
         for var i: usize = 0; i < self._ef_iters.size(); ++i {
             if self.tu.strip_parens(self._ef_iters[i]) == e {
                 return true
@@ -1782,31 +1782,31 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// with a concept argument to spell and a branch ChainBinding narrows.
     /// `derives` has no concept yet. Each other form is reported here;
     /// _first_runtime passes every ConstraintExpr, so none is reported twice.
-    priv fn _impl_tests(self, e0: unsafe *Expr) {
-        var unsafe *e = self.tu.strip_parens(e0)
+    priv fn _impl_tests(self, e0: *Expr) {
+        var *e? = self.tu.strip_parens(e0)
         if e == &null || e->is_poisoned() {
             return
         }
 
-        var unsafe *b = dyn_cast<Expressions::BinaryOperatorExpr>(e)
+        var *b? = dyn_cast<Expressions::BinaryOperatorExpr>(e)
         if b != &null && b->resolved_op == &null {
             self._impl_tests(b->lhs)
             self._impl_tests(b->rhs)
             return
         }
 
-        var unsafe *u = dyn_cast<Expressions::UnaryOperatorExpr>(e)
+        var *u? = dyn_cast<Expressions::UnaryOperatorExpr>(e)
         if u != &null && u->resolved_op == &null {
             self._impl_tests(u->operand)
             return
         }
 
-        var unsafe *c = dyn_cast<Expressions::ConstraintExpr>(e)
+        var *c? = dyn_cast<Expressions::ConstraintExpr>(e)
         if c == &null {
             return
         }
 
-        var unsafe *id = dyn_cast<NamedIdentExpr>(c->lhs)
+        var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
         var on_param = id != &null
             && id->resolved_decl != &null
             && isa<Declarations::GenericParamDecl>(id->resolved_decl)
@@ -1838,12 +1838,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// `e` must be eval-able (file header); reported at its first part that
     /// is not, as `what`.
-    priv fn _need_eval(self, e: unsafe *Expr, const what: string) {
+    priv fn _need_eval(self, e: *Expr?, const what: string) {
         if e == &null || e->is_poisoned() {
             return
         }
 
-        var unsafe *bad = self._first_runtime(e)
+        var *bad? = self._first_runtime(e)
         if bad == &null {
             return
         }
@@ -1868,17 +1868,17 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         b.emit()
     }
 
-    priv fn _eval_able(self, e: unsafe *Expr) -> bool {
+    priv fn _eval_able(self, e: *Expr?) -> bool {
         return self._first_runtime(e) == &null
     }
 
     /// The first sub-expression of `e0` that is not eval-able, or null.
-    priv fn _first_runtime(self, e0: unsafe *Expr) -> unsafe *Expr {
+    priv fn _first_runtime(self, e0: *Expr?) -> *Expr? {
         if e0 == &null {
             return &null
         }
 
-        var unsafe *e = self.tu.strip_parens(e0)
+        var *e? = self.tu.strip_parens(e0)
         if e == &null {
             return &null
         }
@@ -1911,7 +1911,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         if isa<Expressions::UnaryOperatorExpr>(e) {
-            var unsafe *u = cast<Expressions::UnaryOperatorExpr>(e)
+            var *u = cast<Expressions::UnaryOperatorExpr>(e)
             if u->resolved_op != &null {
                 return e
             }
@@ -1925,7 +1925,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         if isa<Expressions::BinaryOperatorExpr>(e) {
-            var unsafe *b = cast<Expressions::BinaryOperatorExpr>(e)
+            var *b = cast<Expressions::BinaryOperatorExpr>(e)
             if b->resolved_op != &null {
                 return e
             }
@@ -1935,7 +1935,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 return &null
             }
 
-            var unsafe *l = self._first_runtime(b->lhs)
+            var *l? = self._first_runtime(b->lhs)
             if l != &null {
                 return l
             }
@@ -1944,7 +1944,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         if isa<Expressions::TypeCastExpr>(e) {
-            var unsafe *c = cast<Expressions::TypeCastExpr>(e)
+            var *c = cast<Expressions::TypeCastExpr>(e)
             if c->resolved_op != &null || c->resolved_ctor != &null {
                 return e
             }
@@ -1953,9 +1953,9 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         if isa<Expressions::ListLiteralExpr>(e) {
-            var unsafe *ll = cast<Expressions::ListLiteralExpr>(e)
+            var *ll = cast<Expressions::ListLiteralExpr>(e)
             for var i: usize = 0; i < ll->elements.size(); ++i {
-                var unsafe *x = self._first_runtime(ll->elements[i])
+                var *x? = self._first_runtime(ll->elements[i])
                 if x != &null {
                     return x
                 }
@@ -1969,13 +1969,13 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         if isa<ChainExpr>(e) {
-            var unsafe *ch = cast<ChainExpr>(e)
+            var *ch = cast<ChainExpr>(e)
             if ch->steps.size() == 0 {
                 return e
             }
 
             var unsafe *st = ch->steps.get(ch->steps.size() - 1)
-            var unsafe *d  = if (st->name != &null) => (st->name->resolved_decl) else => &null
+            var unsafe *d = if (st->name != &null) => (unwrap!(st->name)->resolved_decl) else => &null
             if d == &null {
                 d = st->resolved_decl
             }
@@ -2007,14 +2007,14 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         if isa<Expressions::CallExpr>(e) {
-            var unsafe *c = cast<Expressions::CallExpr>(e)
+            var        *c = cast<Expressions::CallExpr>(e)
             var unsafe *f = self._callee_fn(c)
             if f == &null || !f->is_eval() && !f->ffi_constexpr {
                 return e
             }
 
             for var i: usize = 0; i < c->args.size(); ++i {
-                var unsafe *x = self._first_runtime(c->args[i])
+                var *x? = self._first_runtime(c->args[i])
                 if x != &null {
                     return x
                 }
@@ -2069,8 +2069,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// # helpers
 
     /// The function a call selected, or null.
-    priv fn _callee_fn(self,
-                       c: unsafe *Expressions::CallExpr) -> unsafe *Declarations::FunctionDecl {
+    priv fn _callee_fn(self, c: *Expressions::CallExpr) -> unsafe *Declarations::FunctionDecl {
         return dyn_cast<Declarations::FunctionDecl>(
             callee_decl(
                 c,
@@ -2086,7 +2085,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     /// The non-eval variable `e` names, for a note; null if none.
-    priv fn _plain_var(self, e: unsafe *Expr) -> unsafe *Declarations::VariableDecl {
+    priv fn _plain_var(self, e: *Expr?) -> unsafe *Declarations::VariableDecl {
         if e == &null || !isa<NamedIdentExpr>(e) {
             return &null
         }
@@ -2494,7 +2493,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // A record's value predicates are checked inside its definition
         // (InterfaceEmitter::_record_def's static_asserts), after the items
         // they name (EmitPlan::_decl_type_items): the same order problem.
-        var vps: [unsafe *Expr]
+        var vps: [*Expr]
         EvalUsageChecking::_value_preds(decl_requires_clause(r), unsafe &vps)
         for var i: usize = 0; i < vps.size(); ++i {
             var n = EvalNeeds(unsafe &self.tu)
@@ -2517,12 +2516,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// The VALUE conjuncts of requires clause `e` (not `T impl I` / `T
     /// derives B`), as _check_requires splits them.
-    priv static fn _value_preds(e: unsafe *Expr, out: unsafe *[unsafe *Expr]) {
+    priv static fn _value_preds(e: *Expr?, out: unsafe *[*Expr]) {
         if e == &null || e->is_poisoned() {
             return
         }
 
-        var unsafe *b = dyn_cast<Expressions::BinaryOperatorExpr>(e)
+        var *b? = dyn_cast<Expressions::BinaryOperatorExpr>(e)
         if b != &null
             && (b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd) {
             EvalUsageChecking::_value_preds(b->lhs, out)
@@ -2689,9 +2688,9 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         if v->init != &null {
             b.note(
                 DiagCode(DiagID::SC196N),
-                v->init->range.start,
+                unwrap!(v->init)->range.start,
                 "its initializer, which reads it back",
-            )->child_first(v->init->range)
+            )->child_first(unwrap!(v->init)->range)
         }
 
         b.emit()

@@ -307,7 +307,7 @@ pub class PendingAnnotations {
     }
 
     /// appends an `@attr(...)` with already-frozen args.
-    fn add_attr(self, name: u32, range: SourceRange, args: FrozenList<unsafe *Expr>) {
+    fn add_attr(self, name: u32, range: SourceRange, args: FrozenList<*Expr>) {
         var e = AnnotationEntry(AnnotationKind::Attribute, name, range)
         e.args = args
 

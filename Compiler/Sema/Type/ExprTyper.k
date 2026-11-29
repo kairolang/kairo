@@ -121,8 +121,10 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     is_recovery,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
@@ -238,7 +240,7 @@ pub fn ice_source_loc(sc: *SemaContext?, loc: SourceLocation) -> string {
 /// bug is found; a release build reports it as an internal error at
 /// `e`, poisons it and goes on, so the file stops before its lowerings
 /// and the language server keeps running.
-pub fn typer_hole(sc: *SemaContext, e: unsafe *Expr, const msg: string) {
+pub fn typer_hole(sc: *SemaContext, e: *Expr, const msg: string) {
     eval if defined!(DEBUG) {
         kairo::std::ice_fail(msg)
     }
@@ -311,7 +313,7 @@ pub class ExprBodyVerifier derives RecursiveASTVisitor<ExprBodyVerifier> {
             return true
         }
 
-        var unsafe *e = n->body_expr
+        var *e? = n->body_expr
         if e == &null {
             return true
         }
@@ -396,7 +398,7 @@ pub class ExprTyper
     /// typed, for the subscript that left side is (PlaceCtx::Store): a
     /// setter takes it as an argument. Set by OperatorTyping::type_assign,
     /// taken by MemberTyping::type_subscript; null otherwise.
-    pub var store_value: unsafe *Expr = &null
+    pub var store_value: *Expr? = null
 
     /// ## side tables
     /// Keyed by expr address: a pointer can never be DenseMap's reserved
@@ -410,11 +412,11 @@ pub class ExprTyper
     priv var _chain_arena: llvm::SpecificBumpPtrAllocator<ChainInfo>
     priv var _typeexp:     llvm::DenseMap<u64, unsafe *Type> ///< expr -> the type it denotes.
     priv var _modexp:      llvm::DenseSet<u64> ///< expr denotes a module.
-    priv var _panics:      [unsafe *Expr] ///< asserting downcasts.
+    priv var _panics:      [*Expr] ///< asserting downcasts.
     /// `as` into a closed enum typed before the enum's variant values were
     /// written (the enum is declared below the cast): checked after the
     /// walk, when every value is (CastTyping::check_closed_enum_cast).
-    priv var _enum_casts:    [unsafe *Expressions::TypeCastExpr]
+    priv var _enum_casts:    [*Expressions::TypeCastExpr]
     priv var _lang_reported: [string]
     priv var _scratch_ded:   Deduction
 
@@ -516,7 +518,7 @@ pub class ExprTyper
         }
 
         for var i: usize = 0; i < self._enum_casts.size(); ++i {
-            var unsafe *c = self._enum_casts[i]
+            var *c = self._enum_casts[i]
             self.check_closed_enum_cast(c, self.closed_enum_of(c))
         }
 
@@ -551,7 +553,7 @@ pub class ExprTyper
         ts->clear()
     }
 
-    fn panic_sites(self) -> unsafe *[unsafe *Expr] {
+    fn panic_sites(self) -> unsafe *[*Expr] {
         return unsafe &self._panics
     }
 
@@ -560,11 +562,11 @@ pub class ExprTyper
     /// The core. Idempotent per node; children walked by the mixins.
     /// `e` has been typed (or is being). OperatorTyping asks before walking a
     /// left-leaning operator chain bottom-up.
-    fn is_memoized(self, e: unsafe *Expr) -> bool {
+    fn is_memoized(self, e: *Expr) -> bool {
         return self._memo.find((e as usize as u64)) != self._memo.end()
     }
 
-    fn type_of(self, e: unsafe *Expr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_of(self, e: *Expr?, expected: unsafe *Type) -> unsafe *Type {
         if e == &null {
             return &null
         }
@@ -598,7 +600,7 @@ pub class ExprTyper
 
     /// Record the outcome on the node. Public so a mixin that typed a child
     /// out of band (the `-literal` fold) can commit it.
-    fn finish(self, e: unsafe *Expr, t: unsafe *Type) {
+    fn finish(self, e: *Expr, t: unsafe *Type) {
         var key = (e as usize as u64)
         self._memo[key] = (TyperState::Done as u8)
         if e->is_poisoned() {
@@ -677,7 +679,7 @@ pub class ExprTyper
     ///      (identifiers, chains, subscripts, parens, assignments) get
     ///      nothing: their arm decides, and ValueCategoryPass ICEs on one
     ///      that did not. A default there would hide the missing arm.
-    priv fn _default_category(self, e: unsafe *Expr, t: unsafe *Type) -> Expr::ValueCategory {
+    priv fn _default_category(self, e: *Expr, t: unsafe *Type) -> Expr::ValueCategory {
         if isa<CXXLValueRefType>(t) {
             return Expr::ValueCategory::LValue
         }
@@ -698,7 +700,7 @@ pub class ExprTyper
         return Expr::ValueCategory::RValue
     }
 
-    priv fn _dispatch(self, e: unsafe *Expr, expected: unsafe *Type) -> unsafe *Type {
+    priv fn _dispatch(self, e: *Expr, expected: unsafe *Type) -> unsafe *Type {
         match e->kind {
             case ExprKind::IntegerLiteralExpr {
                 return self.type_int_literal(
@@ -781,7 +783,7 @@ pub class ExprTyper
             } case ExprKind::NamedIdentExpr {
                 return self._type_ident(cast<NamedIdentExpr>(e), expected)
             } case ExprKind::UnaryOperatorExpr {
-                var unsafe *un = cast<Expressions::UnaryOperatorExpr>(e)
+                var        *un = cast<Expressions::UnaryOperatorExpr>(e)
                 var unsafe *ut = self.type_unary(un, expected)
                 var        uk  = un->op_token.kind
                 if uk == TokenKind::OpPlusPlus || uk == TokenKind::OpMinusMinus {
@@ -800,7 +802,7 @@ pub class ExprTyper
 
                 return ut
             } case ExprKind::BinaryOperatorExpr {
-                var unsafe *bn = cast<Expressions::BinaryOperatorExpr>(e)
+                var *bn = cast<Expressions::BinaryOperatorExpr>(e)
                 // null_compared names THIS comparison's literal while its
                 // operands are typed; an operand that is a comparison sets
                 // its own, and the enclosing one's comes back after it.
@@ -814,7 +816,7 @@ pub class ExprTyper
 
                 return bt
             } case ExprKind::AssignOperatorExpr {
-                var unsafe *an = cast<Expressions::AssignOperatorExpr>(e)
+                var        *an = cast<Expressions::AssignOperatorExpr>(e)
                 var unsafe *at = self.type_assign(an, expected)
                 // `=` reports itself (NullnessFlow::assign); a compound one
                 // writes its left side in place.
@@ -946,11 +948,11 @@ pub class ExprTyper
                 self.mark_unknown(e)
                 return &null
             } case ExprKind::ImplicitBoundaryCastExpr {
-                var unsafe *c = cast<Expressions::ImplicitBoundaryCastExpr>(e)
+                var *c = cast<Expressions::ImplicitBoundaryCastExpr>(e)
                 self.type_of(c->original, &null)
                 return if (c->target_type != &null) => (c->target_type->canonical) else => &null
             } case ExprKind::ParenExpr {
-                var unsafe *p = cast<Expressions::ParenExpr>(e)
+                var        *p = cast<Expressions::ParenExpr>(e)
                 var unsafe *t = self.type_of(p->inner, expected)
                 if self.propagate(e, p->inner) {
                     return &null
@@ -998,7 +1000,7 @@ pub class ExprTyper
         return t
     }
 
-    priv fn _type_ident(self, n: unsafe *NamedIdentExpr, expected: unsafe *Type) -> unsafe *Type {
+    priv fn _type_ident(self, n: *NamedIdentExpr, expected: unsafe *Type) -> unsafe *Type {
         if n->is_deferred() {
             // an overload set as a value: only a callee may read a cell.
             var all_mod = true
@@ -1226,7 +1228,7 @@ pub class ExprTyper
         var i   = self.frames.size()
         while i > 0 {
             i = i - 1
-            var unsafe *c = self.frames[i].closure
+            var *c? = self.frames[i].closure
             if c == &null { // a function body: d is its own or a global.
                 return &null
             }
@@ -1241,7 +1243,7 @@ pub class ExprTyper
                     continue
                 }
 
-                var named = cap->name != &null && cap->name->resolved_decl == d
+                var named = cap->name != &null && unwrap!(cap->name)->resolved_decl == d
                 var all   = cap->name == &null
                 if !named && !all {
                     continue
@@ -1296,13 +1298,13 @@ pub class ExprTyper
     /// closure around it ask for a copy. ClosureCaptures::_open_copy is the
     /// same rule over its own walk; the closure's type (raw or not) and its
     /// capture list must agree.
-    fn script_copy_capture(self, n: unsafe *Expressions::ClosureExpr, d: unsafe *Decl) -> bool {
+    fn script_copy_capture(self, n: *Expressions::ClosureExpr, d: unsafe *Decl) -> bool {
         if (!self.script_top_capture(d)) || (!copies_script_var(n, d)) {
             return false
         }
 
         for var k: usize = 0; k < self.frames.size(); ++k {
-            var unsafe *c = self.frames[k].closure
+            var *c? = self.frames[k].closure
             if c != &null && c != n && (!copies_script_var(c, d)) {
                 return false
             }
@@ -1316,13 +1318,13 @@ pub class ExprTyper
     /// it, so in there the name is that copy and `n` captures it as a
     /// closure in a function captures a local.
     /// ClosureCaptures::_resolve applies the same rule (script_local).
-    fn script_local_capture(self, n: unsafe *Expressions::ClosureExpr, d: unsafe *Decl) -> bool {
+    fn script_local_capture(self, n: *Expressions::ClosureExpr, d: unsafe *Decl) -> bool {
         if !self.script_top_capture(d) {
             return false
         }
 
         for var k: usize = 0; k < self.frames.size(); ++k {
-            var unsafe *c = self.frames[k].closure
+            var *c? = self.frames[k].closure
             if c == &null {
                 continue
             }
@@ -1337,7 +1339,7 @@ pub class ExprTyper
     /// here, for the consumer that may need the value (NullnessFlow::
     /// read_value). The use itself stays `T?`: `x?`, `x = null` and a `T?`
     /// argument never read the value.
-    priv fn _note_place_read(self, n: unsafe *NamedIdentExpr, d: unsafe *Decl, t: unsafe *Type) {
+    priv fn _note_place_read(self, n: *NamedIdentExpr, d: unsafe *Decl, t: unsafe *Type) {
         if !null_flow_type_is_nullable(t) {
             return
         }
@@ -1351,7 +1353,7 @@ pub class ExprTyper
     /// proven non-null here, else the §4 error (NullnessFlow::read_value).
     /// Returns `e`'s type after (the `T` when narrowed), or null when the
     /// error was reported and `e` poisoned.
-    fn read_value(self, e: unsafe *Expr) -> unsafe *Type {
+    fn read_value(self, e: *Expr?) -> unsafe *Type {
         if e == &null {
             return &null
         }
@@ -1391,7 +1393,7 @@ pub class ExprTyper
     /// `e`, typed `t`, as a consumer that takes the nullable as well as
     /// its value sees it: the `T` when `e` is a nullable place proven
     /// non-null here (narrowed), else `t` unchanged and no error.
-    fn value_if_proven(self, e: unsafe *Expr, t: unsafe *Type) -> unsafe *Type {
+    fn value_if_proven(self, e: *Expr, t: unsafe *Type) -> unsafe *Type {
         if t == &null || self.tu.nullable_inner(t) == &null {
             return t
         }
@@ -1412,7 +1414,7 @@ pub class ExprTyper
     fn type_from_type_decl(self,
                            d:     unsafe *Decl,
                            gargs: FrozenList<ChainType::GenericArg>,
-                           at:    unsafe *Expr) -> unsafe *Type {
+                           at:    *Expr) -> unsafe *Type {
         if isa<ExtensionDecl>(d) {
             var unsafe *e = cast<ExtensionDecl>(d)
             if e->target == &null || e->target->canonical == &null {
@@ -1546,16 +1548,16 @@ pub class ExprTyper
         return self.sc->types->record(inst, unsafe &args)
     }
 
-    fn note_type_expr(self, e: unsafe *Expr, t: unsafe *Type) {
+    fn note_type_expr(self, e: *Expr, t: unsafe *Type) {
         self._typeexp[e as usize as u64] = t
     }
 
-    fn note_module_expr(self, e: unsafe *Expr) {
+    fn note_module_expr(self, e: *Expr) {
         self._modexp.insert(e as usize as u64)
     }
 
     /// The type `e` denotes, or null when it is a value / unknown.
-    fn denoted_type(self, e: unsafe *Expr) -> unsafe *Type {
+    fn denoted_type(self, e: *Expr?) -> unsafe *Type {
         if e == &null {
             return &null
         }
@@ -1566,7 +1568,7 @@ pub class ExprTyper
             // A bare primitive (`u32` in `typeof T == u32`): N leaves
             // the head unbound on purpose (CallTyping: `u32(x)`); it still
             // names its builtin.
-            var unsafe *id = dyn_cast<NamedIdentExpr>(e)
+            var *id? = dyn_cast<NamedIdentExpr>(e)
             if id != &null && is_annotation(id->name.kind) && !id->is_poisoned() {
                 var unsafe *b = self.tu.builtin(
                     builtin_for_token(id->name.kind),
@@ -1596,12 +1598,12 @@ pub class ExprTyper
     /// ### Returns
     /// reported (or already poisoned
     /// by this).
-    fn reject_type_value(self, e: unsafe *Expr) -> bool {
+    fn reject_type_value(self, e: *Expr?) -> bool {
         if e == &null || e->is_poisoned() || e->type_ != &null {
             return false
         }
 
-        var unsafe *x = self.tu.strip_parens(e)
+        var *x? = self.tu.strip_parens(e)
         if x == &null {
             return false
         }
@@ -1643,7 +1645,7 @@ pub class ExprTyper
             // A bare primitive (`x == u32`): N leaves it unbound on
             // purpose (denoted_type), so it never reaches the side table and
             // every value consumer saw "unknown" and passed it on silently.
-            var unsafe *id = dyn_cast<NamedIdentExpr>(x)
+            var *id? = dyn_cast<NamedIdentExpr>(x)
             if id == &null || (!is_annotation(id->name.kind)) {
                 return false
             }
@@ -1681,11 +1683,11 @@ pub class ExprTyper
     /// poisoned. Every value consumer that receives an untyped child asks
     /// this, directly or through propagate, so none returns null with no
     /// outcome (finish).
-    fn reject_non_value(self, e: unsafe *Expr) -> bool {
+    fn reject_non_value(self, e: *Expr) -> bool {
         return self.reject_callable_value(e) || self.reject_type_value(e)
     }
 
-    fn denotes_module(self, e: unsafe *Expr) -> bool {
+    fn denotes_module(self, e: *Expr?) -> bool {
         if e == &null {
             return false
         }
@@ -1696,11 +1698,11 @@ pub class ExprTyper
     /// # chain side table
 
     fn new_chain_info(self, n: *ChainExpr) -> unsafe *ChainInfo {
-        return self._fresh_chain((unsafe (n as unsafe *Expr)) as usize as u64)
+        return self._fresh_chain((n) as usize as u64)
     }
 
-    fn new_chain_info_for_ident(self, n: unsafe *NamedIdentExpr) -> unsafe *ChainInfo {
-        return self._fresh_chain((unsafe (n as unsafe *Expr)) as usize as u64)
+    fn new_chain_info_for_ident(self, n: *NamedIdentExpr) -> unsafe *ChainInfo {
+        return self._fresh_chain((n) as usize as u64)
     }
 
     /// A reset ChainInfo for `key` at a stable address. Re-typing an expr
@@ -1720,7 +1722,7 @@ pub class ExprTyper
     }
 
     fn chain_info(self, n: *ChainExpr) -> unsafe *ChainInfo {
-        var it = self._chains.find((unsafe (n as unsafe *Expr)) as usize as u64)
+        var it = self._chains.find((n) as usize as u64)
         if it == self._chains.end() {
             return &null
         }
@@ -1892,7 +1894,7 @@ pub class ExprTyper
 
     /// `e` came back as a callable with no type: a generic function short
     /// of its arguments, an overload set or a method (finish).
-    fn names_callable(self, e: unsafe *Expr) -> bool {
+    fn names_callable(self, e: *Expr?) -> bool {
         if e == &null || e->is_poisoned() || e->type_ != &null || e->is_instantiation_dependent() {
             return false
         }
@@ -1910,7 +1912,7 @@ pub class ExprTyper
     ///
     /// ### Returns
     /// reported.
-    fn reject_callable_value(self, child: unsafe *Expr) -> bool {
+    fn reject_callable_value(self, child: *Expr) -> bool {
         if !self.names_callable(child) {
             return false
         }
@@ -1973,7 +1975,7 @@ pub class ExprTyper
 
     /// # outcomes
 
-    fn fail(self, e: unsafe *Expr, id: DiagID, const msg: string) {
+    fn fail(self, e: *Expr?, id: DiagID, const msg: string) {
         if e == &null {
             return
         }
@@ -2047,13 +2049,13 @@ pub class ExprTyper
     }
 
     /// Poison without a diagnostic: the child already reported.
-    fn poison_only(self, e: unsafe *Expr) {
+    fn poison_only(self, e: *Expr?) {
         if e != &null {
             e->poison()
         }
     }
 
-    fn mark_unknown(self, e: unsafe *Expr) {
+    fn mark_unknown(self, e: *Expr?) {
         if e == &null {
             return
         }
@@ -2062,7 +2064,7 @@ pub class ExprTyper
     }
 
     /// Lift a child's poison / unknown onto `e`. True when `e` cannot be typed.
-    fn propagate(self, e: unsafe *Expr, child: unsafe *Expr) -> bool {
+    fn propagate(self, e: *Expr, child: *Expr?) -> bool {
         if child == &null {
             return false
         }
@@ -2099,8 +2101,8 @@ pub class ExprTyper
         return false
     }
 
-    fn is_lvalue(self, e: unsafe *Expr) -> bool {
-        var unsafe *x = self.tu.strip_parens(e)
+    fn is_lvalue(self, e: *Expr) -> bool {
+        var *x? = self.tu.strip_parens(e)
         if x == &null {
             return false
         }
@@ -2114,7 +2116,7 @@ pub class ExprTyper
     /// writes the call C++ cannot find. The identity and every builtin rung
     /// leave it. A source other than a record has no member: only an
     /// extension can convert it, and only where no builtin rung does.
-    priv fn _note_implicit_op(self, e: unsafe *Expr, from: unsafe *Type, to: unsafe *Type) {
+    priv fn _note_implicit_op(self, e: *Expr, from: unsafe *Type, to: unsafe *Type) {
         var unsafe *fu = self.tu.as_value(from)
         var unsafe *tv = self.tu.as_value(to)
         if fu == &null || tv == &null || fu == tv {
@@ -2246,13 +2248,13 @@ pub class ExprTyper
     /// each paren around it) is retyped to the target tuple, which
     /// TupleLowering builds; false, with nothing changed or diagnosed, when
     /// `e` is no such literal.
-    priv fn _convert_tuple_literal(self, e: unsafe *Expr, to: unsafe *Type) -> bool {
+    priv fn _convert_tuple_literal(self, e: *Expr, to: unsafe *Type) -> bool {
         if !self.conv.tuple_literal_fits(e, to) {
             return false
         }
 
-        var unsafe *lit = cast<Expressions::TupleLiteralExpr>(
-            self.tu.strip_parens(e),
+        var *lit = cast<Expressions::TupleLiteralExpr>(
+            unwrap!(self.tu.strip_parens(e)),
         )
 
         var unsafe *tt = self.conv.tuple_literal_target(
@@ -2272,7 +2274,7 @@ pub class ExprTyper
             return false
         }
 
-        var unsafe *x = e
+        var *x = e
         while x != &null {
             x->type_ = tt
             if !isa<Expressions::ParenExpr>(x) {
@@ -2291,12 +2293,12 @@ pub class ExprTyper
     /// `const &x` itself, an `&` a macro expansion wrote (its range is the
     /// invocation's, so an edit there would land in the wrong text), or
     /// library code.
-    priv fn _lint_addr_to_const(self, e: unsafe *Expr, from: unsafe *Type, to: unsafe *Type) {
+    priv fn _lint_addr_to_const(self, e: *Expr, from: unsafe *Type, to: unsafe *Type) {
         if !self.sc->const_addr_lint_on() {
             return
         }
 
-        var unsafe *u = dyn_cast<Expressions::UnaryOperatorExpr>(
+        var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(
             self.tu.strip_parens(e),
         )
 
@@ -2342,7 +2344,7 @@ pub class ExprTyper
 
     /// Implicit-convert check at a use site. Diagnoses and poisons `e` on
     /// failure; silent on unknown / already poisoned.
-    fn check_convertible(self, e: unsafe *Expr, to: unsafe *Type) -> bool {
+    fn check_convertible(self, e: *Expr?, to: unsafe *Type) -> bool {
         if e == &null || to == &null {
             return true
         }
@@ -2432,7 +2434,9 @@ pub class ExprTyper
 
         if ffp != &null && tfp != &null && tfp->is_raw && !ffp->is_raw {
             var what = "a 'fn' value may hold a capturing closure, which has no function pointer"
-            if isa<Expressions::ClosureExpr>(self.tu.strip_parens(e)) {
+            if isa_and_present<Expressions::ClosureExpr>(
+                self.tu.strip_parens(e),
+            ) {
                 what = "this closure captures, so it has no function pointer"
             }
 
@@ -2468,7 +2472,7 @@ pub class ExprTyper
                 // from (as CallTyping does for a user_convs argument). Typed
                 // as a Kairo string it would be a builtin::string, which no
                 // C++ constructor takes.
-                var sl = self.tu.c_string_literal(e)
+                var *sl? = self.tu.c_string_literal(e)
                 if sl != &null {
                     self.tu.mark_c_string(sl)
                 }
@@ -2484,10 +2488,10 @@ pub class ExprTyper
             )
 
             b.first(e->range)
-            var ue = self.tu.strip_parens(e)
-            if isa<Expressions::BinaryOperatorExpr>(ue)
-                || isa<Expressions::AssignOperatorExpr>(ue)
-                || isa<Expressions::RangeExpr>(ue) {
+            var *ue? = self.tu.strip_parens(e)
+            if isa<Expressions::BinaryOperatorExpr>(unwrap!(ue))
+                || isa<Expressions::AssignOperatorExpr>(unwrap!(ue))
+                || isa<Expressions::RangeExpr>(unwrap!(ue)) {
                 b.insert(e->range.start, "(", "convert explicitly")
                 b.insert(e->range.end, f") as {tn}", "convert explicitly")
             } else {
@@ -2572,7 +2576,7 @@ pub class ExprTyper
     /// Kairo `string` VALUE has `.c_str()` and no implicit route into C++
     /// (c-cpp.mdx). OverloadResolution::_cxx_conv_via is the call-argument
     /// twin; clang answers here, under the class's own header set.
-    priv fn _cxx_user_conv(self, e: unsafe *Expr, from: unsafe *Type, to: unsafe *Type) -> string {
+    priv fn _cxx_user_conv(self, e: *Expr, from: unsafe *Type, to: unsafe *Type) -> string {
         var unsafe *tu = canon_unqual(to)
         if tu == &null || (!isa<RecordType>(tu)) || (!self._is_cxx_class(tu)) {
             return ""
@@ -2661,7 +2665,7 @@ pub class ExprTyper
 
     /// One report per unbound lang item per TU: the "error at USE" rule from
     /// SemaContext.k, without a repeat on every use in the file.
-    fn missing_lang_item(self, e: unsafe *Expr, const name: string) {
+    fn missing_lang_item(self, e: *Expr, const name: string) {
         for var i: usize = 0; i < self._lang_reported.size(); ++i {
             if self._lang_reported[i] == name {
                 self.poison_only(e)
@@ -2683,11 +2687,11 @@ pub class ExprTyper
 
     /// An asserting downcast is a panic site. PanicEffectChecking reads
     /// panic_sites() when it lands; until then the list is inert.
-    fn note_panic_site(self, e: unsafe *Expr) {
+    fn note_panic_site(self, e: *Expr) {
         self._panics.push(e)
     }
 
-    fn defer_enum_cast(self, n: unsafe *Expressions::TypeCastExpr) {
+    fn defer_enum_cast(self, n: *Expressions::TypeCastExpr) {
         self._enum_casts.push(n)
     }
 
@@ -2697,10 +2701,12 @@ pub class ExprTyper
     /// override already typed most of them with an expected type; those are
     /// memo hits. Anything left (an attribute argument, a generic default in
     /// expression position, a requires conjunct) is typed with none.
-    fn dispatch_expr(self, e: unsafe *Expr) -> unsafe *Expr {
-        if e == &null {
-            return e
+    fn dispatch_expr(self, en: *Expr?) -> *Expr? {
+        if en == null {
+            return null
         }
+
+        var e: *Expr = en
 
         self.type_of(e, &null)
         return e
@@ -2709,8 +2715,7 @@ pub class ExprTyper
     /// Closures are expressions and are typed through type_of, which pushes
     /// the frame and walks the body itself. The base traversal must not
     /// walk the body a second time with no frame.
-    fn traverse_closure_expr(self,
-                             n: unsafe *Expressions::ClosureExpr) -> unsafe *Expressions::ClosureExpr {
+    fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
         if n == &null {
             return n
         }
@@ -2738,7 +2743,7 @@ pub class ExprTyper
             // keyword argument (`in: A`) is no expression of its own: its
             // value is.
             for var j: usize = 0; j < a->args.size(); ++j {
-                var unsafe *arg = a->args[j]
+                var *arg = a->args[j]
                 if arg != &null && isa<Expressions::NamedArgExpr>(arg) {
                     arg = cast<Expressions::NamedArgExpr>(arg)->value
                 }

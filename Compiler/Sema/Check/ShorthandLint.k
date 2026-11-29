@@ -190,7 +190,7 @@ pub class ShorthandLint derives RecursiveASTVisitor<ShorthandLint> {
         )
 
         b.first(v->name.range)
-        b.second(v->init->range, f"this has type '{self._tu.str(c)}'")
+        b.second(unwrap!(v->init)->range, f"this has type '{self._tu.str(c)}'")
         if depth > 0 {
             b.insert(v->name.range.start, stars, f"mark '{nm}' a pointer")
         }

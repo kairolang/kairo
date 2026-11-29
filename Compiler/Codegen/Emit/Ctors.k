@@ -86,14 +86,19 @@ extend EmitIR {
             )
         }
 
-        var *pre?  = dyn_cast<CompoundStmt>(unwrap!(b)->body[0])
-        var *post? = dyn_cast<CompoundStmt>(unwrap!(b)->body[1])
+        var blk: *CompoundStmt = unwrap!(b)
+
+        var *pre?  = dyn_cast<CompoundStmt>(blk->body[0])
+        var *post? = dyn_cast<CompoundStmt>(blk->body[1])
         if pre == &null || post == &null {
             self._ice(
                 m->range,
                 "EmitIR: a split constructor's body is not its two blocks; CtorInitLowering owns it",
             )
         }
+
+        var pre_blk:  *CompoundStmt = unwrap!(pre)
+        var post_blk: *CompoundStmt = unwrap!(post)
 
         var at   = Speller::at(unsafe (m as unsafe *Decl))
         var wrap = self._open_ns(owner, at)
@@ -152,23 +157,23 @@ extend EmitIR {
         )
 
         self._ci_pre = true
-        self._cg->sink->synth_at_start(unwrap!(pre)->range, clang::tok::l_brace)
+        self._cg->sink->synth_at_start(pre_blk->range, clang::tok::l_brace)
         // The base initializers lead S_pre and belong to the slot
         // constructor's mem-initializers, below.
-        var lead = self._lead_base_inits(unwrap!(pre)->body)
-        for var i: usize = lead; i < unwrap!(pre)->body.size(); ++i {
-            self.emit(unwrap!(pre)->body[i])
+        var lead = self._lead_base_inits(pre_blk->body)
+        for var i: usize = lead; i < pre_blk->body.size(); ++i {
+            self.emit(pre_blk->body[i])
         }
 
         // Cast, not `return __kairo_s;`: since C++23 a returned rvalue
         // reference parameter is an xvalue (P2266), which the `&` return
         // type cannot bind.
         self._cg->sink->spell(
-            unwrap!(pre)->range,
+            pre_blk->range,
             "return static_cast<" + ci + "&>(" + sa + ");",
         )
 
-        self._cg->sink->synth_at_end(unwrap!(pre)->range, clang::tok::r_brace)
+        self._cg->sink->synth_at_end(pre_blk->range, clang::tok::r_brace)
         self._ci_pre = false
         self._cg->sink->brk()
 
@@ -184,7 +189,7 @@ extend EmitIR {
             m->ci_index,
         ) + "(static_cast<" + ci + "&&>(" + sa + ")" + args + ")"
         var pre_run = false
-        var first   = !self._mem_inits(m, owner, unsafe &unwrap!(pre)->body, false)
+        var first   = !self._mem_inits(m, owner, unsafe &pre_blk->body, false)
         for var i: usize = 0; i < m->ci_slots.size(); ++i {
             var unsafe *f = dyn_cast<FieldDecl>(m->ci_slots[i])
             if f == &null || !m->ci_dense[i] {
@@ -221,9 +226,9 @@ extend EmitIR {
             self._cg->sink->spell(at, h)
         }
 
-        self._cg->sink->synth_at_start(unwrap!(post)->range, clang::tok::l_brace)
+        self._cg->sink->synth_at_start(post_blk->range, clang::tok::l_brace)
         if !pre_run {
-            self._cg->sink->spell(unwrap!(post)->range, run_pre + ";")
+            self._cg->sink->spell(post_blk->range, run_pre + ";")
         }
 
         // A `var` field S_pre assigned on some paths only kept its default;
@@ -236,18 +241,18 @@ extend EmitIR {
 
             var nm = self._slot_name(i)
             self._cg->sink->spell(
-                unwrap!(post)->range,
+                post_blk->range,
                 "if (" + sa + "." + nm + "." + LowerTargets::ctor_slot_set() + ") { this->" + self._spell.leaf(
                     unsafe (f as unsafe *Decl),
                 ) + " = " + sa + "." + nm + "." + LowerTargets::ctor_slot_take() + "(); }",
             )
         }
 
-        for var i: usize = 0; i < unwrap!(post)->body.size(); ++i {
-            self.emit(unwrap!(post)->body[i])
+        for var i: usize = 0; i < post_blk->body.size(); ++i {
+            self.emit(post_blk->body[i])
         }
 
-        self._cg->sink->synth_at_end(unwrap!(post)->range, clang::tok::r_brace)
+        self._cg->sink->synth_at_end(post_blk->range, clang::tok::r_brace)
         self._cg->sink->brk()
 
         self._cur_fn   = saved_fn
@@ -278,7 +283,7 @@ extend EmitIR {
         self._cg->sink->spell(at, pub_h)
         var cba = self._spell.ctor_bound_asserts(m)
         for var i: usize = 0; i < cba.size(); ++i {
-            self._cg->sink->spell(unwrap!(b)->range, cba[i])
+            self._cg->sink->spell(blk->range, cba[i])
         }
 
         self._cg->sink->spell(at, "}")
@@ -365,7 +370,7 @@ extend EmitIR {
     /// after the slot moved from it. The slot and the temporary ask the one
     /// trait for the one `t`, so `t` must be the slot's own type. Any other
     /// argument is passed as it is.
-    prot fn _slot_value(self, e: unsafe *Expr, t: unsafe *Type, at: SourceRange) {
+    prot fn _slot_value(self, e: *Expr?, t: unsafe *Type, at: SourceRange) {
         if e == &null
             || e->value_category != Expr::ValueCategory::RValue
             || self._array_extent(t) != usize::MAX
@@ -408,9 +413,9 @@ extend EmitIR {
     }
 
     /// The field `e` names when it is exactly `self.f`, else null.
-    prot fn _self_field(self, e: unsafe *Expr) -> unsafe *FieldDecl {
-        var unsafe *c = dyn_cast<ChainExpr>(e)
-        if c == &null || c->steps.size() != 1 || !self._base_is_self(c->base) {
+    prot fn _self_field(self, e: *Expr) -> unsafe *FieldDecl {
+        var *c? = dyn_cast<ChainExpr>(e)
+        if c == &null || c->steps.size() != 1 || !self._base_is_self(unwrap!(c->base)) {
             return &null
         }
 
@@ -476,12 +481,12 @@ extend EmitIR {
             return &null
         }
 
-        var unsafe *n = dyn_cast<CallExpr>(es->expr)
+        var *n? = dyn_cast<CallExpr>(es->expr)
         if n == &null || n->ctor_decl != &null {
             return &null
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(n->callee)
+        var *ch? = dyn_cast<ChainExpr>(n->callee)
         if ch == &null || ch->steps.size() == 0 {
             return &null
         }
@@ -531,9 +536,7 @@ extend EmitIR {
         self._cur_ext = &null
         for var i: usize = 0; i < k; ++i {
             var unsafe *f = self._base_init_ctor((*stmts)[i])
-            var unsafe *n = cast<CallExpr>(
-                cast<ExpressionStmt>((*stmts)[i])->expr,
-            )
+            var *n = cast<CallExpr>(cast<ExpressionStmt>((*stmts)[i])->expr)
 
             var lead = if (i > 0) => (", ") else => (if (colon) => (" : ") else => ": ")
             self._cg->sink->spell(
@@ -554,7 +557,7 @@ extend EmitIR {
     /// or has as a base: what `Box<i32>::get(obj)` names, which the bare
     /// callee spells as the template. Null when neither (clang then
     /// reports the template, as before).
-    prot fn _qualifying_instance(self, obj: unsafe *Expr, f: unsafe *FunctionDecl) -> unsafe *Type {
+    prot fn _qualifying_instance(self, obj: *Expr?, f: unsafe *FunctionDecl) -> unsafe *Type {
         if obj == &null || obj->type_ == &null {
             return &null
         }

@@ -75,6 +75,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::VariableDecl
 import AST::Node::Expressions::{
@@ -117,8 +118,8 @@ import Token::TokenKind::TokenKind
 /// local a non-place operand was bound to (null for a place), whose DeclStmt
 /// the caller places in front of the expansion.
 pub struct CoalesceOperand {
-    var #test: unsafe *Expr         = &null
-    var value: unsafe *Expr         = &null
+    var #test: *Expr?               = null
+    var value: *Expr?               = null
     var decl:  unsafe *VariableDecl = &null
 }
 
@@ -154,8 +155,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
     /// `x ?? y`, its operands lowered first (`a ?? b ?? c` is `a ?? (b ?? c)`,
     /// and `x?.m ?? y` holds an expansion of its own on the left).
-    fn transform_binary_operator_expr(self, n: unsafe *BinaryOperatorExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<CoalesceLowering>::transform_binary_operator_expr(
+    fn transform_binary_operator_expr(self, n: *BinaryOperatorExpr) -> *Expr {
+        var *out = ASTWriter<CoalesceLowering>::transform_binary_operator_expr(
             self,
             n,
         )
@@ -201,9 +202,9 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         var stmts = self.list_builder<*Stmt>()
         var opd   = self._operand(n->lhs, unsafe &stmts, "coal")
-        var unsafe *ie = self._select(
+        var *ie = self._select(
             n->range,
-            opd.#test,
+            unwrap!(opd.#test),
             opd.value,
             n->rhs,
             n->type_,
@@ -222,7 +223,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// OperatorLowering. A nullable pointer compares pointees: both values
     /// are dereferenced, `*p == *q`. An operand that is no place is bound
     /// first, as for `??`, so each is evaluated once, left to right.
-    priv fn _identity(self, n: unsafe *BinaryOperatorExpr, out: unsafe *Expr) -> unsafe *Expr {
+    priv fn _identity(self, n: *BinaryOperatorExpr, out: *Expr) -> *Expr {
         if n->is_poisoned() || n->type_ == &null {
             return out
         }
@@ -233,11 +234,11 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return out
         }
 
-        var deref                 = self.tu.identity_derefs(lt, rt)
-        var stmts                 = self.list_builder<*Stmt>()
-        var tests: [unsafe *Expr]
-        var bound                 = false
-        var unsafe *lv = self._identity_side(
+        var deref          = self.tu.identity_derefs(lt, rt)
+        var stmts          = self.list_builder<*Stmt>()
+        var tests: [*Expr]
+        var bound          = false
+        var *lv = self._identity_side(
             n->lhs,
             deref,
             unsafe &stmts,
@@ -245,7 +246,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             unsafe &bound,
         )
 
-        var unsafe *rv = self._identity_side(
+        var *rv = self._identity_side(
             n->rhs,
             deref,
             unsafe &stmts,
@@ -253,7 +254,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             unsafe &bound,
         )
 
-        var unsafe *eq = BinaryOperatorExpr::create(
+        var *eq = BinaryOperatorExpr::create(
             self.ctx,
             n->range,
             lv,
@@ -269,7 +270,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         eq->type_          = n->type_
         eq->value_category = Expr::ValueCategory::RValue
 
-        var cond: unsafe *Expr = &null
+        var cond: *Expr? = null
         for var i: usize = 0; i < tests.size(); ++i {
             cond = self._and(n->range, cond, tests[i])
         }
@@ -281,22 +282,18 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, cond))
-        return self.synth.stmt_expr(
-            unsafe (n as unsafe *Expr),
-            &stmts,
-            n->type_,
-        )
+        return self.synth.stmt_expr(n, &stmts, n->type_)
     }
 
     /// One operand of `===`: its test (when nullable) pushed on `tests`, and
     /// the value the `==` reads returned, dereferenced when `deref`.
     priv fn _identity_side(self,
-                           e:            unsafe *Expr,
+                           e:            *Expr,
                            deref:        bool,
                            stmts:        unsafe *ListBuilder<*Stmt>,
-                           @inout tests: [unsafe *Expr],
-                           bound:        unsafe *bool) -> unsafe *Expr {
-        var unsafe *v = e
+                           @inout tests: [*Expr],
+                           bound:        unsafe *bool) -> *Expr {
+        var *v = e
         if self.tu.nullable_inner(self.tu.as_value(e->type_)) != &null {
             var opd = self._operand(e, stmts, "coal")
             if opd.decl != &null {
@@ -304,7 +301,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             }
 
             tests.push(self._test(e->range, opd.#test))
-            v = opd.value
+            v = unwrap!(opd.value)
         }
 
         if !deref {
@@ -318,7 +315,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             )
         }
 
-        var unsafe *d = UnaryOperatorExpr::create(
+        var *d = UnaryOperatorExpr::create(
             self.ctx,
             e->range,
             v,
@@ -332,12 +329,12 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     }
 
     /// `l && r`, typed bool; just `r` when `l` is null.
-    priv fn _and(self, at: SourceRange, l: unsafe *Expr, r: unsafe *Expr) -> unsafe *Expr {
+    priv fn _and(self, at: SourceRange, l: *Expr?, r: *Expr) -> *Expr {
         if l == &null {
             return r
         }
 
-        var unsafe *both = BinaryOperatorExpr::create(
+        var *both = BinaryOperatorExpr::create(
             self.ctx,
             at,
             l,
@@ -379,7 +376,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         var        opd   = self._operand(n->scrutinee, unsafe &stmts, "coal")
         var unsafe *arm0 = n->cases.get(0)
         var        *none = self._take_null_arm(arm0, n->range)
-        n->scrutinee = opd.value
+        n->scrutinee = unwrap!(opd.value)
 
         var *some = CompoundStmt::create(self.ctx, n->range)
         var sb    = self.list_builder<*Stmt>()
@@ -389,7 +386,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             ((ConditionalStmt::create(
                 self.ctx,
                 n->range,
-                self._absent(n->range, opd.#test),
+                self._absent(n->range, unwrap!(opd.#test)),
                 none,
                 unsafe (some as *Stmt),
             ))),
@@ -402,22 +399,19 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
     /// The value form: `if x? => match <x> { arms } else A` (a value arm is
     /// always `=> expr`, S073E). An if-expression, as `??` is.
-    fn transform_match_expr(self, n: unsafe *MatchExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<CoalesceLowering>::transform_match_expr(
-            self,
-            n,
-        )
+    fn transform_match_expr(self, n: *MatchExpr) -> *Expr {
+        var *out = ASTWriter<CoalesceLowering>::transform_match_expr(self, n)
 
         if !n->null_arm
             || n->scrutinee == &null
-            || n->scrutinee->is_poisoned()
+            || unwrap!(n->scrutinee)->is_poisoned()
             || n->cases.size() == 0
             || n->type_ == &null {
             return out
         }
 
         var unsafe *arm0 = n->cases.get(0)
-        if self._proven_scrutinee(n->scrutinee) {
+        if self._proven_scrutinee(unwrap!(n->scrutinee)) {
             self._take_null_arm(arm0, n->range)
             return out
         }
@@ -426,19 +420,19 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return out
         }
 
-        var        stmts = self.list_builder<*Stmt>()
-        var        opd   = self._operand(n->scrutinee, unsafe &stmts, "coal")
-        var unsafe *a0   = arm0->expression
+        var stmts = self.list_builder<*Stmt>()
+        var opd   = self._operand(unwrap!(n->scrutinee), unsafe &stmts, "coal")
+        var *a0?  = arm0->expression
         arm0->expression = &null
         n->scrutinee     = opd.value
-        var unsafe *ie = self._select(n->range, opd.#test, (unsafe (n as unsafe *Expr)), a0, n->type_)
+        var *ie = self._select(n->range, unwrap!(opd.#test), (n), a0, n->type_)
         return self._wrap(n, opd, unsafe &stmts, ie)
     }
 
     /// The scrutinee of a match with a null arm is typed `T`: a place
     /// proven non-null (ControlTyping::match_proven_column), whose null arm
     /// no path reaches.
-    priv fn _proven_scrutinee(self, s: unsafe *Expr) -> bool {
+    priv fn _proven_scrutinee(self, s: *Expr) -> bool {
         return s->type_ != &null && self.tu.nullable_inner(self.tu.as_value(s->type_)) == &null
     }
 
@@ -469,8 +463,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     }
 
     /// `!test?`, typed bool.
-    priv fn _absent(self, at: SourceRange, #test: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *no = UnaryOperatorExpr::create(
+    priv fn _absent(self, at: SourceRange, #test: *Expr) -> *Expr {
+        var *no = UnaryOperatorExpr::create(
             self.ctx,
             at,
             self._test(at, #test),
@@ -487,11 +481,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
     /// `x?.m`, a field path through one or more `?.` / `?->` steps. Its base
     /// is lowered first; the steps name fields, never calls.
-    fn transform_chain_expr(self, n: unsafe *ChainExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<CoalesceLowering>::transform_chain_expr(
-            self,
-            n,
-        )
+    fn transform_chain_expr(self, n: *ChainExpr) -> *Expr {
+        var *out = ASTWriter<CoalesceLowering>::transform_chain_expr(self, n)
 
         if !n->has_optional_chaining() || n->is_poisoned() || n->type_ == &null {
             return out
@@ -503,9 +494,9 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// `x?.f(args)`: the call, arguments included, is the then-arm, so the
     /// callee chain is NOT expanded on its own; its base and the arguments
     /// are lowered first.
-    fn transform_call_expr(self, n: unsafe *CallExpr) -> unsafe *Expr {
-        var unsafe *callee = self.tu.strip_parens(n->callee)
-        var unsafe *ce     = dyn_cast<ChainExpr>(callee)
+    fn transform_call_expr(self, n: *CallExpr) -> *Expr {
+        var *callee? = self.tu.strip_parens(n->callee)
+        var *ce?     = dyn_cast<ChainExpr>(unwrap!(callee))
         if ce == &null
             || !ce->has_optional_chaining()
             || n->is_poisoned()
@@ -535,19 +526,22 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// arguments run only when every test held. The prefixes are places
     /// read again (a field path off a name is pure); a base that is no name
     /// is bound once. A `void` call becomes `if c { call }`.
-    priv fn _safe(self, c: unsafe *ChainExpr, call: unsafe *CallExpr) -> unsafe *Expr {
-        var orig: unsafe *Expr = if (call != &null) => (unsafe (call as unsafe *Expr))
-                                 else => unsafe (c as unsafe *Expr)
+    priv fn _safe(self, c: *ChainExpr, call: *CallExpr?) -> *Expr {
+        var orig: *Expr = c
+        if call? {
+            orig = unwrap!(call)
+        }
+
         var stmts = self.list_builder<*Stmt>()
 
         // The base, readable once per test and once in the then-arm.
-        var        bvd: unsafe *VariableDecl = &null
-        var unsafe *bx                       = self.tu.strip_parens(c->base)
+        var bvd: unsafe *VariableDecl = &null
+        var *bx?                      = self.tu.strip_parens(c->base)
         if bx != &null && !isa<NamedIdentExpr>(bx) {
             bvd = self.synth.bind(
-                c->base->range,
+                unwrap!(c->base)->range,
                 "safe",
-                self.tu.as_value(c->base->type_),
+                self.tu.as_value(unwrap!(c->base)->type_),
                 c->base,
                 unsafe &stmts,
             )
@@ -556,7 +550,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         var base_marked = false
 
         var acc:   [ChainExpr::Step]
-        var tests: [unsafe *Expr]
+        var tests: [*Expr]
         for var i: usize = 0; i < c->steps.size(); ++i {
             var st = *c->steps.get(i)
             var qd = st.access_kind == ChainExpr::AccessKind::QuestionDot
@@ -593,26 +587,21 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             then_ty = acc[acc.size() - 1].resolved_type
         }
 
-        var unsafe *path = self._prefix(
-            c,
-            bvd,
-            base_marked,
-            acc,
-            acc.size(),
-            then_ty,
-        )
+        var *path? = self._prefix(c, bvd, base_marked, acc, acc.size(), then_ty)
 
-        var then: unsafe *Expr = path
+        var *path_ = unwrap!(path)
+
+        var then: *Expr = path_
         if call != &null {
-            path->type_          = c->type_
-            path->value_category = c->value_category
-            path->expr_flags     = c->expr_flags
-            call->callee         = path
-            then                 = unsafe (call as unsafe *Expr)
-            then_ty              = call->safe_result
+            path_->type_          = c->type_
+            path_->value_category = c->value_category
+            path_->expr_flags     = c->expr_flags
+            call->callee          = path_
+            then                  = call
+            then_ty               = call->safe_result
         }
 
-        var cond: unsafe *Expr = &null
+        var cond: *Expr? = null
         for var i: usize = 0; i < tests.size(); ++i {
             cond = self._and(orig->range, cond, tests[i])
         }
@@ -633,13 +622,13 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         then->type_ = then_ty
-        var unsafe *none = NullLiteralExpr::create(self.ctx, orig->range, false)
+        var *none = NullLiteralExpr::create(self.ctx, orig->range, false)
         none->type_          = ty
         none->value_category = Expr::ValueCategory::RValue
-        var unsafe *ie = IfExpr::create(self.ctx, orig->range, cond, then, none)
+        var *ie = IfExpr::create(self.ctx, orig->range, unwrap!(cond), then, none)
         ie->type_          = ty
         ie->value_category = Expr::ValueCategory::RValue
-        var unsafe *result = unsafe (ie as unsafe *Expr)
+        var *result = ie
         if bvd == &null {
             result->expr_flags = orig->expr_flags
             return result
@@ -651,25 +640,22 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
     /// A new read of `c`'s base: the bound local, or the name again.
     /// `marked` reads it as the value a `?.` on it proved.
-    priv fn _base_read(self,
-                       c:      unsafe *ChainExpr,
-                       bvd:    unsafe *VariableDecl,
-                       marked: bool) -> unsafe *Expr {
-        var e: unsafe *Expr = &null
+    priv fn _base_read(self, c: *ChainExpr, bvd: unsafe *VariableDecl, marked: bool) -> *Expr? {
+        var e: *Expr? = null
         if bvd != &null {
             e = self.synth.use_of(
                 bvd,
-                c->base->range,
+                unwrap!(c->base)->range,
                 Expr::ValueCategory::LValue,
             )
         } else {
             e = self._copy_name(
-                cast<NamedIdentExpr>(self.tu.strip_parens(c->base)),
+                cast<NamedIdentExpr>(unwrap!(self.tu.strip_parens(c->base))),
             )
         }
 
         if marked {
-            var unsafe *id = cast<NamedIdentExpr>(e)
+            var        *id = cast<NamedIdentExpr>(e)
             var unsafe *t  = self.tu.as_value(e->type_)
             id->narrowed_from = t
             e->type_          = self._inner(t)
@@ -683,19 +669,19 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// made plain, earlier reads marked), as a new chain typed `ty`; the
     /// base alone when `k` is 0.
     priv fn _prefix(self,
-                    c:           unsafe *ChainExpr,
+                    c:           *ChainExpr,
                     bvd:         unsafe *VariableDecl,
                     base_marked: bool,
                     const acc:   [ChainExpr::Step],
                     k:           usize,
-                    ty:          unsafe *Type) -> unsafe *Expr {
-        var unsafe *base = self._base_read(c, bvd, base_marked)
+                    ty:          unsafe *Type) -> *Expr? {
+        var *base? = self._base_read(c, bvd, base_marked)
         if k == 0 {
             return base
         }
 
         var end = (acc)[k - 1].range.end
-        var unsafe *pc = ChainExpr::create(
+        var *pc = ChainExpr::create(
             self.ctx,
             SourceRange(c->range.start, end),
             base,
@@ -707,7 +693,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         steps.freeze_into(&pc->steps)
-        var unsafe *pe = unsafe (pc as unsafe *Expr)
+        var *pe = pc
         pe->type_          = ty
         pe->value_category = Expr::ValueCategory::LValue
         return pe
@@ -734,8 +720,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// (Compiler/Spec/Nullables.md#casts). The cast node is kept as the
     /// then-arm with the value as its operand, so OperatorLowering and
     /// EmitIR lower the `T as U?` they were told about.
-    fn transform_type_cast_expr(self, n: unsafe *TypeCastExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<CoalesceLowering>::transform_type_cast_expr(
+    fn transform_type_cast_expr(self, n: *TypeCastExpr) -> *Expr {
+        var *out = ASTWriter<CoalesceLowering>::transform_type_cast_expr(
             self,
             n,
         )
@@ -747,11 +733,11 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         n->null_lift = false
         var stmts = self.list_builder<*Stmt>()
         var opd   = self._operand(n->operand, unsafe &stmts, "cast")
-        n->operand = opd.value
-        var unsafe *none = NullLiteralExpr::create(self.ctx, n->range, false)
+        n->operand = unwrap!(opd.value)
+        var *none = NullLiteralExpr::create(self.ctx, n->range, false)
         none->type_          = n->type_
         none->value_category = Expr::ValueCategory::RValue
-        var unsafe *ie = self._select(n->range, opd.#test, out, none, n->type_)
+        var *ie = self._select(n->range, unwrap!(opd.#test), out, none, n->type_)
         return self._wrap(out, opd, unsafe &stmts, ie)
     }
 
@@ -768,11 +754,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// itself (`unwrap!(f).v = 4` writes `f`'s payload); anything else is
     /// bound once and its value moved out. `m` is the whole message, built
     /// here: "unwrap!(x) on null at file.k:12:9" and a newline.
-    fn transform_unwrap_expr(self, n: unsafe *UnwrapExpr) -> unsafe *Expr {
-        var unsafe *out = ASTWriter<CoalesceLowering>::transform_unwrap_expr(
-            self,
-            n,
-        )
+    fn transform_unwrap_expr(self, n: *UnwrapExpr) -> *Expr {
+        var *out = ASTWriter<CoalesceLowering>::transform_unwrap_expr(self, n)
 
         if n->is_poisoned()
             || n->type_ == &null
@@ -784,18 +767,14 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         var unsafe *inner = self._inner(self.tu.as_value(n->operand->type_))
         var        stmts  = self.list_builder<*Stmt>()
         var        opd    = self._operand(n->operand, unsafe &stmts, "unwrap")
-        stmts.push(self._abort_unless(n, opd.#test))
+        stmts.push(self._abort_unless(n, unwrap!(opd.#test)))
 
         if opd.decl == &null {
-            var unsafe *addr = self.synth.addr_of(opd.value)
+            var *addr = self.synth.addr_of(unwrap!(opd.value))
             stmts.push(ExpressionStmt::create(self.ctx, n->range, addr))
-            var unsafe *se = self.synth.stmt_expr(
-                unsafe (n as unsafe *Expr),
-                &stmts,
-                addr->type_,
-            )
+            var *se = self.synth.stmt_expr(n, &stmts, addr->type_)
 
-            var unsafe *d = UnaryOperatorExpr::create(
+            var *d = UnaryOperatorExpr::create(
                 self.ctx,
                 n->range,
                 se,
@@ -803,27 +782,23 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
                 UnaryOperatorExpr::Fix::Prefix,
             )
 
-            d->adopt_sema(unsafe (n as unsafe *Expr))
+            d->adopt_sema(n)
             d->type_          = inner
             d->value_category = Expr::ValueCategory::LValue
             return d
         }
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, opd.value))
-        return self.synth.stmt_expr(
-            unsafe (n as unsafe *Expr),
-            &stmts,
-            canon_unqual(inner),
-        )
+        return self.synth.stmt_expr(n, &stmts, canon_unqual(inner))
     }
 
     /// `if !test? { unwrap_failed("<message>", <len>) }` for `n`.
-    priv fn _abort_unless(self, n: unsafe *UnwrapExpr, #test: unsafe *Expr) -> *Stmt {
+    priv fn _abort_unless(self, n: *UnwrapExpr, #test: *Expr) -> *Stmt {
         // The message, whole: the expression as written and where it is.
         var at   = n->range
         var full = self.ctx->sm->get_line_col(at.start)
         var text = f"{self.ctx->get_spelling(at)} on null at {self.ctx->sm->get_filename(at.start)}:{full.line}:{full.column}"
-        var unsafe *call = self.synth.crash_call(at, text, "CoalesceLowering")
+        var *call = self.synth.crash_call(at, text, "CoalesceLowering")
         return self.synth.crash_if(at, self._absent(at, #test), call)
     }
 
@@ -833,30 +808,30 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// fresh node per use), anything else is bound to a `__kairo_<hint>K`
     /// local first and its value moved out.
     priv fn _operand(self,
-                     e:          unsafe *Expr,
+                     e:          *Expr,
                      stmts:      unsafe *ListBuilder<*Stmt>,
                      const hint: string) -> CoalesceOperand {
         var        out    = CoalesceOperand{}
         var unsafe *nt    = self.tu.as_value(e->type_)
         var unsafe *inner = self.tu.nullable_inner(nt)
-        var unsafe *x     = self.tu.strip_parens(e)
-        if LowerSynth::pure(x) && (isa<NamedIdentExpr>(x) || isa<ChainExpr>(x)) {
+        var        *x?    = self.tu.strip_parens(e)
+        if LowerSynth::pure(x) && (isa<NamedIdentExpr>(unwrap!(x)) || isa<ChainExpr>(unwrap!(x))) {
             out.#test = x
-            out.value = self._marked_copy(x, nt, inner)
+            out.value = self._marked_copy(unwrap!(x), nt, inner)
             return out
         }
 
         var unsafe *vd = self.synth.bind(e->range, hint, nt, e, stmts)
         out.decl  = vd
         out.#test = self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
-        var unsafe *use = self._marked_copy(
+        var *use = self._marked_copy(
             self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue),
             nt,
             inner,
         )
 
         // The local is this expansion's own: its value moves out.
-        var unsafe *mv = TypeCastExpr::create(
+        var *mv = TypeCastExpr::create(
             self.ctx,
             e->range,
             use,
@@ -872,17 +847,10 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// A NEW read of the place `x` (a name or a pure field path), marked
     /// as the nullness analysis marks a proven read: typed `inner`, its
     /// `T?` in narrowed_from (on the name, or on the chain's last step).
-    priv fn _marked_copy(self,
-                         x:     unsafe *Expr,
-                         nt:    unsafe *Type,
-                         inner: unsafe *Type) -> unsafe *Expr {
+    priv fn _marked_copy(self, x: *Expr, nt: unsafe *Type, inner: unsafe *Type) -> *Expr {
         if isa<NamedIdentExpr>(x) {
-            var unsafe *src = cast<NamedIdentExpr>(x)
-            var unsafe *id = NamedIdentExpr::create(
-                self.ctx,
-                x->range,
-                src->name,
-            )
+            var *src = cast<NamedIdentExpr>(x)
+            var *id  = NamedIdentExpr::create(self.ctx, x->range, src->name)
 
             id->resolved_decl = src->resolved_decl
             id->adopt_sema(x)
@@ -892,16 +860,16 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return id
         }
 
-        var unsafe *c    = cast<ChainExpr>(x)
-        var unsafe *base = c->base
-        if base != &null && isa<NamedIdentExpr>(self.tu.strip_parens(base)) {
+        var *c     = cast<ChainExpr>(x)
+        var *base? = c->base
+        if base != &null && isa_and_present<NamedIdentExpr>(self.tu.strip_parens(base)) {
             base = self._copy_name(
-                cast<NamedIdentExpr>(self.tu.strip_parens(base)),
+                cast<NamedIdentExpr>(unwrap!(self.tu.strip_parens(base))),
             )
         }
 
-        var unsafe *cc   = ChainExpr::create(self.ctx, x->range, base)
-        var        steps = ListBuilder<ChainExpr::Step>(self.ctx)
+        var *cc   = ChainExpr::create(self.ctx, x->range, base)
+        var steps = ListBuilder<ChainExpr::Step>(self.ctx)
         for var i: usize = 0; i < c->steps.size(); ++i {
             var st = *c->steps.get(i)
             if i + 1 == c->steps.size() {
@@ -914,7 +882,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         steps.freeze_into(&cc->steps)
         cc->variant_decl = c->variant_decl
-        var unsafe *ce = unsafe (cc as unsafe *Expr)
+        var *ce = cc
         ce->adopt_sema(x)
         ce->type_          = inner
         ce->value_category = Expr::ValueCategory::LValue
@@ -922,22 +890,22 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     }
 
     /// One more node naming what `n` names.
-    priv fn _copy_name(self, n: unsafe *NamedIdentExpr) -> unsafe *Expr {
-        var unsafe *id = NamedIdentExpr::create(self.ctx, n->range, n->name)
+    priv fn _copy_name(self, n: *NamedIdentExpr) -> *Expr {
+        var *id = NamedIdentExpr::create(self.ctx, n->range, n->name)
         id->resolved_decl = n->resolved_decl
         id->narrowed_from = n->narrowed_from
-        var unsafe *e = unsafe (id as unsafe *Expr)
+        var *e = id
         e->adopt_sema(n)
         return e
     }
 
     /// `test?`: the null test NullTestLowering lowers, typed as the typer
     /// types it (bool, no user operator).
-    priv fn _test(self, at: SourceRange, operand: unsafe *Expr) -> unsafe *Expr {
-        var unsafe *q = UnaryOperatorExpr::create(
+    priv fn _test(self, at: SourceRange, operand: *Expr?) -> *Expr {
+        var *q = UnaryOperatorExpr::create(
             self.ctx,
             at,
-            operand,
+            unwrap!(operand),
             self.synth.punct(at, TokenKind::OpQuestion),
             UnaryOperatorExpr::Fix::Postfix,
         )
@@ -950,16 +918,16 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// `if test? => then else other`, typed `ty`.
     priv fn _select(self,
                     at:    SourceRange,
-                    #test: unsafe *Expr,
-                    then:  unsafe *Expr,
-                    other: unsafe *Expr,
-                    ty:    unsafe *Type) -> unsafe *Expr {
-        var unsafe *ie = IfExpr::create(
+                    #test: *Expr,
+                    then:  *Expr?,
+                    other: *Expr?,
+                    ty:    unsafe *Type) -> *Expr {
+        var *ie = IfExpr::create(
             self.ctx,
             at,
             self._test(at, #test),
-            then,
-            other,
+            unwrap!(then),
+            unwrap!(other),
         )
 
         ie->type_          = ty
@@ -970,10 +938,10 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// `e` in place of `orig`: alone when the operand was a place, else
     /// after the local it was bound to, as a statement expression.
     priv fn _wrap(self,
-                  orig:  unsafe *Expr,
+                  orig:  *Expr,
                   opd:   CoalesceOperand,
                   stmts: unsafe *ListBuilder<*Stmt>,
-                  e:     unsafe *Expr) -> unsafe *Expr {
+                  e:     *Expr) -> *Expr {
         if opd.decl == &null {
             e->expr_flags = orig->expr_flags
             return e

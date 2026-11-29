@@ -154,7 +154,7 @@ extend IndexWalker {
     /// `name:` before each argument of a call to `d`, as an editor shows a
     /// parameter hint. Not where it would say nothing: an argument that is
     /// already named, or is a variable called what the parameter is.
-    fn param_hints_(self, c: unsafe *Expressions::CallExpr, d: unsafe *Decl) {
+    fn param_hints_(self, c: *Expressions::CallExpr, d: unsafe *Decl) {
         if (d == &null) || (!isa<Declarations::FunctionDecl>(d)) {
             return
         }
@@ -176,7 +176,7 @@ extend IndexWalker {
         }
 
         for var i: usize = 0; i < c->args.size(); ++i {
-            var unsafe *arg = c->args[i]
+            var *arg = c->args[i]
             if (arg == &null) || isa<Expressions::NamedArgExpr>(arg) {
                 continue
             }

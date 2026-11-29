@@ -60,11 +60,11 @@ pub class WildcardPattern derives AstPattern {
 ///  LiteralPattern :  1 | "foo" | true | null | 'a'
 ///  `value` is the literal expr (IntegerLiteralExpr, StringLiteralExpr, etc).
 pub class LiteralPattern derives AstPattern {
-    pub var value: unsafe *Expr
+    pub var value: *Expr
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         value: unsafe *Expr) -> unsafe *LiteralPattern {
+                         value: *Expr) -> unsafe *LiteralPattern {
         var unsafe *node = ctx->alloc<LiteralPattern>()
         node->kind  = PatternKind::LiteralPattern
         node->range = range
@@ -78,7 +78,6 @@ pub class LiteralPattern derives AstPattern {
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::LiteralPattern
         node->range         = range
-        node->value         = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
@@ -189,7 +188,7 @@ pub class TupleDestructurePattern derives AstPattern {
 ///  payload, empty for a bare `.Variant` or `Foo` with no parens.
 ///  `has_parens` distinguishes `Foo` (nullary path pattern) from `Foo()`.
 pub class ConstructorPattern derives AstPattern {
-    pub var head:        unsafe *Expr                   = &null ///< resolved path (ChainExpr / NamedIdentExpr); null when is_dotted.
+    pub var head:        *Expr?                         = null ///< resolved path (ChainExpr / NamedIdentExpr); null when is_dotted.
     pub var dotted_name: Token ///< the `.Ident`; valid when is_dotted.
     pub var is_dotted:   bool                           = false
     pub var has_parens:  bool                           = false ///< `Foo()` / `.V()` vs `Foo` / `.V`.
@@ -198,7 +197,7 @@ pub class ConstructorPattern derives AstPattern {
     pub static fn create(
         ctx:        *ASTContext,
         range:      SourceRange,
-        head:       unsafe *Expr,                        // <-- was *Type
+        head:       *Expr,                        // Expr, not Type
         dotted:     Token,
         is_dotted:  bool,
         has_parens: bool
@@ -243,14 +242,14 @@ pub class ConstructorPattern derives AstPattern {
 ///  misses). Distinct kind so sema runs one "resolve-or-error" path instead of
 ///  re-deriving hit vs miss. Never produced for `.Variant`.
 pub class UnresolvedConstructorPattern derives AstPattern {
-    pub var head:        unsafe *Expr                   = &null ///< the unresolved path (ChainExpr / NamedIdentExpr).
+    pub var head:        *Expr?                         = null ///< the unresolved path (ChainExpr / NamedIdentExpr).
     pub var has_parens:  bool                           = false
     pub var subpatterns: FrozenList<unsafe *AstPattern>
 
     pub static fn create(
         ctx:        *ASTContext,
         range:      SourceRange,
-        head:       unsafe *Expr,                        // <-- was *Type
+        head:       *Expr,                        // Expr, not Type
         has_parens: bool
     ) -> unsafe *UnresolvedConstructorPattern {
         var unsafe *node = ctx->alloc<UnresolvedConstructorPattern>()
@@ -324,14 +323,14 @@ pub class AlternationPattern derives AstPattern {
 ///  Either bound may be null for open ranges (..hi, lo..) in
 ///  pattern position; parser fills what's present.
 pub class RangePattern derives AstPattern {
-    pub var lo:           unsafe *Expr = &null
-    pub var hi:           unsafe *Expr = &null
-    pub var is_inclusive: bool         = false ///< `..=`
+    pub var lo:           *Expr? = null
+    pub var hi:           *Expr? = null
+    pub var is_inclusive: bool   = false ///< `..=`
 
     pub static fn create(ctx:          *ASTContext,
                          range:        SourceRange,
-                         lo:           unsafe *Expr,
-                         hi:           unsafe *Expr,
+                         lo:           *Expr?,
+                         hi:           *Expr?,
                          is_inclusive: bool) -> unsafe *RangePattern {
         var unsafe *node = ctx->alloc<RangePattern>()
         node->kind         = PatternKind::RangePattern
