@@ -17,9 +17,6 @@ ffi "c++" import "Native/Thread.hh" // spawn_pool_workers
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "thread"
 ffi "c++" import "vector"
-ffi "c++" import "array"
-ffi "c++" import "cstring"
-ffi "c++" import "utility"
 ffi "c++" import "chrono"
 ffi "c++" import "atomic"
 
@@ -36,6 +33,7 @@ import Threading::PartitionQueue::{
     PartitionQueue,
 }
 import Threading::Task::Task
+import std
 import std::io
 
 /// A high-performance work-stealing thread pool for parallel
@@ -70,9 +68,9 @@ pub class ThreadPool {
     /// C++ threading alias for std::thread.
     type Thread = cxx::std::#thread
 
-    priv var _count:  usize                    = 0
+    priv var _count:  usize                          = 0
     priv var _queues: [unsafe *PartitionQueue]
-    priv var _groups: cxx::std::array<kairo::std::Atomic<u64>, 256> = cxx::std::array<kairo::std::Atomic<u64>, 256>()
+    priv var _groups: [kairo::std::Atomic<u64>; 256]
     priv var _active: kairo::std::Atomic<bool> = kairo::std::Atomic<bool>(true)
     priv var _live_workers: kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(
         0,
@@ -192,7 +190,11 @@ pub class ThreadPool {
         eval TID_SIZE: usize = sizeof(cxx::std::#thread::id)
 
         var buf: [u8; TID_SIZE]
-        cxx::std::memcpy(unsafe &buf[0], unsafe &tid, TID_SIZE)
+        __builtin_copy(
+            unsafe &buf[0],
+            unsafe ((unsafe &tid) as unsafe *const u8),
+            TID_SIZE,
+        )
 
         for var i: usize = 0; i < TID_SIZE; ++i {
             h = (h ^ buf[i]) * FNV1A64_PRIME
@@ -240,7 +242,7 @@ pub class ThreadPool {
         var qid = *local_qid
 
         var task = Task()
-        task._fn    = kairo::SmallFunction<64>(cxx::std::move(_fn))
+        task._fn    = kairo::SmallFunction<64>(std::move(_fn))
         task._group = group
 
         // push takes ref, task stays valid across failed attempts

@@ -39,7 +39,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "string"
 ffi "c++" import "vector"
 ffi "c++" import "chrono"
-ffi "c++" import "cstdlib"
+ffi "c" import "stdlib.h"
 ffi "c++" import "cstring"
 ffi "c++" import "thread"
 
@@ -660,9 +660,9 @@ fn syntax_main(const out_path: string,
                @inout words:   cxx::std::vector<string>) -> i32 {
     // A test knob: a process pass that takes at least this long, so a test
     // can change the buffer while it runs (smoke.py, stale_syntax).
-    var unsafe *delay = cxx::std::getenv(r"KALS_DEBUG_SYNTAX_DELAY_MS")
+    var unsafe *delay = getenv(r"KALS_DEBUG_SYNTAX_DELAY_MS")
     if delay != &null {
-        var ms = cxx::std::atoi(delay)
+        var ms = atoi(delay)
         if ms > 0 {
             cxx::std::this_thread::sleep_for(cxx::std::chrono::milliseconds(ms))
         }
@@ -975,9 +975,9 @@ pub fn worker_main(const args: [string]) -> i32 {
 
     // A test knob: a run that takes at least this long, so a test can order
     // a syntax pass before the run of an older text (smoke.py).
-    var unsafe *delay = cxx::std::getenv(r"KALS_DEBUG_INDEX_DELAY_MS")
+    var unsafe *delay = getenv(r"KALS_DEBUG_INDEX_DELAY_MS")
     if delay != &null {
-        var ms = cxx::std::atoi(delay)
+        var ms = atoi(delay)
         if ms > 0 {
             cxx::std::this_thread::sleep_for(cxx::std::chrono::milliseconds(ms))
         }

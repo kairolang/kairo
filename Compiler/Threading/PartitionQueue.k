@@ -15,10 +15,10 @@ ffi "c++" import "Native/SmallFunction.hh"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Thread.hh" // SeqCell
 ffi "c++" import "vector"
-ffi "c++" import "utility"
 
 import Threading::CacheLines::CACHE_LINE
 import Threading::Task::Task
+import std
 
 /// Default ring capacity, in tasks, for a PartitionQueue and so for each of
 /// a ThreadPool's queues. Module scope: Kairo has no class-level constant.
@@ -167,7 +167,7 @@ pub class PartitionQueue {
                     kairo::std::MemoryOrder::acq_rel,
                     kairo::std::MemoryOrder::relaxed,
                 ) {
-                    cell->val = cxx::std::move(v)
+                    cell->val = std::move(v)
                     cell->seq.store(pos + 1, kairo::std::MemoryOrder::release)
                     return true
                 }
@@ -204,7 +204,7 @@ pub class PartitionQueue {
                     kairo::std::MemoryOrder::release,
                     kairo::std::MemoryOrder::relaxed,
                 ) {
-                    *out = cxx::std::move(cell->val)
+                    *out = std::move(cell->val)
                     cell->seq.store(
                         pos + self._cap,
                         kairo::std::MemoryOrder::release,
