@@ -434,8 +434,9 @@ class Model:
         self.tie_asks()
         self.sorts = defaultdict(list)
         self.plain_sorts()
-        self.created = set()
+        self.created, self.create_copies = set(), defaultdict(list)
         self.follow_creates()
+        self.release_nested()
 
     def source(self, file: str) -> bytes:
         p = Path(file) if os.path.isabs(file) else Path(self.tree) / file
@@ -461,6 +462,20 @@ class Model:
                             + rb"\s*\(\s*(?:const )?(\w+): (" + ty + rb"), (?:const )?(\w+): \2\s*\) -> bool"
                             rb" \{ return \1 < \3 \}", text) is not None
 
+    def release_nested(self):
+        """A vector that is an argument of a C++ container (the value of a StringMap)
+        changes type where it is spelled: a Kairo vector can be such a value. The walk
+        does not follow what is read out of the container, so it holds the declaration.
+        One on the release list is a container a person has read every use of: each
+        takes or gives the whole value through a function that has a Kairo overload, or
+        asks the container itself. It is not held."""
+        for key in list(self.pins):
+            n = self.nodes.get(key)
+            if n is None or n.kind != "field" or not self.is_released(key, n.name):
+                continue
+            self.pins[key] = [p for p in self.pins[key]
+                              if not (p[4].startswith(NESTED_PIN) or p[4] in (CONTAINER_MEMBER, NOT_MODELLED))]
+
     def follow_creates(self):
         """'@create T(args)' builds a T: an argument that is a vector is passed to the
         parameter of T's constructor, as in 'T(args)'. The walk reaches the constructor
@@ -470,7 +485,9 @@ class Model:
         constructor of T takes that many arguments with a vector at that place, the
         argument is tied to its parameter and the pin goes; a record whose every vector
         handed to an '@create' in the walked files is read this way no longer holds its
-        constructors (created)."""
+        constructors (created). Where the parameter takes its vector by value, the
+        argument gets '.copy()' (create_copies): C++ copied it there, and a Kairo vector
+        would be moved out of what the argument names."""
         ctors = defaultdict(list)
         for file, spans in self.fns.items():
             for s, e, key, kind, name in set(spans):
@@ -504,9 +521,19 @@ class Model:
                                     continue
                                 takes = [c for c in fits if i in c["vectors"]]
                                 if len(takes) == 1 and name not in unread:
-                                    self.edges.append((takes[0]["vectors"][i], key, file, line, f"passed to '{name}'", a, b))
+                                    param = takes[0]["vectors"][i]
+                                    self.edges.append((param, key, file, line, f"passed to '{name}'", a, b))
                                     self.call_of[(file, a)] = items[0][0]
                                     tied = True
+                                    # A parameter that takes its vector by value copied it in
+                                    # C++; a Kairo vector passed so is moved out of what the
+                                    # argument names.
+                                    pn = self.nodes.get(param)
+                                    if pn is not None and pn.mode in ("value", "move") \
+                                            and not "".join(pn.text.split()).startswith(("*", "unsafe*")):
+                                        lead = len(text[a:b]) - len(text[a:b].lstrip())
+                                        tail = len(text[a:b]) - len(text[a:b].rstrip())
+                                        self.create_copies[key].append((file, a + lead, b - tail))
                                 else:
                                     unread.add(name)   # two constructors could take it, or none
                 if not tied:
@@ -936,6 +963,9 @@ UNFOLLOWED_RETURN = "takes a value the walk cannot follow (returned)"
 UNFOLLOWED_INIT = "takes a value the walk cannot follow (initialised)"
 CREATE_ARG = "passed to 'create' through a parameter that does not name the vector"
 CREATE_CTOR = "a constructor is also reached through @create"
+NESTED_PIN = "the vector is an argument of "
+CONTAINER_MEMBER = "a member of a container that holds the vector is called"
+NOT_MODELLED = "a use the walk does not model"
 NO_VECTOR_INIT = "takes a value that is no vector the walk can see (initialised)"   # '&' of a per-instance path
 SAME_SIGNATURE = "one signature with"   # an edge between a virtual method's vector and an overrider's
 # What can be called on a std::vector, or read of one: a member that follows a name and is
@@ -1413,6 +1443,13 @@ class Decider:
                     edits[file] += [(s, s, "("), (e, e, ").copy()")]
                 else:
                     edits[file] += [(e, e, ".copy()")]
+            for file, s, e in (m.create_copies.get(k, []) if target == "CONVERT" else []):
+                if not self.in_scope(file):
+                    bad.append((where, self.out_of_scope_why(file)))
+                elif re.fullmatch(rb"[\w.:>\-]+", self.text(file)[s:e]):
+                    edits[file].append((e, e, ".copy()"))
+                else:
+                    edits[file] += [(s, s, "("), (e, e, ").copy()")]
             for file, s, e, new in (m.sorts.get(k, []) if target == "CONVERT" else []):
                 if not self.in_scope(file):
                     bad.append((where, self.out_of_scope_why(file)))
