@@ -64,7 +64,7 @@ pub class RetractStats {
     /// The re-armed entries: a re-check that does not make one live again
     /// has lost its first use to a kept file.
     pub var rearmed_list: cxx::std::vector<*InstanceEntry>
-    pub var rearmed_was:  cxx::std::vector<string> ///< parallel: depth, and whether it was reached
+    pub var rearmed_was:  [string] ///< parallel: depth, and whether it was reached
     /// The dropped entries (they stay allocated: a list of re-armed ones
     /// from an earlier retraction may hold one).
     pub var dropped_list: cxx::std::vector<*InstanceEntry>
@@ -73,9 +73,9 @@ pub class RetractStats {
     /// for any instance of it), the file of the use, and the entry when it
     /// was re-armed (null: dropped). A re-check that leaves Sema's order
     /// (LiveCheck::drain's prefer) reads it to keep first uses first.
-    pub var first_prim:  cxx::std::vector<u64>
-    pub var first_fid:   cxx::std::vector<u32>
-    pub var first_entry: cxx::std::vector<*InstanceEntry?>
+    pub var first_prim:  [u64]
+    pub var first_fid:   [u32]
+    pub var first_entry: [*InstanceEntry?]
 
     pub fn RetractStats(self) = default
 }
@@ -184,14 +184,14 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
     for var i: usize = 0; i < all.size(); ++i {
         var *e = all[i]
         if e->use_at.is_valid() && e->primary != &null && !decl_is_imported(e->primary) {
-            st.first_prim.push_back(e->primary as usize as u64)
-            st.first_fid.push_back(sm->resolve(e->use_at.start).fid as u32)
+            st.first_prim.push(e->primary as usize as u64)
+            st.first_fid.push(sm->resolve(e->use_at.start).fid as u32)
             var first: *InstanceEntry? = null
             if dead[i] == 0 {
                 first = e
             }
 
-            st.first_entry.push_back(first)
+            st.first_entry.push(first)
         }
 
         if dead[i] != 0 {
@@ -226,7 +226,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
         }
 
         if rearm {
-            st.rearmed_was.push_back(
+            st.rearmed_was.push(
                 f"depth {e->depth}" + (if (e->via != &null) => (", reached")
                                        else => "") + (if (e->failed) => (", failed")
                                                       else => "") + (if (e->liveness == InstLiveness::Walked) => (", walked")

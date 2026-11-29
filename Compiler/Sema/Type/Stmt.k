@@ -32,6 +32,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContext
@@ -2239,7 +2240,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // const"). Dropping the const would let clang accept the loop in
         // the emitted code (`for x in m` with `const m: {K: V}`).
         var forms = cxx::std::vector<unsafe *Decl>()
-        var yelem = cxx::std::vector<unsafe *Type>()
+        var yelem = llvm::SmallVector<unsafe *Type, 2>()
         for var i: usize = 0; i < cands.size(); ++i {
             var unsafe *f = dyn_cast<FunctionDecl>(cands[i])
             if f == &null {

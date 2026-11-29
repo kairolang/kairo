@@ -31,6 +31,7 @@
 
 ffi "c++" import "atomic"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::{
     FrozenList,
@@ -1813,8 +1814,8 @@ pub class Substitution {
                         @inout tys:   cxx::std::vector<unsafe *Type>,
                         @inout nodes: cxx::std::vector<unsafe *Type>,
                         @inout ins:   cxx::std::vector<unsafe *Decl>) {
-        var        ifaces = cxx::std::vector<unsafe *Type>()
-        var unsafe *xd    = self.tu.record_decl(x)
+        var        ifaces: [unsafe *Type]
+        var unsafe *xd                    = self.tu.record_decl(x)
         if xd != &null {
             var unsafe *pat = NameLookup::representative(self.tu.pattern_of(xd))
             self._impl_list_into(pat, unsafe &ifaces)
@@ -1928,21 +1929,19 @@ pub class Substitution {
         return if (r != &null) => (canon_unqual(r)) else => canon_unqual(d)
     }
 
-    priv fn _impl_list_into(self, d: unsafe *Decl, out: unsafe *cxx::std::vector<unsafe *Type>) {
+    priv fn _impl_list_into(self, d: unsafe *Decl, out: unsafe *[unsafe *Type]) {
         var edges = decl_implements(d)
         self._edges_into(&edges, &*out)
     }
 
-    priv fn _edges_into(self,
-                        edges:      *FrozenList<InheritEdge>,
-                        @inout out: cxx::std::vector<unsafe *Type>) {
+    priv fn _edges_into(self, edges: *FrozenList<InheritEdge>, @inout out: [unsafe *Type]) {
         for var i: usize = 0; i < edges->size(); ++i {
             var unsafe *e = edges->get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
 
-            out.push_back(canon_unqual(e->base->canonical))
+            out.push(canon_unqual(e->base->canonical))
         }
     }
 
@@ -2229,7 +2228,7 @@ pub class Substitution {
             return false
         }
 
-        var seen = cxx::std::vector<unsafe *Type>()
+        var seen: [unsafe *Type]
         return self._derives_walk(d, b, unsafe &seen, 0)
     }
 
@@ -2264,7 +2263,7 @@ pub class Substitution {
     priv fn _derives_walk(self,
                           d:     unsafe *Type,
                           b:     unsafe *Type,
-                          seen:  unsafe *cxx::std::vector<unsafe *Type>,
+                          seen:  unsafe *[unsafe *Type],
                           depth: u32) -> bool {
         if self._same_record(d, b) {
             return true
@@ -2280,7 +2279,7 @@ pub class Substitution {
             }
         }
 
-        seen->push_back(d)
+        seen->push(d)
         // The decl whose list applies: a filled (imported) instance's own, an
         // explicit spec's own, else the selected partial's or the pattern's.
         var unsafe *body = self.sc->record_body(d)
@@ -2314,7 +2313,7 @@ pub class Substitution {
             return
         }
 
-        var work = cxx::std::vector<unsafe *Type>()
+        var work = llvm::SmallVector<unsafe *Type, 2>()
         work.push_back(start)
         var at: usize = 0
         while at < work.size() && work.size() < 256 {

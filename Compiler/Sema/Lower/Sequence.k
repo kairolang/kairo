@@ -80,6 +80,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContextKind
@@ -1878,7 +1879,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         var stmts = self.list_builder<*Stmt>()
-        var bound = cxx::std::vector<unsafe *Expr>()
+        var bound = llvm::SmallVector<unsafe *Expr, 8>()
         bound.resize(count, &null)
         var order = self.synth.written_order(n)
         for var k: usize = 0; k < order.size(); ++k {
@@ -1886,7 +1887,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             bound[i] = self._moved(self._bind(n->fields[i], &stmts))
         }
 
-        return self.synth.variant_over(n, bound, &stmts)
+        return self.synth.variant_over(
+            n,
+            Slice<const unsafe *Expr>(bound.data(), bound.size()),
+            &stmts,
+        )
     }
 
     /// A call whose result is a reference (an lvalue or xvalue: an

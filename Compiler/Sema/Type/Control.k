@@ -39,6 +39,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::{
     FrozenList,
@@ -1869,7 +1870,7 @@ pub class <T: type> ControlTyping {
         }
 
         // Per payload field: the initializer written for it.
-        var given = cxx::std::vector<unsafe *Expressions::InitField>()
+        var given = llvm::SmallVector<unsafe *Expressions::InitField, 8>()
         for var k: usize = 0; k < np; ++k {
             given.push_back(&null)
         }
@@ -1982,7 +1983,19 @@ pub class <T: type> ControlTyping {
 
         var pick: i32 = -1
         if v->is_pack_expansion {
-            pick = self._init_pick_element(n, v, rec, nm, given, &ve, pes)
+            pick = self._init_pick_element(
+                n,
+                v,
+                rec,
+                nm,
+                Slice<const unsafe *Expressions::InitField>(
+                    given.data(),
+                    given.size(),
+                ),
+                &ve,
+                pes,
+            )
+
             if pick < 0 {
                 self.dyn()->poison_only(n)
                 return &null
@@ -2009,13 +2022,13 @@ pub class <T: type> ControlTyping {
     /// they all convert to; -1 after reporting none or several. Each value
     /// is then checked against the element picked.
     priv fn _init_pick_element(self,
-                               n:           unsafe *Expr,
-                               v:           unsafe *EnumVariantDecl,
-                               rec:         unsafe *Type,
-                               const nm:    string,
-                               const given: cxx::std::vector<unsafe *Expressions::InitField>,
-                               ve:          *VariadicEnum,
-                               const pes:   cxx::std::vector<unsafe *Type>) -> i32 {
+                               n:         unsafe *Expr,
+                               v:         unsafe *EnumVariantDecl,
+                               rec:       unsafe *Type,
+                               const nm:  string,
+                               given:     [const unsafe *Expressions::InitField;],
+                               ve:        *VariadicEnum,
+                               const pes: cxx::std::vector<unsafe *Type>) -> i32 {
         var pick: i32            = -1
         var vals: [unsafe *Expr]
         for var k: usize = 0; k < v->payload.size(); ++k {

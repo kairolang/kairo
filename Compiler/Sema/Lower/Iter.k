@@ -192,11 +192,11 @@ import Token::TokenKind::TokenKind
 /// naming it. The binder is a per-iteration copy and may be writable, so a
 /// write anywhere voids the range fact for every shift.
 pub class ShiftBinderScan derives RecursiveASTVisitor<ShiftBinderScan> {
-    pub var  binder:    unsafe *Decl                                 = &null
-    pub var  written:   bool                                         = false
-    pub var  shifts:    cxx::std::vector<unsafe *BinaryOperatorExpr>
-    pub var  assigns:   cxx::std::vector<unsafe *AssignOperatorExpr>
-    priv var _closures: u32                                          = 0
+    pub var  binder:    unsafe *Decl                 = &null
+    pub var  written:   bool                         = false
+    pub var  shifts:    [unsafe *BinaryOperatorExpr]
+    pub var  assigns:   [unsafe *AssignOperatorExpr]
+    priv var _closures: u32                          = 0
 
     fn ShiftBinderScan(self) { }
 
@@ -243,7 +243,7 @@ pub class ShiftBinderScan derives RecursiveASTVisitor<ShiftBinderScan> {
 
     fn visit_binary_operator_expr(self, n: unsafe *BinaryOperatorExpr) -> bool {
         if self._shift(n->op_token.kind) && n->resolved_op == &null && self._is_binder(n->rhs) {
-            self.shifts.push_back(n)
+            self.shifts.push(n)
         }
 
         return true
@@ -257,7 +257,7 @@ pub class ShiftBinderScan derives RecursiveASTVisitor<ShiftBinderScan> {
         var k  = n->op_token.kind
         var sh = k == TokenKind::OpLessLessEqual || k == TokenKind::OpGreaterGreaterEqual
         if sh && n->resolved_op == &null && self._is_binder(n->rhs) {
-            self.assigns.push_back(n)
+            self.assigns.push(n)
         }
 
         return true
