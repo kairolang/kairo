@@ -939,17 +939,19 @@ def member_edit(m: dict, text: bytes):
 
 class Decider:
     def __init__(self, a, model: Model, tree: Path, walked=WALKED, slices=None, arrays=None, smalls=None,
-                 audit=True):
+                 ranges=None, audit=True):
         """'slices' names the parameters that become slices ({key: "const" | "mut"}): an
         argument does not tie its declaration to such a parameter, so each is a class of
         its own (with the binders of the loops over it). 'arrays' names the declarations
         that become fixed arrays (each {key: {"n": count}}). 'smalls' names the locals
         that become llvm::SmallVector<T, N>: their classes are written as the LLVM classes
-        are (the members stay), whatever C++ algorithm takes their iterators. 'audit': read
-        the survey files and let them change verdicts."""
+        are (the members stay), whatever C++ algorithm takes their iterators. 'ranges'
+        gives the inline size of an LLVM class by one of its declarations ({key: N}).
+        'audit': read the survey files and let them change verdicts."""
         self.a, self.m, self.tree, self.walked = a, model, tree, walked
         self.slices, self.arrays = dict(slices or {}), dict(arrays or {})
         self.smalls = dict(smalls or {})
+        self.ranges = dict(ranges or {})
         self.audit = load_audit(a.audit if audit else None)
         self.deferred = load_deferred(a.deferred if audit else None)
         self.roots = [r.rstrip("/") + "/" if not r.endswith(".k") else r for r in (a.roots or [])]
@@ -1022,7 +1024,8 @@ class Decider:
                 return False
             return True
 
-        small_n = next((self.smalls[k]["n"] for k in c if k in self.smalls), SMALL_N)
+        small_n = next((self.smalls[k]["n"] for k in c if k in self.smalls),
+                       next((self.ranges[k] for k in c if k in self.ranges), SMALL_N))
         for k in c:
             n = m.nodes.get(k)
             where = n.where() if n else key_file(k)
@@ -1710,10 +1713,11 @@ def splice(data: bytes, edits: list) -> bytes:
     return b"".join(out)
 
 
-def apply(a, d, tree: Path) -> list:
-    """Writes the edits of 'd', a Decider or the five-way stage."""
+def apply(a, d, tree: Path, only=None) -> list:
+    """Writes the edits of 'd', a Decider or the five-way stage; 'only' the classes of
+    'only' ({class: edits}) when it is given."""
     per_file = defaultdict(list)
-    for i, edits in d.edits.items():
+    for i, edits in (d.edits if only is None else only).items():
         for f, e in edits.items():
             per_file[f] += e
     root = tree.resolve()
@@ -1774,6 +1778,14 @@ def check(a, exe: Path) -> int:
     if got != (b"((v[i]))", b'a\nffi "c++" import "x.h"b', b"ac"):
         print(f"splice: FAILED: {got!r}", flush=True)
         failed += 1
+    # What an element takes inline: a pointer by the target, whatever spells it.
+    sizes = (targets.pointer_bytes(["--target", "x86_64-linux-musl"]), targets.pointer_bytes(["--target=wasm32-wasi"]),
+             targets.elem_size("kairo::std::ConstPtr<c_char>", 8), targets.elem_size("*Decl?", 4),
+             targets.elem_size("unsafe *Decl", 8), targets.elem_size("u16", 8), targets.elem_size("string", 8),
+             targets.elem_size("Token", 8))
+    if sizes != (8, 4, 8, 4, 8, 2, 16, targets.ELEM_UNSIZED):
+        print(f"element sizes: FAILED: {sizes!r}", flush=True)
+        failed += 1
     for fx in sorted(p for p in (HERE / "fixtures").iterdir() if p.is_dir()):
         if a.only and fx.name not in a.only:
             continue
@@ -1790,8 +1802,9 @@ def check(a, exe: Path) -> int:
             own.add_argument("--deferred")
             own.add_argument("--targets", action="store_true")
             own.add_argument("--profile")
+            own.add_argument("--confined", action="store_true")
             got = own.parse_args(shlex.split((work / "args").read_text()))
-            args.roots, args.targets = got.roots, got.targets
+            args.roots, args.targets, args.confined = got.roots, got.targets, got.confined
             args.audit = str(work / got.audit) if got.audit else None
             args.deferred = str(work / got.deferred) if got.deferred else None
             args.profile = work / got.profile if got.profile else None
@@ -1801,7 +1814,10 @@ def check(a, exe: Path) -> int:
         d = Decider(args, model, work, walked=None)
         stage = five_way(args, model, work, walked=None)
         problems = []
-        for name, got in (("report", report(d)), ("decisions", targets.table(stage.rows()))):
+        stated = [("report", report(d)), ("decisions", targets.table(stage.rows()))]
+        if args.confined:
+            stated.append(("units", stage.units_table()))
+        for name, got in stated:
             want = fx / f"expected.{name}"
             if a.accept:
                 want.write_text(got)
@@ -1810,11 +1826,27 @@ def check(a, exe: Path) -> int:
                 (a.out / f"fixture-{fx.name}.{name}").write_text(got)
         runs = {}
         runs["before"] = run_program(kairo, work, flags, a.out / "bin" / f"fixture-{fx.name}-before")
+        # With --confined the units of one directory are written first, and the program
+        # must build with those alone before the rest is written.
+        if args.confined:
+            apply(a, stage, work, only=stage.confined())
+            runs["between"] = run_program(kairo, work, flags, a.out / "bin" / f"fixture-{fx.name}-between")
+            for src in sorted(work.rglob("*.k")):
+                relp = src.relative_to(work)
+                want = fx / "expected.confined" / relp
+                if a.accept:
+                    want.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(src, want)
+                elif not want.is_file() or want.read_bytes() != src.read_bytes():
+                    problems.append(f"{relp} differs from expected.confined/{relp} after the confined units")
+            for src in sorted(work.rglob("*.k")):
+                shutil.copyfile(fx / src.relative_to(work), src)
         apply(a, stage if args.targets else d, work)
         runs["after"] = run_program(kairo, work, flags, a.out / "bin" / f"fixture-{fx.name}-after")
         for when, (rc, log) in runs.items():
             if rc != 0:
-                problems.append(f"the program {when} the conversion fails ({rc}): {log}")
+                said = "with the confined units alone" if when == "between" else f"{when} the conversion"
+                problems.append(f"the program {said} fails ({rc}): {log}")
         for src in sorted(work.rglob("*.k")):
             relp = src.relative_to(work)
             want = fx / "expected" / relp
@@ -1910,6 +1942,11 @@ def main() -> int:
     ap.add_argument("--post-check", type=Path, metavar="BASE", help="walk --tree, a tree rewritten from BASE, "
                     "and BASE, and fail on a by-value read that moves out of a field of self, a global or what a "
                     "pointer names and that BASE does not have")
+    ap.add_argument("--confined", action="store_true", help="with --apply --targets: write only the units "
+                    "whose every edit is in one directory (a unit is the classes that can only be written "
+                    "together); a tree written this way builds, directory by directory")
+    ap.add_argument("--units", type=Path, help="write the units to this file, tab-separated: confined to a "
+                    "directory or spanning, with their classes, edits and files")
     ap.add_argument("--targets", action="store_true", help="with --apply: write the edits of the five-way "
                     "stage (slices, fixed arrays and small buffers as well as [T]) instead of the plain report's")
     ap.add_argument("--profile", type=Path, help="the size profile (size_profile.py beside this file writes it): "
@@ -1974,6 +2011,8 @@ def main() -> int:
             a.save.write_text(text)
         sys.stdout.write(text)
     stage = None
+    if (a.confined or a.units) and not a.targets:
+        sys.exit("--confined and --units need --targets: the units are the five-way stage's")
     if a.decisions or a.targets or a.probe or a.profile_adopt:
         stage = five_way(a, model, tree)
         if stage.profile:
@@ -1999,8 +2038,10 @@ def main() -> int:
             cmp = targets.compare(stage, rows, a.audit) if a.audit else None
             a.summary.write_text(targets.summary(stage, rows, cmp))
         print(f"decisions: {len(rows)} rows in {a.decisions}", file=sys.stderr)
+    if a.units:
+        a.units.write_text(stage.units_table())
     if a.apply:
-        touched = apply(a, stage if a.targets else d, tree)
+        touched = apply(a, stage if a.targets else d, tree, only=stage.confined() if a.confined else None)
         print(f"applied: {len(touched)} files written under {tree}", file=sys.stderr)
     return 0
 

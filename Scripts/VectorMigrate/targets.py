@@ -38,8 +38,10 @@ Confidence is 'high' when the facts of the walk prove the rule and 'low' when th
 rests on a heuristic or the class has uses the walk does not model.
 """
 import bisect
+import os
 import random
 import re
+import struct
 from collections import Counter, defaultdict
 
 READS = {"size", "empty", "back", "front", "at"}
@@ -71,7 +73,7 @@ UNKNOWN_FLOW = ("cannot follow", "does not model", "not resolved when", "closure
                 "no source range")
 
 # A keep pin that hands C++ the vector's iterators or its storage, not the vector: the call
-# is rewritten (a slice has sort, reverse, contains, data) and the vector need not stay.
+# is rewritten (a slice has sort, reverse, the 'in' operator, data) and the vector need not stay.
 STORAGE = "its iterators or storage are handed to C++"   # build.py's STORAGE
 NESTED = "the vector is an argument of "
 # What ArenaList offers of the members the tool sees called on a std::vector.
@@ -89,12 +91,35 @@ def literal(text: bytes):
     return int(m.group(1)) if m else None
 
 
-def elem_size(elem: str) -> int:
-    """The bytes one element takes, as far as its written type says: a pointer, a
-    builtin number; ELEM_UNSIZED for anything else (a record, an enum, a string)."""
-    t = "".join(elem.split()).rstrip("?")
-    if re.fullmatch(r"(unsafe)?\*.*", t) or t.startswith("fn("):
+def pointer_bytes(build_args) -> int:
+    """The bytes a pointer takes on the target the walker is built for: the triple of
+    '--target' among 'build_args', else this machine's."""
+    args, triple = list(build_args or []), ""
+    for j, x in enumerate(args):
+        if x == "--target" and j + 1 < len(args):
+            triple = args[j + 1]
+        elif x.startswith("--target="):
+            triple = x.split("=", 1)[1]
+    arch = triple.split("-")[0]
+    if not arch:
+        return struct.calcsize("P")
+    if arch.startswith(("avr", "msp430")):
+        return 2
+    if "64" in arch or arch.startswith(("s390x", "alpha")):
         return 8
+    return 4
+
+
+def elem_size(elem: str, ptr: int = 8) -> int:
+    """The bytes one element takes, as far as its written type says: a pointer ('ptr'
+    bytes: '*T', a function, a kairo::std::ConstPtr<T>), a string (two pointers), a
+    builtin number; ELEM_UNSIZED for anything else (a record, an enum)."""
+    t = "".join(elem.split()).rstrip("?")
+    if re.fullmatch(r"(unsafe)?\*.*", t) or t.startswith("fn(") \
+            or re.fullmatch(r"(kairo::)?(std::)?ConstPtr<.*>", t) or t in ("usize", "isize"):
+        return ptr
+    if t == "string":
+        return 2 * ptr
     return SIZES.get(t, ELEM_UNSIZED)
 
 
@@ -149,6 +174,7 @@ class Stage:
         self.base = B.Decider(a, model, tree, walked, audit=False)
         self.not_view, self.soft, self.dropped, self.twins, self._spelled = {}, {}, {}, {}, None
         self.profile = load_profile(getattr(a, "profile", None))
+        self.ptr = pointer_bytes(getattr(a, "build_arg", None))
         # The arguments of each call: what tells two arguments of one call from two calls.
         self.by_call = defaultdict(list)
         for x, y, f, line, why, s, _e in m.edges:
@@ -162,21 +188,23 @@ class Stage:
                 if kind != "closure" and name:
                     self.fns_named[name].append((f, s, e, key))
         self._site_keys, self._owners, self._names_of = None, {}, {}
-        slices, arrays, smalls, rounds = self.slice_candidates(), {}, {}, 0
+        slices, arrays, smalls, ranges, rounds = self.slice_candidates(), {}, {}, {}, 0
         while True:
             rounds += 1
             self.small_miss = {}
-            self.d = B.Decider(a, model, tree, walked, slices=slices, arrays=arrays, smalls=smalls, audit=False)
+            self.d = B.Decider(a, model, tree, walked, slices=slices, arrays=arrays, smalls=smalls, ranges=ranges,
+                               audit=False)
             self.decide()
             drop = self.unfit_slices()
             found = {c["owner"]: c for c in self.cls.values() if c["target"] == "[T; N]"}
             small = {c["owner"]: c for c in self.cls.values() if c["target"] == "llvm::SmallVector" and c.get("temp")}
-            if (not drop and set(found) == set(arrays) and set(small) == set(smalls)) or rounds > 24:
+            sized = {c["range"]: c["n"] for c in self.cls.values() if c.get("range")}
+            if (not drop and set(found) == set(arrays) and set(small) == set(smalls) and sized == ranges) or rounds > 24:
                 break
             for k, why in drop.items():
                 slices.pop(k, None)
                 self.dropped[k] = why
-            arrays, smalls = found, small
+            arrays, smalls, ranges = found, small, sized
         self.settle()
 
     # --- places ----------------------------------------------------------------------------
@@ -619,11 +647,16 @@ class Stage:
         llvm = sorted(set(all_why["llvm"]), key=order)
         small = self.small(i, c)
         if small is None and v == "LLVM":
-            # No temp, and LLVM takes a range of it: the LLVM vector that range needs.
+            # No temp of its own, and LLVM takes a range of it: the LLVM vector that range
+            # needs. Every declaration of the class is written with the one inline size.
             first = llvm[0] if llvm else first
-            return dict(target="llvm::SmallVector", conf="high", owner=None, n=self.B.SMALL_N, n_from="default",
-                        reason=f"{first[1] or 'its element is an LLVM view'} ({first[0]}): an llvm::SmallVector, "
-                               "which gives LLVM that range; it is no temp, so its inline size is the default")
+            n, n_from = self.range_size(c)
+            res = dict(target="llvm::SmallVector", conf="high", owner=None, n=n, n_from=n_from,
+                       reason=f"{first[1] or 'its element is an LLVM view'} ({first[0]}): an llvm::SmallVector, "
+                              f"which gives LLVM that range; its inline size is {n} ({n_from})")
+            if n != self.B.SMALL_N:
+                res["range"] = sorted(c)[0]
+            return res
         nested = self.nested_in_cxx(c)
         if nested and not [k for k in c if self.role(k) in ("store", "temp") and k not in nested]:
             k = sorted(nested)[0]
@@ -648,7 +681,7 @@ class Stage:
         if storage and res["target"] not in SMALL:
             # Its verdict is KEEP in the plain report: the tool writes no edit for it.
             res["manual"] = (f"{storage[0][1]} ({storage[0][0]}; {len(storage)} such call(s)): each is respelled on "
-                             "the Kairo vector (sort, reverse, contains, data)")
+                             "the Kairo vector (sort, reverse, the 'in' operator, data)")
         twins = self.twins_of(c)
         if twins and res["target"] == "[T]" and "manual" not in res:
             # The C++ overload goes in the same step as its callers' vectors: they then
@@ -1070,7 +1103,7 @@ class Stage:
         size = 2
         while size < count:
             size *= 2
-        each = elem_size(elem)
+        each = elem_size(elem, self.ptr)
         if miss is None and count > SMALL_MAX:
             miss = f"it is not small ({source})"
         elif miss is None and size * each > SMALL_BYTES:
@@ -1088,6 +1121,35 @@ class Stage:
         return dict(target="llvm::SmallVector", conf="high", owner=o, n=size, n_from=source, temp=True,
                     reason=f"{base}: llvm::SmallVector<{elem}, {size}>, whose members are a std::vector's"
                            + ("; LLVM takes a range of it" if llvm else ""))
+
+    def range_size(self, c: list):
+        """(N, where from) for a class LLVM takes a range of and that is no temp on its
+        own (a parameter of another function names its vector, or small() turned it
+        down): what the size profile saw at the largest of its locals, when that many
+        elements fit SMALL_BYTES inline; else the default. Such a class cannot stay a
+        vector, and past N it costs what a vector costs, so a size that does not fit
+        buys nothing a larger buffer would."""
+        best = None
+        for k in sorted(c):
+            n = self.m.nodes.get(k)
+            if n is None or n.kind != "local":
+                continue
+            seen = self.profile.get(self.site_key(k))
+            if seen is not None and seen["count"] > 0 and (best is None or seen["n"] > best[0]["n"]):
+                best = (seen, k)
+        if best is None:
+            return self.B.SMALL_N, "default"
+        seen, k = best
+        size = 2
+        while size < seen["n"]:
+            size *= 2
+        most = f"at most {seen['held']}" if seen["held"] <= 256 else "more than 256"
+        source = (f"profile: {int(SMALL_SHARE * 100)}% of the {seen['count']} vector(s) built at "
+                  f"'{self.m.nodes[k].name}' hold {most} element(s)")
+        if size > SMALL_MAX or size * elem_size(self.element(k), self.ptr) > SMALL_BYTES:
+            return self.B.SMALL_N, (f"default: it spills to the heap either way ({source}, which is more than "
+                                    f"{SMALL_BYTES} bytes or {SMALL_MAX} elements inline)")
+        return size, source
 
     # --- per declaration -------------------------------------------------------------------
 
@@ -1133,7 +1195,7 @@ class Stage:
         """What can be done with each class now. A slice parameter and the classes of its
         arguments change together, or not at all."""
         d, B = self.d, self.B
-        group = B.Sets()
+        group = self.group = B.Sets()
         for i in range(len(d.classes)):
             group.find(i)
         for k in d.slices:
@@ -1179,12 +1241,51 @@ class Stage:
         for i in self.edits:
             for fn in self.cls[i].get("twins", ()):
                 file, start, end = self.twin_range(fn)
-                gone[file].append((start, end))
+                gone[file].append((start, end, i))
         for i, edits in self.edits.items():
             for f in edits:
-                if gone.get(f):
-                    edits[f] = [x for x in edits[f] if (x[0], x[1]) in gone[f]
-                                or not any(s <= x[0] and x[1] <= e for s, e in gone[f])]
+                if not gone.get(f):
+                    continue
+                kept = []
+                for x in edits[f]:
+                    inside = [j for s, e, j in gone[f] if s <= x[0] and x[1] <= e and (x[0], x[1]) != (s, e)]
+                    if not inside:
+                        kept.append(x)
+                    for j in inside:
+                        # The overload goes with class j: class i is right only beside it.
+                        group.join(i, j)
+                edits[f] = kept
+
+    def units(self) -> list:
+        """The classes the tool writes, as the sets that can only be written together: a
+        slice parameter with the classes of its arguments, and a class with the one
+        whose removed overload holds an edit of it. Each is (classes, directories its
+        edits are in), in the order of its first class."""
+        by = defaultdict(list)
+        for i in sorted(self.edits):
+            by[self.group.find(i)].append(i)
+        out = []
+        for classes in sorted(by.values()):
+            dirs = sorted({os.path.dirname(f) for i in classes for f, e in self.edits[i].items() if e})
+            out.append((classes, dirs))
+        return out
+
+    def confined(self) -> dict:
+        """{class: edits} of the units whose every edit is in one directory."""
+        return {i: self.edits[i] for classes, dirs in self.units() if len(dirs) == 1 for i in classes}
+
+    def units_table(self) -> str:
+        """One line per unit: where it goes ('confined' with its directory, or 'spanning'),
+        its classes, its edits and the files they are in."""
+        lines = ["kind\tdirectories\tclasses\tedits\tfiles"]
+        for classes, dirs in self.units():
+            files = sorted({f for i in classes for f, e in self.edits[i].items() if e})
+            count = sum(len(e) for i in classes for e in self.edits[i].values())
+            if not files:
+                continue
+            lines.append("\t".join(["confined" if len(dirs) == 1 else "spanning", " ".join(dirs),
+                                    " ".join(f"c{i:04d}" for i in classes), str(count), " ".join(files)]))
+        return "\n".join(lines) + "\n"
 
     def rows(self) -> list:
         """One row per declaration in scope: a dict of the columns of the decision table."""

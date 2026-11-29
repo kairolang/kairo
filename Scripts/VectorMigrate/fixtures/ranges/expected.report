@@ -1,0 +1,15 @@
+LLVM main.k:21:15 c0000 param 'argv': *cxx::std::vector<u32>
+LLVM main.k:44:9 c0000 local 'argv': (inferred)
+LLVM main.k:46:36 c0000 because passed to 'ArrayRef' as an LLVM range
+LLVM main.k:13:8 c0001 param 'argv': *cxx::std::vector<u32>
+LLVM main.k:26:9 c0001 local 'argv': (inferred)
+LLVM main.k:29:36 c0001 because passed to 'ArrayRef' as an LLVM range
+LLVM main.k:17:13 c0002 param 'argv': *cxx::std::vector<u32>
+LLVM main.k:34:9 c0002 local 'argv': (inferred)
+LLVM main.k:39:36 c0002 because passed to 'ArrayRef' as an LLVM range
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     0         6         0         0         0         0        15
+TOTAL                                      0         6         0         0         0         0        15
+classes: 0 CONVERT, 3 LLVM, 0 KEEP, 0 MANUAL

@@ -451,12 +451,12 @@ fn index_class(e: unsafe *Expr) -> string {
 
 /// # Locations
 
-fn off(ctx: unsafe *ASTContext, loc: SourceLocation) -> usize {
+fn off(ctx: *ASTContext, loc: SourceLocation) -> usize {
     return ctx->sm->get_offset(loc)
 }
 
 /// `<file>\t<byte offset>\t<line>\t<column>` of `loc`.
-fn loc_row(ctx: unsafe *ASTContext, loc: SourceLocation) -> string {
+fn loc_row(ctx: *ASTContext, loc: SourceLocation) -> string {
     var f  = ctx->sm->get_filename(loc)
     var lc = ctx->sm->get_line_col(loc)
     return f"{f}\t{ctx->sm->get_offset(loc)}\t{lc.line}\t{lc.column}"
@@ -465,7 +465,7 @@ fn loc_row(ctx: unsafe *ASTContext, loc: SourceLocation) -> string {
 /// True when `d` is C++'s: imported from a header, or a declaration the
 /// front end made for one (an instance of a C++ template), whose range is
 /// in a file that is not Kairo source.
-fn is_foreign(ctx: unsafe *ASTContext, d: unsafe *Decl) -> bool {
+fn is_foreign(ctx: *ASTContext, d: unsafe *Decl) -> bool {
     if d == &null {
         return false
     }
@@ -479,7 +479,7 @@ fn is_foreign(ctx: unsafe *ASTContext, d: unsafe *Decl) -> bool {
 
 /// The key a declaration is known by in every run: its file and the byte
 /// offset it starts at. "" for a declaration with no source range.
-fn key_of(ctx: unsafe *ASTContext, d: unsafe *Decl) -> string {
+fn key_of(ctx: *ASTContext, d: unsafe *Decl) -> string {
     if d == &null || !d->range.is_valid() {
         return ""
     }
@@ -683,7 +683,7 @@ class ReturnScan derives RecursiveASTVisitor<ReturnScan> {
 
     fn ReturnScan(self) = default
 
-    pub fn scan(self, s: unsafe *Stmt) {
+    pub fn scan(self, s: *Stmt?) {
         if s != &null {
             self.dyn()->dispatch_stmt(s)
         }
@@ -709,9 +709,9 @@ class ReturnScan derives RecursiveASTVisitor<ReturnScan> {
 /// # The per-file walk
 
 class FileWalk derives RecursiveASTVisitor<FileWalk> {
-    pub var sc:   unsafe *SemaContext = &null
-    pub var wctx: unsafe *ASTContext  = &null
-    pub var file: string              = ""
+    pub var sc:   *SemaContext
+    pub var wctx: *ASTContext
+    pub var file: string       = ""
     pub var rows: [string]
     /// Where an `ffi` import can be added (the end of the last one), and
     /// the headers the file imports.
@@ -752,7 +752,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// The records a `D` row already says are built by value.
     var made: {string}
 
-    fn FileWalk(self, sc: unsafe *SemaContext) {
+    fn FileWalk(self, sc: *SemaContext) {
         self.sc   = sc
         self.wctx = sc->ctx
         self.file = sc->ctx->sm->get_filename(sc->ctx->fid)
@@ -766,7 +766,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     /// The file's `ffi` imports: where one can be added, and their headers.
-    pub fn scan_imports(self, tu: unsafe *TranslationUnit) {
+    pub fn scan_imports(self, tu: *TranslationUnit) {
         for var i: usize = 0; i < tu->imports.size(); ++i {
             var unsafe *d = *tu->imports.at(i)
             if d == &null || !isa<ImportDecl>(d) {
@@ -1076,9 +1076,14 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         var        around: {u64}
         var unsafe *x            = field
         var        guard         = 0
-        while x != &null && x->lexical_dc != &null && guard < 16 {
+        while x != &null && guard < 16 {
+            var *dc? = x->lexical_dc
+            if dc == &null {
+                break
+            }
+
             ++guard
-            x = x->lexical_dc->owner_decl()
+            x = dc->owner_decl()
             if x != &null {
                 around.insert(x as usize as u64)
             }
@@ -1086,9 +1091,14 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         x     = elem
         guard = 0
-        while x != &null && x->lexical_dc != &null && guard < 16 {
+        while x != &null && guard < 16 {
+            var *dc? = x->lexical_dc
+            if dc == &null {
+                break
+            }
+
             ++guard
-            x = x->lexical_dc->owner_decl()
+            x = dc->owner_decl()
             if x != &null
                 && (isa<ClassDecl>(x) || isa<StructDecl>(x))
                 && around.contains(x as usize as u64) {
@@ -1100,7 +1110,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     /// A loop: its range, and where its header ends (the start of its body).
-    priv fn loop_row(self, r: SourceRange, const kind: string, body: unsafe *CompoundStmt) {
+    priv fn loop_row(self, r: SourceRange, const kind: string, body: *CompoundStmt?) {
         var s = self.span_of(r)
         self.loops.push(self.span_of(r))
         if s.end == 0 {
@@ -2955,10 +2965,11 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     fn visit_field_decl(self, n: *FieldDecl) -> bool {
-        var unsafe *d          = unsafe (n as unsafe *Decl)
-        var        own: string = ""
-        if n->lexical_dc != &null {
-            own = key_of(self.wctx, n->lexical_dc->owner_decl())
+        var unsafe *d           = unsafe (n as unsafe *Decl)
+        var        own:  string = ""
+        var        *lex?        = n->lexical_dc
+        if lex != &null {
+            own = key_of(self.wctx, lex->owner_decl())
         }
 
         // What the owner holds by value: a record, or a vector of one.
@@ -3129,13 +3140,15 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
             // The record a method belongs to, by its declaration: an
             // `extend` in another file adds overloads to the same record.
-            var own: string = ""
-            if n->semantic_dc != &null {
-                own = key_of(self.wctx, n->semantic_dc->owner_decl())
+            var own:  string = ""
+            var *sem?        = n->semantic_dc
+            if sem != &null {
+                own = key_of(self.wctx, sem->owner_decl())
             }
 
-            if own.size() == 0 && n->lexical_dc != &null {
-                own = key_of(self.wctx, n->lexical_dc->owner_decl())
+            var *lex? = n->lexical_dc
+            if own.size() == 0 && lex != &null {
+                own = key_of(self.wctx, lex->owner_decl())
             }
 
             self.rows.push(
@@ -3211,7 +3224,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         var rs = ReturnScan()
         if n->body_block != &null {
-            rs.scan(unsafe (n->body_block as unsafe *Stmt))
+            rs.scan(n->body_block)
         }
 
         if n->body_expr != &null {
@@ -3750,25 +3763,22 @@ class Observer derives SemaObserver {
         return false
     }
 
-    override fn on_checked(self, sc: unsafe *SemaContext) {
-        if sc == &null || sc->ctx == &null || sc->ctx->sm == &null {
-            return
-        }
-
+    override fn on_checked(self, sc: *SemaContext) {
         var f = sc->ctx->sm->get_filename(sc->ctx->fid)
         if !self.wanted(f) {
             return
         }
 
-        if (sc->phase as u8) < (SemaPhase::Checked as u8) || sc->tu == &null {
+        var *tu? = sc->tu
+        if (sc->phase as u8) < (SemaPhase::Checked as u8) || tu == &null {
             var lock = kairo::std::LockGuard(self.out->mu)
             self.out->unchecked.push(f"{f} (phase {(sc->phase as u8) as u32})")
             return
         }
 
         var w = FileWalk(sc)
-        w.scan_imports(sc->tu)
-        w.run(sc->tu)
+        w.scan_imports(tu)
+        w.run(tu)
         w.finish()
 
         var lock = kairo::std::LockGuard(self.out->mu)

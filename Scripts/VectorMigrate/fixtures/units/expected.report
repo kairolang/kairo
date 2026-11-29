@@ -1,0 +1,13 @@
+CONVERT a/Store.k:18:13 c0000 field 'all': cxx::std::vector<u32>
+CONVERT a/Store.k:23:20 c0001 param 'xs': cxx::std::vector<u32>
+CONVERT b/Tally.k:24:9 c0001 local 'pair': (inferred)
+CONVERT a/Store.k:4:13 c0002 field 'ids': cxx::std::vector<u32>
+CONVERT b/Tally.k:6:13 c0003 field 'seen': cxx::std::vector<u32>
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+a                                          3         0         0         0         0         0         7
+b                                          2         0         0         0         0         0         8
+main.k                                     0         0         0         0         0         0         0
+TOTAL                                      5         0         0         0         0         0        15
+classes: 4 CONVERT, 0 LLVM, 0 KEEP, 0 MANUAL
