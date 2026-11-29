@@ -1920,18 +1920,54 @@ pub class ExprTyper
         var        text = self.sc->ctx->get_spelling(child->range)
         var unsafe *f   = dyn_cast<FunctionDecl>(it->second->callable_cands[0])
         var        msg  = f"'{text}' is a function, not a value here; call it"
+        var        gen  = false
         if it->second->callable_cands.size() == 1
             && f != &null
             && !f->is_method()
             && f->generic_params.size() > 0 {
             msg = f"'{text}' is a generic function; it is a value only as one instance, with every generic argument written"
+            gen = true
         } else if it->second->callable_cands.size() > 1 {
             msg = f"'{text}' names an overloaded function, not a value; call it"
         }
 
-        self.sc->diag->report(DiagID::SC094E, child->range.start, msg.copy()).first(
-            child->range,
-        )->emit()
+        var b = self.sc->diag->report(
+            DiagID::SC094E,
+            child->range.start,
+            msg.copy(),
+        )
+
+        b.first(child->range)
+        // Three notes at most: a C++ overload set (`cxx::std::abs`) has a
+        // candidate per header overload, and the error is the same at each.
+        var i: usize = 0
+        while i < it->second->callable_cands.size() && i < 3 {
+            var unsafe *c = dyn_cast<FunctionDecl>(
+                it->second->callable_cands[i],
+            )
+
+            i = i + 1
+            // An operator has no name token to point at (FunctionDecl::name).
+            if c == &null || c->is_operator || !c->name.range.is_valid() {
+                continue
+            }
+
+            var nm = self.sc->ctx->get_spelling(c->name.range)
+            if gen {
+                var n    = c->generic_params.size()
+                var noun = if (n == 1) => ("generic parameter") else => ("generic parameters")
+                b.note(
+                    c->name.range.start,
+                    f"'{nm}' is declared here with {n} {noun}; write its arguments, as in '{nm}<...>'",
+                )->child_first(c->name.range)
+            } else {
+                b.note(c->name.range.start, f"'{nm}' is declared here")->child_first(
+                    c->name.range,
+                )
+            }
+        }
+
+        b.emit()
         child->poison()
         return true
     }
