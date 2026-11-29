@@ -777,7 +777,7 @@ pub class FrontendAction {
             var        *time_sm  = self._ci->sm()
             var unsafe *time_flush = TimeReport::region_under(
                 time_rec,
-                kairo::std::to_std_string(r"DiagFlush"),
+                "DiagFlush",
             )
 
             TimeReport::mark_idle(time_flush)
@@ -4184,9 +4184,7 @@ pub class FrontendAction {
                 var src  = ""
                 var buf? = self._ci->sm()->get_buffer(j->fid)
                 if buf != null && buf.is_valid() {
-                    src = kairo::std::from_std_string<string>(
-                        objcache_hash128_bytes(buf.data(), buf.size()),
-                    )
+                    src = objcache_hash128_bytes(buf.data(), buf.size())
                 }
 
                 j->record = ocache.record_asm(

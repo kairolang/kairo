@@ -1342,8 +1342,8 @@ pub class ForeignInstantiate {
                  else if (a.kind == 3) => (CxxMoveKind::Assumed)
                  else => CxxMoveKind::None
         v.why         = a.why
-        v.in_name     = kairo::std::from_std_string<string>(a.in_name())
-        v.blocker     = kairo::std::from_std_string<string>(a.blocker_name())
+        v.in_name     = a.in_name()
+        v.blocker     = a.blocker_name()
         v.in_top      = a.inside == &null || a.in_is(fd)
         v.blocker_top = a.blocker == &null || a.blocker_is(fd)
         v.at          = self._header_range(hs, a.begin, a.end)

@@ -575,9 +575,7 @@ pub class ASTArchive {
     priv fn _file_hash(self, f: u32) -> string {
         var buf? = self.sm->get_buffer(f)
         if buf != null && buf.is_valid() {
-            return kairo::std::from_std_string<string>(
-                objcache_hash128_bytes(buf.data(), buf.size()),
-            )
+            return objcache_hash128_bytes(buf.data(), buf.size())
         }
 
         return ""

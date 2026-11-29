@@ -850,9 +850,7 @@ pub class ModuleRecords {
     }
 
     priv static fn _hash_file(const p: string) -> string {
-        var h = kairo::std::from_std_string<string>(
-            objcache_file_hash(kairo::sref(p)),
-        )
+        var h = objcache_file_hash(kairo::sref(p))
 
         if h.is_empty() {
             return "missing"

@@ -30,13 +30,12 @@ ffi "c++" import "Native/Types.hh" // Atomic, Mutex, Thread, create
 ffi "c++" import "Native/Win32.hh" // enable_vt_stderr
 ffi "c++" import "chrono"
 ffi "c++" import "condition_variable"
-ffi "c++" import "cstdio"
-ffi "c++" import "cstdlib"
-ffi "c++" import "cstring"
 ffi "c++" import "filesystem"
 ffi "c++" import "mutex"
-ffi "c++" import "string"
 ffi "c++" import "system_error" // std::error_code
+ffi "c" import "stdio.h"
+ffi "c" import "stdlib.h"
+ffi "c" import "string.h"
 
 import std::c_char
 
@@ -78,11 +77,10 @@ pub class ProgressMeter {
             kairo::std::MemoryOrder::release,
         )
 
-        var f = if flag != &null => cxx::std::string(flag) else => cxx::std::string()
-        if f.empty() || f == cxx::std::string("auto") {
-            const term = cxx::std::getenv("TERM")
-            if !kairo::native::stderr_is_tty()
-                || (term != &null && cxx::std::strcmp(term, "dumb") == 0) {
+        var f = if flag != &null => string(flag) else => string()
+        if f.is_empty() || f == "auto" {
+            const unsafe *term = getenv("TERM")
+            if !kairo::native::stderr_is_tty() || (term != &null && strcmp(term, "dumb") == 0) {
                 return true
             }
 
@@ -93,11 +91,11 @@ pub class ProgressMeter {
             return true
         }
 
-        if f == cxx::std::string("never") {
+        if f == "never" {
             return true
         }
 
-        if f == cxx::std::string("always") {
+        if f == "always" {
             if Self::vt_ok(unsafe &s->cols) {
                 s->mode = Self::Pinned
             }
@@ -105,7 +103,7 @@ pub class ProgressMeter {
             return true
         }
 
-        if f == cxx::std::string("lines") {
+        if f == "lines" {
             s->mode = Self::Lines
             return true
         }
@@ -303,8 +301,8 @@ pub class ProgressMeter {
         pub var cpu_ns: [kairo::std::Atomic<u64>; 7]
         pub var t0:     [cxx::std::chrono::steady_clock::time_point; 7]
         pub var active: [bool; 7] = [false, false, false, false, false, false, false]
-        pub var file:    cxx::std::string
-        pub var cwd:     cxx::std::string
+        pub var file:    string
+        pub var cwd:     string
         pub var thread_: unsafe *kairo::std::Thread = &null
         pub var stop:    bool                       = false
         pub var drawn:   bool                       = false
@@ -318,22 +316,22 @@ pub class ProgressMeter {
         return s
     }
 
-    static fn name(p: i32) -> cxx::std::string {
+    static fn name(p: i32) -> string {
         if p == Self::Parse {
-            return cxx::std::string("parse")
+            return "parse"
         } else if p == Self::Sema {
-            return cxx::std::string("sema")
+            return "sema"
         } else if p == Self::IRGen {
-            return cxx::std::string("irgen")
+            return "irgen"
         } else if p == Self::Opt {
-            return cxx::std::string("opt")
+            return "opt"
         } else if p == Self::Emit {
-            return cxx::std::string("emit")
+            return "emit"
         } else if p == Self::Link {
-            return cxx::std::string("link")
+            return "link"
         }
 
-        return cxx::std::string("codegen")
+        return "codegen"
     }
 
     /// Whether stderr takes ANSI sequences, and how wide it is.
@@ -348,24 +346,21 @@ pub class ProgressMeter {
 
     /// The path relative to the working directory when it is under it, so a
     /// reader sees `Sema/Type/CallTyping.k` and not a checkout's prefix.
-    static fn display(s: unsafe *Self::State, path: unsafe *const c_char) -> cxx::std::string {
-        if s->cwd.empty() {
+    static fn display(s: unsafe *Self::State, path: unsafe *const c_char) -> string {
+        if s->cwd.is_empty() {
             var ec = cxx::std::error_code()
-            s->cwd = cxx::std::filesystem::current_path(&ec).generic_string()
-            if s->cwd.empty() || s->cwd.back() != (('/' as u8) as c_char) {
+            s->cwd = string(
+                cxx::std::filesystem::current_path(&ec).generic_string(),
+            )
+
+            if !s->cwd.ends_with('/') {
                 s->cwd += "/"
             }
         }
 
-        var p = cxx::std::string(path)
-        for var i: usize = 0; i < p.size(); ++i {
-            if p[i] == (('\\' as u8) as c_char) {
-                p[i] = ('/' as u8) as c_char
-            }
-        }
-
-        if p.compare(0, s->cwd.size(), s->cwd) == 0 {
-            p.erase(0, s->cwd.size())
+        var p = string(path).replace('\\', "/")
+        if p.starts_with(s->cwd) {
+            return p[s->cwd.size()..].to_owned()
         }
 
         return p
@@ -375,30 +370,36 @@ pub class ProgressMeter {
     /// runs to the end of the line). The prefix cannot begin a diagnostic.
     /// Caller holds mu, so lines come out in `done` order.
     static fn emit_line(s: unsafe *Self::State, p: i32, d: usize, file: unsafe *const c_char) {
-        var l = cxx::std::string("@progress phase=")
+        var l: string = "@progress phase="
         l += Self::name(p)
         l += " done="
-        l += cxx::std::to_string(d)
+        l.append(d)
         l += " total="
-        l += cxx::std::to_string(s->total[p].load())
+        l.append(s->total[p].load())
         if p == Self::Codegen {
             l += " reused="
-            l += cxx::std::to_string(s->reused[p].load())
+            l.append(s->reused[p].load())
         }
 
         if p >= Self::IRGen {
             l += " ms="
-            l += cxx::std::to_string(Self::phase_ns(s, p) / 1000000)
+            l.append(Self::phase_ns(s, p) / 1000000)
         }
 
         if file != &null && *file != (0 as c_char) {
             l += " file="
-            l += file
+            l += string(file)
         }
 
         l += "\n"
-        cxx::std::fwrite(l.data(), 1, l.size(), kairo::std_err())
-        cxx::std::fflush(kairo::std_err())
+        fwrite(
+            unsafe (l.data() as unsafe *const void),
+            1,
+            l.size(),
+            kairo::std_err(),
+        )
+
+        fflush(kairo::std_err())
     }
 
     /// The time shown for phase `p`: CPU time for a stage, wall time since
@@ -413,18 +414,24 @@ pub class ProgressMeter {
         return s->cpu_ns[p].load()
     }
 
-    static fn tail(const f: cxx::std::string, comps: usize) -> cxx::std::string {
+    /// The last `comps` components of `f`, or all of it when it has fewer.
+    static fn tail(const f: string, comps: usize) -> string {
         var pos: usize = f.size()
-        for var i: usize = 0; i < comps && pos != cxx::std::string::npos; ++i {
-            pos = if pos == 0 => cxx::std::string::npos
-                  else => f.rfind(('/' as u8) as c_char, pos - 1)
+        for var i: usize = 0; i < comps; ++i {
+            var at? = f[0..pos].rfind('/')
+            if at == null {
+                return f.to_owned()
+            }
+
+            const slash: usize = at
+            pos = slash
         }
 
-        return if pos == cxx::std::string::npos => f else => f.substr(pos + 1)
+        return f[pos + 1..].to_owned()
     }
 
-    static fn compose(s: unsafe *Self::State) -> cxx::std::string {
-        var out   = cxx::std::string()
+    static fn compose(s: unsafe *Self::State) -> string {
+        var out   = string()
         var first = true
         for var p: i32 = 0; p < Self::PhaseCount; ++p {
             if !s->active[p] {
@@ -444,20 +451,20 @@ pub class ProgressMeter {
 
             out += Self::name(p)
             out += " "
-            out += cxx::std::to_string(s->done[p].load())
+            out.append(s->done[p].load())
             out += "/"
-            out += cxx::std::to_string(s->total[p].load())
+            out.append(s->total[p].load())
             const r: usize = s->reused[p].load()
             if r != 0 {
                 out += ", "
-                out += cxx::std::to_string(r)
+                out.append(r)
                 out += " reused"
             }
 
             if p >= Self::IRGen {
                 const t: u64          = Self::phase_ns(s, p) / 1000000000
                 var   b: [c_char; 32]
-                cxx::std::snprintf(
+                snprintf(
                     unsafe &b[0],
                     32,
                     ", %llu:%02llu",
@@ -465,11 +472,11 @@ pub class ProgressMeter {
                     (t % 60) as u64,
                 )
 
-                out += unsafe (&b[0] as unsafe *const c_char)
+                out += string(unsafe (&b[0] as unsafe *const c_char))
             }
 
             out += "]"
-            if first && !s->file.empty() {
+            if first && !s->file.is_empty() {
                 out += " "
                 out += Self::tail(s->file, Self::PATH_COMPONENTS)
             }
@@ -485,25 +492,19 @@ pub class ProgressMeter {
             cxx::std::chrono::steady_clock::now() - s->start,
         ).count() as i64
         var tm: [c_char; 32]
-        cxx::std::snprintf(
-            unsafe &tm[0],
-            32,
-            "  %lld:%02lld",
-            secs / 60,
-            secs % 60,
-        )
+        snprintf(unsafe &tm[0], 32, "  %lld:%02lld", secs / 60, secs % 60)
 
-        out += unsafe (&tm[0] as unsafe *const c_char)
+        out += string(unsafe (&tm[0] as unsafe *const c_char))
         // Never wrap: a wrapped row cannot be erased by \r\x1b[2K. The cut
         // falls on a code point boundary, since half a UTF-8 sequence is not
         // text a terminal can show.
         var w: usize = ((if s->cols > 1 => s->cols else => Self::DEFAULT_COLS) - 1) as usize
         if out.size() > w {
-            while w > 0 && ((out[w] as u8) & 0xC0) == 0x80 {
+            while w > 0 && (out.data()[w] & 0xC0) == 0x80 {
                 --w
             }
 
-            out.resize(w)
+            out.truncate(w)
         }
 
         return out
@@ -514,8 +515,8 @@ pub class ProgressMeter {
             return
         }
 
-        cxx::std::fputs("\r\x1b[2K", kairo::std_err())
-        cxx::std::fflush(kairo::std_err())
+        fputs("\r\x1b[2K", kairo::std_err())
+        fflush(kairo::std_err())
         s->drawn = false
     }
 
@@ -532,13 +533,19 @@ pub class ProgressMeter {
                 }
 
                 var line = Self::compose(s)
-                if line.empty() {
+                if line.is_empty() {
                     Self::erase_locked(s)
                 } else {
-                    var o = cxx::std::string("\r\x1b[2K")
+                    var o: string = "\r\x1b[2K"
                     o += line
-                    cxx::std::fwrite(o.data(), 1, o.size(), kairo::std_err())
-                    cxx::std::fflush(kairo::std_err())
+                    fwrite(
+                        unsafe (o.data() as unsafe *const void),
+                        1,
+                        o.size(),
+                        kairo::std_err(),
+                    )
+
+                    fflush(kairo::std_err())
                     s->drawn = true
                 }
             }

@@ -237,9 +237,7 @@ pub class ObjectCache {
 
     /// xxh3-128 of `s`, 32 hex digits.
     pub static fn hash(const s: string) -> string {
-        return kairo::std::from_std_string<string>(
-            objcache_hash128(kairo::sref(s)),
-        )
+        return objcache_hash128(kairo::sref(s))
     }
 
     /// what the run's TUs share: the header files of the graph (by
@@ -385,10 +383,8 @@ pub class ObjectCache {
         var g = f"merged {merged_ok}\n"
         for *p in self._includes {
             g += "include " + (if (self.with_locs) => (p->copy())
-                               else => LinkFS::filename(
-                                   *p,
-                               )) + " " + kairo::std::from_std_string<string>(
-                objcache_file_hash(kairo::sref(*p)),
+                               else => LinkFS::filename(*p)) + " " + objcache_file_hash(
+                kairo::sref(*p),
             ) + "\n"
         }
 
@@ -504,8 +500,8 @@ pub class ObjectCache {
     /// The content hash of header `i`, computed once.
     priv fn _content_of(self, i: usize) -> string {
         if self._hdr_hash[i].is_empty() {
-            self._hdr_hash[i] = kairo::std::from_std_string<string>(
-                objcache_file_hash(kairo::sref(self._hdr_path[i])),
+            self._hdr_hash[i] = objcache_file_hash(
+                kairo::sref(self._hdr_path[i]),
             )
         }
 
@@ -807,9 +803,7 @@ pub class ObjectCache {
             return ""
         }
 
-        var r = kairo::std::from_std_string<string>(
-            objcache_record(kairo::sref(path)),
-        )
+        var r = objcache_record(kairo::sref(path))
 
         if !r.starts_with(cache_record_magic() + "\n") {
             return ""
@@ -921,14 +915,10 @@ pub class ObjectCache {
             || ver == "unknown"
         if dev {
             var exe = env::exe_path()
-            out += "f.build " + kairo::std::from_std_string<string>(
-                objcache_file_hash(kairo::sref(exe)),
-            ) + "\n"
+            out += "f.build " + objcache_file_hash(kairo::sref(exe)) + "\n"
         }
 
-        out += "f.clang " + ObjectCache::_clean(
-            kairo::std::from_std_string<string>(objcache_clang_version()),
-        ) + "\n"
+        out += "f.clang " + ObjectCache::_clean(objcache_clang_version()) + "\n"
         out += "f.triple " + ObjectCache::_clean(be->triple()) + "\n"
 
         var opts      = ""

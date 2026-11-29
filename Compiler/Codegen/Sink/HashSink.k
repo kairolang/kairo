@@ -209,9 +209,7 @@ pub class HashSink derives EmitSink {
         }
 
         var chunk = self._acc.copy() + self._buf
-        self._acc = kairo::std::from_std_string<string>(
-            objcache_hash128(kairo::sref(chunk)),
-        )
+        self._acc = objcache_hash128(kairo::sref(chunk))
 
         self._buf = ""
     }

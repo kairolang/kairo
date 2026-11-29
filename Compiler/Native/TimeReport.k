@@ -66,12 +66,10 @@ ffi "c++" import "Native/Shims.hh" // std_err
 ffi "c++" import "Native/Types.hh" // Atomic, SharedMutex, create
 ffi "c++" import "algorithm"
 ffi "c++" import "chrono"
-ffi "c++" import "cstdio"
-ffi "c++" import "cstring"
 ffi "c++" import "shared_mutex"
-ffi "c++" import "string"
-ffi "c++" import "unordered_map"
 ffi "c++" import "vector"
+ffi "c" import "stdio.h"
+ffi "c" import "string.h"
 
 import std::c_char
 
@@ -85,8 +83,8 @@ pub class TimeReport {
     /// process exit: every Record* handed out stays valid, which is what lets
     /// a hot call site hoist its lookup out of the loop.
     pub class Record {
-        pub var name:   cxx::std::string                   ///< leaf name
-        pub var path:   cxx::std::string                   ///< full dotted path (the identity)
+        pub var name:   string                             ///< leaf name
+        pub var path:   string                             ///< full dotted path (the identity)
         pub var parent: unsafe *TimeReport::Record = &null
         pub var depth:  u32                        = 0
 
@@ -134,7 +132,7 @@ pub class TimeReport {
             &null,
         )
 
-        pub var kids:      cxx::std::unordered_map<cxx::std::string, unsafe *TimeReport::Record>
+        pub var kids:      {string: unsafe *TimeReport::Record}
         pub var kid_order: cxx::std::vector<unsafe *TimeReport::Record>
 
         pub fn Record(self) { }
@@ -332,11 +330,11 @@ pub class TimeReport {
     pub static fn region(name: unsafe *const c_char) -> unsafe *TimeReport::Record {
         return TimeReport::region_under(
             TimeReport::tls()->current,
-            if name != &null => cxx::std::string(name) else => cxx::std::string("?"),
+            if name != &null => string(name) else => string("?"),
         )
     }
 
-    pub static fn region(const name: cxx::std::string) -> unsafe *TimeReport::Record {
+    pub static fn region(const name: string) -> unsafe *TimeReport::Record {
         return TimeReport::region_under(TimeReport::tls()->current, name)
     }
 
@@ -349,46 +347,50 @@ pub class TimeReport {
         var unsafe *cur = TimeReport::tls()->current
         return TimeReport::region_under(
             if cur != &null => cur->parent else => &null,
-            if name != &null => cxx::std::string(name) else => cxx::std::string("?"),
+            if name != &null => string(name) else => string("?"),
         )
     }
 
     /// Explicit-parent lookup, for a handle that must attach somewhere other
     /// than the caller's current scope.
-    pub static fn region_under(parent: unsafe *TimeReport::Record, const name: cxx::std::string)
+    pub static fn region_under(parent: unsafe *TimeReport::Record, const name: string)
         -> unsafe *TimeReport::Record {
         var unsafe *r = TimeReport::reg()
         {
             var lk = kairo::std::SharedLock<kairo::std::SharedMutex>(&r->mu)
             var unsafe *kids = if parent != &null => unsafe &parent->kids
                                else => TimeReport::roots_unlocked()
-            var it = kids->find(name)
-            if it != kids->end() {
-                return it->second
+            var hit? = kids->get(name)
+            if hit != null {
+                const slot: *const unsafe *TimeReport::Record = hit
+                return *slot
             }
         }
 
         var lk = kairo::std::UniqueLock<kairo::std::SharedMutex>(&r->mu)
         var unsafe *kids = if parent != &null => unsafe &parent->kids
                            else => TimeReport::roots_unlocked()
-        var it = kids->find(name)
-        if it != kids->end() {
-            return it->second
+        var hit? = kids->get(name)
+        if hit != null {
+            const slot: *const unsafe *TimeReport::Record = hit
+            return *slot
         }
 
+        // Owned copies: a record outlives the caller's string, which may be a
+        // view into a buffer that goes away.
         var unsafe *rec = kairo::std::create<TimeReport::Record>()
-        rec->name   = name
+        rec->name   = name.to_owned()
         rec->parent = parent
         rec->depth  = if parent != &null => parent->depth + 1 else => 0
         if parent != &null {
-            rec->path = parent->path
+            rec->path = parent->path.to_owned()
             rec->path += "."
             rec->path += name
         } else {
-            rec->path = name
+            rec->path = name.to_owned()
         }
 
-        (*kids)[name] = rec
+        kids->insert(name.to_owned(), rec)
         if parent != &null {
             parent->kid_order.push_back(rec)
         } else {
@@ -685,7 +687,7 @@ pub class TimeReport {
             self._f = TimeReport::enter(TimeReport::region(name))
         }
 
-        pub inline fn Scope(self, const name: cxx::std::string) {
+        pub inline fn Scope(self, const name: string) {
             if !TimeReport::enabled() {
                 return
             }
@@ -764,7 +766,7 @@ pub class TimeReport {
     /// Narrow (fprintf), like every other stderr writer in the compiler:
     /// strings are UTF-8 bytes, and a FILE must never mix wide and narrow
     /// writes (once oriented, the other kind fails silently).
-    pub static fn print(out_in: unsafe *cxx::std::FILE = &null) {
+    pub static fn print(out_in: unsafe *FILE = &null) {
         var unsafe *out = if out_in == &null => kairo::std_err() else => out_in
         TimeReport::finish()
 
@@ -782,13 +784,14 @@ pub class TimeReport {
             wall = 1
         }
 
-        cxx::std::fprintf(out, "\n===-%s-===\n", TimeReport::dashes().c_str())
-        cxx::std::fprintf(
+        var dashes = TimeReport::dashes()
+        fprintf(out, "\n===-%s-===\n", dashes.c_str())
+        fprintf(
             out,
             "                          Kairo Compilation Timing Report\n",
         )
 
-        cxx::std::fprintf(out, "===-%s-===\n", TimeReport::dashes().c_str())
+        fprintf(out, "===-%s-===\n", dashes.c_str())
         // "pool" is what --threads asked for; "recorded" is every thread that
         // entered a region, which additionally includes the driver and the
         // parse diagnostic flusher. Printing only the latter as "threads"
@@ -799,7 +802,7 @@ pub class TimeReport {
         )
 
         if pool >= 0 {
-            cxx::std::fprintf(
+            fprintf(
                 out,
                 "  run %.3f ms   regions %zu   pool %d   recorded %zu threads\n\n",
                 (wall as f64) / 1e6,
@@ -808,7 +811,7 @@ pub class TimeReport {
                 r->bufs.size(),
             )
         } else {
-            cxx::std::fprintf(
+            fprintf(
                 out,
                 "  run %.3f ms   regions %zu   recorded %zu threads\n\n",
                 (wall as f64) / 1e6,
@@ -817,12 +820,12 @@ pub class TimeReport {
             )
         }
 
-        cxx::std::fprintf(
+        fprintf(
             out,
             "  ----wall----   ----work----   ---self---   calls   ----avg----  ----max----  ------rate------  region\n",
         )
 
-        cxx::std::fprintf(
+        fprintf(
             out,
             "      ms      %%       ms   par        ms                    us           us                      \n",
         )
@@ -835,12 +838,12 @@ pub class TimeReport {
 
         TimeReport::print_hot(out, wall)
 
-        cxx::std::fprintf(
+        fprintf(
             out,
             "\n  wall is time on the dispatching thread (latency); work is time summed over\n  pool workers, so it may exceed the run. par = work/wall, the speedup the\n  fan-out achieved. `~` = sampled estimate. [idle] = busy-wait, excluded below.\n",
         )
 
-        cxx::std::fflush(out)
+        fflush(out)
     }
 
     /// Chrome Trace Event JSON (chrome://tracing, Perfetto, speedscope).
@@ -854,7 +857,7 @@ pub class TimeReport {
             return false
         }
 
-        var unsafe *f = cxx::std::fopen(path, "wb")
+        var unsafe *f = fopen(path, "wb")
         if f == &null {
             return false
         }
@@ -862,22 +865,21 @@ pub class TimeReport {
         var unsafe *r = TimeReport::reg()
         var        lk = kairo::std::SharedLock<kairo::std::SharedMutex>(&r->mu)
 
-        cxx::std::fprintf(f, "{\"displayTimeUnit\":\"ms\",\"traceEvents\":[\n")
+        fprintf(f, "{\"displayTimeUnit\":\"ms\",\"traceEvents\":[\n")
         var first = true
 
         for b in r->bufs {
             if first {
                 first = false
             } else {
-                cxx::std::fprintf(f, ",\n")
+                fprintf(f, ",\n")
             }
 
-            cxx::std::fprintf(
+            fprintf(
                 f,
                 "{\"ph\":\"M\",\"pid\":1,\"tid\":%d,\"name\":\"thread_name\",\"args\":{\"name\":\"%s\"}}",
                 b->slot,
-                (if b->slot == 0 => cxx::std::string("driver")
-                 else => cxx::std::string("worker")).c_str(),
+                if b->slot == 0 => "driver".c_str() else => "worker".c_str(),
             )
         }
 
@@ -886,29 +888,34 @@ pub class TimeReport {
                 if first {
                     first = false
                 } else {
-                    cxx::std::fprintf(f, ",\n")
+                    fprintf(f, ",\n")
                 }
 
-                cxx::std::fprintf(
+                var name = TimeReport::json_escape(ev.rec->name)
+                var cat = TimeReport::json_escape(
+                    TimeReport::top_of(ev.rec)->name,
+                )
+
+                fprintf(
                     f,
                     "{\"ph\":\"X\",\"pid\":1,\"tid\":%d,\"ts\":%llu,\"dur\":%llu,\"name\":\"%s\",\"cat\":\"%s\"}",
                     b->slot,
                     ev.ts_us,
                     ev.dur_us,
-                    TimeReport::json_escape(ev.rec->name).c_str(),
-                    TimeReport::json_escape(TimeReport::top_of(ev.rec)).c_str(),
+                    name.c_str(),
+                    cat.c_str(),
                 )
             }
         }
 
-        cxx::std::fprintf(f, "\n]}\n")
+        fprintf(f, "\n]}\n")
         // A trace cut short by a write error is not a trace: say so.
-        const failed: bool = cxx::std::ferror(f) != 0
-        return cxx::std::fclose(f) == 0 && !failed
+        const failed: bool = ferror(f) != 0
+        return fclose(f) == 0 && !failed
     }
 
-    inline static fn roots_unlocked() -> unsafe *cxx::std::unordered_map<cxx::std::string, unsafe *TimeReport::Record> {
-        static m: cxx::std::unordered_map<cxx::std::string, unsafe *TimeReport::Record>
+    inline static fn roots_unlocked() -> unsafe *{string: unsafe *TimeReport::Record} {
+        static m: {string: unsafe *TimeReport::Record}
         return unsafe &m
     }
 
@@ -917,10 +924,8 @@ pub class TimeReport {
         return unsafe &v
     }
 
-    static fn dashes() -> cxx::std::string {
-        return cxx::std::string(
-            "-------------------------------------------------------------------------------------------------",
-        )
+    static fn dashes() -> string {
+        return "-------------------------------------------------------------------------------------------------"
     }
 
     static fn total_before(a: unsafe *const TimeReport::Record,
@@ -937,51 +942,60 @@ pub class TimeReport {
         cxx::std::sort(v.begin(), v.end(), TimeReport::total_before)
     }
 
-    static fn top_of(r_in: unsafe *const TimeReport::Record) -> cxx::std::string {
+    /// The root of `r_in`'s tree.
+    static fn top_of(r_in: unsafe *const TimeReport::Record) -> unsafe *const TimeReport::Record {
         var unsafe *r = r_in
         while r->parent != &null {
             r = r->parent
         }
 
-        return r->name
+        return r
     }
 
-    static fn json_escape(const s: cxx::std::string) -> cxx::std::string {
-        var o = cxx::std::string()
+    /// Every byte that needs escaping is ASCII, so the runs between them are
+    /// copied whole and a multi-byte sequence is never split.
+    static fn json_escape(const s: string) -> string {
+        var o = string()
         o.reserve(s.size() + 8)
+        var run: usize = 0
         for var i: usize = 0; i < s.size(); ++i {
-            const c: c_char = s[i]
-            const u: u8     = c as u8
-            if u == ('"' as u8) || u == ('\\' as u8) {
-                o.push_back(('\\' as u8) as c_char)
-                o.push_back(c)
+            const u: u8 = s.data()[i]
+            if u != ('"' as u8) && u != ('\\' as u8) && u >= 0x20 {
+                continue
+            }
+
+            o += s[run..i]
+            run = i + 1
+            if u == ('"' as u8) {
+                o += "\\\""
+            } else if u == ('\\' as u8) {
+                o += "\\\\"
             } else if u == ('\n' as u8) {
                 o += "\\n"
             } else if u == ('\t' as u8) {
                 o += "\\t"
-            } else if u < 0x20 {
+            } else {
                 // JSON has no raw control characters in a string.
                 var esc: [c_char; 8]
-                cxx::std::snprintf(unsafe &esc[0], 8, "\\u%04x", u as u32)
-                o += unsafe (&esc[0] as unsafe *const c_char)
-            } else {
-                o.push_back(c)
+                snprintf(unsafe &esc[0], 8, "\\u%04x", u as u32)
+                o += string(unsafe (&esc[0] as unsafe *const c_char))
             }
         }
 
+        o += s[run..]
         return o
     }
 
     static fn fmt_ms(buf: unsafe *c_char, n: usize, ns: u64) {
         if ns == 0 {
-            cxx::std::snprintf(buf, n, "%s", "")
+            snprintf(buf, n, "%s", "")
             return
         }
 
-        cxx::std::snprintf(buf, n, "%.2f", (ns as f64) / 1e6)
+        snprintf(buf, n, "%.2f", (ns as f64) / 1e6)
     }
 
-    static fn print_node(out: unsafe *cxx::std::FILE, rec: unsafe *TimeReport::Record, wall: u64) {
+    static fn print_node(out: unsafe *FILE, rec: unsafe *TimeReport::Record, wall: u64) {
         const wl:    u64 = rec->wall_ns.load(kairo::std::MemoryOrder::relaxed)
         const wk:    u64 = rec->work_ns.load(kairo::std::MemoryOrder::relaxed)
         const self_: u64 = rec->self_ns()
@@ -1018,22 +1032,22 @@ pub class TimeReport {
 
         var pct: [c_char; 16]
         if wl != 0 {
-            cxx::std::snprintf(
+            snprintf(
                 unsafe &pct[0],
                 16,
                 "%5.1f%%",
                 100.0 * (wl as f64) / (wall as f64),
             )
         } else {
-            cxx::std::snprintf(unsafe &pct[0], 16, "%6s", "")
+            snprintf(unsafe &pct[0], 16, "%6s", "")
         }
 
         var   parbuf: [c_char; 16]
         const p:      f64          = rec->par()
         if p > 0.0 {
-            cxx::std::snprintf(unsafe &parbuf[0], 16, "%5.2fx", p)
+            snprintf(unsafe &parbuf[0], 16, "%5.2fx", p)
         } else {
-            cxx::std::snprintf(unsafe &parbuf[0], 16, "%6s", "")
+            snprintf(unsafe &parbuf[0], 16, "%6s", "")
         }
 
         var rate: [c_char; 32]
@@ -1042,55 +1056,31 @@ pub class TimeReport {
         if units != 0 && label != &null && base != 0 {
             const per_s: f64 = (units as f64) / ((base as f64) / 1e9)
             if per_s >= 1e9 {
-                cxx::std::snprintf(
-                    unsafe &rate[0],
-                    32,
-                    "%7.2f G%s/s",
-                    per_s / 1e9,
-                    label,
-                )
+                snprintf(unsafe &rate[0], 32, "%7.2f G%s/s", per_s / 1e9, label)
             } else if per_s >= 1e6 {
-                cxx::std::snprintf(
-                    unsafe &rate[0],
-                    32,
-                    "%7.2f M%s/s",
-                    per_s / 1e6,
-                    label,
-                )
+                snprintf(unsafe &rate[0], 32, "%7.2f M%s/s", per_s / 1e6, label)
             } else if per_s >= 1e3 {
-                cxx::std::snprintf(
-                    unsafe &rate[0],
-                    32,
-                    "%7.2f K%s/s",
-                    per_s / 1e3,
-                    label,
-                )
+                snprintf(unsafe &rate[0], 32, "%7.2f K%s/s", per_s / 1e3, label)
             } else {
-                cxx::std::snprintf(
-                    unsafe &rate[0],
-                    32,
-                    "%7.2f  %s/s",
-                    per_s,
-                    label,
-                )
+                snprintf(unsafe &rate[0], 32, "%7.2f  %s/s", per_s, label)
             }
         }
 
         var   indent: [c_char; 128]
         const pad:    u32           = if rec->depth * 2 < 100 => rec->depth * 2 else => 100
-        cxx::std::memset(unsafe &indent[0], (' ' as u8) as i32, pad as usize)
+        memset(unsafe &indent[0], (' ' as u8) as i32, pad as usize)
         indent[pad] = 0 as c_char
 
-        var tag = cxx::std::string()
+        var tag: string = ""
         if rec->idle.load(kairo::std::MemoryOrder::relaxed) {
-            tag = cxx::std::string("  [idle]")
+            tag = "  [idle]"
         } else if rec->sampled.load(kairo::std::MemoryOrder::relaxed) {
-            tag = cxx::std::string("  ~")
+            tag = "  ~"
         }
 
-        cxx::std::fprintf(
+        fprintf(
             out,
-            "  %8s %s  %8s %s  %8s %7llu  %10.1f  %10.1f  %-16s  %s%s%s\n",
+            "  %8s %s  %8s %s  %8s %7llu  %10.1f  %10.1f  %-16s  %s%.*s%s\n",
             unsafe (&wall_ms[0] as unsafe *const c_char),
             unsafe (&pct[0] as unsafe *const c_char),
             unsafe (&work_ms[0] as unsafe *const c_char),
@@ -1101,7 +1091,8 @@ pub class TimeReport {
             (mx as f64) / 1e3,
             unsafe (&rate[0] as unsafe *const c_char),
             unsafe (&indent[0] as unsafe *const c_char),
-            rec->name.c_str(),
+            rec->name.size() as i32,
+            rec->name.data(),
             tag.c_str(),
         )
 
@@ -1119,7 +1110,7 @@ pub class TimeReport {
     eval HOT_ROWS:     usize = 15
     eval HOT_FLOOR_NS: u64   = 50000
 
-    static fn print_hot(out: unsafe *cxx::std::FILE, wall: u64) {
+    static fn print_hot(out: unsafe *FILE, wall: u64) {
         var unsafe *r = TimeReport::reg()
         var v: cxx::std::vector<unsafe *TimeReport::Record>
         for rec in r->all {
@@ -1145,20 +1136,19 @@ pub class TimeReport {
             return
         }
 
-        cxx::std::fprintf(out, "\n  hottest regions by self time\n")
+        fprintf(out, "\n  hottest regions by self time\n")
         for var i: usize = 0; i < n; ++i {
             var unsafe *rec = v[i]
-            cxx::std::fprintf(
+            fprintf(
                 out,
-                "  %9.2f ms %6.1f%%  %8llu calls  %s%s\n",
+                "  %9.2f ms %6.1f%%  %8llu calls  %.*s%s\n",
                 (rec->self_ns() as f64) / 1e6,
                 100.0 * (rec->self_ns() as f64) / (wall as f64),
                 rec->calls(),
-                rec->path.c_str(),
-                (if rec->work_ns.load(kairo::std::MemoryOrder::relaxed) != 0 => cxx::std::string(
-                     "  [pool]",
-                 )
-                 else => cxx::std::string()).c_str(),
+                rec->path.size() as i32,
+                rec->path.data(),
+                if rec->work_ns.load(kairo::std::MemoryOrder::relaxed) != 0 => "  [pool]".c_str()
+                else => "".c_str(),
             )
         }
     }
