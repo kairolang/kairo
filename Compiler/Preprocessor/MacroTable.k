@@ -201,10 +201,10 @@ pub class MacroTable {
     /// A snapshot of borrowed pointers taken under the read lock, for
     /// --print-macros. The table keeps ownership, so the caller must
     /// not hold the result across forget_fid(`fid`).
-    pub fn entries_of_fid(self, fid: u32) -> cxx::std::vector<*MacroEntry> {
-        var rlock = kairo::std::SharedLock(self._mu)
-        var out   = cxx::std::vector<*MacroEntry>()
-        var it    = self._by_fid.find(fid as u64)
+    pub fn entries_of_fid(self, fid: u32) -> [*MacroEntry] {
+        var rlock               = kairo::std::SharedLock(self._mu)
+        var out:  [*MacroEntry]
+        var it                  = self._by_fid.find(fid as u64)
         if it == self._by_fid.end() {
             return out
         }
@@ -214,7 +214,7 @@ pub class MacroTable {
                 continue
             }
 
-            out.push_back(e)
+            out.push(e)
         }
 
         return out
