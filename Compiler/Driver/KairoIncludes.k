@@ -69,14 +69,14 @@ pub class DriverIncludeSource derives KairoIncludeSource {
     /// The records of `agree`, on the Kairo side and in its order, and for
     /// each the context of the file whose stream wrote it.
     priv var _agree_sites: [AgreeSite]
-    priv var _agree_ctx:   [unsafe *ASTContext]
+    priv var _agree_ctx:   [*ASTContext]
     /// What the Sema agreement walk found in the host TUs run so far, with
     /// the context each is reported through. The driver reports and
     /// clears them after each run (take_agree_found): a disagreement in a
     /// stream a C++ file included is Kairo's finding, said at the Kairo
     /// call, never a diagnostic of the C++ file.
     pub var agree_found: [AgreeFinding]
-    pub var agree_ctx:   [unsafe *ASTContext]
+    pub var agree_ctx:   [*ASTContext]
 
     fn DriverIncludeSource(self,
                            ksm:     *SourceManager,
@@ -113,7 +113,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
             return false
         }
 
-        var unsafe *ctx = self._scope->get_context(kfid)
+        var *ctx? = self._scope->get_context(kfid)
         if ctx == &null {
             self.error = "it is not part of this build; pass it on the command line"
             return false

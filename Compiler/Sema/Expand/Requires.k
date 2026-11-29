@@ -74,9 +74,9 @@ import Token::Token::Token
 import Token::TokenKind::TokenKind
 
 pub class RequiresDesugar {
-    pub var ctx: unsafe *ASTContext
+    pub var ctx: *ASTContext
 
-    fn RequiresDesugar(self, ctx: unsafe *ASTContext) {
+    fn RequiresDesugar(self, ctx: *ASTContext) {
         self.ctx = ctx
     }
 

@@ -95,8 +95,14 @@ import AST::Node::Patterns::{
     WildcardPattern,
 }
 import AST::Node::PrimaryExpressions::{
-    BooleanLiteralExpr, ChainExpr,      CharacterLiteralExpr, FloatingLiteralExpr,
-    IntegerLiteralExpr, NamedIdentExpr, NullLiteralExpr,      StringLiteralExpr,
+    BooleanLiteralExpr,
+    ChainExpr,
+    CharacterLiteralExpr,
+    FloatingLiteralExpr,
+    IntegerLiteralExpr,
+    NamedIdentExpr,
+    NullLiteralExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Statements
 import AST::Node::Types
@@ -129,7 +135,7 @@ pub fn expr_kind_name(k: ExprKind) -> string {
 
 pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     pub var p:   Painter
-    pub var ctx: unsafe *ASTContext
+    pub var ctx: *ASTContext
 
     /// Stashed is_last for the next dispatch_* call. The traverse/dispatch
     /// signature has no is_last slot, so the dumper sets this immediately
@@ -137,7 +143,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// Defaults true so a bare top-level dispatch renders as a last child.
     priv var _pending_last: bool = true
 
-    fn AstDumper(self, ctx: unsafe *ASTContext, opts: PrintOptions) {
+    fn AstDumper(self, ctx: *ASTContext, opts: PrintOptions) {
         self.ctx = ctx
         self.p   = Painter(opts)
     }

@@ -57,7 +57,7 @@ pub class <T: type> FrozenList {
         self.items = l->freeze(arena)
     }
 
-    pub fn from_vec(self, v: unsafe *cxx::std::vector<T>, ctx: unsafe *ASTContext) {
+    pub fn from_vec(self, v: unsafe *cxx::std::vector<T>, ctx: *ASTContext) {
         if v == &null || v->size() == 0 {
             self.count = 0
             self.items = &null
@@ -71,7 +71,7 @@ pub class <T: type> FrozenList {
         }
     }
 
-    pub fn from_vec(self, v: *const [T], ctx: unsafe *ASTContext) {
+    pub fn from_vec(self, v: *const [T], ctx: *ASTContext) {
         if v->is_empty() {
             self.count = 0
             self.items = &null
@@ -85,7 +85,7 @@ pub class <T: type> FrozenList {
         }
     }
 
-    pub fn from_buf(self, data: unsafe *T, count: usize, ctx: unsafe *ASTContext) {
+    pub fn from_buf(self, data: unsafe *T, count: usize, ctx: *ASTContext) {
         if count == 0 {
             self.count = 0
             self.items = &null
@@ -102,7 +102,7 @@ pub class <T: type> FrozenList {
     }
 
     /// from_buf into pp_alloc, for the lists of a PP-stage node.
-    pub fn from_buf_pp(self, data: unsafe *T, count: usize, ctx: unsafe *ASTContext) {
+    pub fn from_buf_pp(self, data: unsafe *T, count: usize, ctx: *ASTContext) {
         if count == 0 {
             self.count = 0
             self.items = &null

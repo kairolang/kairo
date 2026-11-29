@@ -131,7 +131,7 @@ extend CRTPCall {
 
 /// Every `R()->name(args)` call shape in the bodies it walks.
 pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
-    pub var ctx:   unsafe *ASTContext         = &null
+    pub var ctx:   *ASTContext? = null
     pub var calls: [CRTPCall]
 
     pub fn scan(self, m: unsafe *FunctionDecl) {
@@ -722,7 +722,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             break
         }
 
-        var unsafe *ctx = self.sc->ctx
+        var *ctx = self.sc->ctx
         if w == &null || ctx == &null || (!w->range.is_valid()) {
             return self._tu.str(
                 canon_unqual(self._core(written->canonical, &n)),

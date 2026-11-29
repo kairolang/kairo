@@ -5882,7 +5882,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// re-dispatching consults a per-TU memo that says "unresolved", re-runs
     /// lookups from the wrong TU, and reports foreign errors into this sink.
     priv fn _foreign(self, d: unsafe *Decl) -> bool {
-        var unsafe *c = NameLookup::ctx_of(d)
+        var *c? = NameLookup::ctx_of(d)
         return c != &null && c != self.sc->ctx
     }
 

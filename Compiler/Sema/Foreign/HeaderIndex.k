@@ -157,10 +157,7 @@ pub class HeaderIndex {
 
     /// A TypeImport against `hs`'s AST. `kctx` interns opaque names; `fid`
     /// is the home of any registry entry it mints.
-    fn type_importer_for(self,
-                         hs:   unsafe *HeaderSet,
-                         kctx: unsafe *ASTContext,
-                         fid:  u32) -> TypeImport {
+    fn type_importer_for(self, hs: unsafe *HeaderSet, kctx: *ASTContext?, fid: u32) -> TypeImport {
         return TypeImport(
             self._g->types(),
             self._g->instances(),
@@ -251,7 +248,7 @@ pub class HeaderIndex {
         // 2. import.
         var di = self.importer_for(hs)
 
-        var any_ctx: unsafe *ASTContext = &null
+        var any_ctx: *ASTContext? = null
         if fresh.size() > 0 {
             any_ctx = fresh[0]->ctx
         } else if hs->files.size() > 0 {
@@ -318,7 +315,7 @@ pub class HeaderIndex {
         self._tcm->ensure_imm_table(fid) // spec: new TCM entry point; see below.
 
         var mp = ModulePath()
-        var unsafe *ctx = self._g->get_or_create_context(
+        var *ctx = self._g->get_or_create_context(
             fid,
             self._sm,
             self._tcm,

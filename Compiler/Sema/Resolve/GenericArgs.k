@@ -232,10 +232,10 @@ pub class GenericArgs {
                gargs:    FrozenList<ChainType::GenericArg>,
                stand_in: bool,
                out:      unsafe *cxx::std::vector<unsafe *Type>) -> bool {
-        var total             = gps.size()
+        var total                      = gps.size()
         var slots:      [unsafe *Type]
         var filled:     [u8]
-        var pack_index: usize = usize::MAX
+        var pack_index: usize          = usize::MAX
         for var i: usize = 0; i < total; ++i {
             slots.push(&null)
             filled.push(0)
@@ -338,8 +338,8 @@ pub class GenericArgs {
         }
 
         // defaults + emit
-        var unsafe *c      = NameLookup::ctx_of(primary)
-        var        foreign = c != &null && c != self.sc->ctx
+        var *c?     = NameLookup::ctx_of(primary)
+        var foreign = c != &null && c != self.sc->ctx
         for var i: usize = 0; i < total; ++i {
             var unsafe *gp = gps[i]
             if gp == &null {

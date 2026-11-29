@@ -221,7 +221,7 @@ pub class CallExpr derives Expr {
     /// decides Ends or NoEffect, or reports. EmitIR reads it.
     pub var finalize: FinalizeKind = FinalizeKind::None
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          callee: unsafe *Expr) -> unsafe *CallExpr {
         var unsafe *node = ctx->alloc<CallExpr>()
@@ -381,7 +381,7 @@ pub class SubscriptExpr derives Expr {
     /// IterLowering.
     pub var in_bounds: bool = false
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          base:  unsafe *Expr,
                          index: unsafe *Expr) -> unsafe *SubscriptExpr {
@@ -443,7 +443,7 @@ pub class ListLiteralExpr derives Expr {
     pub var slice_ctor: unsafe *Decl = &null ///< Slice(data, len); set for a Slice or non-empty Vector target.
     pub var owner_ctor: unsafe *Decl = &null ///< Vector(items), or Vector() when empty; set for a Vector target.
 
-    pub static fn create(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *ListLiteralExpr {
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *ListLiteralExpr {
         var unsafe *node = ctx->alloc<ListLiteralExpr>()
         node->kind       = ExprKind::ListLiteralExpr
         node->range      = range
@@ -482,7 +482,7 @@ pub class ListLiteralExpr derives Expr {
 pub class InitListExpr derives Expr {
     pub var elements: FrozenList<unsafe *Expr>
 
-    pub static fn create(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *InitListExpr {
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *InitListExpr {
         var unsafe *node = ctx->alloc<InitListExpr>()
         node->kind  = ExprKind::InitListExpr
         node->range = range
@@ -514,7 +514,7 @@ pub class StmtExpr derives Expr {
     /// enclosing function, §4.5a E).
     pub var is_jump: bool = false
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          body:  unsafe *CompoundStmt) -> unsafe *StmtExpr {
         var unsafe *node = ctx->alloc<StmtExpr>()
@@ -567,7 +567,7 @@ pub class VariantInitExpr derives Expr {
     /// none. One writer: PanicLowering (a `panic X`).
     pub var site: u32 = 0
 
-    pub static fn create(ctx:     unsafe *ASTContext,
+    pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          en:      unsafe *Decl,
                          variant: u32) -> unsafe *VariantInitExpr {
@@ -729,7 +729,7 @@ pub class NamedInitializerExpr derives Expr {
     /// dotted form, and for an initializer Lower/ mints (RangeLowering), which
     /// EmitIR spells from `type_`.
     pub var type_expr: unsafe *Expr
-    pub var ctx:       unsafe *ASTContext
+    pub var ctx:       *ASTContext
     /// field initializers in source order.
     pub var fields: FrozenList<InitField>
     /// `.Variant` / `.Variant { .. }`: a variant of the enum the expected type
@@ -753,7 +753,7 @@ pub class NamedInitializerExpr derives Expr {
     /// (ControlTyping::_check_variant); -1 otherwise.
     pub var variant_pack: i32 = -1
 
-    pub static fn create(ctx:       unsafe *ASTContext,
+    pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
                          type_expr: unsafe *Expr) -> unsafe *NamedInitializerExpr {
         var unsafe *node = ctx->alloc<NamedInitializerExpr>()
@@ -770,7 +770,7 @@ pub class NamedInitializerExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx:   unsafe *ASTContext,
+    pub static fn create_error(ctx:   *ASTContext,
                                range: SourceRange) -> unsafe *NamedInitializerExpr {
         var unsafe *node = ctx->alloc<NamedInitializerExpr>()
         node->kind          = ExprKind::RecoveryExpr
@@ -908,7 +908,7 @@ pub class UnaryOperatorExpr derives Expr {
     /// reader, NarrowedAccessLowering, which makes it `(*x).__value()`.
     pub var narrowed_from: unsafe *Type = &null
 
-    pub static fn create(ctx:      unsafe *ASTContext,
+    pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
                          operand:  unsafe *Expr,
                          op_token: Token,
@@ -1017,7 +1017,7 @@ pub class BinaryOperatorExpr derives Expr {
     pub var type_cmp_lhs: unsafe *Type = &null
     pub var type_cmp_rhs: unsafe *Type = &null
 
-    pub static fn create(ctx:      unsafe *ASTContext,
+    pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
                          lhs:      unsafe *Expr,
                          rhs:      unsafe *Expr,
@@ -1105,7 +1105,7 @@ pub class AssignOperatorExpr derives Expr {
     /// no `op =`) and EmitIR. 0 on every other assignment.
     pub var remake: u8 = 0
 
-    pub static fn create(ctx:      unsafe *ASTContext,
+    pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
                          lhs:      unsafe *Expr,
                          rhs:      unsafe *Expr,
@@ -1182,7 +1182,7 @@ pub class IfExpr derives Expr {
     pub var else_ifs:  FrozenList<Self::ElseIf> ///< zero or more `else if` arms, in order.
     pub var else_expr: unsafe *Expr             ///< mandatory final else value.
 
-    pub static fn create(ctx:       unsafe *ASTContext,
+    pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
                          condition: unsafe *Expr,
                          then_expr: unsafe *Expr,
@@ -1279,7 +1279,7 @@ pub class PanicOpExpr derives Expr {
     /// Holds / ErrorRef: the error type asked about (dependent).
     pub var elem: unsafe *Type = &null
 
-    pub static fn create(ctx:     unsafe *ASTContext,
+    pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          which:   PanicOp,
                          operand: unsafe *Expr,
@@ -1737,7 +1737,7 @@ pub class ConstraintExpr derives Expr {
     pub var rhs:      unsafe *Type ///< the interface/base type.
     pub var op_token: Token        ///< KwImpl or KwDerives.
 
-    pub static fn create(ctx:      unsafe *ASTContext,
+    pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
                          lhs:      unsafe *Expr,
                          rhs:      unsafe *Type,
@@ -2321,7 +2321,7 @@ pub class TypeCastExpr derives Expr {
     /// as static_cast (a C-style cast when it also drops a qualifier).
     pub var base_adjust: bool = false
 
-    pub static fn create(ctx:       unsafe *ASTContext,
+    pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
                          operand:   unsafe *Expr,
                          target:    unsafe *Type,
@@ -2374,7 +2374,7 @@ pub class ImplicitBoundaryCastExpr derives Expr {
     pub var source_type: unsafe *Type
     pub var target_type: unsafe *Type
 
-    pub static fn create(ctx:         unsafe *ASTContext,
+    pub static fn create(ctx:         *ASTContext,
                          range:       SourceRange,
                          original:    unsafe *Expr,
                          source_type: unsafe *Type,
@@ -2451,7 +2451,7 @@ pub class ImplicitBoundaryCastExpr derives Expr {
 pub class ParenExpr derives Expr {
     pub var inner: unsafe *Expr
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          inner: unsafe *Expr) -> unsafe *ParenExpr {
         var unsafe *node = ctx->alloc<ParenExpr>()

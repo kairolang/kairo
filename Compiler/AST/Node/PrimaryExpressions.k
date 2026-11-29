@@ -63,7 +63,7 @@ import Token::TokenText::TokenText
 pub class NamedIdentExpr derives Expr {
     pub var name:         Token
     pub var generic_args: FrozenList<ChainType::GenericArg>
-    pub var ctx:          unsafe *ASTContext                ///< for TokenText::get_name()
+    pub var ctx:          *ASTContext                       ///< for TokenText::get_name()
 
     /// Name-resolution result. Exactly three legal states after phase N:
     ///   unique binding:  resolved_decl set, candidate_cell null.
@@ -113,7 +113,7 @@ pub class NamedIdentExpr derives Expr {
         return self.resolved_decl == &null && self.candidate_cell != &null
     }
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          name:  Token) -> unsafe *NamedIdentExpr {
         var unsafe *node = ctx->alloc<NamedIdentExpr>()
@@ -138,7 +138,7 @@ pub class NamedIdentExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx:   unsafe *ASTContext,
+    static fn create_error(ctx:   *ASTContext,
                            range: SourceRange,
                            name:  Token) -> unsafe *NamedIdentExpr {
         var unsafe *node = Self::create(ctx, range, name)
@@ -296,7 +296,7 @@ pub class ChainExpr derives Expr {
     /// the root expression of the chain. any primary expression.
     /// null only for global-root paths (`::std::print`).
     pub var base: unsafe *Expr
-    pub var ctx:  unsafe *ASTContext
+    pub var ctx:  *ASTContext
 
     /// zero or more postfix access operations.
     pub var steps: FrozenList<Self::Step>
@@ -308,7 +308,7 @@ pub class ChainExpr derives Expr {
     /// (ControlTyping); read through variant_decl_of (Expressions.k).
     pub var variant_decl: unsafe *Decl = &null
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          base:  unsafe *Expr) -> unsafe *ChainExpr {
         var unsafe *node = ctx->alloc<ChainExpr>()
@@ -322,7 +322,7 @@ pub class ChainExpr derives Expr {
     }
 
     /// global-root chain: `::std::print` no base expression.
-    pub static fn create_global(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *ChainExpr {
+    pub static fn create_global(ctx: *ASTContext, range: SourceRange) -> unsafe *ChainExpr {
         var unsafe *node = ctx->alloc<ChainExpr>()
         node->kind         = ExprKind::ChainExpr
         node->range        = range
@@ -333,7 +333,7 @@ pub class ChainExpr derives Expr {
         return node
     }
 
-    pub static fn create_error(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *ChainExpr {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ChainExpr {
         var unsafe *node = ctx->alloc<ChainExpr>()
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::ChainExpr
@@ -416,14 +416,14 @@ pub class ChainExpr derives Expr {
 pub class IntegerLiteralExpr derives Expr {
     pub var token: Token
     pub var imm:   unsafe *Immediate::IntData = &null ///< pointer to the immediate table entry
-    pub var ctx:   unsafe *ASTContext
+    pub var ctx:   *ASTContext
     /// A BuiltinKind the literal IS, as a suffix would make it, or 255: a
     /// literal minted with no source text behind it (PrimitiveLimitDesugar's
     /// `u64::MAX`), which has no suffix to read. Stored as u8 because
     /// CanonicalNodes sits above this file. One writer: the minting pass.
     pub var pinned_kind: u8 = 255
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          token: Token) -> unsafe *IntegerLiteralExpr {
         var unsafe *node = ctx->alloc<IntegerLiteralExpr>()
@@ -707,7 +707,7 @@ pub class IntegerLiteralExpr derives Expr {
 ///
 pub class FloatingLiteralExpr derives Expr {
     pub var token: Token
-    pub var ctx:   unsafe *ASTContext                   ///< for TokenText::get_name()
+    pub var ctx:   *ASTContext                          ///< for TokenText::get_name()
     pub var imm:   unsafe *Immediate::FloatData = &null ///< pointer to the immediate table entry
     /// As IntegerLiteralExpr::pinned_kind: the float type a minted literal
     /// is, or 255.
@@ -717,7 +717,7 @@ pub class FloatingLiteralExpr derives Expr {
     /// no source digits exist and INFINITY / NAN have none at all.
     pub var limit: u8 = 0
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          token: Token) -> unsafe *FloatingLiteralExpr {
         var unsafe *node = ctx->alloc<FloatingLiteralExpr>()
@@ -738,8 +738,7 @@ pub class FloatingLiteralExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx:   unsafe *ASTContext,
-                           range: SourceRange) -> unsafe *FloatingLiteralExpr {
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *FloatingLiteralExpr {
         var unsafe *node = ctx->alloc<FloatingLiteralExpr>()
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::FloatingLiteralExpr
@@ -994,7 +993,7 @@ pub class StringLiteralExpr derives Expr {
     pub var token:       Token
     pub var string_kind: FlagSet<Self::StringKind, u8>
     pub var parts:       FrozenList<unsafe *Expr> ///< interpolation exprs for Format strings, empty otherwise.
-    pub var ctx:         unsafe *ASTContext
+    pub var ctx:         *ASTContext
     pub var imm:         unsafe *Immediate::StringData = &null ///< pointer to the immediate table entry
 
     /// Written by X (LiteralTyping), read by the lowerings; nobody else.
@@ -1027,7 +1026,7 @@ pub class StringLiteralExpr derives Expr {
     /// literal that call. Null for a plain literal.
     pub var udl_op: unsafe *Decl = &null
 
-    pub static fn create(ctx:         unsafe *ASTContext,
+    pub static fn create(ctx:         *ASTContext,
                          range:       SourceRange,
                          token:       Token,
                          string_kind: FlagSet<Self::StringKind, u8>) -> unsafe *StringLiteralExpr {
@@ -1052,8 +1051,7 @@ pub class StringLiteralExpr derives Expr {
         return node
     }
 
-    static fn create_error(ctx:   unsafe *ASTContext,
-                           range: SourceRange) -> unsafe *StringLiteralExpr {
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *StringLiteralExpr {
         var unsafe *node = ctx->alloc<StringLiteralExpr>()
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::StringLiteralExpr
@@ -1495,7 +1493,7 @@ pub class CharacterLiteralExpr derives Expr {
 pub class BooleanLiteralExpr derives Expr {
     pub var value: bool
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          value: bool) -> unsafe *BooleanLiteralExpr {
         var unsafe *node = ctx->alloc<BooleanLiteralExpr>()
@@ -1531,7 +1529,7 @@ pub class BooleanLiteralExpr derives Expr {
 pub class NullLiteralExpr derives Expr {
     pub var is_ref: bool ///< true for &null (null pointer literal).
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          is_ref: bool) -> unsafe *NullLiteralExpr {
         var unsafe *node = ctx->alloc<NullLiteralExpr>()

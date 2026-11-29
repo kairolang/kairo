@@ -306,9 +306,7 @@ pub class IncludeEmitter {
 
     /// The C++ TU being compiled (clang's main file) is under the module
     /// directory of the Kairo file `ctx`: the same nearest module.k.
-    priv fn _host_in_module(self,
-                            csm: unsafe *clang::SourceManager,
-                            ctx: unsafe *ASTContext) -> bool {
+    priv fn _host_in_module(self, csm: unsafe *clang::SourceManager, ctx: *ASTContext) -> bool {
         var dir = tu_module_dir(ctx->tu)
         if dir.is_empty() {
             return false
@@ -354,7 +352,7 @@ pub class IncludeEmitter {
     pub fn emit(self,
                 ci:        unsafe *clang::CompilerInstance,
                 locmap:    unsafe *ClangLocMap,
-                ctx:       unsafe *ASTContext,
+                ctx:       *ASTContext,
                 kfid:      FileID,
                 ksize:     u32,
                 psym:      *PreprocessorSymbolTable?,

@@ -68,8 +68,14 @@ import AST::Node::Patterns::{
     WildcardPattern,
 }
 import AST::Node::PrimaryExpressions::{
-    BooleanLiteralExpr, ChainExpr,      CharacterLiteralExpr, FloatingLiteralExpr,
-    IntegerLiteralExpr, NamedIdentExpr, NullLiteralExpr,      StringLiteralExpr,
+    BooleanLiteralExpr,
+    ChainExpr,
+    CharacterLiteralExpr,
+    FloatingLiteralExpr,
+    IntegerLiteralExpr,
+    NamedIdentExpr,
+    NullLiteralExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Program::TopLevelKind
 import AST::Node::Statements
@@ -99,8 +105,8 @@ pub class <D: type> RecursiveASTVisitor {
     @move
     fn RecursiveASTVisitor(self, other: Self) = default
     fn RecursiveASTVisitor(self) = default
-    var     ctx:  unsafe *ASTContext
-    pub var stop: bool               = false
+    var     ctx:  *ASTContext
+    pub var stop: bool        = false
 
     pub fn dyn(self) -> unsafe *D {
         return unsafe ((&self) as *D)

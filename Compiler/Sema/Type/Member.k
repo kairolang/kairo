@@ -37,6 +37,7 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import AST::Context::ASTContext::ASTContext
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::decl_is_imported
 import AST::Kind::DeclKind::{
@@ -1131,8 +1132,8 @@ pub class <T: type> MemberTyping {
         // the place as `T&`, and one returning a real `T*` means the
         // pointer: its result is taken as declared. Decided by the
         // declaring TU, not by the result's shape, for that reason.
-        var oc  = NameLookup::ctx_of(r.decl)
-        var otu = if (oc != &null) => (oc->tu) else => &null
+        var oc: *ASTContext? = NameLookup::ctx_of(r.decl)
+        var otu              = if (oc != &null) => (oc->tu) else => &null
         if otu != &null && otu->is_foreign {
             // Only a reference result is a place. A by-value result (a
             // const `operator[]` returning a struct, `int operator[]`) is

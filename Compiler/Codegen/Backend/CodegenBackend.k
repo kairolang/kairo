@@ -149,7 +149,7 @@ fn codegen_main_path() -> string {
 /// BufferedDiagSink with Kairo spans.
 pub class CodegenBackend derives TokenFiller {
     priv var _be:        unsafe *ClangBackend
-    priv var _ctx:       unsafe *ASTContext
+    priv var _ctx:       *ASTContext
     priv var _kfid:      FileID
     priv var _arena:     *ArenaAllocator
     priv var _ksize:     u32                                 = 0
@@ -177,7 +177,7 @@ pub class CodegenBackend derives TokenFiller {
 
     fn CodegenBackend(self,
                       be:        unsafe *ClangBackend,
-                      ctx:       unsafe *ASTContext,
+                      ctx:       *ASTContext,
                       kfid:      FileID,
                       arena:     *ArenaAllocator,
                       ksize:     u32,
@@ -735,7 +735,7 @@ pub class CodegenRun {
 /// worker finished first.
 pub class CodegenJob {
     pub var fid:   FileID
-    pub var ctx:   unsafe *ASTContext
+    pub var ctx:   *ASTContext
     pub var ksize: u32                                 = 0
     pub var print: u8                                  = 0 ///< CodegenBackend::set_print_cg
     pub var path:  string ///< the TU's file name, for the printer

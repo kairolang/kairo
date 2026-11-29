@@ -219,7 +219,7 @@ pub class ASTParse
 
     /// # Context handles
 
-    pub var ctx:   unsafe *ASTContext           ///< owning context for allocations.
+    pub var ctx:   *ASTContext                  ///< owning context for allocations.
     pub var diag:  *BufferedDiagSink            ///< sink for parse errors and warnings.
     pub var scope: ScopeStack                   ///< active lexical scope hierarchy.
     pub var cc:    unsafe *CodeCompleteConsumer ///< null during standard batch compilation.
@@ -424,9 +424,9 @@ pub class ASTParse
     /// - `mode`: Full (default) or Index; Index allocates ctx->hoisted
     ///   and expects index() to be called instead of parse().
     pub fn ASTParse(self,
-                    ctx:     unsafe *ASTContext,
+                    ctx:     *ASTContext,
                     cc:      unsafe *CodeCompleteConsumer,
-                    g_scope: unsafe *GlobalDisambigTable,
+                    g_scope: *GlobalDisambigTable,
                     mode:    Self::ParseMode = Self::ParseMode::Full) {
         self.ctx  = ctx
         self.diag = &ctx->diag_sink

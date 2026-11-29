@@ -330,8 +330,8 @@ pub class LiveCheck {
 
     /// The files of an import edge list, as fids, sorted.
     priv fn _imports_of(self, fid: u32) -> [u32] {
-        var        out: [u32]
-        var unsafe *ctx       = self._ci->global_scope()->get_context(fid)
+        var out:  [u32]
+        var *ctx?       = self._ci->global_scope()->get_context(fid)
         if ctx == &null || ctx->tu == &null {
             return out
         }
@@ -379,7 +379,7 @@ pub class LiveCheck {
             return "not a checked file of the graph"
         }
 
-        var unsafe *ctx = self._ci->global_scope()->get_context(fid)
+        var *ctx? = self._ci->global_scope()->get_context(fid)
         if ctx == &null || ctx->tu == &null {
             return "not a checked file of the graph"
         }
@@ -476,7 +476,7 @@ pub class LiveCheck {
     priv fn _importer_table(self) -> [[u32]] {
         var rev: [[u32]]
         for var other: u32 in self._ci->global_scope()->all_fids() {
-            var unsafe *octx = self._ci->global_scope()->get_context(other)
+            var *octx? = self._ci->global_scope()->get_context(other)
             if octx == &null || octx->tu == &null {
                 continue
             }
@@ -574,7 +574,7 @@ pub class LiveCheck {
     /// "" when every file is a checked file of the graph.
     priv fn _snapshot(self, const files: cxx::std::vector<u32>, out: *GroupSnapshot) -> string {
         for var f: u32 in files {
-            var unsafe *c = self._ci->global_scope()->get_context(f)
+            var *c? = self._ci->global_scope()->get_context(f)
             if c == &null || c->tu == &null {
                 return "not a checked file of the graph"
             }
@@ -628,7 +628,7 @@ pub class LiveCheck {
                 return "a file did not parse"
             }
 
-            var unsafe *nctx = self._ci->global_scope()->get_context(group[i])
+            var *nctx? = self._ci->global_scope()->get_context(group[i])
             if nctx == &null || nctx->tu == &null {
                 return "a file did not parse"
             }
@@ -788,7 +788,7 @@ pub class LiveCheck {
         // arena of their own are named, the rest is "the heap".
         var where_ = kairo::AddrRanges()
         for var f: u32 in self._ci->global_scope()->all_fids() {
-            var unsafe *c = self._ci->global_scope()->get_context(f)
+            var *c? = self._ci->global_scope()->get_context(f)
             if c != &null {
                 var nm = "the tree of " + self._ci->sm()->get_filename(f)
                 c->ranges_into(
@@ -1559,7 +1559,7 @@ pub class LiveCheck {
         self._action = unsafe (@create FrontendAction(
             Path(inputs[0]),
             mp,
-            unsafe &*self._ci->global_scope(),
+            &*self._ci->global_scope(),
             unsafe (self._ci->imp() as *ImportResolver),
             self._ci,
         ) as unsafe *FrontendAction)

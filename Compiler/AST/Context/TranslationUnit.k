@@ -252,7 +252,7 @@ pub struct DeferredMacroError {
 /// Root of a parsed file's AST. Derives DeclContext so it participates in
 /// name lookup like any other scope.
 pub class TranslationUnit derives DeclContext {
-    pub var ctx:         unsafe *ASTContext
+    pub var ctx:         *ASTContext
     pub var fid:         u32
     pub var module_path: ModulePath
     pub var program:     unsafe *Program
@@ -401,7 +401,7 @@ pub class TranslationUnit derives DeclContext {
     priv var _stage: TUStage = TUStage::Preprocessing
 
     fn TranslationUnit(self,
-                       ctx:     unsafe *ASTContext,
+                       ctx:     *ASTContext,
                        fid:     u32,
                        scope:   *DisambigTable,
                        g_scope: *GlobalDisambigTable) {

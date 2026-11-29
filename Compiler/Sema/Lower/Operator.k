@@ -149,8 +149,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     pub var  made:    cxx::std::vector<unsafe *CallExpr>
 
     fn OperatorLowering(self) {
-        self.sc  = &null
-        self.ctx = &null
+        self.sc = &null
     }
 
     fn OperatorLowering(self, sc: unsafe *SemaContext) {
@@ -826,7 +825,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     priv fn _ctor_cast(self, n: unsafe *TypeCastExpr) -> unsafe *Expr {
         var unsafe *f = self._fn(n->resolved_ctor)
         // Spelled through the decl's own context, interned into this file's.
-        var unsafe *c = NameLookup::ctx_of(unsafe (f as unsafe *Decl))
+        var *c? = NameLookup::ctx_of(unsafe (f as unsafe *Decl))
         if c == &null {
             c = self.ctx
         }

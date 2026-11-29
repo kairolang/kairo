@@ -489,7 +489,7 @@ pub class DeclaredQuery {
         var heads: [unsafe *Decl]
         var fids                  = self.sc->g->all_fids()
         for var i: usize = 0; i < fids.size(); ++i {
-            var unsafe *ctx = self.sc->g->get_context(fids[i])
+            var *ctx? = self.sc->g->get_context(fids[i])
             if ctx == &null || ctx->tu == &null || !ctx->tu->is_foreign {
                 continue
             }

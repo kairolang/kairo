@@ -164,7 +164,7 @@ pub fn incr_hash(const s: string) -> string {
 
 /// The text of [a, b) in `ctx`'s sources, or "" when the bounds are not an
 /// ordered pair in one buffer (a synthesized node, an imported C++ one).
-pub fn incr_text(ctx: unsafe *ASTContext, a: SourceLocation, b: SourceLocation) -> string {
+pub fn incr_text(ctx: *ASTContext?, a: SourceLocation, b: SourceLocation) -> string {
     if ctx == &null || (!a.is_valid()) || (!b.is_valid()) {
         return ""
     }
@@ -176,7 +176,7 @@ pub fn incr_text(ctx: unsafe *ASTContext, a: SourceLocation, b: SourceLocation) 
     return ctx->get_spelling(SourceRange(a, b))
 }
 
-pub fn incr_range_text(ctx: unsafe *ASTContext, r: SourceRange) -> string {
+pub fn incr_range_text(ctx: *ASTContext, r: SourceRange) -> string {
     return incr_norm(incr_text(ctx, r.start, r.end))
 }
 
@@ -187,7 +187,7 @@ pub fn incr_range_text(ctx: unsafe *ASTContext, r: SourceRange) -> string {
 /// they are resolved to text here and never stored. A file outside every
 /// root has no path; it is named by its stem behind `~`, which no module
 /// path can start with.
-pub fn incr_module(ctx: unsafe *ASTContext, psym: *PreprocessorSymbolTable?) -> string {
+pub fn incr_module(ctx: *ASTContext?, psym: *PreprocessorSymbolTable?) -> string {
     var out: string = ""
     if ctx == &null {
         return out
@@ -236,7 +236,7 @@ pub fn incr_module(ctx: unsafe *ASTContext, psym: *PreprocessorSymbolTable?) -> 
 /// to a spelling), `<ctor>`, `<dtor>`. The interface's name sets and the
 /// dependency rows both use this, so a row finds its declarations by string
 /// equality.
-pub fn incr_key_name(ctx: unsafe *ASTContext, name: DeclName) -> string {
+pub fn incr_key_name(ctx: *ASTContext?, name: DeclName) -> string {
     match name.kind {
         case DeclNameKind::Identifier {
             if ctx == &null {
@@ -266,7 +266,7 @@ pub fn incr_key_name(ctx: unsafe *ASTContext, name: DeclName) -> string {
 /// whose key may be an import alias and not the declared name. An operator's
 /// is its table key (op_decl_name), without the `l` / `r` fixity marker:
 /// `op l++` and `op r++` are found under the name `op ++` is.
-pub fn incr_decl_key_name(ctx: unsafe *ASTContext, d: unsafe *Decl) -> string {
+pub fn incr_decl_key_name(ctx: *ASTContext, d: unsafe *Decl) -> string {
     var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
     if f != &null && f->is_operator {
         return incr_key_name(ctx, op_decl_name(f))
@@ -281,7 +281,7 @@ pub fn incr_decl_key_name(ctx: unsafe *ASTContext, d: unsafe *Decl) -> string {
 /// (`self` for the receiver). As written, not as resolved, so the id exists
 /// before Sema and survives an edit elsewhere; two spellings of one type are
 /// then two ids, which costs a re-check and nothing else.
-priv fn _incr_seg(ctx: unsafe *ASTContext, d: unsafe *Decl) -> string {
+priv fn _incr_seg(ctx: *ASTContext, d: unsafe *Decl) -> string {
     if isa<Declarations::ExtensionDecl>(d) {
         var unsafe *e = cast<Declarations::ExtensionDecl>(d)
         var t = if (e->target != &null) => (incr_range_text(ctx, e->target->range)) else => ""
@@ -379,7 +379,7 @@ pub fn incr_decl_id(d_in: unsafe *Decl, psym: *PreprocessorSymbolTable?) -> stri
         }
     }
 
-    var unsafe *ctx = NameLookup::ctx_of(d)
+    var *ctx? = NameLookup::ctx_of(d)
     if ctx == &null || ctx->tu == &null {
         return "?"
     }
@@ -582,7 +582,7 @@ pub class FileFacts {
 /// before access is checked, so both are facts an importer reads.
 pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     pub var  sc:   unsafe *SemaContext
-    pub var  ctx:  unsafe *ASTContext
+    pub var  ctx:  *ASTContext
     pub var  psym: *PreprocessorSymbolTable?
     priv var _tu:  TypeUtil
     priv var _out: unsafe *FileFacts         = &null
@@ -1156,7 +1156,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             return
         }
 
-        var unsafe *dctx = NameLookup::ctx_of(d)
+        var *dctx? = NameLookup::ctx_of(d)
         if dctx == &null || dctx == self.ctx || dctx->tu == &null || dctx->tu->is_foreign {
             return
         }
@@ -1310,7 +1310,7 @@ priv fn _incr_name_row(const mod_name: string, const scope: string, const name: 
 /// The files whose file scope `tu`'s overlay can hold names of: everything
 /// it imports, and from there on only what is re-exported.
 priv fn _incr_surface(tu:   unsafe *TranslationUnit,
-                      g:    unsafe *GlobalDisambigTable,
+                      g:    *GlobalDisambigTable,
                       psym: *PreprocessorSymbolTable?,
                       out:  unsafe *cxx::std::vector<string>) {
     var seen                            = llvm::DenseSet<u64>()
@@ -1344,7 +1344,7 @@ priv fn _incr_surface(tu:   unsafe *TranslationUnit,
 
         first = false
         for var i: usize = 0; i < fids.size(); ++i {
-            var unsafe *c = g->get_context(fids[i])
+            var *c? = g->get_context(fids[i])
             if c == &null || c->tu == &null || c->tu->is_foreign {
                 continue
             }
@@ -1365,7 +1365,7 @@ priv fn _incr_surface(tu:   unsafe *TranslationUnit,
 /// Turns `tu`'s raw DepLog into rows. `overlays` maps an overlay's address
 /// to the TU it belongs to (the log holds the address only).
 pub fn incr_resolve_deps(tu:       unsafe *TranslationUnit,
-                         g:        unsafe *GlobalDisambigTable,
+                         g:        *GlobalDisambigTable,
                          psym:     *PreprocessorSymbolTable?,
                          overlays: unsafe *llvm::DenseMap<u64, unsafe *TranslationUnit>,
                          out:      unsafe *FileDeps) {
@@ -1461,8 +1461,8 @@ pub fn incr_resolve_deps(tu:       unsafe *TranslationUnit,
         }
 
         for var j: usize = 0; j < cell->size(); ++j {
-            var unsafe *d    = cell->get(j)
-            var unsafe *dctx = NameLookup::ctx_of(d)
+            var unsafe *d     = cell->get(j)
+            var        *dctx? = NameLookup::ctx_of(d)
             if d == &null
                 || dctx == &null
                 || dctx->tu == &null
@@ -1494,8 +1494,8 @@ pub fn incr_resolve_deps(tu:       unsafe *TranslationUnit,
     }
 
     for var i: usize = 0; i < log->bodies.size(); ++i {
-        var unsafe *d    = unsafe (log->bodies[i] as usize as unsafe *Decl)
-        var unsafe *dctx = NameLookup::ctx_of(d)
+        var unsafe *d     = unsafe (log->bodies[i] as usize as unsafe *Decl)
+        var        *dctx? = NameLookup::ctx_of(d)
         if dctx == &null || dctx->tu == &null || dctx->tu == tu || dctx->tu->is_foreign {
             continue
         }

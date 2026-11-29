@@ -35,11 +35,11 @@ import AST::Printer::PrintCore::{
 import std::io
 
 pub class TypePrinter {
-    static fn print(ty: unsafe *Type, ctx: unsafe *ASTContext) -> string {
+    static fn print(ty: unsafe *Type, ctx: *ASTContext) -> string {
         return TypePrinter::print(ty, ctx, PrintOptions::diag())
     }
 
-    pub static fn print(ty: unsafe *Type, ctx: unsafe *ASTContext, opts: PrintOptions) -> string {
+    pub static fn print(ty: unsafe *Type, ctx: *ASTContext, opts: PrintOptions) -> string {
         var d = AstDumper(ctx, opts)
         if opts.is_debug() {
             d.dump_type(ty, true)
@@ -52,11 +52,11 @@ pub class TypePrinter {
 }
 
 pub class ExprPrinter {
-    static fn print(e: unsafe *Expr, ctx: unsafe *ASTContext) -> string {
+    static fn print(e: unsafe *Expr, ctx: *ASTContext) -> string {
         return ExprPrinter::print(e, ctx, PrintOptions::diag())
     }
 
-    pub static fn print(e: unsafe *Expr, ctx: unsafe *ASTContext, opts: PrintOptions) -> string {
+    pub static fn print(e: unsafe *Expr, ctx: *ASTContext, opts: PrintOptions) -> string {
         var d = AstDumper(ctx, opts)
         if opts.is_debug() {
             d.dump_expr(e, true)
@@ -69,11 +69,11 @@ pub class ExprPrinter {
 }
 
 pub class StmtPrinter {
-    static fn print(stmt: unsafe *Stmt, ctx: unsafe *ASTContext) -> string {
+    static fn print(stmt: unsafe *Stmt, ctx: *ASTContext) -> string {
         return StmtPrinter::print(stmt, ctx, PrintOptions::diag())
     }
 
-    pub static fn print(stmt: unsafe *Stmt, ctx: unsafe *ASTContext, opts: PrintOptions) -> string {
+    pub static fn print(stmt: unsafe *Stmt, ctx: *ASTContext, opts: PrintOptions) -> string {
         var d = AstDumper(ctx, opts)
         if opts.is_debug() {
             d.dump_stmt(stmt, true)
@@ -86,11 +86,11 @@ pub class StmtPrinter {
 }
 
 pub class DeclPrinter {
-    static fn print(decl: unsafe *Decl, ctx: unsafe *ASTContext) -> string {
+    static fn print(decl: unsafe *Decl, ctx: *ASTContext) -> string {
         return DeclPrinter::print(decl, ctx, PrintOptions::diag())
     }
 
-    pub static fn print(decl: unsafe *Decl, ctx: unsafe *ASTContext, opts: PrintOptions) -> string {
+    pub static fn print(decl: unsafe *Decl, ctx: *ASTContext, opts: PrintOptions) -> string {
         var d = AstDumper(ctx, opts)
         if opts.is_debug() {
             d.dump_decl(decl, true)
@@ -103,13 +103,11 @@ pub class DeclPrinter {
 }
 
 pub class PatternPrinter {
-    static fn print(pat: unsafe *AstPattern, ctx: unsafe *ASTContext) -> string {
+    static fn print(pat: unsafe *AstPattern, ctx: *ASTContext) -> string {
         return PatternPrinter::print(pat, ctx, PrintOptions::diag())
     }
 
-    static fn print(pat:  unsafe *AstPattern,
-                    ctx:  unsafe *ASTContext,
-                    opts: PrintOptions) -> string {
+    static fn print(pat: unsafe *AstPattern, ctx: *ASTContext, opts: PrintOptions) -> string {
         var d = AstDumper(ctx, opts)
         if opts.is_debug() {
             d.dump_pattern(pat, true)

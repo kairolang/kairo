@@ -1184,7 +1184,7 @@ pub fn panic_set_through(tu:  unsafe *TypeUtil,
 }
 
 /// Write `s` as the final set of `f`'s whole redeclaration chain.
-pub fn panic_store_fn(ctx: unsafe *ASTContext,
+pub fn panic_store_fn(ctx: *ASTContext,
                       f:   unsafe *Declarations::FunctionDecl,
                       s:   unsafe *cxx::std::vector<unsafe *Type>,
                       st:  Declarations::PanicSetState) {

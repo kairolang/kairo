@@ -256,7 +256,7 @@ pub class FrontendAction {
     pub var  module_base:   ModulePath
     priv var _ci:           unsafe *CompilerInstance ///< non-owning borrow from execute()
     priv var _resolver:     *ImportResolver ///< non-owning borrow from execute()
-    priv var _global_scope: unsafe *GlobalDisambigTable ///< non-owning borrow from CompilerInstance
+    priv var _global_scope: *GlobalDisambigTable ///< non-owning borrow from CompilerInstance
     priv var _file_id:      u32
     priv var _fids:         cxx::std::vector<u32> ///< the graph's fids this action claimed (claim_fid)
     /// Each Kairo TU's interface facts, taken at Checked under
@@ -307,7 +307,7 @@ pub class FrontendAction {
         self,
         const path:        Path,
         const module_base: ModulePath,
-        g_scope:    unsafe *GlobalDisambigTable,
+        g_scope:    *GlobalDisambigTable,
         resolver:   *ImportResolver, // one single import resolver for the full
                                      // batch; shared among all actions and threads,
                                      // fully indexed before the first action runs
@@ -690,7 +690,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var unsafe *pctx = self._global_scope->get_context(fid)
+            var *pctx? = self._global_scope->get_context(fid)
             if pctx == &null {
                 continue
             }
@@ -745,9 +745,9 @@ pub class FrontendAction {
                 self._ci->pool()->enqueue(
                     kairo::SmallFunction<64>(
                         fn () |fid, self, captured_rec| {
-                            var        _kt  = TimeReport::Worker(captured_rec)
-                            var unsafe *gs  = self._global_scope
-                            var unsafe *ctx = gs->begin_index(fid)
+                            var _kt   = TimeReport::Worker(captured_rec)
+                            var *gs   = self._global_scope
+                            var *ctx? = gs->begin_index(fid)
                             if ctx != &null {
                                 var indexer = ASTParse(
                                     ctx,
@@ -790,7 +790,7 @@ pub class FrontendAction {
 
             var        *engine    = self._ci->diag()
             var unsafe *fids_data = parse_fids.data()
-            var unsafe *gs        = self._global_scope
+            var        *gs        = self._global_scope
 
             // flusher: drains contiguous done-prefix in fid order, single-threaded.
             var flusher = cxx::std::#thread(
@@ -802,8 +802,8 @@ pub class FrontendAction {
                         if done_data[cursor].load(
                             cxx::std::memory_order_acquire,
                         ) {
-                            var        fid: u32 = fids_data[cursor]
-                            var unsafe *ctx     = gs->get_context(fid)
+                            var fid:  u32 = fids_data[cursor]
+                            var *ctx?     = gs->get_context(fid)
                             if ctx != &null {
                                 ctx->diag_sink.drain_into(engine, ctx->sm)
                             }
@@ -828,7 +828,7 @@ pub class FrontendAction {
                             var _kt     = TimeReport::Worker(time_rec)
                             var publish = PublishOnExit(unsafe &done_data[i])
 
-                            var unsafe *ctx = gs->get_context(fid)
+                            var *ctx? = gs->get_context(fid)
                             if ctx != &null {
                                 var parser = ASTParse(
                                     ctx,
@@ -894,7 +894,7 @@ pub class FrontendAction {
                     f"============== AST ({ast_mode}) for fid {fid} ==============",
                 )
 
-                var unsafe *ctx = self._global_scope->get_context(fid)
+                var *ctx? = self._global_scope->get_context(fid)
                 if ctx == &null {
                     return self._fatal(
                         DiagID::I006F,
@@ -930,7 +930,7 @@ pub class FrontendAction {
             sym_opts.color = use_color
 
             for var fid: u32 in parse_fids {
-                var unsafe *ctx = self._global_scope->get_context(fid)
+                var *ctx? = self._global_scope->get_context(fid)
                 if ctx == &null {
                     continue
                 }
@@ -984,11 +984,11 @@ pub class FrontendAction {
             psym = self._ci->pp()->get_symbol_table()
         }
 
-        var unsafe *gs   = self._global_scope
-        var        stats = RoundTripStats{}
+        var *gs   = self._global_scope
+        var stats = RoundTripStats{}
 
         for var fid: u32 in fids {
-            var unsafe *ctx = gs->get_context(fid)
+            var *ctx? = gs->get_context(fid)
             if ctx == &null || ctx->tu == &null {
                 continue
             }
@@ -1088,7 +1088,7 @@ pub class FrontendAction {
             }
 
             for var fid: u32 in self._fids {
-                var unsafe *hctx = self._global_scope->get_context(fid)
+                var *hctx? = self._global_scope->get_context(fid)
                 if hctx == &null {
                     continue
                 }
@@ -1136,7 +1136,7 @@ pub class FrontendAction {
             var tsets = self._graph_header_sets()
             var tops  = cxx::std::vector<string>()
             for var tf: u32 in self._graph {
-                var unsafe *tctx = self._global_scope->get_context(tf)
+                var *tctx? = self._global_scope->get_context(tf)
                 if tctx == &null || tctx->tu == &null {
                     continue
                 }
@@ -1247,7 +1247,7 @@ pub class FrontendAction {
                         continue
                     }
 
-                    var unsafe *pctx = self._global_scope->get_context(fid)
+                    var *pctx? = self._global_scope->get_context(fid)
                     if pctx == &null {
                         continue
                     }
@@ -1307,7 +1307,7 @@ pub class FrontendAction {
                 xfids.push_back(self._ci->sm()->load_file(Path(*xpath)))
             }
 
-            var unsafe *xctx = self._global_scope->get_context(self._file_id)
+            var *xctx? = self._global_scope->get_context(self._file_id)
             if xfids.size() > 0 && xctx != &null {
                 var unsafe *xtu = xctx->tu
                 if xtu != &null && !xtu->is_foreign {
@@ -1371,7 +1371,7 @@ pub class FrontendAction {
         // runs: parallel Sema reads another TU's from any worker
         // (AST/VisibilityFacts.k), so they are written while one thread runs.
         for var vfid: u32 in self._fids {
-            var unsafe *vctx = self._global_scope->get_context(vfid)
+            var *vctx? = self._global_scope->get_context(vfid)
             if vctx != &null && vctx->tu != &null {
                 stamp_tu_visibility(vctx->tu)
             }
@@ -1391,7 +1391,7 @@ pub class FrontendAction {
         var set_owners = llvm::DenseMap<u64, u64>()
         if early_release {
             for var fid: u32 in self._fids {
-                var unsafe *octx = self._global_scope->get_context(fid)
+                var *octx? = self._global_scope->get_context(fid)
                 if octx == &null {
                     continue
                 }
@@ -1498,8 +1498,8 @@ pub class FrontendAction {
         // codegen run over a file with a class never reaches the plan.
         if fe->print_emit_plan {
             for var i: usize = 0; i < n; ++i {
-                var        fid  = self._fids[n - 1 - i]
-                var unsafe *ctx = self._global_scope->get_context(fid)
+                var fid   = self._fids[n - 1 - i]
+                var *ctx? = self._global_scope->get_context(fid)
                 if ctx == &null {
                     continue
                 }
@@ -1581,7 +1581,7 @@ pub class FrontendAction {
                 grew   = false
                 rounds = rounds + 1
                 for var i: usize = 0; i < hn; ++i {
-                    var unsafe *bctx = self._global_scope->get_context((*hg)[i])
+                    var *bctx? = self._global_scope->get_context((*hg)[i])
 
                     if bctx == &null || bctx->tu == &null || Speller::is_entry_tu(bctx->tu) {
                         continue
@@ -1610,7 +1610,7 @@ pub class FrontendAction {
             var hfrom  = cxx::std::vector<usize>()
             var hto    = cxx::std::vector<string>()
             for var i: usize = 0; i < hn; ++i {
-                var unsafe *bctx = self._global_scope->get_context((*hg)[i])
+                var *bctx? = self._global_scope->get_context((*hg)[i])
                 if bctx == &null || bctx->tu == &null || Speller::is_entry_tu(bctx->tu) {
                     continue
                 }
@@ -1638,8 +1638,8 @@ pub class FrontendAction {
 
         if fe->print_cxx {
             for var i: usize = 0; i < n; ++i {
-                var        fid  = self._fids[n - 1 - i]
-                var unsafe *ctx = self._global_scope->get_context(fid)
+                var fid   = self._fids[n - 1 - i]
+                var *ctx? = self._global_scope->get_context(fid)
                 if ctx == &null {
                     continue
                 }
@@ -1675,8 +1675,8 @@ pub class FrontendAction {
 
         if !fe->emit_headers.is_empty() {
             for var i: usize = 0; i < hn; ++i {
-                var        fid  = (*hg)[hn - 1 - i]
-                var unsafe *ctx = self._global_scope->get_context(fid)
+                var fid   = (*hg)[hn - 1 - i]
+                var *ctx? = self._global_scope->get_context(fid)
                 if ctx == &null || ctx->tu == &null {
                     continue
                 }
@@ -1748,7 +1748,7 @@ pub class FrontendAction {
         if hc != &null {
             hc->wait_all()
             for var fid: u32 in fids {
-                var unsafe *hctx = self._global_scope->get_context(fid)
+                var *hctx? = self._global_scope->get_context(fid)
                 if hctx == &null {
                     continue
                 }
@@ -1774,7 +1774,7 @@ pub class FrontendAction {
         var afid = self._alloc_module_fid()
         for var fid: u32 in fids {
             self._inject_prelude_one(fid, afid)
-            var unsafe *vctx = self._global_scope->get_context(fid)
+            var *vctx? = self._global_scope->get_context(fid)
             if vctx != &null && vctx->tu != &null {
                 stamp_tu_visibility(vctx->tu)
             }
@@ -2043,7 +2043,7 @@ pub class FrontendAction {
     /// The primaries whose instances `fid`'s Sema asked for, from its
     /// dependency log (DepLog::bodies), into `out`.
     priv fn _bodies_of(self, fid: u32, out: unsafe *llvm::DenseSet<u64>) {
-        var unsafe *c = self._global_scope->get_context(fid)
+        var *c? = self._global_scope->get_context(fid)
         if c == &null || c->tu == &null || c->tu->dep_log == &null {
             return
         }
@@ -2201,7 +2201,7 @@ pub class FrontendAction {
         var dead = kairo::AddrRanges()
         dead.label(kairo::std::to_std_string("a file being re-read"))
         for var f: u32 in set {
-            var unsafe *c = self._global_scope->get_context(f)
+            var *c? = self._global_scope->get_context(f)
             if c != &null {
                 c->ranges_into(unsafe &dead, 0)
             }
@@ -2248,7 +2248,7 @@ pub class FrontendAction {
     /// out: such an edit is a full check.
     pub fn refresh_blocker(self, const set: cxx::std::vector<u32>) -> string {
         for var fid: u32 in set {
-            var unsafe *ctx = self._global_scope->get_context(fid)
+            var *ctx? = self._global_scope->get_context(fid)
             if ctx == &null || ctx->tu == &null {
                 return "a file of the refresh set was never checked"
             }
@@ -2274,7 +2274,7 @@ pub class FrontendAction {
                 var unsafe *home  = tu_of(d->semantic_dc)
                 var        inside = false
                 for var f: u32 in set {
-                    var unsafe *c = self._global_scope->get_context(f)
+                    var *c? = self._global_scope->get_context(f)
                     if c != &null && c->tu == home {
                         inside = true
                     }
@@ -2294,7 +2294,7 @@ pub class FrontendAction {
     /// The header set `fid`'s ffi imports are checked against (the
     /// build's shared one when its list was merged into it), or null.
     pub fn header_set_of(self, fid: u32) -> unsafe *void {
-        var unsafe *ctx = self._global_scope->get_context(fid)
+        var *ctx? = self._global_scope->get_context(fid)
         if ctx == &null || ctx->tu == &null || ctx->tu->header_set == &null {
             return &null
         }
@@ -2407,7 +2407,7 @@ pub class FrontendAction {
     /// the caller adds their importers and asks again.
     pub fn refresh_extends(self, const set: cxx::std::vector<u32>, out: *cxx::std::vector<u32>) {
         for var fid: u32 in set {
-            var unsafe *ctx = self._global_scope->get_context(fid)
+            var *ctx? = self._global_scope->get_context(fid)
             if ctx == &null || ctx->tu == &null {
                 continue
             }
@@ -2436,7 +2436,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                var unsafe *home = NameLookup::ctx_of(cast<RecordType>(c)->decl)
+                var *home? = NameLookup::ctx_of(cast<RecordType>(c)->decl)
                 if home == &null || home->tu == &null || home->tu->is_foreign {
                     continue
                 }
@@ -2471,7 +2471,7 @@ pub class FrontendAction {
             return
         }
 
-        var unsafe *pctx = self._global_scope->get_context(fid)
+        var *pctx? = self._global_scope->get_context(fid)
         if pctx == &null || pctx->tu == &null || pctx->tu->is_foreign {
             return
         }
@@ -2488,7 +2488,7 @@ pub class FrontendAction {
         var s_base  = sym->intern("base")
         var s_alloc = sym->intern("alloc")
         for var i: usize = 0; i < self._fids.size(); ++i {
-            var unsafe *actx = self._global_scope->get_context(self._fids[i])
+            var *actx? = self._global_scope->get_context(self._fids[i])
             if actx == &null {
                 continue
             }
@@ -2517,7 +2517,7 @@ pub class FrontendAction {
     /// NO name: it is plain, with no path segments, so phase I's _fold_plain has
     /// no handle to bind, and a hand-written `create<T>()` with no import
     /// is still undeclared.
-    priv fn _add_prelude_imports(self, pctx: unsafe *ASTContext, fid: u32, bfid: u32, afid: u32) {
+    priv fn _add_prelude_imports(self, pctx: *ASTContext, fid: u32, bfid: u32, afid: u32) {
         var unsafe *ptu = pctx->tu
         var        prng = SourceRange::invalid()
         if pctx->sm != &null {
@@ -2570,7 +2570,7 @@ pub class FrontendAction {
     /// then a spelling is first resolved as the view's own parse resolved it.
     priv fn _attach_ffi_edges(self,
                               tu:   unsafe *TranslationUnit,
-                              ctx:  unsafe *ASTContext,
+                              ctx:  *ASTContext,
                               hs:   unsafe *HeaderSet,
                               view: unsafe *HeaderSet) {
         for var i: usize = 0; i < tu->imports.size(); ++i {
@@ -2648,7 +2648,7 @@ pub class FrontendAction {
                 }
 
                 var ready = true
-                var unsafe *ctx = self._global_scope->get_context(fid)
+                var *ctx? = self._global_scope->get_context(fid)
                 var tu: unsafe *TranslationUnit = &null
                 if ctx != &null {
                     tu = ctx->tu
@@ -2737,8 +2737,8 @@ pub class FrontendAction {
     priv fn _sema_make(self, const fids: cxx::std::vector<u32>) -> cxx::std::vector<unsafe *Sema> {
         var sems = cxx::std::vector<unsafe *Sema>()
         for var i: usize = 0; i < fids.size(); ++i {
-            var        fid  = (fids)[i]
-            var unsafe *ctx = self._global_scope->get_context(fid)
+            var fid   = (fids)[i]
+            var *ctx? = self._global_scope->get_context(fid)
             if ctx == &null {
                 continue
             }
@@ -2859,8 +2859,8 @@ pub class FrontendAction {
         }
 
         for var oi: usize = 0; oi < order.size(); ++oi {
-            var unsafe *sem                    = sems[order[oi]]
-            var        ctx: unsafe *ASTContext = sem->sc.ctx
+            var unsafe *sem             = sems[order[oi]]
+            var        ctx: *ASTContext = sem->sc.ctx
             sema_sub(10, oi)
             // Through L, not just the checks: OperatorLowering rewrites every user
             // operator into the call it is, and codegen ICEs on any operator node
@@ -3160,7 +3160,7 @@ pub class FrontendAction {
             var kairo_tus: usize = 0
             var serial           = false
             for var fid: u32 in slot->members {
-                var unsafe *ctx = self._global_scope->get_context(fid)
+                var *ctx? = self._global_scope->get_context(fid)
                 if ctx == &null {
                     continue
                 }
@@ -3368,7 +3368,7 @@ pub class FrontendAction {
                                 const members: cxx::std::vector<u32>,
                                 set_owners:    unsafe *llvm::DenseMap<u64, u64>) {
         for var fid: u32 in members {
-            var unsafe *mctx = self._global_scope->get_context(fid)
+            var *mctx? = self._global_scope->get_context(fid)
             if mctx == &null {
                 continue
             }
@@ -3418,8 +3418,8 @@ pub class FrontendAction {
             }
 
             while stack.size() > 0 {
-                var        fid   = stack.remove(stack.size() - 1)
-                var unsafe *ectx = self._global_scope->get_context(fid)
+                var fid    = stack.remove(stack.size() - 1)
+                var *ectx? = self._global_scope->get_context(fid)
                 if ectx == &null {
                     continue
                 }
@@ -3506,7 +3506,7 @@ pub class FrontendAction {
             var        *psym0 = self._ci->pp()->get_symbol_table()
             var unsafe *inst0 = self._global_scope->instances()
             for var f: u32 in cand {
-                var unsafe *sctx = self._global_scope->get_context(f)
+                var *sctx? = self._global_scope->get_context(f)
                 if sctx == &null || sctx->tu == &null {
                     continue
                 }
@@ -3640,7 +3640,7 @@ pub class FrontendAction {
         var all_sets             = cxx::std::vector<unsafe *HeaderSet>()
         var used_stems: [string]
         for var fid: u32 in own {
-            var unsafe *ctx = self._global_scope->get_context(fid)
+            var *ctx? = self._global_scope->get_context(fid)
             if ctx == &null {
                 for var j: unsafe *CodegenJob in jobs {
                     if j != &null {
@@ -3831,7 +3831,7 @@ pub class FrontendAction {
             var rkeys = cxx::std::vector<string>()
             var rfids = cxx::std::vector<u32>()
             for var gf: u32 in self._graph {
-                var unsafe *gctx = self._global_scope->get_context(gf)
+                var *gctx? = self._global_scope->get_context(gf)
                 if gctx == &null || gctx->tu == &null {
                     continue
                 }
@@ -3865,7 +3865,7 @@ pub class FrontendAction {
             // The import graph: each TU's own file order walks it, and the
             // homes rule reads which user imports which.
             for var gf: u32 in self._graph {
-                var unsafe *gctx = self._global_scope->get_context(gf)
+                var *gctx? = self._global_scope->get_context(gf)
                 if gctx == &null || gctx->tu == &null || gctx->tu->is_foreign {
                     continue
                 }
@@ -4644,7 +4644,7 @@ pub class FrontendAction {
     priv fn _graph_header_sets(self) -> cxx::std::vector<unsafe *HeaderSet> {
         var out = cxx::std::vector<unsafe *HeaderSet>()
         for var other: u32 in self._graph {
-            var unsafe *sctx = self._global_scope->get_context(other)
+            var *sctx? = self._global_scope->get_context(other)
             if sctx == &null {
                 continue
             }
@@ -4690,7 +4690,7 @@ pub class FrontendAction {
 
     // not priv: _codegen's pool tasks call it.
     priv fn _tu_is_empty(self, fid: u32) -> bool {
-        var unsafe *ctx = self._global_scope->get_context(fid)
+        var *ctx? = self._global_scope->get_context(fid)
         if ctx == &null || ctx->tu == &null {
             return false
         }
@@ -4841,7 +4841,7 @@ pub class FrontendAction {
     priv fn _dump_imports(self) {
         io::println(f"-- imports: {self.path.full_path()} --")
         for var fid: u32 in self._fids {
-            var unsafe *ctx = self._global_scope->get_context(fid)
+            var *ctx? = self._global_scope->get_context(fid)
             if ctx == &null {
                 continue
             }
@@ -4898,7 +4898,7 @@ pub class FrontendAction {
     priv fn _dump_overlays(self) {
         io::println(f"-- overlays: {self.path.full_path()} --")
         for var fid: u32 in self._fids {
-            var unsafe *ctx = self._global_scope->get_context(fid)
+            var *ctx? = self._global_scope->get_context(fid)
             if ctx == &null {
                 continue
             }
@@ -4993,7 +4993,7 @@ pub class FrontendAction {
         var o:       string = "{\"version\": 1, \"tus\": ["
         var first_tu        = true
         for var fid: u32 in self._fids {
-            var unsafe *ctx = self._global_scope->get_context(fid)
+            var *ctx? = self._global_scope->get_context(fid)
             if ctx == &null {
                 continue
             }
@@ -5226,7 +5226,7 @@ pub class FrontendAction {
 
         var overlays = llvm::DenseMap<u64, unsafe *TranslationUnit>()
         for var fid: u32 in self._fids {
-            var unsafe *c = self._global_scope->get_context(fid)
+            var *c? = self._global_scope->get_context(fid)
             if c != &null && c->tu != &null && c->tu->import_overlay != &null {
                 overlays[c->tu->import_overlay as usize as u64] = c->tu
             }
@@ -5278,8 +5278,8 @@ pub class FrontendAction {
                 continue
             }
 
-            var        deps = FileDeps{}
-            var unsafe *c   = self._global_scope->get_context(f->fid)
+            var deps = FileDeps{}
+            var *c?  = self._global_scope->get_context(f->fid)
             if c != &null {
                 incr_resolve_deps(
                     c->tu,
@@ -5451,17 +5451,14 @@ pub class FrontendAction {
         }
     }
 
-    priv fn _dump_symbols(self,
-                          tu:   unsafe *TranslationUnit,
-                          ctx:  unsafe *ASTContext,
-                          opts: PrintOptions) {
+    priv fn _dump_symbols(self, tu: unsafe *TranslationUnit, ctx: *ASTContext, opts: PrintOptions) {
         var unsafe *tu_dc = unsafe (tu as unsafe *DeclContext)
         self._dump_symbols_dc(tu_dc, ctx, opts, "<tu>")
     }
 
     priv fn _dump_symbols_dc(self,
                              dc:         unsafe *DeclContext,
-                             ctx:        unsafe *ASTContext,
+                             ctx:        *ASTContext,
                              opts:       PrintOptions,
                              const qual: string) {
         if dc == &null {
@@ -5619,7 +5616,7 @@ pub class FrontendAction {
         var tu_count:     usize = 0
 
         for var fid: u32 in self._fids {
-            var unsafe *ctx = self._global_scope->get_context(fid)
+            var *ctx? = self._global_scope->get_context(fid)
             if ctx == &null {
                 continue
             }
@@ -5660,7 +5657,7 @@ pub class FrontendAction {
             var top_fid: u32   = 0
             var top_b:   usize = 0
             for var fid: u32 in self._fids {
-                var unsafe *c = self._global_scope->get_context(fid)
+                var *c? = self._global_scope->get_context(fid)
                 if c == &null {
                     continue
                 }
@@ -5736,7 +5733,7 @@ pub class FrontendAction {
 
         var n: u64 = 0
         for var fid: u32 in self._fids {
-            var unsafe *ctx = self._global_scope->get_context(fid)
+            var *ctx? = self._global_scope->get_context(fid)
             if ctx != &null {
                 n += (ctx->refold_rounds as u64)
             }
@@ -6084,7 +6081,7 @@ pub class ImportGroups {
 
     fn ImportGroups(self) { }
 
-    fn build(self, const order: [u32], gs: unsafe *GlobalDisambigTable) {
+    fn build(self, const order: [u32], gs: *GlobalDisambigTable) {
         var n = order.size()
         self._order = order.copy()
         // Index by fid, WIDENED: an edge's target can be u32(-1), DenseMap's
@@ -6096,8 +6093,8 @@ pub class ImportGroups {
 
         for var i: usize = 0; i < n; ++i {
             self._adj_at.push(self._adj.size())
-            var unsafe *ctx = gs->get_context((order)[i])
-            var tu: unsafe *TranslationUnit = &null
+            var *ctx?                         = gs->get_context((order)[i])
+            var tu:   unsafe *TranslationUnit = &null
             if ctx != &null {
                 tu = ctx->tu
             }
@@ -6498,7 +6495,7 @@ priv fn _import_anchor(imp: unsafe *Declarations::ImportDecl) -> string {
 /// indistinguishable in the dump. Append the specialization args (`<i32>`) or,
 /// for a generic primary, the parameter list (`<T>`), rendered through the
 /// same type/token printers the AST dump uses. Non-generic decls get "".
-priv fn _sym_spec_suffix(ctx:                  unsafe *ASTContext,
+priv fn _sym_spec_suffix(ctx:                  *ASTContext,
                          opts:                 PrintOptions,
                          spec_kind:            Declarations::SpecKind,
                          const spec_args:      FrozenList<unsafe *Type>,

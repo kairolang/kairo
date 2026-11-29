@@ -464,7 +464,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                     q->range.start,
                     named_declared_here(qn),
                 )->child_first(qat)
-                ConformanceChecking(self.sc).chain_notes(unsafe &bld, e)
+                ConformanceChecking(self.sc).chain_notes(&bld, e)
                 bld.emit()
             }
         }
@@ -605,7 +605,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             second,
         )
 
-        ConformanceChecking(self.sc).chain_notes(unsafe &b, e)
+        ConformanceChecking(self.sc).chain_notes(&b, e)
         b.emit()
     }
 

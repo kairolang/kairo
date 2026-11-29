@@ -289,7 +289,7 @@ pub class PreProcessor {
 
             self._tcm->close_stream(fid, tcm_tokens)
 
-            var unsafe *ctx = self._gscope->get_or_create_context(
+            var *ctx = self._gscope->get_or_create_context(
                 fid,
                 self._sm,
                 self._tcm,
@@ -508,7 +508,7 @@ pub class PreProcessor {
             return false
         }
 
-        var unsafe *ctx = self._gscope->get_or_create_context(
+        var *ctx = self._gscope->get_or_create_context(
             fid,
             self._sm,
             self._tcm,
@@ -684,7 +684,7 @@ pub class PreProcessor {
                 }
 
                 var mp = graph->mod_paths[fid].copy()
-                var unsafe *ctx = self._gscope->get_or_create_context(
+                var *ctx = self._gscope->get_or_create_context(
                     fid,
                     self._sm,
                     self._tcm,
@@ -755,7 +755,7 @@ pub class PreProcessor {
     /// The `import` in `from` that names `to`, as the walk recorded it,
     /// or an invalid range when there is none.
     priv fn _import_range(self, from: u32, to: u32) -> SourceRange {
-        var unsafe *ctx = self._gscope->get_context(from)
+        var *ctx? = self._gscope->get_context(from)
         if ctx == &null || ctx->tu == &null {
             return SourceRange::invalid()
         }

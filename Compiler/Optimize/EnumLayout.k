@@ -1431,7 +1431,7 @@ pub class EnumLayoutQuery {
                 }
 
                 seen.push(fid)
-                var unsafe *ctx = self.sc->g->get_context(fid)
+                var *ctx? = self.sc->g->get_context(fid)
                 if ctx != &null && ctx->tu != &null {
                     queue.push(ctx->tu)
                 }

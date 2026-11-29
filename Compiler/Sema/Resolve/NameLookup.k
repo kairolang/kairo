@@ -185,7 +185,7 @@ pub class NameLookup {
             return dc->lookup_symbol(name)
         }
 
-        var unsafe *ctx = self.tu->ctx
+        var *ctx = self.tu->ctx
         if ctx == &null {
             return &null
         }
@@ -347,7 +347,7 @@ pub class NameLookup {
     /// text ("$FALLBACK-MISSING-INTERN$ ...") rather than the name. Anything
     /// that renders a decl (a diagnostic, a dump) has to ask the decl
     /// where its names live first.
-    pub static fn ctx_of(d: unsafe *Decl) -> unsafe *ASTContext {
+    pub static fn ctx_of(d: unsafe *Decl) -> *ASTContext? {
         if d == &null {
             return &null
         }
@@ -626,7 +626,7 @@ pub class NameLookup {
     /// The owner's name is compared by spelling, each side through the
     /// context its token lives in: an imported owner's name is interned in
     /// the header's TU, so the two imms are not comparable.
-    static fn member_key(ctx:  unsafe *ASTContext,
+    static fn member_key(ctx:  *ASTContext,
                          f:    unsafe *FunctionDecl,
                          home: unsafe *DeclContext) -> DeclName {
         if f->is_operator {
@@ -637,7 +637,7 @@ pub class NameLookup {
         if im != u32::MAX && home->is_type_scope() {
             var unsafe *owner = home->owner_decl()
             if owner != &null {
-                var unsafe *oc = NameLookup::ctx_of(owner)
+                var *oc? = NameLookup::ctx_of(owner)
                 if oc == &null {
                     oc = ctx
                 }

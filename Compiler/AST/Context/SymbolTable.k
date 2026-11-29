@@ -166,7 +166,7 @@ pub class DeclName {
 
     /// Reverse-decode this key to a human-readable name for dumps ONLY.
     /// Never use in a hot path diagnostics/dump.
-    pub fn describe(self, ctx: unsafe *ASTContext) -> string {
+    pub fn describe(self, ctx: *ASTContext?) -> string {
         match self.kind {
             case DeclNameKind::Identifier {
                 if ctx == &null {
@@ -278,10 +278,10 @@ pub class OverloadCell {
 ///   context, not per table: there is a table per DeclContext.
 pub class SymbolTable {
     priv var _cells:  llvm::MapVector<u64, unsafe *OverloadCell>
-    priv var _ctx:    unsafe *ASTContext ///< arena the cells come from.
+    priv var _ctx:    *ASTContext ///< arena the cells come from.
     priv var _frozen: bool                                       = false
 
-    fn SymbolTable(self, ctx: unsafe *ASTContext) {
+    fn SymbolTable(self, ctx: *ASTContext) {
         self._ctx    = ctx
         self._frozen = false
     }

@@ -412,13 +412,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         )
 
         b.first(at)
-        self._return_fixit(
-            unsafe &b,
-            m,
-            bc,
-            want,
-            "as the C++ declaration does",
-        )
+        self._return_fixit(&b, m, bc, want, "as the C++ declaration does")
 
         b.note(
             DiagCode(DiagID::SC294N),
@@ -439,7 +433,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     /// after the parameters (and a `panic` specifier, which comes first)
     /// when `m` has none.
     priv fn _return_fixit(self,
-                          b:          unsafe *DiagBuilder,
+                          b:          *DiagBuilder,
                           m:          unsafe *FunctionDecl,
                           bc:         unsafe *Type,
                           const want: string,
@@ -573,13 +567,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             want = self._tu.return_fix(m->return_type, bc)
         }
 
-        self._return_fixit(
-            unsafe &b,
-            m,
-            bc,
-            want,
-            "as the overridden method does",
-        )
+        self._return_fixit(&b, m, bc, want, "as the overridden method does")
 
         var bat = if (base->return_type != &null) => (base->return_type->range)
                   else => base->name.range

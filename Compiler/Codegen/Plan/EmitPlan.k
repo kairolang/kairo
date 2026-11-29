@@ -1291,7 +1291,7 @@ pub class PlanLease {
     priv var _plan:  unsafe *EmitPlan            = &null
     priv var _saved: cxx::std::vector<PlanEntry>
 
-    fn PlanLease(self, plan: unsafe *EmitPlan, sink: unsafe *EmitSink, ctx: unsafe *ASTContext) {
+    fn PlanLease(self, plan: unsafe *EmitPlan, sink: unsafe *EmitSink, ctx: *ASTContext) {
         self._plan = plan
         if plan == &null {
             return

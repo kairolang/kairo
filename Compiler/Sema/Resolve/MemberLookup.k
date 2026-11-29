@@ -169,7 +169,7 @@ pub fn extension_file_visible(sc:   unsafe *SemaContext,
         rd = decl_instantiated_from(rd)
     }
 
-    var unsafe *rc = NameLookup::ctx_of(rd)
+    var *rc? = NameLookup::ctx_of(rd)
     return rc != &null && rc->fid == efid
 }
 
@@ -181,8 +181,8 @@ pub fn extension_target_leaf(e: unsafe *Declarations::ExtensionDecl) -> string {
         return ""
     }
 
-    var unsafe *ct = dyn_cast<ChainType>(e->target)
-    var unsafe *ec = NameLookup::ctx_of(unsafe (e as unsafe *Decl))
+    var unsafe *ct  = dyn_cast<ChainType>(e->target)
+    var        *ec? = NameLookup::ctx_of(unsafe (e as unsafe *Decl))
     if ct == &null || ec == &null || ct->segments.size() == 0 {
         return ""
     }
@@ -248,7 +248,7 @@ pub class MemberLookup {
 
         var fids = self.sc->g->all_fids()
         for var i: usize = 0; i < fids.size(); ++i {
-            var unsafe *ctx = self.sc->g->get_context(fids[i])
+            var *ctx? = self.sc->g->get_context(fids[i])
             if ctx == &null {
                 continue
             }
@@ -445,8 +445,8 @@ pub class MemberLookup {
             return &null
         }
 
-        var unsafe *rd = cast<RecordType>(c)->decl
-        var unsafe *rc = NameLookup::ctx_of(rd)
+        var unsafe *rd  = cast<RecordType>(c)->decl
+        var        *rc? = NameLookup::ctx_of(rd)
         if rc == &null {
             return &null
         }
@@ -1332,7 +1332,7 @@ pub class MemberLookup {
             return false
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(d)
+        var *ctx? = NameLookup::ctx_of(d)
         if ctx == &null {
             return false
         }
@@ -1419,8 +1419,8 @@ pub class MemberLookup {
             return
         }
 
-        var unsafe *dctx = NameLookup::ctx_of(d)
-        var unsafe *octx = NameLookup::ctx_of(owner)
+        var *dctx? = NameLookup::ctx_of(d)
+        var *octx? = NameLookup::ctx_of(owner)
         if dctx == &null {
             dctx = sc->ctx
         }

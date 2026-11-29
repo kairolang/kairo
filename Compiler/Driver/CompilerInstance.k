@@ -673,8 +673,8 @@ pub class CompilerInstance {
         return self._pool
     }
 
-    pub fn global_scope(self) -> unsafe *GlobalDisambigTable {
-        return unsafe (self._g_scope as unsafe *GlobalDisambigTable)
+    pub fn global_scope(self) -> *GlobalDisambigTable {
+        return self._g_scope
     }
 
     pub fn invocation(self) -> *CompilerInvocation {
@@ -743,7 +743,7 @@ pub class CompilerInstance {
     /// true if `fid` is a C++ header Sema/Foreign imported: a TU whose
     /// decls came from clang, with no Kairo source behind it.
     pub fn is_foreign_fid(self, fid: u32) -> bool {
-        var unsafe *ctx = self._g_scope->get_context(fid)
+        var *ctx? = self._g_scope->get_context(fid)
         if ctx == &null {
             return false
         }
@@ -1731,7 +1731,7 @@ pub class CompilerInstance {
             var unsafe *action = unsafe (@create FrontendAction(
                 Path(path_str),
                 in_mp,
-                unsafe (self._g_scope as unsafe *GlobalDisambigTable),
+                self._g_scope,
                 unsafe (self._imp as *ImportResolver),
                 unsafe &self,
             ) as unsafe *FrontendAction)

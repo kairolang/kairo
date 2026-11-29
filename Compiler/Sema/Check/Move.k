@@ -8307,7 +8307,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         )
 
         b.first(at)
-        var unsafe *n = b.note(at.end, why)
+        var *n = b.note(at.end, why)
         if src != &null && facts.deprecated_copy_via.is_empty() && self._copies_itself(src) {
             var unsafe *x = src
             if isa<NamedIdentExpr>(x)

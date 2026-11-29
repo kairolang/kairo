@@ -28,14 +28,14 @@ import AST::Node::Patterns
 import AST::Serialize::Archive::ASTArchive
 import AST::Serialize::NodeCommon::io_annotations
 
-fn <T: type> new_pattern(ar: unsafe *ASTArchive) -> unsafe *AstPattern {
+fn <T: type> new_pattern(ar: *ASTArchive) -> unsafe *AstPattern {
     var unsafe *n = ar->ctx->alloc<T>()
     n->init_annotations(unsafe &ar->ctx->ast_alloc)
     return unsafe (n as unsafe *AstPattern)
 }
 
 /// Reads a pattern's kind and allocates an object of its class.
-pub fn pattern_alloc(ar: unsafe *ASTArchive) -> unsafe *AstPattern {
+pub fn pattern_alloc(ar: *ASTArchive) -> unsafe *AstPattern {
     var kind = PatternKind::RecoveryPattern
     ar->en<PatternKind>(&kind)
     var cls = kind
@@ -76,7 +76,7 @@ pub fn pattern_alloc(ar: unsafe *ASTArchive) -> unsafe *AstPattern {
     return p
 }
 
-fn io_pattern_base(ar: unsafe *ASTArchive, p: unsafe *AstPattern) {
+fn io_pattern_base(ar: *ASTArchive, p: unsafe *AstPattern) {
     if !ar->reading() {
         ar->en<PatternKind>(&p->kind)
         if p->kind == PatternKind::RecoveryPattern {
@@ -102,11 +102,11 @@ fn io_pattern_base(ar: unsafe *ASTArchive, p: unsafe *AstPattern) {
     }
 }
 
-fn io_literal_pattern(ar: unsafe *ASTArchive, n: unsafe *Patterns::LiteralPattern) {
+fn io_literal_pattern(ar: *ASTArchive, n: unsafe *Patterns::LiteralPattern) {
     ar->expr<Expr>(&n->value)
 }
 
-fn io_binding_pattern(ar: unsafe *ASTArchive, n: unsafe *Patterns::BindingPattern) {
+fn io_binding_pattern(ar: *ASTArchive, n: unsafe *Patterns::BindingPattern) {
     ar->tok(&n->name)
     ar->flag(&n->is_const)
     ar->type_<Type>(&n->type_)
@@ -114,12 +114,11 @@ fn io_binding_pattern(ar: unsafe *ASTArchive, n: unsafe *Patterns::BindingPatter
     ar->decl<Decl>(&n->decl)
 }
 
-fn io_tuple_destructure_pattern(ar: unsafe *ASTArchive,
-                                n:  unsafe *Patterns::TupleDestructurePattern) {
+fn io_tuple_destructure_pattern(ar: *ASTArchive, n: unsafe *Patterns::TupleDestructurePattern) {
     ar->pattern_list<AstPattern>(&n->elements)
 }
 
-fn io_constructor_pattern(ar: unsafe *ASTArchive, n: unsafe *Patterns::ConstructorPattern) {
+fn io_constructor_pattern(ar: *ASTArchive, n: unsafe *Patterns::ConstructorPattern) {
     ar->expr<Expr>(&n->head)
     ar->tok(&n->dotted_name)
     ar->flag(&n->is_dotted)
@@ -127,24 +126,24 @@ fn io_constructor_pattern(ar: unsafe *ASTArchive, n: unsafe *Patterns::Construct
     ar->pattern_list<AstPattern>(&n->subpatterns)
 }
 
-fn io_unresolved_constructor_pattern(ar: unsafe *ASTArchive,
+fn io_unresolved_constructor_pattern(ar: *ASTArchive,
                                      n:  unsafe *Patterns::UnresolvedConstructorPattern) {
     ar->expr<Expr>(&n->head)
     ar->flag(&n->has_parens)
     ar->pattern_list<AstPattern>(&n->subpatterns)
 }
 
-fn io_alternation_pattern(ar: unsafe *ASTArchive, n: unsafe *Patterns::AlternationPattern) {
+fn io_alternation_pattern(ar: *ASTArchive, n: unsafe *Patterns::AlternationPattern) {
     ar->pattern_list<AstPattern>(&n->alternatives)
 }
 
-fn io_range_pattern(ar: unsafe *ASTArchive, n: unsafe *Patterns::RangePattern) {
+fn io_range_pattern(ar: *ASTArchive, n: unsafe *Patterns::RangePattern) {
     ar->expr<Expr>(&n->lo)
     ar->expr<Expr>(&n->hi)
     ar->flag(&n->is_inclusive)
 }
 
-fn io_slice_pattern(ar: unsafe *ASTArchive, n: unsafe *Patterns::SlicePattern) {
+fn io_slice_pattern(ar: *ASTArchive, n: unsafe *Patterns::SlicePattern) {
     ar->pattern_list<AstPattern>(&n->prefix)
     ar->pattern_list<AstPattern>(&n->suffix)
     ar->flag(&n->has_rest)
@@ -152,7 +151,7 @@ fn io_slice_pattern(ar: unsafe *ASTArchive, n: unsafe *Patterns::SlicePattern) {
 }
 
 /// Writes or reads one pattern: the family header, then its class.
-pub fn pattern_io(ar: unsafe *ASTArchive, p: unsafe *AstPattern) {
+pub fn pattern_io(ar: *ASTArchive, p: unsafe *AstPattern) {
     io_pattern_base(ar, p)
 
     var cls = p->kind

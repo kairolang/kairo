@@ -47,7 +47,7 @@ pub class GlobalDisambigTable {
 
     struct GlobalScopeEntry {
         pub var fid:      u32
-        pub var ctx:      unsafe *ASTContext
+        pub var ctx:      *ASTContext
         pub var hoisted:  unsafe *DisambigTable // points into ctx
         pub var mod_path: ModulePath
     }
@@ -117,7 +117,7 @@ pub class GlobalDisambigTable {
     fn op finally (self) {
         for var it = self._by_fid.begin(); it != self._by_fid.end(); ++it {
             if it->second.ctx != &null {
-                @destroy unsafe (it->second.ctx as *ASTContext)
+                @destroy it->second.ctx
             }
         }
 
@@ -150,10 +150,15 @@ pub class GlobalDisambigTable {
     }
 
     /// Mirrors `fid`'s entry into _dir. Caller holds _mu exclusively.
-    priv fn _publish(self, fid: u32, ctx: unsafe *ASTContext, hoisted: unsafe *DisambigTable) {
+    priv fn _publish(self, fid: u32, ctx: *ASTContext?, hoisted: unsafe *DisambigTable) {
+        var word: unsafe *ASTContext = &null
+        if ctx? {
+            word = unsafe (ctx as unsafe *ASTContext)
+        }
+
         var unsafe *page = self._page_for_write(fid)
         page->ctx[(fid as usize) & 4095].store(
-            ctx,
+            word,
             kairo::std::MemoryOrder::release,
         )
 
@@ -183,27 +188,27 @@ pub class GlobalDisambigTable {
                                  diag:           *DiagEngine,
                                  resolver:       *ImportResolver,
                                  ci:             *CompilerInvocation,
-                                 const mod_path: ModulePath) -> unsafe *ASTContext {
-        var unsafe *known = self.get_context(fid)
+                                 const mod_path: ModulePath) -> *ASTContext {
+        var *known? = self.get_context(fid)
         if known != &null {
             return known
         }
 
-        var unsafe *ctx = unsafe (@create ASTContext(
+        var *ctx = @create ASTContext(
             fid,
             sm,
             tcm,
             diag,
             unsafe &*resolver,
             ci,
-        ) as unsafe *ASTContext)
+        )
 
         ctx->module_base = mod_path
 
         var lock = kairo::std::LockGuard(self._mu)
         var it2  = self._by_fid.find(fid as u64)
         if it2 != self._by_fid.end() { // lost the race
-            @destroy unsafe (ctx as *ASTContext)
+            @destroy ctx
             return it2->second.ctx
         }
 
@@ -245,7 +250,7 @@ pub class GlobalDisambigTable {
             // after this sees null, never the freed ctx.
             self._publish(fid, &null, &null)
             if it->second.ctx != &null {
-                @destroy unsafe (it->second.ctx as *ASTContext)
+                @destroy it->second.ctx
             }
 
             self._by_fid.erase(it)
@@ -271,14 +276,14 @@ pub class GlobalDisambigTable {
     /// one's address and find its entries. A context that stays
     /// allocated keeps those entries unreachable. The caller owns
     /// it from here.
-    pub fn detach(self, fid: u32) -> unsafe *ASTContext {
+    pub fn detach(self, fid: u32) -> *ASTContext? {
         var lock = kairo::std::LockGuard(self._mu)
         var it   = self._by_fid.find(fid as u64)
         if it == self._by_fid.end() || it->second.ctx == &null {
             return &null
         }
 
-        var unsafe *ctx = it->second.ctx
+        var *ctx = it->second.ctx
         self._publish(fid, &null, &null)
         self._by_fid.erase(it)
         return ctx
@@ -300,7 +305,7 @@ pub class GlobalDisambigTable {
     /// the context to index, or null if the fid is unknown (a
     /// phase-ordering bug PP must have created it) or already
     /// indexed.
-    pub fn begin_index(self, fid: u32) -> unsafe *ASTContext {
+    pub fn begin_index(self, fid: u32) -> *ASTContext? {
         if self.get_scope(fid) != &null { // already indexed
             return &null
         }
@@ -349,22 +354,22 @@ pub class GlobalDisambigTable {
                 continue
             }
 
-            var ctx: unsafe *ASTContext = it->second.ctx
+            var ctx: *ASTContext = it->second.ctx
             if ctx != &null {
                 ctx->diag_sink.drain_into(engine, ctx->sm)
             }
         }
     }
 
-    pub fn get_context(self, fid: u32) -> unsafe *ASTContext {
+    pub fn get_context(self, fid: u32) -> *ASTContext? {
         var unsafe *page = self._page(fid) // lock-free: see _dir
         if page == &null {
             return &null
         }
 
-        return page->ctx[(fid as usize) & 4095].load(
+        return unsafe (page->ctx[(fid as usize) & 4095].load(
             kairo::std::MemoryOrder::acquire,
-        )
+        ) as *ASTContext?)
     }
 
     /// Looks up an unqualified name in a specific file's scope.

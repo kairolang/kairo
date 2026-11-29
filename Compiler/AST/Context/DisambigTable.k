@@ -132,7 +132,7 @@ pub class DisambigNode {
 
     /// Inserts `entry` under `name`. First declaration wins; duplicates ignored.
     /// Sema will catch redefinition errors with full source context.
-    fn insert(self, name: u32, entry: DisambigEntry, ctx: unsafe *ASTContext) {
+    fn insert(self, name: u32, entry: DisambigEntry, ctx: *ASTContext) {
         var **slot = &self.entries[name]
         if *slot == &null {
             *slot = ctx->alloc_init_index_cleanup<[DisambigEntry]>()
@@ -143,7 +143,7 @@ pub class DisambigNode {
     }
 
     /// Returns the child scope for `name`, creating it if absent.
-    fn get_or_create_child(self, name: u32, ctx: unsafe *ASTContext) -> unsafe *DisambigNode {
+    fn get_or_create_child(self, name: u32, ctx: *ASTContext) -> unsafe *DisambigNode {
         var unsafe **slot = unsafe &self.children[name]
         if *slot == &null {
             *slot = ctx->alloc_init_index_cleanup<DisambigNode>()
@@ -283,9 +283,9 @@ pub class LookupResult {
 /// pass. After the pass completes the scope is read-only.
 pub class DisambigTable {
     priv var _root: DisambigNode
-    priv var _ctx:  unsafe *ASTContext
+    priv var _ctx:  *ASTContext
 
-    fn DisambigTable(self, ctx: unsafe *ASTContext) {
+    fn DisambigTable(self, ctx: *ASTContext) {
         self._ctx = ctx
     }
 

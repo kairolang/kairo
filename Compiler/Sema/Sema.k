@@ -255,14 +255,14 @@ pub class Sema {
     /// Mirrors ASTParse's ctor: wire handles, no work. ctx->tu must be a
     /// fully parsed TranslationUnit (dc_symbols frozen, out_of_line
     /// collected) i.e. ASTParse::parse() returned it.
-    fn Sema(self, ctx: unsafe *ASTContext, g: unsafe *GlobalDisambigTable) {
+    fn Sema(self, ctx: *ASTContext?, g: *GlobalDisambigTable) {
         // From here on the tree is no longer the parser's (the serializer's
         // gate, TranslationUnit::stage).
         if ctx != &null && ctx->tu != &null {
             ctx->tu->advance(TUStage::Sema)
         }
 
-        self.sc = SemaContext(ctx, g)
+        self.sc = SemaContext(unwrap!(ctx), g)
         // Only now: `sc` was assigned from a temporary, and the instance
         // keeps `&self.sc` while `sc` keeps `&self.lifecycle`, so both have
         // to be the members' final addresses.
@@ -293,7 +293,7 @@ pub class Sema {
         var tot: usize = 0
         var fids       = self.sc.g->all_fids()
         for var i: usize = 0; i < fids.size(); ++i {
-            var unsafe *c = self.sc.g->get_context(fids[i])
+            var *c? = self.sc.g->get_context(fids[i])
             if c != &null {
                 tot += c->ast_alloc.profile().bytes_allocated
             }

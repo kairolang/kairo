@@ -268,7 +268,7 @@ pub fn ffi_lang_of_literal(const text: string) -> FFILang {
 pub class ExpressionStmt derives Stmt {
     pub var expr: unsafe *Expr
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          expr:  unsafe *Expr) -> unsafe *ExpressionStmt {
         var unsafe *node = ctx->alloc<ExpressionStmt>()
@@ -308,7 +308,7 @@ pub class ExpressionStmt derives Stmt {
 pub class DeclStmt derives Stmt {
     pub var decl: unsafe *Decl
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          decl:  unsafe *Decl) -> unsafe *DeclStmt {
         var unsafe *node = ctx->alloc<DeclStmt>()
@@ -346,7 +346,7 @@ pub class DeclStmt derives Stmt {
 pub class ReturnStmt derives Stmt {
     pub var value: unsafe *Expr ///< null for a bare `return`.
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          value: unsafe *Expr) -> unsafe *ReturnStmt {
         var unsafe *node = ctx->alloc<ReturnStmt>()
@@ -647,7 +647,7 @@ pub class StaticAssertStmt derives Stmt {
 pub class LabelIntrinsicStmt derives Stmt {
     pub var name: Token
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          name:  Token) -> unsafe *LabelIntrinsicStmt {
         var unsafe *node = ctx->alloc<LabelIntrinsicStmt>()
@@ -697,7 +697,7 @@ pub class JumpIntrinsicStmt derives Stmt {
     /// expansion, on the flag this one's site set, goes on.
     pub var ef_leave: bool = false
 
-    pub static fn create(ctx:    unsafe *ASTContext,
+    pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          target: Token) -> unsafe *JumpIntrinsicStmt {
         var unsafe *node = ctx->alloc<JumpIntrinsicStmt>()
@@ -750,7 +750,7 @@ pub class SwitchDispatchStmt derives Stmt {
     pub var default_target: Token ///< meaningful when default_stmt is null.
     pub var default_stmt:   unsafe *Stmt             = &null ///< emitted in place of `goto default_target`.
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          value: unsafe *Expr) -> unsafe *SwitchDispatchStmt {
         var unsafe *node = ctx->alloc<SwitchDispatchStmt>()
@@ -835,7 +835,7 @@ pub class ConditionalStmt derives Stmt {
     /// is never run. One writer: StmtTyping.
     pub var eval_taken: EvalTaken
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          cond:  unsafe *Expr,
                          then_: unsafe *CompoundStmt,
@@ -891,7 +891,7 @@ pub class WhileLoopStmt derives Stmt {
     /// FnPurityCheck's termination proof; false on every written `while`.
     pub var bounded: bool = false
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          cond:  unsafe *Expr,
                          body:  unsafe *CompoundStmt) -> unsafe *WhileLoopStmt {
@@ -1320,7 +1320,7 @@ pub class TryCatchStmt derives Stmt {
     /// `try { } catch (T& e) { }`; any other TryCatchStmt is PanicLowering's.
     pub var cxx: bool = false
 
-    pub static fn create(ctx:      unsafe *ASTContext,
+    pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
                          try_body: unsafe *CompoundStmt) -> unsafe *TryCatchStmt {
         var unsafe *node = ctx->alloc<TryCatchStmt>()
@@ -1361,7 +1361,7 @@ pub class TryCatchStmt derives Stmt {
 pub class FinallyStmt derives Stmt {
     pub var body: unsafe *CompoundStmt
 
-    pub static fn create(ctx:   unsafe *ASTContext,
+    pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
                          body:  unsafe *CompoundStmt) -> unsafe *FinallyStmt {
         var unsafe *node = ctx->alloc<FinallyStmt>()
@@ -1629,7 +1629,7 @@ pub class EvalBlockStmt derives Stmt {
 pub class CompoundStmt derives Stmt {
     pub var body: FrozenList<unsafe *Stmt>
 
-    pub static fn create(ctx: unsafe *ASTContext, range: SourceRange) -> unsafe *CompoundStmt {
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *CompoundStmt {
         var unsafe *node = ctx->alloc<CompoundStmt>()
         node->kind  = StmtKind::CompoundStmt
         node->range = range

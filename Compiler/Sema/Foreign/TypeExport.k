@@ -2295,9 +2295,9 @@ pub class TypeExport {
         var loc = clang::SourceLocation()
         var unsafe *tu = self.cctx->getTranslationUnitDecl()
         var params: llvm::SmallVector<unsafe *clang::NamedDecl, 8>
-        var unsafe *tu_ctx = Speller::tu_of(prim)->ctx
-        var cg = CodegenContext(tu_ctx, &null, self.psym, self.instances)
-        var sp = Speller(unsafe &cg)
+        var *tu_ctx = Speller::tu_of(prim)->ctx
+        var cg      = CodegenContext(tu_ctx, &null, self.psym, self.instances)
+        var sp      = Speller(unsafe &cg)
         for var i: usize = 0; i < gps.size(); ++i {
             // A parameter named in a macro body is a TkMacroExpand token,
             // whose imm is not an index into the declaring file's table:

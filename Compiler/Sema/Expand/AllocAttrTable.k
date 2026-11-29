@@ -416,7 +416,7 @@ pub class AllocAttrTable {
 
     /// The type a Construction names: the callee of `T(args)`, the head of
     /// `T { field: value }`. Null for any other expression.
-    pub static fn constructed_type(ctx: unsafe *ASTContext, e: unsafe *Expr) -> unsafe *Type {
+    pub static fn constructed_type(ctx: *ASTContext, e: unsafe *Expr) -> unsafe *Type {
         if e == &null {
             return &null
         }
@@ -444,7 +444,7 @@ pub class AllocAttrTable {
 
     /// Reads the use `n` against the table. `n` is an AttributedExpr whose
     /// name is an allocation attribute.
-    pub static fn classify(ctx: unsafe *ASTContext, n: unsafe *AttributedExpr) -> AllocAttrUse {
+    pub static fn classify(ctx: *ASTContext, n: unsafe *AttributedExpr) -> AllocAttrUse {
         var u = AllocAttrUse{}
         for var vi: usize = 0; vi < ALLOC_KW_VALUES; ++vi {
             u.values[vi] = &null

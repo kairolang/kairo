@@ -303,7 +303,7 @@ extend IndexWalker {
             return -1
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(d)
+        var *ctx? = NameLookup::ctx_of(d)
         if ctx == &null {
             ctx = self.ast_()
         }
@@ -315,7 +315,7 @@ extend IndexWalker {
 
         // Another FILE, bound here as the module it is (`pub import io` in
         // a module.k): the row names the file.
-        var unsafe *mctx = NameLookup::ctx_of(d)
+        var *mctx? = NameLookup::ctx_of(d)
         if isa<Declarations::ModuleDecl>(d)
             && (mctx != &null)
             && (mctx->tu != &null)
@@ -758,7 +758,7 @@ extend IndexWalker {
             return f
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(d)
+        var *ctx? = NameLookup::ctx_of(d)
         if ctx != &null {
             f.home = ctx->fid
         } else {
@@ -773,7 +773,7 @@ extend IndexWalker {
         f.ok   = true
         f.kind = self.item_kind_(d)
         // A file IS a module: the name stands for the file.
-        var unsafe *mctx = NameLookup::ctx_of(d)
+        var *mctx? = NameLookup::ctx_of(d)
         if isa<Declarations::ModuleDecl>(d)
             && (mctx != &null)
             && (mctx->tu != &null)
@@ -884,7 +884,7 @@ extend IndexWalker {
                 continue // every file sees its own and the builtin library's
             }
 
-            var unsafe *ctx = self.sc->g->get_context(f)
+            var *ctx? = self.sc->g->get_context(f)
             if (ctx == &null) || (ctx->tu == &null) || ctx->tu->is_foreign {
                 continue
             }
@@ -907,7 +907,7 @@ extend IndexWalker {
         // The conditional blocks that exist here, in the order of the
         // files above (all_fids), each file's in declaration order.
         for var i: usize = 0; i < fids.size(); ++i {
-            var unsafe *ctx = self.sc->g->get_context(fids[i])
+            var *ctx? = self.sc->g->get_context(fids[i])
             if (ctx == &null)
                 || (ctx->tu == &null)
                 || ctx->tu->is_foreign

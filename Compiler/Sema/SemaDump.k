@@ -158,7 +158,7 @@ import std::io
 
 /// `line:col` for a location, or `?:?` when unmapped. Every row in the
 /// dump is anchored this way so a reader can jump straight to it.
-pub fn sema_dump_loc(ctx: unsafe *ASTContext, loc: SourceLocation) -> string {
+pub fn sema_dump_loc(ctx: *ASTContext?, loc: SourceLocation) -> string {
     if ctx == &null {
         return "?:?"
     }
@@ -247,14 +247,14 @@ pub fn sema_dump_kind_str(k: DeclKind) -> string {
 }
 
 /// The decl's own spelled name, or "" for the unnamed kinds.
-pub fn sema_dump_decl_name(ctx_in: unsafe *ASTContext, d: unsafe *Decl) -> string {
+pub fn sema_dump_decl_name(ctx_in: *ASTContext?, d: unsafe *Decl) -> string {
     if d == &null || ctx_in == &null {
         return ""
     }
 
     // Names are interned per file: a decl reached through an import must be
     // spelled with ITS OWN context, not the importing TU's.
-    var unsafe *ctx = NameLookup::ctx_of(d)
+    var *ctx? = NameLookup::ctx_of(d)
     if ctx == &null {
         ctx = ctx_in
     }
@@ -329,12 +329,12 @@ pub fn sema_dump_decl_name(ctx_in: unsafe *ASTContext, d: unsafe *Decl) -> strin
 /// One-line identity for a decl: `kind name @ line:col`. Deliberately
 /// NOT the full DeclPrinter rendering: a binding row wants a compact
 /// target, and a method body's worth of text in a table cell is noise.
-pub fn sema_dump_decl_brief(ctx_in: unsafe *ASTContext, d: unsafe *Decl) -> string {
+pub fn sema_dump_decl_brief(ctx_in: *ASTContext, d: unsafe *Decl) -> string {
     if d == &null {
         return "<null>"
     }
 
-    var unsafe *ctx = NameLookup::ctx_of(d)
+    var *ctx? = NameLookup::ctx_of(d)
     if ctx == &null {
         ctx = ctx_in
     }
@@ -471,7 +471,7 @@ pub fn sema_dump_phase_str(p: SemaPhase) -> string {
 ///        to: the single most useful column when chasing a wrong shadow.
 pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     pub var sc:   unsafe *SemaContext
-    pub var ctx:  unsafe *ASTContext
+    pub var ctx:  *ASTContext
     pub var opts: PrintOptions
     pub var fid:  u32                 = 0
 

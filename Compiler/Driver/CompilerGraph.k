@@ -472,7 +472,7 @@ extend CompilerInstance {
             return false
         }
 
-        var unsafe *old = self._g_scope->detach(fid)
+        var *old? = self._g_scope->detach(fid)
         if old == &null {
             return false
         }
@@ -618,7 +618,7 @@ extend CompilerInstance {
                 continue
             }
 
-            var unsafe *octx = self._g_scope->get_context(other)
+            var *octx? = self._g_scope->get_context(other)
             if octx == &null {
                 continue
             }
@@ -705,18 +705,18 @@ extend CompilerInstance {
     /// ### Returns
     /// false if `fid` has no context (not preprocessed).
     pub fn parse_one(self, fid: u32) -> bool {
-        var unsafe *ctx = self._g_scope->get_context(fid)
+        var *ctx? = self._g_scope->get_context(fid)
         if ctx == &null {
             return false
         }
 
-        var unsafe *gs = unsafe (self._g_scope as unsafe *GlobalDisambigTable)
+        var *gs = self._g_scope
 
         // Index first: the full parse disambiguates against the hoisted
         // table this builds. begin_index returns null if it is already
         // indexed, which is the case a reparse must NOT hit   release
         // cleared ctx->hoisted, so this rebuilds it.
-        var unsafe *ictx = gs->begin_index(fid)
+        var *ictx? = gs->begin_index(fid)
         if ictx != &null {
             var indexer = ASTParse(ictx, &null, gs, ASTParse::ParseMode::Index)
             indexer.index()
@@ -734,8 +734,8 @@ extend CompilerInstance {
     /// which the full parse of every file that imports it reads. A
     /// caller re-parsing several files indexes all of them first.
     pub fn index_one(self, fid: u32) -> bool {
-        var unsafe *gs   = unsafe (self._g_scope as unsafe *GlobalDisambigTable)
-        var unsafe *ictx = gs->begin_index(fid)
+        var *gs    = self._g_scope
+        var *ictx? = gs->begin_index(fid)
         if ictx == &null {
             return false
         }
@@ -753,7 +753,7 @@ extend CompilerInstance {
     /// never loaded. Non-zero means the unit is only partially
     /// resolved and a full parse_file() is needed to make it whole.
     pub fn unresolved_import_count(self, fid: u32) -> usize {
-        var unsafe *ctx = self._g_scope->get_context(fid)
+        var *ctx? = self._g_scope->get_context(fid)
         if ctx == &null {
             return 0
         }
@@ -797,7 +797,7 @@ extend CompilerInstance {
                 continue
             }
 
-            var unsafe *octx = self._g_scope->get_context(other)
+            var *octx? = self._g_scope->get_context(other)
             if octx == &null {
                 continue
             }

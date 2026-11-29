@@ -77,7 +77,7 @@ pub enum FmtMode derives u8 {
 /// One file through the preprocessor and parser alone.
 pub struct Parsed {
     var fid:   u32                        = u32::MAX
-    var ctx:   unsafe *ASTContext         = &null
+    var ctx:   *ASTContext?               = null
     var tu:    unsafe *TranslationUnit    = &null
     var diags: cxx::std::vector<ToolDiag>
 }
@@ -171,11 +171,11 @@ fn tree_dump(const u: Parsed) -> string {
         var s: string = ""
         match item->get_kind() {
             case TopLevelKind::Decl {
-                s = DeclPrinter::print(item->as_decl(), u.ctx, opts)
+                s = DeclPrinter::print(item->as_decl(), unwrap!(u.ctx), opts)
             } case TopLevelKind::Stmt {
-                s = StmtPrinter::print(item->as_stmt(), u.ctx, opts)
+                s = StmtPrinter::print(item->as_stmt(), unwrap!(u.ctx), opts)
             } case TopLevelKind::Expr {
-                s = ExprPrinter::print(item->as_expr(), u.ctx, opts)
+                s = ExprPrinter::print(item->as_expr(), unwrap!(u.ctx), opts)
             }
         }
 
@@ -538,7 +538,7 @@ fn verify(ci:             unsafe *CompilerInstance,
         return false
     }
 
-    var f2 = Formatter(v.ctx, ci, vfid, set)
+    var f2 = Formatter(unwrap!(v.ctx), ci, vfid, set)
     f2.file_dir = file_dir.copy()
     f2.roots    = roots.copy()
     if !f2.prepare() {
@@ -626,7 +626,7 @@ fn format_one_file(ci:          unsafe *CompilerInstance,
         return 2
     }
 
-    var fmt = Formatter(u.ctx, ci, fid, set)
+    var fmt = Formatter(unwrap!(u.ctx), ci, fid, set)
     fmt.file_dir = Path::parent_of(Path::absolute_if_exists(name.copy()))
     fmt.roots    = roots.copy()
     if !fmt.prepare() {

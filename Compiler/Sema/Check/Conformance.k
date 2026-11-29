@@ -1710,7 +1710,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 edge->range.start,
                 f"'{self.tu.decl_name(e->primary)}' derives its type parameter here",
             )->child_first(edge->range)
-            self.chain_notes(unsafe &b, e)
+            self.chain_notes(&b, e)
             b.emit()
         }
     }
@@ -2256,8 +2256,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                        x:     unsafe *Type,
                        iface: unsafe *Type,
                        idecl: unsafe *Declarations::InterfaceDecl) -> string {
-        var unsafe *ctx = NameLookup::ctx_of(unsafe (m as unsafe *Decl))
-        var        s    = "pub "
+        var *ctx? = NameLookup::ctx_of(unsafe (m as unsafe *Decl))
+        var s     = "pub "
         if m->abi == Declarations::AbiKind::Static {
             s += "static "
         }
@@ -2285,7 +2285,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 s += "const "
             }
 
-            var pn = ctx->get_spelling(p->name)
+            var pn = unwrap!(ctx)->get_spelling(p->name)
             if pn.size() == 0 {
                 pn = f"p{i}"
             }
@@ -3159,7 +3159,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     f"'{cn}' is copied here, as a '{cts}'",
                 )->child_first(site->range)
 
-                self.chain_notes(unsafe &cb, e)
+                self.chain_notes(&cb, e)
                 cb.emit()
                 continue
             }
@@ -3187,7 +3187,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 read->range,
             )
 
-            self.chain_notes(unsafe &b, e)
+            self.chain_notes(&b, e)
             b.emit()
         }
     }
@@ -3240,7 +3240,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 f"the binder '{nm}' copies its element where its type can be copied and borrows it, read-only, where it cannot; bind a local to change a copy, or bind '*{nm}' in a 'for' to change the element in place",
             )->child_first(vd->name.range)
 
-            self.chain_notes(unsafe &b, e)
+            self.chain_notes(&b, e)
             b.emit()
         }
     }
@@ -3482,7 +3482,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 )
 
                 if chain != &null {
-                    self.chain_notes(unsafe &bd, chain)
+                    self.chain_notes(&bd, chain)
                 }
 
                 bd.emit()
@@ -3658,7 +3658,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             )->child_first(vps[i]->range)
 
             if chain != &null {
-                self.chain_notes(unsafe &b, chain)
+                self.chain_notes(&b, chain)
             }
 
             b.emit()
@@ -5085,7 +5085,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 f"'{gn}' is bounded '{gn}: {kw}' here",
             )->child_first(nat)
             if chain != &null {
-                self.chain_notes(unsafe &bd, chain)
+                self.chain_notes(&bd, chain)
             }
 
             bd.emit()
@@ -5193,7 +5193,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 "and this one, and neither is more specialized than the other",
             )
 
-            self.chain_notes(unsafe &b, e)
+            self.chain_notes(&b, e)
             b.emit()
         }
 
@@ -5211,7 +5211,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 "its 'requires' clause is decided at compile time only from literals and the 'sizeof' / 'alignof' of builtins, pointers and arrays of them",
             )
 
-            self.chain_notes(unsafe &b, e)
+            self.chain_notes(&b, e)
             b.emit()
         }
     }
@@ -5271,7 +5271,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             )->child_first(rd->range)
         }
 
-        self.chain_notes(unsafe &b, e)
+        self.chain_notes(&b, e)
         b.emit()
     }
 
@@ -5298,7 +5298,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 )->child_first(x->note_at[k])
             }
 
-            self.chain_notes(unsafe &b, e)
+            self.chain_notes(&b, e)
             b.emit()
         }
     }
@@ -5689,7 +5689,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// first use that needed it, so a second use of a failing instance adds
     /// nothing. Nothing for a root (`e` used directly). Public: a fact that
     /// fails for an instance (a lifecycle failure) reports at `use_at` with this.
-    fn chain_notes(self, b: unsafe *DiagBuilder, e: unsafe *InstanceEntry) {
+    fn chain_notes(self, b: *DiagBuilder, e: unsafe *InstanceEntry) {
         var        hops: [unsafe *InstanceEntry]
         var unsafe *h                            = e
         while h != &null && h->via != &null {
@@ -7628,10 +7628,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return self.tu.decl_name(unsafe (m as unsafe *Decl))
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(unsafe (m as unsafe *Decl))
-        var        s    = "op "
+        var *ctx? = NameLookup::ctx_of(unsafe (m as unsafe *Decl))
+        var s     = "op "
         for var i: usize = 0; i < m->op_token.size(); ++i {
-            s += ctx->get_spelling(m->op_token[i])
+            s += unwrap!(ctx)->get_spelling(m->op_token[i])
         }
 
         return s
@@ -7751,7 +7751,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 )->child_first(areq->range)
 
                 if e != &null {
-                    self.chain_notes(unsafe &bd, e)
+                    self.chain_notes(&bd, e)
                 }
 
                 bd.emit()
@@ -7793,7 +7793,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     f"'{i1}' gives it '{d1}' here; declare 'type {an} = ...' in '{xs}' to choose",
                 )->child_first(dnodes[1]->range)
                 if e != &null {
-                    self.chain_notes(unsafe &cd, e)
+                    self.chain_notes(&cd, e)
                 }
 
                 cd.emit()
@@ -7846,7 +7846,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 )
 
                 if e != &null {
-                    self.chain_notes(unsafe &sd, e)
+                    self.chain_notes(&sd, e)
                 }
 
                 sd.emit()
@@ -7880,7 +7880,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             if e != &null {
-                self.chain_notes(unsafe &ad, e)
+                self.chain_notes(&ad, e)
             }
 
             ad.emit()
@@ -7944,7 +7944,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             if e != &null {
-                self.chain_notes(unsafe &b2, e)
+                self.chain_notes(&b2, e)
             }
 
             b2.emit()
@@ -7971,7 +7971,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             )
 
             if copy_req {
-                self._note_not_copyable(unsafe &d, at, x, xs, is)
+                self._note_not_copyable(&d, at, x, xs, is)
             }
 
             var dc = if (req->transfer != Declarations::TransferKind::NotTransfer
@@ -8011,7 +8011,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         if e != &null {
-            self.chain_notes(unsafe &d, e)
+            self.chain_notes(&d, e)
         }
 
         d.emit()
@@ -8022,7 +8022,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// constructor; or it is an array; or it is not a COPY type, and then
     /// the method to declare is named.
     priv fn _note_not_copyable(self,
-                               d:        unsafe *DiagBuilder,
+                               d:        *DiagBuilder,
                                at:       SourceRange,
                                x:        unsafe *Type,
                                const xs: string,
@@ -8143,7 +8143,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         if e != &null {
-            self.chain_notes(unsafe &d, e)
+            self.chain_notes(&d, e)
         }
 
         d.emit()

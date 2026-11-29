@@ -40,7 +40,7 @@ import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 
 /// `path:line:col` of `loc`, or empty when it maps to nothing.
-pub fn codegen_ice_loc(ctx: unsafe *ASTContext, loc: SourceLocation) -> string {
+pub fn codegen_ice_loc(ctx: *ASTContext?, loc: SourceLocation) -> string {
     if ctx == &null || ctx->sm == &null {
         return ""
     }
@@ -59,7 +59,7 @@ pub fn codegen_ice_loc(ctx: unsafe *ASTContext, loc: SourceLocation) -> string {
 }
 
 /// ICE at `at`, reported as `id`. Never returns.
-pub fn codegen_ice(ctx: unsafe *ASTContext, id: DiagID, at: SourceRange, const msg: string) {
+pub fn codegen_ice(ctx: *ASTContext, id: DiagID, at: SourceRange, const msg: string) {
     var where_ = codegen_ice_loc(ctx, at.start)
     if where_.size() == 0 {
         kairo::std::ice_fail(msg)
@@ -82,6 +82,6 @@ pub fn codegen_ice(ctx: unsafe *ASTContext, id: DiagID, at: SourceRange, const m
 }
 
 /// ICE at `at`, reported as I003E (internal invariant violation).
-pub fn codegen_ice(ctx: unsafe *ASTContext, at: SourceRange, const msg: string) {
+pub fn codegen_ice(ctx: *ASTContext, at: SourceRange, const msg: string) {
     codegen_ice(ctx, DiagID::I003E, at, msg)
 }

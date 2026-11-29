@@ -94,7 +94,7 @@ fn first_difference(const a: string, const b: string) -> string {
 }
 
 /// Index of the node at family base pointer `p` in `ar`'s node table.
-fn node_index(ar: unsafe *ASTArchive, const ids: {u64: u32}, p: unsafe *Decl) -> u32 {
+fn node_index(ar: *ASTArchive, const ids: {u64: u32}, p: unsafe *Decl) -> u32 {
     if p == &null {
         return u32::MAX - 1
     }
@@ -112,9 +112,9 @@ fn node_index(ar: unsafe *ASTArchive, const ids: {u64: u32}, p: unsafe *Decl) ->
 /// what differs.
 fn symbols_differ(a:        unsafe *SymbolTable,
                   b:        unsafe *SymbolTable,
-                  wa:       unsafe *ASTArchive,
+                  wa:       *ASTArchive,
                   const ia: {u64: u32},
-                  wb:       unsafe *ASTArchive,
+                  wb:       *ASTArchive,
                   const ib: {u64: u32}) -> string {
     if a == &null || b == &null {
         if a == &null && b == &null {
@@ -163,9 +163,9 @@ pub class ASTRoundTrip {
     /// Serializes `ctx`'s tree and replaces it with the tree read back.
     /// On failure the parsed tree is still the context's and `err` says
     /// what went wrong.
-    pub static fn replace(ctx:          unsafe *ASTContext,
+    pub static fn replace(ctx:          *ASTContext,
                           psym:         *PreprocessorSymbolTable?,
-                          gs:           unsafe *GlobalDisambigTable,
+                          gs:           *GlobalDisambigTable,
                           @inout stats: RoundTripStats,
                           @inout err:   string) -> bool {
         var unsafe *old = ctx->tu
@@ -213,7 +213,7 @@ pub class ASTRoundTrip {
     /// difference.
     pub static fn verify(tu:           unsafe *TranslationUnit,
                          psym:         *PreprocessorSymbolTable?,
-                         gs:           unsafe *GlobalDisambigTable,
+                         gs:           *GlobalDisambigTable,
                          @inout stats: RoundTripStats,
                          @inout err:   string) -> bool {
         if tu == &null {
@@ -229,8 +229,8 @@ pub class ASTRoundTrip {
             }
         }
 
-        var unsafe *c2 = ASTRoundTrip::_fresh_context(tu->ctx)
-        var ok = ASTRoundTrip::_verify_in(tu, c2, unsafe &w, psym, gs, &err)
+        var *c2 = ASTRoundTrip::_fresh_context(tu->ctx)
+        var ok  = ASTRoundTrip::_verify_in(tu, c2, unsafe &w, psym, gs, &err)
         ASTRoundTrip::_drop_context(c2)
 
         // 5. a reader refuses what is not its own: another version, another
@@ -255,15 +255,15 @@ pub class ASTRoundTrip {
 
     /// A second context for the same file: same source, tokens, immediate
     /// table and index, no tree.
-    priv static fn _fresh_context(octx: unsafe *ASTContext) -> unsafe *ASTContext {
-        var unsafe *c = unsafe (@create ASTContext(
+    priv static fn _fresh_context(octx: *ASTContext) -> *ASTContext {
+        var *c = @create ASTContext(
             octx->fid,
             octx->sm,
             octx->tcm,
             octx->diags,
             octx->resolver,
             octx->ci,
-        ) as unsafe *ASTContext)
+        )
 
         c->source_path     = octx->source_path.copy()
         c->module_base     = octx->module_base
@@ -272,21 +272,21 @@ pub class ASTRoundTrip {
         return c
     }
 
-    priv static fn _drop_context(c: unsafe *ASTContext) {
+    priv static fn _drop_context(c: *ASTContext) {
         // The index is the original context's; this one only borrowed it.
         c->hoisted = &null
         if c != &null {
-            @destroy unsafe (c as *ASTContext)
+            @destroy c
         }
     }
 
     /// True when a reader given `bytes` builds no tree.
-    priv static fn _refused(octx:        unsafe *ASTContext,
+    priv static fn _refused(octx:        *ASTContext,
                             const bytes: ByteWriter,
                             len:         usize,
                             psym:        *PreprocessorSymbolTable?,
-                            gs:          unsafe *GlobalDisambigTable) -> bool {
-        var unsafe *c      = ASTRoundTrip::_fresh_context(octx)
+                            gs:          *GlobalDisambigTable) -> bool {
+        var        *c      = ASTRoundTrip::_fresh_context(octx)
         var        r       = ASTBinReader()
         var unsafe *t      = r.read(bytes.bytes(), len, c, psym, gs)
         var        refused = t == &null && c->tu == &null
@@ -294,10 +294,10 @@ pub class ASTRoundTrip {
         return refused
     }
 
-    priv static fn _refuses_damage(octx:       unsafe *ASTContext,
+    priv static fn _refuses_damage(octx:       *ASTContext,
                                    w:          unsafe *ASTBinWriter,
                                    psym:       *PreprocessorSymbolTable?,
-                                   gs:         unsafe *GlobalDisambigTable,
+                                   gs:         *GlobalDisambigTable,
                                    @inout err: string) -> bool {
         var _td = TimeRegion("Refuse")
         var len = w->out.size()
@@ -342,10 +342,10 @@ pub class ASTRoundTrip {
     }
 
     priv static fn _verify_in(tu:         unsafe *TranslationUnit,
-                              c2:         unsafe *ASTContext,
+                              c2:         *ASTContext,
                               w:          unsafe *ASTBinWriter,
                               psym:       *PreprocessorSymbolTable?,
-                              gs:         unsafe *GlobalDisambigTable,
+                              gs:         *GlobalDisambigTable,
                               @inout err: string) -> bool {
         var r                            = ASTBinReader()
         var tu2: unsafe *TranslationUnit = &null
@@ -410,8 +410,8 @@ pub class ASTRoundTrip {
             }
         }
 
-        var unsafe *wa = w->ar.me()
-        var unsafe *wb = r.ar.me()
+        var *wa = w->ar.me()
+        var *wb = r.ar.me()
 
         if tu->dc_scope != tu2->dc_scope {
             err = "the reloaded TU is wired to a different hoisted scope"

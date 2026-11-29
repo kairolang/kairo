@@ -134,13 +134,13 @@ pub class InterfacePCH {
     /// request (--verbose): the TUs report the same errors.
     pub var diag: BufferedDiagSink
 
-    priv var _ctxs:   cxx::std::vector<unsafe *ASTContext>
+    priv var _ctxs:   cxx::std::vector<*ASTContext>
     priv var _fids:   cxx::std::vector<FileID>
     priv var _ksizes: cxx::std::vector<u32>
     priv var _plans:  cxx::std::vector<unsafe *EmitPlan>
-    priv var _psym:   *PreprocessorSymbolTable?            = null
-    priv var _insts:  unsafe *InstantiationRegistry        = &null
-    priv var _locmap: unsafe *ClangLocMap                  = &null
+    priv var _psym:   *PreprocessorSymbolTable?          = null
+    priv var _insts:  unsafe *InstantiationRegistry      = &null
+    priv var _locmap: unsafe *ClangLocMap                = &null
     /// The sinks own what their tokens' locations and literals point into:
     /// alive until the parse is over.
     priv var _keep:  cxx::std::vector<unsafe *TokenSink>
@@ -183,7 +183,7 @@ pub class InterfacePCH {
     /// its Preamble plan already run (or null to plan in the stream): plans
     /// are most of the stream's own cost and need nothing serial, so the
     /// driver runs them on the pool first and the TU's compile reuses them.
-    pub fn add(self, ctx: unsafe *ASTContext, fid: FileID, ksize: u32, plan: unsafe *EmitPlan) {
+    pub fn add(self, ctx: *ASTContext, fid: FileID, ksize: u32, plan: unsafe *EmitPlan) {
         self._ctxs.push_back(ctx)
         self._fids.push_back(fid)
         self._ksizes.push_back(ksize)

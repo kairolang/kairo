@@ -82,7 +82,7 @@ pub class RetractStats {
 
 /// takes the files `fids` (their contexts still in `gs`: call
 /// before they are detached) out of the registry.
-pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
+pub fn retract_instances(gs:         *GlobalDisambigTable,
                          sm:         *SourceManager,
                          freg:       unsafe *ForeignRegistry,
                          const fids: cxx::std::vector<u32>) -> RetractStats {
@@ -91,7 +91,7 @@ pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
     var in_f = llvm::DenseSet<u64>()
     for var f: u32 in fids {
         in_f.insert(f as u64)
-        var unsafe *c = gs->get_context(f)
+        var *c? = gs->get_context(f)
         if c != &null {
             ctxs.insert(c as usize as u64)
         }
@@ -158,7 +158,7 @@ pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
                     break
                 }
 
-                var unsafe *dc = NameLookup::ctx_of(d)
+                var *dc? = NameLookup::ctx_of(d)
                 if dc != &null && ctxs.contains(dc as usize as u64) {
                     hit = true
                 }
@@ -306,7 +306,7 @@ pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
                     break
                 }
 
-                var unsafe *dc = NameLookup::ctx_of(cur)
+                var *dc? = NameLookup::ctx_of(cur)
                 if dc != &null && ctxs.contains(dc as usize as u64) {
                     is_dead = true
                     break
@@ -331,7 +331,7 @@ pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
             if is_dead {
                 // The stand-in of a declaration of the set itself, against
                 // something imported into a dropped shell.
-                var unsafe *own = NameLookup::ctx_of(decls[i])
+                var *own? = NameLookup::ctx_of(decls[i])
                 if own != &null
                     && ctxs.contains(own as usize as u64)
                     && !dead_nodes.contains(decls[i] as usize as u64) {
@@ -346,7 +346,7 @@ pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
                 } else {
                     gone.push(usrs[i])
                     if dbg {
-                        var unsafe *oc = NameLookup::ctx_of(decls[i])
+                        var *oc? = NameLookup::ctx_of(decls[i])
                         var where_ = if (oc != &null && oc->sm != &null) => (oc->sm->get_filename(
                                          oc->fid,
                                      ))
@@ -411,7 +411,7 @@ pub fn retract_instances(gs:         unsafe *GlobalDisambigTable,
 /// conformance rows, tuple records, nullable layouts and
 /// default-argument thunks. A hit here is a retraction that
 /// missed something; no hit says nothing about those.
-pub fn verify_retired(gs:            unsafe *GlobalDisambigTable,
+pub fn verify_retired(gs:            *GlobalDisambigTable,
                       freg:          unsafe *ForeignRegistry,
                       const retired: cxx::std::vector<unsafe *void>) -> usize {
     var dead = llvm::DenseSet<u64>()
@@ -450,7 +450,7 @@ pub fn verify_retired(gs:            unsafe *GlobalDisambigTable,
                 continue
             }
 
-            var unsafe *dc = NameLookup::ctx_of(own[k])
+            var *dc? = NameLookup::ctx_of(own[k])
             if dc != &null && dead.contains(dc as usize as u64) {
                 bad += 1
                 if bad <= 20 {
@@ -472,7 +472,7 @@ pub fn verify_retired(gs:            unsafe *GlobalDisambigTable,
         for var i: usize = 0; i < usrs.size(); ++i {
             var unsafe *cur = decls[i]
             for var hop: usize = 0; hop < 16 && cur != &null; ++hop {
-                var unsafe *dc = NameLookup::ctx_of(cur)
+                var *dc? = NameLookup::ctx_of(cur)
                 if dc != &null && dead.contains(dc as usize as u64) {
                     bad += 1
                     if bad <= 20 {

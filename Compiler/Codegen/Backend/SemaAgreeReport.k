@@ -90,7 +90,7 @@ pub fn agree_text_magic() -> string {
 }
 
 /// Reports `f` into `ctx`'s sink.
-pub fn agree_emit(ctx: unsafe *ASTContext, const f: AgreeFinding) {
+pub fn agree_emit(ctx: *ASTContext, const f: AgreeFinding) {
     var b = ctx->diag_sink.report(
         DiagCode(DiagID::I012W),
         f.at.start,

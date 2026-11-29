@@ -97,15 +97,15 @@ pub class DiagBuilder {
     /// ## Labels
 
     /// Attaches a primary label (`^^^`) to `range`.
-    pub fn first(self, range: SourceRange, const text: string = "") -> unsafe *Self {
+    pub fn first(self, range: SourceRange, const text: string = "") -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
 
         if !range.is_valid() {
-            return unsafe &self
+            return &self
         }
 
         var label = DiagLabel{}
@@ -113,19 +113,19 @@ pub class DiagBuilder {
         label.text  = text.copy()
         label.style = DiagLabel::Style::Primary
         diag->labels.push(label)
-        return unsafe &self
+        return &self
     }
 
     /// Attaches a secondary label (`+++`) to `range`.
-    pub fn second(self, range: SourceRange, const text: string = "") -> unsafe *Self {
+    pub fn second(self, range: SourceRange, const text: string = "") -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
 
         if !range.is_valid() {
-            return unsafe &self
+            return &self
         }
 
         var label = DiagLabel{}
@@ -133,19 +133,19 @@ pub class DiagBuilder {
         label.text  = text.copy()
         label.style = DiagLabel::Style::Secondary
         diag->labels.push(label)
-        return unsafe &self
+        return &self
     }
 
     /// Attaches a highlight label (`---`) to `range`.
-    fn highlight(self, range: SourceRange, const text: string = "") -> unsafe *Self {
+    fn highlight(self, range: SourceRange, const text: string = "") -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
 
         if !range.is_valid() {
-            return unsafe &self
+            return &self
         }
 
         var label = DiagLabel{}
@@ -153,21 +153,21 @@ pub class DiagBuilder {
         label.text  = text.copy()
         label.style = DiagLabel::Style::Highlight
         diag->labels.push(label)
-        return unsafe &self
+        return &self
     }
 
     /// Attaches a strikethrough label (`~~~`) to `range`.
     /// Rendered with Unicode combining strikethrough in `PrettyConsumer`;
     /// falls back to ASCII in all other consumers.
-    fn strike(self, range: SourceRange, const text: string = "") -> unsafe *Self {
+    fn strike(self, range: SourceRange, const text: string = "") -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
 
         if !range.is_valid() {
-            return unsafe &self
+            return &self
         }
 
         var label = DiagLabel{}
@@ -175,25 +175,22 @@ pub class DiagBuilder {
         label.text  = text.copy()
         label.style = DiagLabel::Style::StrikeThrough
         diag->labels.push(label)
-        return unsafe &self
+        return &self
     }
 
     /// ## Fix-its
 
     /// Attaches a fix-it that replaces `range` with `replacement`.
     /// `msg` is shown to the user describing the intent of the edit.
-    pub fn fix(self,
-               range:             SourceRange,
-               const replacement: string,
-               const msg:         string) -> unsafe *Self {
+    pub fn fix(self, range: SourceRange, const replacement: string, const msg: string) -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
 
         if !range.is_valid() {
-            return unsafe &self
+            return &self
         }
 
         var f = FixIt{}
@@ -202,19 +199,19 @@ pub class DiagBuilder {
         f.message     = msg.copy()
         f.kind        = FixKind::Replace
         diag->fixits.push(f)
-        return unsafe &self
+        return &self
     }
 
     /// Delete `range` (no insertion).
-    pub fn remove(self, range: SourceRange, const msg: string) -> unsafe *Self {
+    pub fn remove(self, range: SourceRange, const msg: string) -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
 
         if !range.is_valid() {
-            return unsafe &self
+            return &self
         }
 
         var f = FixIt{}
@@ -223,12 +220,12 @@ pub class DiagBuilder {
         f.message     = msg.copy()
         f.kind        = FixKind::Remove
         diag->fixits.push(f)
-        return unsafe &self
+        return &self
     }
 
-    pub fn fix(self, const msg: string) -> unsafe *Self {
+    pub fn fix(self, const msg: string) -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
@@ -239,16 +236,13 @@ pub class DiagBuilder {
         f.message     = msg.copy()
 
         diag->fixits.push(f)
-        return unsafe &self
+        return &self
     }
 
     /// Attaches a fix-it that inserts `text` at `loc` (zero-length replacement).
-    pub fn insert(self,
-                  loc:        SourceLocation,
-                  const text: string,
-                  const msg:  string) -> unsafe *Self {
+    pub fn insert(self, loc: SourceLocation, const text: string, const msg: string) -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
@@ -258,7 +252,7 @@ pub class DiagBuilder {
         r.end   = loc
 
         if !loc.is_valid() {
-            return unsafe &self
+            return &self
         }
 
         var f = FixIt{}
@@ -267,7 +261,7 @@ pub class DiagBuilder {
         f.message     = msg.copy()
         f.kind        = FixKind::Add
         diag->fixits.push(f)
-        return unsafe &self
+        return &self
     }
 
     /// ## Child diagnostics
@@ -277,9 +271,9 @@ pub class DiagBuilder {
     priv fn _add_child(self,
                        const code: DiagCode,
                        loc:        SourceLocation,
-                       const msg:  string) -> unsafe *Self {
+                       const msg:  string) -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
@@ -287,12 +281,12 @@ pub class DiagBuilder {
         if loc == SourceLocation::invalid() {
             diag->children.push(@create Diagnostic(code.copy(), msg.copy()))
 
-            return unsafe &self
+            return &self
         }
 
         diag->children.push(@create Diagnostic(code.copy(), loc, msg.copy()))
 
-        return unsafe &self
+        return &self
     }
 
     /// Attaches a child note. Overloaded for with/without source location.
@@ -302,56 +296,47 @@ pub class DiagBuilder {
     /// `->child_first(r)`; `->first(r)` would label the parent, drawing the
     /// note's range on the parent's own line, or on another file's line of
     /// the same number.
-    pub fn note(self,
-                const code: DiagCode,
-                loc:        SourceLocation,
-                const msg:  string) -> unsafe *Self {
+    pub fn note(self, const code: DiagCode, loc: SourceLocation, const msg: string) -> *Self {
         return self._add_child(code, loc, msg.copy())
     }
 
-    pub fn note(self, const code: DiagCode, const msg: string) -> unsafe *Self {
+    pub fn note(self, const code: DiagCode, const msg: string) -> *Self {
         return self._add_child(code, SourceLocation::invalid(), msg.copy())
     }
 
     /// Attaches a child warning.
-    pub fn warning(self,
-                   const code: DiagCode,
-                   loc:        SourceLocation,
-                   const msg:  string) -> unsafe *Self {
+    pub fn warning(self, const code: DiagCode, loc: SourceLocation, const msg: string) -> *Self {
         return self._add_child(code, loc, msg.copy())
     }
 
-    fn warning(self, const code: DiagCode, const msg: string) -> unsafe *Self {
+    fn warning(self, const code: DiagCode, const msg: string) -> *Self {
         return self._add_child(code, SourceLocation::invalid(), msg.copy())
     }
 
     /// Attaches a child remark.
-    fn remark(self, const code: DiagCode, loc: SourceLocation, const msg: string) -> unsafe *Self {
+    fn remark(self, const code: DiagCode, loc: SourceLocation, const msg: string) -> *Self {
         return self._add_child(code, loc, msg.copy())
     }
 
-    fn remark(self, const code: DiagCode, const msg: string) -> unsafe *Self {
+    fn remark(self, const code: DiagCode, const msg: string) -> *Self {
         return self._add_child(code, SourceLocation::invalid(), msg.copy())
     }
 
     /// Attaches a child verbose note.
-    fn verbose(self, const code: DiagCode, loc: SourceLocation, const msg: string) -> unsafe *Self {
+    fn verbose(self, const code: DiagCode, loc: SourceLocation, const msg: string) -> *Self {
         return self._add_child(code, loc, msg.copy())
     }
 
     /// Attaches a child debug note (stripped in release builds).
-    fn debug_note(self,
-                  const code: DiagCode,
-                  loc:        SourceLocation,
-                  const msg:  string) -> unsafe *Self {
+    fn debug_note(self, const code: DiagCode, loc: SourceLocation, const msg: string) -> *Self {
         return self._add_child(code, loc, msg.copy())
     }
 
-    fn verbose(self, const code: DiagCode, const msg: string) -> unsafe *Self {
+    fn verbose(self, const code: DiagCode, const msg: string) -> *Self {
         return self._add_child(code, SourceLocation::invalid(), msg.copy())
     }
 
-    fn debug_note(self, const code: DiagCode, const msg: string) -> unsafe *Self {
+    fn debug_note(self, const code: DiagCode, const msg: string) -> *Self {
         return self._add_child(code, SourceLocation::invalid(), msg.copy())
     }
 
@@ -364,11 +349,11 @@ pub class DiagBuilder {
     /// nothing consumes.
 
     /// Attaches a child note; label it with child_first (see the note above).
-    pub fn note(self, loc: SourceLocation, const msg: string) -> unsafe *Self {
+    pub fn note(self, loc: SourceLocation, const msg: string) -> *Self {
         return self._add_child(DiagCode(DiagID::I900N), loc, msg.copy())
     }
 
-    pub fn note(self, const msg: string) -> unsafe *Self {
+    pub fn note(self, const msg: string) -> *Self {
         return self._add_child(
             DiagCode(DiagID::I900N),
             SourceLocation::invalid(),
@@ -377,11 +362,11 @@ pub class DiagBuilder {
     }
 
     /// Attaches a child warning.
-    fn warning(self, loc: SourceLocation, const msg: string) -> unsafe *Self {
+    fn warning(self, loc: SourceLocation, const msg: string) -> *Self {
         return self._add_child(DiagCode(DiagID::I900W), loc, msg.copy())
     }
 
-    fn warning(self, const msg: string) -> unsafe *Self {
+    fn warning(self, const msg: string) -> *Self {
         return self._add_child(
             DiagCode(DiagID::I900W),
             SourceLocation::invalid(),
@@ -390,11 +375,11 @@ pub class DiagBuilder {
     }
 
     /// Attaches a child remark.
-    fn remark(self, loc: SourceLocation, const msg: string) -> unsafe *Self {
+    fn remark(self, loc: SourceLocation, const msg: string) -> *Self {
         return self._add_child(DiagCode(DiagID::I900R), loc, msg.copy())
     }
 
-    pub fn remark(self, const msg: string) -> unsafe *Self {
+    pub fn remark(self, const msg: string) -> *Self {
         return self._add_child(
             DiagCode(DiagID::I900R),
             SourceLocation::invalid(),
@@ -403,11 +388,11 @@ pub class DiagBuilder {
     }
 
     /// Attaches a child verbose note.
-    fn verbose(self, loc: SourceLocation, const msg: string) -> unsafe *Self {
+    fn verbose(self, loc: SourceLocation, const msg: string) -> *Self {
         return self._add_child(DiagCode(DiagID::I900V), loc, msg.copy())
     }
 
-    fn verbose(self, const msg: string) -> unsafe *Self {
+    fn verbose(self, const msg: string) -> *Self {
         return self._add_child(
             DiagCode(DiagID::I900V),
             SourceLocation::invalid(),
@@ -416,11 +401,11 @@ pub class DiagBuilder {
     }
 
     /// Attaches a child debug note (stripped in release builds).
-    fn debug_note(self, loc: SourceLocation, const msg: string) -> unsafe *Self {
+    fn debug_note(self, loc: SourceLocation, const msg: string) -> *Self {
         return self._add_child(DiagCode(DiagID::I900D), loc, msg.copy())
     }
 
-    fn debug_note(self, const msg: string) -> unsafe *Self {
+    fn debug_note(self, const msg: string) -> *Self {
         return self._add_child(
             DiagCode(DiagID::I900D),
             SourceLocation::invalid(),
@@ -434,15 +419,15 @@ pub class DiagBuilder {
     /// Silently no-ops if no child has been added yet.
 
     /// Attaches a primary label to the last child diagnostic.
-    pub fn child_first(self, range: SourceRange, const text: string = "") -> unsafe *Self {
+    pub fn child_first(self, range: SourceRange, const text: string = "") -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
 
         if range.is_invalid() {
-            return unsafe &self
+            return &self
         }
 
         if diag->children.size() > 0 {
@@ -454,19 +439,19 @@ pub class DiagBuilder {
             child->labels.push(label)
         }
 
-        return unsafe &self
+        return &self
     }
 
     /// Attaches a secondary label to the last child diagnostic.
-    fn child_second(self, range: SourceRange, const text: string = "") -> unsafe *Self {
+    fn child_second(self, range: SourceRange, const text: string = "") -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
 
         if range.is_invalid() {
-            return unsafe &self
+            return &self
         }
 
         if diag->children.size() > 0 {
@@ -478,22 +463,22 @@ pub class DiagBuilder {
             child->labels.push(label)
         }
 
-        return unsafe &self
+        return &self
     }
 
     /// Attaches a fix-it to the last child diagnostic.
     pub fn child_fix(self,
                      range:             SourceRange,
                      const replacement: string,
-                     const msg:         string) -> unsafe *Self {
+                     const msg:         string) -> *Self {
         if self._diag == &null {
-            return unsafe &self
+            return &self
         }
 
         var diag: *Diagnostic = self._diag
 
         if range.is_invalid() {
-            return unsafe &self
+            return &self
         }
 
         if diag->children.size() > 0 {
@@ -505,7 +490,7 @@ pub class DiagBuilder {
             child->fixits.push(f)
         }
 
-        return unsafe &self
+        return &self
     }
 
     /// ## Emission

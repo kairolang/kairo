@@ -537,7 +537,7 @@ extend CompilerInstance {
         )
 
         for var i: usize = 0; i < self._kincludes->agree_found.size(); ++i {
-            var unsafe *ctx = self._kincludes->agree_ctx[i]
+            var *ctx = self._kincludes->agree_ctx[i]
             if says && ctx != &null {
                 agree_emit(ctx, self._kincludes->agree_found[i])
                 ctx->diag_sink.drain_into(self._diag, self._sm)

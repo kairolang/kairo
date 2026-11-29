@@ -137,7 +137,7 @@ pub struct ParseOptions {
 ///       pointer here dangles, including anything reached through ctx or tu.
 pub class ParsedUnit {
     pub var fid: u32                     = u32::MAX
-    pub var ctx: unsafe *ASTContext      = &null
+    pub var ctx: *ASTContext?            = null
     pub var tu:  unsafe *TranslationUnit = &null
 
     /// Transitive fid set the parse touched. In Semantic mode this is the
@@ -420,7 +420,7 @@ pub fn parse_file(ci:         unsafe *CompilerInstance,
     var unsafe *action = unsafe (@create FrontendAction(
         path.copy(),
         mp,
-        unsafe &*ci->global_scope(),
+        &*ci->global_scope(),
         unsafe (ci->imp() as *ImportResolver),
         ci,
     ) as unsafe *FrontendAction)
@@ -684,8 +684,8 @@ pub fn reparse(ci: unsafe *CompilerInstance, fid: u32, opts: ParseOptions) -> Pa
     // The module path is a property of the file's position in the import graph,
     // not of its bytes, so it has to survive the release   and the context that
     // holds it is about to be destroyed. Capture before invalidating.
-    var        mod_path = ModulePath()
-    var unsafe *old_ctx = ci->global_scope()->get_context(fid)
+    var mod_path  = ModulePath()
+    var *old_ctx? = ci->global_scope()->get_context(fid)
     if old_ctx != &null {
         mod_path = old_ctx->module_base
     }

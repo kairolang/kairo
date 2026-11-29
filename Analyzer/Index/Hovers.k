@@ -115,7 +115,7 @@ extend IndexWalker {
     /// A type as a diagnostic spells it. Through TypeUtil, not TypePrinter:
     /// an inferred type is a canonical node with no source form, and only
     /// the Sema printer knows how to spell those.
-    fn type_str_(self, t: unsafe *Type, ctx: unsafe *ASTContext) -> string {
+    fn type_str_(self, t: unsafe *Type, ctx: *ASTContext?) -> string {
         if (t == &null) || (ctx == &null) {
             return ""
         }
@@ -358,7 +358,7 @@ extend IndexWalker {
             head = self.head_(d)
         }
 
-        var unsafe *ctx = NameLookup::ctx_of(d)
+        var *ctx? = NameLookup::ctx_of(d)
         if ctx == &null {
             ctx = self.ast_()
         }
@@ -818,7 +818,7 @@ extend IndexWalker {
             // extension is found by the type it targets, not by an import.
             var fids = self.sc->g->all_fids()
             for var fi: usize = 0; (fi < fids.size()) && (lines.size() < 60); ++fi {
-                var unsafe *octx = self.sc->g->get_context(fids[fi])
+                var *octx? = self.sc->g->get_context(fids[fi])
                 if (octx == &null) || (octx->tu == &null) {
                     continue
                 }
@@ -846,8 +846,8 @@ extend IndexWalker {
                 }
             }
         } else if isa<Declarations::EnumDecl>(d) {
-            var unsafe *e   = cast<Declarations::EnumDecl>(d)
-            var unsafe *ctx = NameLookup::ctx_of(d)
+            var unsafe *e    = cast<Declarations::EnumDecl>(d)
+            var        *ctx? = NameLookup::ctx_of(d)
             if ctx == &null {
                 ctx = self.ast_()
             }
@@ -880,9 +880,7 @@ extend IndexWalker {
     /// One variant as it reads in its enum: `Name { a: T, b: U }` for a
     /// payload, `Name = 3` for a plain variant whose value Sema computed
     /// (implicit values too: the reader wants the number, not the rule).
-    fn variant_line_(self,
-                     v:   unsafe *Declarations::EnumVariantDecl,
-                     ctx: unsafe *ASTContext) -> string {
+    fn variant_line_(self, v: unsafe *Declarations::EnumVariantDecl, ctx: *ASTContext) -> string {
         var s: string = sema_dump_decl_name(ctx, unsafe (v as unsafe *Decl))
         if v->payload.size() > 0 {
             s += " { "
@@ -1020,7 +1018,7 @@ extend IndexWalker {
     /// header sets both follow the invocation's TargetOptions): said when
     /// the entry named one with --target, which may not be the host.
     fn target_note_(self) -> string {
-        var unsafe *ctx = self.ast_()
+        var *ctx = self.ast_()
         if (ctx == &null) || (ctx->ci == &null) || ctx->ci->target.triple.is_empty() {
             return ""
         }
@@ -1074,8 +1072,8 @@ extend IndexWalker {
         }
 
         self.hovers.push(base.copy())
-        var        idx  = (self.hovers.size() - 1) as u32
-        var unsafe *ctx = NameLookup::ctx_of(d)
+        var idx   = (self.hovers.size() - 1) as u32
+        var *ctx? = NameLookup::ctx_of(d)
         if ctx == &null {
             ctx = self.ast_()
         }

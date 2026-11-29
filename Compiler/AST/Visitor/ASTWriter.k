@@ -80,8 +80,14 @@ import AST::Node::Patterns::{
     WildcardPattern,
 }
 import AST::Node::PrimaryExpressions::{
-    BooleanLiteralExpr, ChainExpr,      CharacterLiteralExpr, FloatingLiteralExpr,
-    IntegerLiteralExpr, NamedIdentExpr, NullLiteralExpr,      StringLiteralExpr,
+    BooleanLiteralExpr,
+    ChainExpr,
+    CharacterLiteralExpr,
+    FloatingLiteralExpr,
+    IntegerLiteralExpr,
+    NamedIdentExpr,
+    NullLiteralExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Program::{
     TopLevelItem,
@@ -102,7 +108,7 @@ pub class <T> ListBuilder {
     priv var _buf:   ArenaList<T>
     priv var _arena: unsafe *ArenaAllocator
 
-    pub fn ListBuilder(self, ctx: unsafe *ASTContext) {
+    pub fn ListBuilder(self, ctx: *ASTContext) {
         self._arena = unsafe &ctx->ast_alloc
         // Slabs of 16, not ArenaList's 256: the buffer is copied out by
         // freeze_into and its slabs stay in the context's arena for good (a
@@ -156,7 +162,7 @@ pub class <T> ListRewriter {
     priv var _arena:  unsafe *ArenaAllocator
     priv var _dirty:  bool                       = false
 
-    fn ListRewriter(self, source: *FrozenList<T>, ctx: unsafe *ASTContext) {
+    fn ListRewriter(self, source: *FrozenList<T>, ctx: *ASTContext) {
         self._source = source
         self._arena  = unsafe &ctx->ast_alloc
     }
@@ -294,8 +300,8 @@ pub class <T> ListRewriter {
 
 // TODO(DUCK-GENERIC): D uses rebuild_dc_decls, rebuild_decl_list, rebuild_expr_list, rebuild_pattern_list, rebuild_stmt_list, rebuild_toplevel_items, rebuild_type_list, transform_align_of_expr, transform_alternation_pattern, transform_anon_initializer_expr, transform_assign_operator_expr, transform_attributed_expr, ... (143). Stage 0 was duck-typed; bound it or keep `: type`.
 pub class <D: type> ASTWriter {
-    pub var ctx:  unsafe *ASTContext
-    pub var stop: bool               = false
+    pub var ctx:  *ASTContext
+    pub var stop: bool        = false
 
     fn dyn(self) -> unsafe *D {
         return unsafe ((&self) as *D)

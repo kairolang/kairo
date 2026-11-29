@@ -101,7 +101,7 @@ import std::c_char
 
 //  the archive's hooks
 
-fn hook_alloc(ar: unsafe *ASTArchive, cat: u8) -> unsafe *void {
+fn hook_alloc(ar: *ASTArchive, cat: u8) -> unsafe *void {
     if cat == CAT_DECL {
         return unsafe (decl_alloc(ar) as unsafe *void)
     }
@@ -125,7 +125,7 @@ fn hook_alloc(ar: unsafe *ASTArchive, cat: u8) -> unsafe *void {
     return &null
 }
 
-fn hook_io(ar: unsafe *ASTArchive, cat: u8, p: unsafe *void) {
+fn hook_io(ar: *ASTArchive, cat: u8, p: unsafe *void) {
     if cat == CAT_DECL {
         decl_io(ar, unsafe (p as unsafe *Decl))
     } else if cat == CAT_EXPR {
@@ -143,7 +143,7 @@ fn hook_dc(d: unsafe *Decl) -> unsafe *DeclContext {
     return decl_dc(d)
 }
 
-fn install_hooks(ar: unsafe *ASTArchive) {
+fn install_hooks(ar: *ASTArchive) {
     ar->alloc_hook = hook_alloc
     ar->io_hook    = hook_io
     ar->dc_hook    = hook_dc
@@ -158,7 +158,7 @@ fn install_hooks(ar: unsafe *ASTArchive) {
 /// Parsing on what it built), and the
 /// fields the reader REBUILDS (scope, dc_scope, dc_symbols, out_of_line,
 /// module_self) are restored by ASTParse::rebuild_derived, not stored.
-fn io_tu(ar: unsafe *ASTArchive, tu: unsafe *TranslationUnit) {
+fn io_tu(ar: *ASTArchive, tu: unsafe *TranslationUnit) {
     ar->flag(&tu->has_eval_if)
     ar->flag(&tu->has_eval_for)
     ar->flag(&tu->has_prim_member)
@@ -412,13 +412,13 @@ pub class ASTBinWriter {
     pub fn write(self,
                  tu:   unsafe *TranslationUnit,
                  psym: *PreprocessorSymbolTable?,
-                 gs:   unsafe *GlobalDisambigTable) -> bool {
+                 gs:   *GlobalDisambigTable) -> bool {
         if tu == &null || tu->ctx == &null {
             self.ar.fail("no translation unit to serialize")
             return false
         }
 
-        var unsafe *ar = self.ar.me()
+        var *ar = self.ar.me()
         ar->begin_writing()
 
         // Only a parsed tree: the stage says so for the whole TU, and the
@@ -503,10 +503,10 @@ pub class ASTBinReader {
     pub fn read(self,
                 data: unsafe *const u8,
                 len:  usize,
-                ctx:  unsafe *ASTContext,
+                ctx:  *ASTContext?,
                 psym: *PreprocessorSymbolTable?,
-                gs:   unsafe *GlobalDisambigTable) -> unsafe *TranslationUnit {
-        var unsafe *ar = self.ar.me()
+                gs:   *GlobalDisambigTable) -> unsafe *TranslationUnit {
+        var *ar = self.ar.me()
         ar->begin_reading()
         install_hooks(ar)
 
@@ -613,8 +613,9 @@ pub class ASTBinReader {
             return &null
         }
 
+        var home: *ASTContext = ctx
         var unsafe *tu = ctx->alloc_init_pp<TranslationUnit>(
-            ctx,
+            home,
             ctx->fid,
             ctx->hoisted,
             gs,

@@ -444,7 +444,7 @@ extend EmitIR {
 
     /// `at` lies in a file under the builtins or std root.
     priv fn _in_lib_root(self, at: SourceRange) -> bool {
-        var unsafe *ctx = self._cg->ctx
+        var *ctx = self._cg->ctx
         if ctx->sm == &null || ctx->ci == &null || !at.start.is_valid() {
             return false
         }
