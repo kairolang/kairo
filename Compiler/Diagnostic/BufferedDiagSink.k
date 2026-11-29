@@ -14,6 +14,7 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/STLExtras.h"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
@@ -360,8 +361,8 @@ pub class BufferedDiagSink derives DiagEngineVBase {
     /// `_diags` in (file, offset, push order): a total order, so the result
     /// is the same whatever sort runs it.
     priv fn _sort_by_source_order(self, sm: *SourceManager) {
-        var n                                   = self._diags.size()
-        var keys: cxx::std::vector<DiagSortKey>
+        var n                                       = self._diags.size()
+        var keys: llvm::SmallVector<DiagSortKey, 2>
         keys.reserve(n)
         for var i: usize = 0; i < n; ++i {
             var key = DiagSortKey()

@@ -112,24 +112,24 @@ pub class LinkerOptions {
 
     /// # WASM / WASI
 
-    pub var wasm_exec_model:         string                   = "command"
-    pub var wasi_version:            string                   = "preview1"
-    pub var wasm_export:             cxx::std::vector<string> ///< --wasm-export (repeatable)
-    pub var wasm_import_memory:      bool                     = false
-    pub var wasm_export_memory:      bool                     = false
-    pub var wasm_max_memory:         i32                      = 0
-    pub var wasm_initial_memory:     i32                      = DEFAULT_WASM_INITIAL_MEMORY
-    pub var wasm_stack_size:         i32                      = DEFAULT_WASM_STACK_SIZE
-    pub var wasm_initial_memory_set: bool                     = false ///< given on the command line; the 65536 default is not a request
-    pub var wasm_stack_size_set:     bool                     = false ///< same: wasm-ld sizes memory from the data when unasked
-    pub var wasi:                    bool                     = false
-    pub var f_wasm_bulk_memory:      i32                      = -1
-    pub var f_wasm_threads:          i32                      = -1
-    pub var f_wasm_tail_calls:       i32                      = -1
-    pub var f_wasm_simd:             i32                      = -1
-    pub var f_wasm_sign_ext:         i32                      = -1
-    pub var f_wasm_reference_types:  i32                      = -1
-    pub var f_wasm_exceptions:       i32                      = -1
+    pub var wasm_exec_model:         string   = "command"
+    pub var wasi_version:            string   = "preview1"
+    pub var wasm_export:             [string] ///< --wasm-export (repeatable)
+    pub var wasm_import_memory:      bool     = false
+    pub var wasm_export_memory:      bool     = false
+    pub var wasm_max_memory:         i32      = 0
+    pub var wasm_initial_memory:     i32      = DEFAULT_WASM_INITIAL_MEMORY
+    pub var wasm_stack_size:         i32      = DEFAULT_WASM_STACK_SIZE
+    pub var wasm_initial_memory_set: bool     = false ///< given on the command line; the 65536 default is not a request
+    pub var wasm_stack_size_set:     bool     = false ///< same: wasm-ld sizes memory from the data when unasked
+    pub var wasi:                    bool     = false
+    pub var f_wasm_bulk_memory:      i32      = -1
+    pub var f_wasm_threads:          i32      = -1
+    pub var f_wasm_tail_calls:       i32      = -1
+    pub var f_wasm_simd:             i32      = -1
+    pub var f_wasm_sign_ext:         i32      = -1
+    pub var f_wasm_reference_types:  i32      = -1
+    pub var f_wasm_exceptions:       i32      = -1
 
     /// # embedded / bare metal
 
@@ -274,7 +274,7 @@ pub class LinkerOptions {
         o.wasm_stack_size_set     = args.is_set("wasm-stack-size")
         o.wasi                    = args.get_bool("wasi")
         for s in *args.get_list("wasm-export") {
-            o.wasm_export.push_back(s.copy())
+            o.wasm_export.push(s.copy())
         }
 
         o.f_wasm_bulk_memory     = args.get_feature("wasm-bulk-memory")

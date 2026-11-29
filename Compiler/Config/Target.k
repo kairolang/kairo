@@ -306,9 +306,9 @@ pub class TargetOptions {
     /// -target-feature takes the sign as part of the value, and a bare name
     /// is silently ignored by the backend rather than rejected, so the sign
     /// is made explicit here instead of leaving a typo'd flag to do nothing.
-    pub fn feature_list(self) -> cxx::std::vector<string> {
-        var out        = cxx::std::vector<string>()
-        var run: usize = 0
+    pub fn feature_list(self) -> [string] {
+        var out: [string]
+        var run: usize    = 0
         for var i: usize = 0; i <= self.mfeatures.size(); ++i {
             if i == self.mfeatures.size() || self.mfeatures.data()[i] == (',' as u8) {
                 var cur = string()
@@ -316,9 +316,9 @@ pub class TargetOptions {
                 run = i + 1
                 if cur.size() > 0 {
                     if cur.data()[0] == ('+' as u8) || cur.data()[0] == ('-' as u8) {
-                        out.push_back(cur)
+                        out.push(cur)
                     } else {
-                        out.push_back("+" + cur)
+                        out.push("+" + cur)
                     }
                 }
             }

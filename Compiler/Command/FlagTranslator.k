@@ -45,6 +45,7 @@ ffi "c++" import "llvm/TargetParser/Triple.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "vector"
 ffi "c++" import "string"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import Config::CodeGen::CodeGenOptions
 import Config::Diagnostic::DiagnosticOptions
@@ -61,19 +62,19 @@ pub enum ClangSpelling derives u8 {
 
 /// # small helpers
 
-priv fn _fx_push(@inout o: cxx::std::vector<string>, const a: string) {
-    o.push_back(a.copy())
+priv fn _fx_push(@inout o: [string], const a: string) {
+    o.push(a.copy())
 }
 
-priv fn _fx_push2(@inout o: cxx::std::vector<string>, const a: string, const b: string) {
-    o.push_back(a.copy())
-    o.push_back(b.copy())
+priv fn _fx_push2(@inout o: [string], const a: string, const b: string) {
+    o.push(a.copy())
+    o.push(b.copy())
 }
 
 /// A cc1-only word reaching cc1 through the driver: `-Xclang <w>`.
-priv fn _fx_xclang(@inout o: cxx::std::vector<string>, const w: string) {
-    o.push_back("-Xclang")
-    o.push_back(w.copy())
+priv fn _fx_xclang(@inout o: [string], const w: string) {
+    o.push("-Xclang")
+    o.push(w.copy())
 }
 
 /// extracts the numeric part of a diagnostic code: "S025W" -> 25,
@@ -164,7 +165,7 @@ pub class RevRow {
     pub var shape: RevShape = RevShape::Flag
 }
 
-priv fn _fx_row(@inout rows:   cxx::std::vector<RevRow>,
+priv fn _fx_row(@inout rows:   [RevRow],
                 const clang:   string,
                 const kairo_v: string,
                 shape:         RevShape) {
@@ -172,7 +173,7 @@ priv fn _fx_row(@inout rows:   cxx::std::vector<RevRow>,
     r.clang = clang.copy()
     r.kairo = kairo_v.copy()
     r.shape = shape
-    rows.push_back(r)
+    rows.push(r)
 }
 
 /// every clang driver option kairo has a flag for.
@@ -187,8 +188,8 @@ priv fn _fx_row(@inout rows:   cxx::std::vector<RevRow>,
 ///          direction. A kairo flag that gains a clang spelling gets its row
 ///          here and its forward spelling in the matching function, in the
 ///          same commit.
-priv fn _fx_reverse_rows() -> cxx::std::vector<RevRow> {
-    var r = cxx::std::vector<RevRow>()
+priv fn _fx_reverse_rows() -> [RevRow] {
+    var r: [RevRow]
     /// ### action / output
     _fx_row(&r, "-c", "-c", RevShape::Flag)
     _fx_row(&r, "-S", "-S", RevShape::Flag)
@@ -390,19 +391,19 @@ pub class FlagTranslator {
 
     /// the -ffast-math bundle as cc1 spells it (the driver has the
     /// single word -ffast-math, and expands it to exactly this).
-    static fn fast_math_cc1(const complex_range: string) -> cxx::std::vector<string> {
-        var o = cxx::std::vector<string>()
-        o.push_back("-menable-no-infs")
-        o.push_back("-menable-no-nans")
-        o.push_back("-fapprox-func")
-        o.push_back("-funsafe-math-optimizations")
-        o.push_back("-fno-signed-zeros")
-        o.push_back("-mreassociate")
-        o.push_back("-freciprocal-math")
-        o.push_back("-ffp-contract=fast")
-        o.push_back("-ffast-math")
-        o.push_back("-ffinite-math-only")
-        o.push_back(f"-complex-range={complex_range}")
+    static fn fast_math_cc1(const complex_range: string) -> [string] {
+        var o: [string]
+        o.push("-menable-no-infs")
+        o.push("-menable-no-nans")
+        o.push("-fapprox-func")
+        o.push("-funsafe-math-optimizations")
+        o.push("-fno-signed-zeros")
+        o.push("-mreassociate")
+        o.push("-freciprocal-math")
+        o.push("-ffp-contract=fast")
+        o.push("-ffast-math")
+        o.push("-ffinite-math-only")
+        o.push(f"-complex-range={complex_range}")
         return o
     }
 
@@ -432,9 +433,9 @@ pub class FlagTranslator {
     ///          defaults back through header_fp_pragmas: an imported header
     ///          keeps C++ semantics, and the same expression written in Kairo
     ///          keeps Kairo's.
-    pub static fn kairo_fp_cc1(const contract: string) -> cxx::std::vector<string> {
-        var o = cxx::std::vector<string>()
-        o.push_back(f"-ffp-contract={contract}")
+    pub static fn kairo_fp_cc1(const contract: string) -> [string] {
+        var o: [string]
+        o.push(f"-ffp-contract={contract}")
         return o
     }
 
@@ -525,7 +526,7 @@ pub class FlagTranslator {
             return
         }
 
-        var body  = cxx::std::vector<string>()
+        var body  = llvm::SmallVector<string, 2>()
         var state = kairo_contract.copy()
         if cxx_math_errno && !fast {
             body.push_back("#pragma float_control(precise, on)")
@@ -596,12 +597,12 @@ pub class FlagTranslator {
     pub static fn codegen(@inout inv:      CompilerInvocation,
                           const triple:    string,
                           sp:              ClangSpelling,
-                          missing_plugins: unsafe *cxx::std::vector<string>) -> cxx::std::vector<string> {
-        var o    = cxx::std::vector<string>()
-        var *cgo = &inv.codegen
-        var *tgt = &inv.target
-        var *lg  = &inv.lang
-        var cc1  = sp == ClangSpelling::CC1
+                          missing_plugins: unsafe *cxx::std::vector<string>) -> [string] {
+        var o:   [string]
+        var *cgo          = &inv.codegen
+        var *tgt          = &inv.target
+        var *lg           = &inv.lang
+        var cc1           = sp == ClangSpelling::CC1
 
         /// ### target ISA
         /// (--march rides the driver probe; --mcpu is in target(), which the
@@ -1079,9 +1080,9 @@ pub class FlagTranslator {
     /// --mcpu and --pic-level. Separate from codegen() because the
     /// backend places them first: cc1 takes the last -target-cpu, and
     /// --mcpu must beat the cpu the driver probe derived from --march.
-    pub static fn target(const tgt: TargetOptions, sp: ClangSpelling) -> cxx::std::vector<string> {
-        var o   = cxx::std::vector<string>()
-        var cc1 = sp == ClangSpelling::CC1
+    pub static fn target(const tgt: TargetOptions, sp: ClangSpelling) -> [string] {
+        var o:  [string]
+        var cc1          = sp == ClangSpelling::CC1
         if !tgt.mcpu.is_empty() {
             // Not the driver's -mcpu=: x86 rejects it (its CPU is -march=),
             // and elsewhere it also turns features on. kairo's --mcpu is the
@@ -1132,8 +1133,8 @@ pub class FlagTranslator {
     /// default's `-mcpu=native` (TargetOptions::driver_mcpu) is the
     /// driver's too: it reads the host's features, which cc1's
     /// -target-cpu does not.
-    pub static fn march_driver(const tgt: TargetOptions) -> cxx::std::vector<string> {
-        var o = cxx::std::vector<string>()
+    pub static fn march_driver(const tgt: TargetOptions) -> [string] {
+        var o: [string]
         if !tgt.march.is_empty() {
             _fx_push(&o, f"-march={tgt.march}")
         }
@@ -1157,8 +1158,8 @@ pub class FlagTranslator {
     /// Windows and Mach-O are left out because the driver already chooses
     /// Thumb there. It precedes the user's words, so a `-marm` in
     /// --cxx-flags still wins.
-    pub static fn isa_driver(const clang_tri: string) -> cxx::std::vector<string> {
-        var o  = cxx::std::vector<string>()
+    pub static fn isa_driver(const clang_tri: string) -> [string] {
+        var o: [string]
         var tr = llvm::Triple(llvm::Triple::normalize(kairo::sref(clang_tri)))
         if tr.isThumb() && !tr.isOSWindows() && !tr.isOSBinFormatMachO() {
             _fx_push(&o, "-mthumb")
@@ -1178,9 +1179,9 @@ pub class FlagTranslator {
     /// rest take none.
     static fn language_std(const tgt:  TargetOptions,
                            const lang: string,
-                           sp:         ClangSpelling) -> cxx::std::vector<string> {
-        var o   = cxx::std::vector<string>()
-        var cc1 = sp == ClangSpelling::CC1
+                           sp:         ClangSpelling) -> [string] {
+        var o:  [string]
+        var cc1          = sp == ClangSpelling::CC1
         // Headers too: a PCH built under another standard than the TUs that
         // include it does not load.
         var c_like = lang == "c"
@@ -1210,8 +1211,8 @@ pub class FlagTranslator {
     /// also a Kairo search dir, then --ffi-include and --cxx-include)
     /// and user macros for clang (--cxx-define / --cxx-undefine).
     /// Identical in both spellings.
-    pub static fn preprocessor(@inout inv: CompilerInvocation) -> cxx::std::vector<string> {
-        var o = cxx::std::vector<string>()
+    pub static fn preprocessor(@inout inv: CompilerInvocation) -> [string] {
+        var o: [string]
         for var d in inv.clang_include_dirs() {
             _fx_push2(&o, "-I", d)
         }
@@ -1246,8 +1247,8 @@ pub class FlagTranslator {
     pub static fn optimization(opt_level:   i32,
                                opt_size:    i32,
                                f_vectorize: i32,
-                               sp:          ClangSpelling) -> cxx::std::vector<string> {
-        var o = cxx::std::vector<string>()
+                               sp:          ClangSpelling) -> [string] {
+        var o: [string]
         if opt_size == 2 {
             _fx_push(&o, "-Oz")
         } else if opt_size == 1 {
@@ -1283,8 +1284,8 @@ pub class FlagTranslator {
     pub static fn debug_driver(debug_info:    bool,
                                dwarf_version: i32,
                                macros:        bool,
-                               embed:         bool) -> cxx::std::vector<string> {
-        var o = cxx::std::vector<string>()
+                               embed:         bool) -> [string] {
+        var o: [string]
         if !debug_info {
             return o
         }
@@ -1352,10 +1353,10 @@ pub class FlagTranslator {
                             const triple:    string,
                             const clang_tri: string,
                             const lang:      string,
-                            missing_plugins: unsafe *cxx::std::vector<string>) -> cxx::std::vector<string> {
-        var o    = cxx::std::vector<string>()
-        var *cgo = &inv.codegen
-        var *tgt = &inv.target
+                            missing_plugins: unsafe *cxx::std::vector<string>) -> [string] {
+        var o:   [string]
+        var *cgo          = &inv.codegen
+        var *tgt          = &inv.target
         if clang_tri.is_empty() {
             _fx_push(
                 &o,
@@ -1473,8 +1474,7 @@ pub class FlagTranslator {
     /// a kairo word the user's words also decide would win over them: the
     /// level (-O, against /O1 /O2 /Od /Ox ...) and the standard (-std=,
     /// against /std:) are left to the user's words when there are any.
-    pub static fn cl_line(const mine: cxx::std::vector<string>,
-                          const user: cxx::std::vector<string>) -> cxx::std::vector<string> {
+    pub static fn cl_line(mine: [const string;], const user: cxx::std::vector<string>) -> [string] {
         var user_opt = false
         var user_std = false
         for *u in user {
@@ -1491,8 +1491,8 @@ pub class FlagTranslator {
             }
         }
 
-        var o = cxx::std::vector<string>()
-        for *w in mine {
+        var o: [string]
+        for const *w in mine {
             if user_opt && w->starts_with("-O") {
                 continue
             }
@@ -1501,11 +1501,11 @@ pub class FlagTranslator {
                 continue
             }
 
-            o.push_back(FlagTranslator::cl_word(*w))
+            o.push(FlagTranslator::cl_word(*w))
         }
 
         for *u in user {
-            o.push_back(u->copy())
+            o.push(u->copy())
         }
 
         return o
@@ -1601,16 +1601,16 @@ pub class FlagTranslator {
     /// no defaults of its own for any of these, and a table here
     /// would drift from clang. See ClangBackend::_driver_target_args
     /// for why each group is taken.
-    pub static fn probe_filter(const cc1: cxx::std::vector<string>) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    pub static fn probe_filter(const cc1: cxx::std::vector<string>) -> [string] {
+        var out: [string]
         // Flags taking their value as the next word.
-        var paired = cxx::std::vector<string>()
+        var paired = llvm::SmallVector<string, 8>()
         paired.push_back("-target-cpu")
         paired.push_back("-tune-cpu")
         paired.push_back("-target-feature")
         paired.push_back("-target-abi")
         paired.push_back("-mfloat-abi")
-        var exact = cxx::std::vector<string>()
+        var exact = llvm::SmallVector<string, 16>()
         exact.push_back("-msoft-float")
         exact.push_back("-fno-signed-char")
         exact.push_back("-fno-use-cxa-atexit")
@@ -1623,7 +1623,7 @@ pub class FlagTranslator {
         exact.push_back("-debug-info-macro")
         exact.push_back("-gembed-source")
         // Flags with their value joined by `=`.
-        var joined = cxx::std::vector<string>()
+        var joined = llvm::SmallVector<string, 8>()
         joined.push_back("-exception-model=")
         joined.push_back("-funwind-tables=")
         joined.push_back("-fms-compatibility-version=")
@@ -1638,8 +1638,8 @@ pub class FlagTranslator {
             var took = false
             for *p in paired {
                 if a == *p && i + 1 < cc1.size() {
-                    out.push_back(a.copy())
-                    out.push_back(cc1[i + 1].copy())
+                    out.push(a.copy())
+                    out.push(cc1[i + 1].copy())
                     i += 1
                     took = true
                     break
@@ -1652,7 +1652,7 @@ pub class FlagTranslator {
 
             for *p in exact {
                 if a == *p {
-                    out.push_back(a.copy())
+                    out.push(a.copy())
                     took = true
                     break
                 }
@@ -1664,7 +1664,7 @@ pub class FlagTranslator {
 
             for *p in joined {
                 if a.starts_with(*p) {
-                    out.push_back(a.copy())
+                    out.push(a.copy())
                     break
                 }
             }
@@ -1706,7 +1706,7 @@ pub class FlagTranslator {
                               @inout error:      string,
                               cl:                bool = false) -> bool {
         var rows = _fx_reverse_rows()
-        var cargv: cxx::std::vector<kairo::std::ConstPtr<c_char>>
+        var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         for var i: usize = 0; i < argv.size(); ++i {
             cargv.push_back(argv[i].c_str())
         }
