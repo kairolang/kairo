@@ -6,9 +6,7 @@ CONVERT main.k:44:9 c0002 local 'cells': cxx::std::vector<u32>
 CONVERT main.k:61:9 c0003 local 'few': (inferred)
 CONVERT main.k:71:9 c0004 local 'names': (inferred)
 CONVERT main.k:110:9 c0005 local 'again': (inferred)
-KEEP main.k:118:9 c0006 local 'ranks': (inferred)
-KEEP main.k:122:20 c0006 because its iterators or storage are handed to C++ 'sort'
-KEEP main.k:122:35 c0006 because its iterators or storage are handed to C++ 'sort'
+CONVERT main.k:118:9 c0006 local 'ranks': (inferred)
 MANUAL main.k:127:9 c0007 local 'sevens': (inferred)
 MANUAL main.k:127:18 c0007 because a vector constructed with arguments
 CONVERT main.k:133:9 c0008 local 'many': (inferred)
@@ -20,6 +18,6 @@ CONVERT main.k:173:9 c0011 local 'got': (inferred)
 
 TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
 directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
-main.k                                    14         0         1         1         0         0        45
-TOTAL                                     14         0         1         1         0         0        45
-classes: 10 CONVERT, 0 LLVM, 1 KEEP, 1 MANUAL
+main.k                                    15         0         0         1         0         0        56
+TOTAL                                     15         0         0         1         0         0        56
+classes: 11 CONVERT, 0 LLVM, 0 KEEP, 1 MANUAL

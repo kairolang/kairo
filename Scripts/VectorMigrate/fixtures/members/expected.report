@@ -1,22 +1,23 @@
-MANUAL main.k:7:9 c0000 local 'a': (inferred)
-MANUAL main.k:12:7 c0000 because std::vector::swap has no certain Kairo spelling
-MANUAL main.k:9:9 c0001 local 'b': (inferred)
-MANUAL main.k:12:12 c0001 because a use the walk does not model
-MANUAL main.k:14:9 c0002 local 'c': (inferred)
-MANUAL main.k:16:25 c0002 because std::vector::data has no certain Kairo spelling
-MANUAL main.k:18:9 c0003 local 'd': (inferred)
-MANUAL main.k:20:7 c0003 because std::vector::insert has no certain Kairo spelling
-MANUAL main.k:20:16 c0003 because std::vector::cbegin has no certain Kairo spelling
-MANUAL main.k:22:9 c0004 local 'e': (inferred)
-MANUAL main.k:25:7 c0004 because std::vector::erase has no certain Kairo spelling
-MANUAL main.k:25:15 c0004 because std::vector::cbegin has no certain Kairo spelling
-MANUAL main.k:27:9 c0005 local 'f': (inferred)
-MANUAL main.k:28:7 c0005 because resize(n) needs an element with a default value
-MANUAL main.k:30:9 c0006 local 'g': (inferred)
-MANUAL main.k:31:7 c0006 because std::vector::assign has no certain Kairo spelling
-MANUAL main.k:33:9 c0007 local 'filled': (inferred)
-MANUAL main.k:33:18 c0007 because a vector constructed with arguments
-CONVERT main.k:35:9 c0008 local 'plain': (inferred)
+MANUAL main.k:9:9 c0000 local 'a': (inferred)
+MANUAL main.k:14:7 c0000 because std::vector::swap has no certain Kairo spelling
+MANUAL main.k:11:9 c0001 local 'b': (inferred)
+MANUAL main.k:14:12 c0001 because a use the walk does not model
+MANUAL main.k:16:9 c0002 local 'c': (inferred)
+MANUAL main.k:18:25 c0002 because std::vector::data has no certain Kairo spelling
+MANUAL main.k:20:9 c0003 local 'd': (inferred)
+MANUAL main.k:22:7 c0003 because std::vector::insert has no certain Kairo spelling
+MANUAL main.k:22:16 c0003 because std::vector::cend has no certain Kairo spelling
+MANUAL main.k:24:9 c0004 local 'e': (inferred)
+MANUAL main.k:27:7 c0004 because std::vector::erase has no certain Kairo spelling
+MANUAL main.k:27:15 c0004 because std::vector::cbegin has no certain Kairo spelling
+MANUAL main.k:27:27 c0004 because std::vector::cend has no certain Kairo spelling
+MANUAL main.k:29:9 c0005 local 'f': (inferred)
+MANUAL main.k:30:7 c0005 because resize(n) needs an element with a default value
+MANUAL main.k:32:9 c0006 local 'g': (inferred)
+MANUAL main.k:33:7 c0006 because std::vector::assign has no certain Kairo spelling
+MANUAL main.k:35:9 c0007 local 'filled': (inferred)
+MANUAL main.k:35:18 c0007 because a vector constructed with arguments
+CONVERT main.k:37:9 c0008 local 'plain': (inferred)
 
 TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
 directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits

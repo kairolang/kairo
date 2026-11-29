@@ -265,9 +265,29 @@ class Node:
         return f"{self.file}:{self.line}:{self.col}"
 
 
+def load_released(path) -> set:
+    """The asks a person has read and found to be ties by name only, as {(record, name)}:
+    a file of 'Record::name<TAB>why' lines ('#' starts a comment). A declaration of that
+    name in that record is not what any per-instance use of the name reaches."""
+    out = set()
+    if not path:
+        return out
+    for line in Path(path).read_text().splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        what = line.split("\t", 1)[0].strip()
+        if "::" not in what:
+            sys.exit(f"{path}: '{what}' is not Record::name")
+        record, name = what.rsplit("::", 1)
+        out.add((record, name))
+    return out
+
+
 class Model:
-    def __init__(self, lines: list, tree: Path):
+    def __init__(self, lines: list, tree: Path, released=None):
         self.tree = str(tree.resolve()) + "/"
+        self.released, self.released_used, self._records = set(released or ()), set(), {}
         self.nodes, self.sites, self.members = {}, defaultdict(list), defaultdict(list)
         self.edges, self.pins = [], defaultdict(list)
         self.casts, self.copies, self.binders = defaultdict(list), defaultdict(list), defaultdict(list)
@@ -346,7 +366,10 @@ class Model:
                 if len(f) > 9 and f[9] == "1":
                     self.last_copies.add((self.rel(f[2]), int(f[6])))
             elif k == "C":
-                self.record_copies[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4])))
+                # The last read of a plain local is no copy: a record that cannot be
+                # copied is moved there, as the C++ copy would have let it be.
+                if not (len(f) > 6 and f[6] == "1"):
+                    self.record_copies[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4])))
             elif k == "O":
                 self.owners[self.rel_key(f[1])] = self.rel_key(f[2])
             elif k == "H":
@@ -409,12 +432,126 @@ class Model:
             elif k == "DIAG":
                 self.diags.append(f[1].replace(self.tree, ""))
         self.tie_asks()
+        self.sorts = defaultdict(list)
+        self.plain_sorts()
 
     def source(self, file: str) -> bytes:
         p = Path(file) if os.path.isabs(file) else Path(self.tree) / file
         if file not in self._texts:
             self._texts[file] = p.read_bytes() if p.is_file() else b""
         return self._texts[file]
+
+    def plain_sorts(self):
+        """'sort(v.begin(), v.end())' with no comparator, from llvm or std, is 'v.sort()' on
+        a Kairo vector (a stable sort: the same order wherever the elements have one).
+        Such a call no longer holds its vector as C++ storage: its two pins go, and
+        sorts[key] = [(file, start, end, text)] is the edit, written when the class
+        becomes a Kairo vector. A sort with a comparator keeps its pins: a Kairo sort_by
+        takes a function that returns an Ordering, which a person writes."""
+        for key in list(self.pins):
+            calls = {}
+            for pin in self.pins[key]:
+                kind, file, line, col, why = pin
+                if kind != "keep" or STORAGE not in why or "'sort'" not in why:
+                    continue
+                text = self.source(file)
+                for at, k, w in self.pin_offs.get(file, []):
+                    if k != key or w != why or self.line_of(file, at) != line:
+                        continue
+                    head = re.search(rb"((?:llvm|cxx::std|std)::sort)\s*\(\s*$", text[max(0, at - 200):at])
+                    open_at = text.rfind(b"(", 0, at)
+                    if head is None:
+                        # The second argument: its call opens before the first.
+                        open_at = text.rfind(b"(", 0, text.rfind(b",", 0, at))
+                        head = re.search(rb"((?:llvm|cxx::std|std)::sort)\s*$", text[max(0, open_at - 40):open_at])
+                        if head is None:
+                            continue
+                        start = open_at - (len(text[max(0, open_at - 40):open_at]) - head.start(1))
+                    else:
+                        start = at - (len(text[max(0, at - 200):at]) - head.start(1))
+                    got = split_list(text, open_at)
+                    if got is None or len(got[0]) != 2:
+                        continue
+                    (a0, a1), (b0, b1) = got[0]
+                    first, second = text[a0:a1].strip(), text[b0:b1].strip()
+                    one = re.fullmatch(rb"(.+?)\s*(\.|->)\s*begin\(\)", first, re.S)
+                    two = re.fullmatch(rb"(.+?)\s*(\.|->)\s*end\(\)", second, re.S)
+                    if one and two and one.group(1) == two.group(1) and one.group(2) == two.group(2) \
+                            and re.fullmatch(rb"[\w.>\-]+", one.group(1)):
+                        calls[(file, start, got[1] + 1)] = f"{one.group(1).decode()}{one.group(2).decode()}sort()"
+                        calls.setdefault(("pins", file, start), []).append(pin)
+            done = []
+            for where, new in calls.items():
+                if where[0] == "pins":
+                    done += new if len(new) == 2 else []
+            for where, new in calls.items():
+                if where[0] != "pins" and len(calls.get(("pins", where[0], where[1]), [])) == 2:
+                    self.sorts[key].append((where[0], where[1], where[2], new))
+            if done:
+                self.pins[key] = [x for x in self.pins[key] if x not in done]
+
+    def record_name(self, key: str):
+        """The name of the record declared at 'key' (an 'extend' block gives the record it
+        extends), or None."""
+        if key not in self._records:
+            f, _, at = key.rpartition(":")
+            head = self.source(f)[int(at):int(at) + 300] if at.isdigit() and f else b""
+            got = re.match(rb"(?:pub\s+|priv\s+)?(?:class|struct|union|interface|enum|extend)\s+(?:<[^>{]*>\s*)?([\w:]+)", head)
+            self._records[key] = got.group(1).decode().split("::")[-1] if got else None
+        return self._records[key]
+
+    def is_released(self, key: str, name: str) -> bool:
+        """True when the declaration 'key' (a function, or a field) named 'name' is on the
+        release list under its record."""
+        if not self.released:
+            return False
+        own = self.fn_owner.get(key) or self.owners.get(key)
+        rec = self.record_name(own) if own else None
+        if rec and (rec, name) in self.released:
+            self.released_used.add((rec, name))
+            return True
+        return False
+
+    def vector_of(self, key: str) -> str:
+        """The std::vector type declaration 'key' is written with, spaces removed; ''
+        when its type is not written or is no vector."""
+        n = self.nodes.get(key)
+        text = "".join((n.text if n else "").split())
+        at = text.find("cxx::std::vector<")
+        if at < 0:
+            return ""
+        depth = 0
+        for i in range(at, len(text)):
+            if text[i] == "<":
+                depth += 1
+            elif text[i] == ">":
+                depth -= 1
+                if depth == 0:
+                    return text[at:i + 1]
+        return ""
+
+    def binding_at(self, file: str, text: bytes, off: int, end: int):
+        """The local a per-instance expression initialises, when the local's type is
+        written and is a vector or a pointer to one: (its key, the offset of its pin).
+        'off' is inside the expression and 'end' where the use of the name ends; the
+        statement is 'var x: T = [&]<path>' and nothing follows the use. Such a local
+        says what the expression is, which the front end cannot, and every member used
+        on it is read by the walk."""
+        if text[end:end + 300].split(b"\n", 1)[0].split(b"//", 1)[0].strip():
+            return None
+        start = text.rfind(b"\n", 0, off) + 1
+        head = re.match(rb"[ \t]*var\s+(?:unsafe\s+)?\*?\s*\w+\s*:\s*[^=\n]+?=\s*", text[start:off + 1])
+        if head is None:
+            return None
+        at = start + head.end()
+        if not re.fullmatch(rb"(?:unsafe\s+)?&?\s*[\w.()>\-]*", text[at:off]):
+            return None
+        for pin_at, key, why in self.pin_offs.get(file, []):
+            if pin_at == at and why in (UNFOLLOWED_INIT, NO_VECTOR_INIT) and key in self.nodes \
+                    and self.nodes[key].kind == "local" \
+                    and self.vector_of(key):
+                return key, pin_at
+        return None
 
     def tie_asks(self):
         """Narrows the names asked for through a receiver the front end resolves per
@@ -435,7 +572,14 @@ class Model:
         result initialises a local, an argument of unknown type sits at a vector
         parameter) stays asked for. A field asked for by name is tied (tied_fields) when
         each use of the name is followed by a call or a member no vector has.
-        Everything here errs towards asking: an unreadable call decides nothing."""
+        Everything here errs towards asking: an unreadable call decides nothing.
+
+        Two more things decide a use. A local with a written vector type that the use
+        initialises ('var v: cxx::std::vector<T> = self.dyn()->f()', or a pointer to a
+        field taken the same way) is tied to each declaration of the name with that
+        vector type: the local says what the expression is (binding_at). And a
+        declaration on the release list (load_released) is one a person has read every
+        use of the name against: it is not held."""
         self._texts = {}
         fns = defaultdict(list)
         for file, spans in self.fns.items():
@@ -447,6 +591,11 @@ class Model:
             ret_of[file] = sorted(set((s, e, key) for s, e, key, kind, _n in spans if kind != "closure"))
         held = defaultdict(set)       # function key -> it has a call the text does not decide
         fields_held = set()
+        bound = set()                 # (file, offset) of the pins a typed binding answers
+        fields_named = defaultdict(list)
+        for k, n in self.nodes.items():
+            if n.kind == "field":
+                fields_named[n.name].append(k)
         drop = set()                  # (file, offset) of argument pins a decided call replaces
         followed, unfollowed = set(), set()   # calls whose returned vector is, or is not, tied
         for name, sites in self.asked_sites.items():
@@ -457,6 +606,16 @@ class Model:
                 text = self.source(file)
                 if "member of this name" in why:
                     after = self.after_name(text, off, name)
+                    if after == "value":
+                        hit = re.compile(rb"(?:\.|->)?\s*" + re.escape(name.encode()) + rb"\b").match(text, off)
+                        b = self.binding_at(file, text, off, off + hit.end()) if hit else None
+                        same = [k for k in fields_named.get(name, []) if b and self.vector_of(k) == self.vector_of(b[0])]
+                        if same:
+                            # A typed pointer to the field: it names those fields' vector.
+                            for k in same:
+                                self.edges.append((b[0], k, file, line, "initialised", off, off + hit.end()))
+                            bound.add((file, b[1]))
+                            continue
                     if after in ("member", "operand", "value"):
                         fields_held.add(name)
                     if after == "value":
@@ -498,7 +657,7 @@ class Model:
                     for i, pkey in c["vectors"].items():
                         if i < len(items) and i not in passed and text[items[i][0]:items[i][1]].strip() != b"&null":
                             ok = False
-                    target = None
+                    target, typed = None, None
                     if c["ret"] in self.nodes:
                         if use == "return":
                             mine = [k for s, e, k in ret_of.get(file, []) if s <= off < e]
@@ -506,7 +665,9 @@ class Model:
                             if target not in self.nodes:
                                 ok = False
                         elif use != "statement":
-                            ok = False
+                            typed = self.binding_at(file, text, off, close + 1)
+                            if typed is None or self.vector_of(typed[0]) != self.vector_of(c["ret"]):
+                                typed, ok = None, False
                     if not ok:
                         held[c["key"]].add("call")
                         continue
@@ -518,13 +679,16 @@ class Model:
                     if target:
                         self.edges.append((target, c["ret"], file, line, "returned", off, close))
                         followed.add((file, off))
+                    if typed:
+                        self.edges.append((typed[0], c["ret"], file, line, "initialised", off, close))
+                        bound.add((file, typed[1]))
                 if fits and fits_all:
                     drop |= {(file, at) for _k, at, _a, _b in passed.values()}
                 if any(c["key"] in held and c in fits and c["ret"] in self.nodes for c in cands):
                     unfollowed.add((file, off))
         for name, cands in fns.items():
             for c in cands:
-                if c["key"] not in held:
+                if c["key"] not in held or self.is_released(c["key"], name):
                     self.tied_fns.add(c["key"])
         # A virtual method and its overriders, a requirement and what implements it,
         # have one signature: their vectors at the same place change together. Every
@@ -559,6 +723,10 @@ class Model:
                 gone = PER_INSTANCE in why and any(
                     (file, at) in drop for at, k, w in self.pin_offs.get(file, []) if k == key and w == why
                     and self.line_of(file, at) == line)
+                # A local whose written type says what its per-instance initialiser is.
+                gone = gone or (why in (UNFOLLOWED_INIT, NO_VECTOR_INIT) and any(
+                    (file, at) in bound for at, k, w in self.pin_offs.get(file, []) if k == key and w == why
+                    and self.line_of(file, at) == line))
                 # The return of a function took the value of a call the walk could not
                 # follow: it is followed now, to each function the call can reach.
                 gone = gone or (why == UNFOLLOWED_RETURN and any(
@@ -680,6 +848,8 @@ END_POINTER = ("the address of the element at size() is taken: a std::vector giv
 PER_INSTANCE = "resolves per instance"
 VIRTUAL = "virtual or an interface's requirement"
 UNFOLLOWED_RETURN = "takes a value the walk cannot follow (returned)"
+UNFOLLOWED_INIT = "takes a value the walk cannot follow (initialised)"
+NO_VECTOR_INIT = "takes a value that is no vector the walk can see (initialised)"   # '&' of a per-instance path
 SAME_SIGNATURE = "one signature with"   # an edge between a virtual method's vector and an overrider's
 # What can be called on a std::vector, or read of one: a member that follows a name and is
 # none of these says the name is no vector.
@@ -911,6 +1081,39 @@ def member_edit(m: dict, text: bytes):
                 return f"the size passed to '{name}' is not an integer"
             return c
         return []
+    if name in ("insert", "erase"):
+        # 'v.insert(v.begin() + i, x)' is insert(i, x) and 'v.erase(v.begin() + i)' is
+        # remove(i): the position as an index. Only as a statement (std returns an
+        # iterator, remove the element), and only where the iterator is the receiver's own.
+        recv = text[m["rs"]:m["re"]].decode()
+        # The arguments as the text has them: the walk's range of a parenthesised operand
+        # stops before its ')'.
+        open_at = m["ne"] + (len(text[m["ne"]:m["ne"] + 8]) - len(text[m["ne"]:m["ne"] + 8].lstrip()))
+        items = split_list(text, open_at) if text[open_at:open_at + 1] == b"(" else None
+        if items and len(items[0]) == (2 if name == "insert" else 1) and len(items[0]) == len(args) \
+                and m["stmt"] and m["simple"]:
+            first = items[0][0]
+            lead = len(text[first[0]:first[1]]) - len(text[first[0]:first[1]].lstrip())
+            tail = len(text[first[0]:first[1]]) - len(text[first[0]:first[1]].rstrip())
+            p0, p1 = first[0] + lead, first[1] - tail
+            pos = text[p0:p1].decode()
+            hit = re.fullmatch(re.escape(recv) + r"\s*(?:\.|->)\s*c?begin\(\)\s*(?:\+\s*(.+))?", pos, re.S)
+            if hit:
+                index = (hit.group(1) or "").strip()
+                inner = re.fullmatch(r"\((.+?)\s+as\s+isize\)", index, re.S)
+                if inner:
+                    index = inner.group(1).strip()
+                if not index:
+                    new = "0"
+                elif re.fullmatch(r"[\w.:>\-]+(\(\))?", index):
+                    new = f"{index} as usize"
+                else:
+                    new = f"({index}) as usize"
+                out = [(p0, p1, new)]
+                if name == "erase":
+                    out.append((m["ns"], m["ne"], "remove"))
+                return out
+        return f"std::vector::{name} has no certain Kairo spelling"
     if name not in ARITY:
         return f"std::vector::{name} has no certain Kairo spelling"
     if len(args) != ARITY[name]:
@@ -1075,6 +1278,10 @@ class Decider:
                 continue
             if k in self.arrays:
                 self.array_edits(k, n, edits, bad)
+            # A member inside a call another rule rewrites whole goes with it: the 'begin()'
+            # of an insert's position, the iterators of a plain sort.
+            whole = [(f, cs, ce) for f, cs, ce, _new in (m.sorts.get(k, []) if target == "CONVERT" else [])]
+            results = []
             for mem in m.members.get(k, []):
                 if not self.in_scope(mem["file"]):
                     bad.append((f"{mem['file']}:{mem['line']}:{mem['col']}", self.out_of_scope_why(mem["file"])))
@@ -1082,6 +1289,12 @@ class Decider:
                 if k in self.arrays and mem["name"] == "resize":
                     continue   # array_edits wrote it
                 r = member_edit(mem, self.text(mem["file"]))
+                if not isinstance(r, str) and mem["name"] in ("insert", "erase") and r:
+                    whole.append((mem["file"], r[0][0], r[0][1]))
+                results.append((mem, r))
+            for mem, r in results:
+                if any(f == mem["file"] and cs <= mem["ns"] and mem["ne"] <= ce for f, cs, ce in whole):
+                    continue
                 if isinstance(r, str):
                     bad.append((f"{mem['file']}:{mem['line']}:{mem['col']}", r))
                 else:
@@ -1113,6 +1326,11 @@ class Decider:
                     edits[file] += [(s, s, "("), (e, e, ").copy()")]
                 else:
                     edits[file] += [(e, e, ".copy()")]
+            for file, s, e, new in (m.sorts.get(k, []) if target == "CONVERT" else []):
+                if not self.in_scope(file):
+                    bad.append((where, self.out_of_scope_why(file)))
+                else:
+                    edits[file].append((s, e, new))
             for mv in m.moves.get(k, []):
                 # cxx::std::move(v)  ->  v: a transfer of a Kairo vector moves it.
                 file, where = mv["file"], f"{mv['file']}:{mv['line']}:{mv['col']}"
@@ -1328,7 +1546,7 @@ class Decider:
         if fn_name in m.asked_names:
             out += asked(fn_name, fn_key in m.tied_fns, fn_key in m.joined_fns)
         if n.kind in ("field", "global") and n.name in m.asked_names:
-            out += asked(n.name, n.name in m.tied_fields, False)
+            out += asked(n.name, n.name in m.tied_fields or m.is_released(key, n.name), False)
         return out
 
     def view_elem(self, key: str):
@@ -1803,14 +2021,17 @@ def check(a, exe: Path) -> int:
             own.add_argument("--targets", action="store_true")
             own.add_argument("--profile")
             own.add_argument("--confined", action="store_true")
+            own.add_argument("--released")
             got = own.parse_args(shlex.split((work / "args").read_text()))
             args.roots, args.targets, args.confined = got.roots, got.targets, got.confined
+            args.released = work / got.released if got.released else None
             args.audit = str(work / got.audit) if got.audit else None
             args.deferred = str(work / got.deferred) if got.deferred else None
             args.profile = work / got.profile if got.profile else None
         lines = walk(exe, [str(work / "main.k"), "-I", str(work)] + flags, work, [str(work) + "/"],
                      a.out / f"fixture-{fx.name}.txt")
-        model = Model([l for l in lines if "\t" in l], work)
+        released = load_released(getattr(args, "released", None))
+        model = Model([l for l in lines if "\t" in l], work, released)
         d = Decider(args, model, work, walked=None)
         stage = five_way(args, model, work, walked=None)
         problems = []
@@ -1858,7 +2079,7 @@ def check(a, exe: Path) -> int:
         # A converted program must leave nothing for a second run to convert.
         remodel = Model([l for l in walk(exe, [str(work / "main.k"), "-I", str(work)] + flags, work,
                                          [str(work) + "/"], a.out / f"fixture-{fx.name}-again.txt")
-                         if "\t" in l], work)
+                         if "\t" in l], work, released)
         again = five_way(args, remodel, work, walked=None) if args.targets else Decider(args, remodel, work, walked=None)
         if again.edits:
             problems.append("a second run still finds classes to convert")
@@ -1947,6 +2168,8 @@ def main() -> int:
                     "together); a tree written this way builds, directory by directory")
     ap.add_argument("--units", type=Path, help="write the units to this file, tab-separated: confined to a "
                     "directory or spanning, with their classes, edits and files")
+    ap.add_argument("--released", type=Path, help="the asks a person has read: 'Record::name<TAB>why' per line; "
+                    "a declaration of that name in that record is not held by a per-instance use of the name")
     ap.add_argument("--targets", action="store_true", help="with --apply: write the edits of the five-way "
                     "stage (slices, fixed arrays and small buffers as well as [T]) instead of the plain report's")
     ap.add_argument("--profile", type=Path, help="the size profile (size_profile.py beside this file writes it): "
@@ -2003,7 +2226,7 @@ def main() -> int:
         sys.exit("--apply decides from a walk of the tree it writes: drop --reuse (the facts of an earlier walk "
                  "give byte offsets that any edit since has moved)")
     tree = (a.tree or ROOT).resolve()
-    model = Model(collect(a, exe, tree), tree)
+    model = Model(collect(a, exe, tree), tree, load_released(a.released))
     d = Decider(a, model, tree)
     if a.report:
         text = report(d)
@@ -2043,6 +2266,12 @@ def main() -> int:
     if a.apply:
         touched = apply(a, stage if a.targets else d, tree, only=stage.confined() if a.confined else None)
         print(f"applied: {len(touched)} files written under {tree}", file=sys.stderr)
+    if a.released:
+        # Said last: a field's line is looked up only when its class is decided.
+        idle = sorted(model.released - model.released_used)
+        print(f"released: {len(model.released_used)} of the {len(model.released)} listed asks name a "
+              "declaration" + (f"; these name none: {', '.join('::'.join(x) for x in idle)}" if idle else ""),
+              file=sys.stderr)
     return 0
 
 

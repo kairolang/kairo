@@ -14,7 +14,7 @@ pub fn main() -> i32 {
     var sorted = cxx::std::vector<u32>()
     sorted.push_back(3)
     sorted.push_back(1)
-    cxx::std::sort(sorted.begin(), sorted.end())
+    cxx::std::reverse(sorted.begin(), sorted.end())
 
     var walked = cxx::std::vector<u32>()
     walked.push_back(5)

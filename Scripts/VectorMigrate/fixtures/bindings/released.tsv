@@ -1,0 +1,2 @@
+# Asks read site by site: the declaration is not what any per-instance use of its name reaches.
+Log::emit	the base calls emit on a Sink, never on a Log

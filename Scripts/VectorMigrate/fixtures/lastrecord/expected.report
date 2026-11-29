@@ -1,0 +1,9 @@
+CONVERT main.k:13:13 c0000 field 'ids': cxx::std::vector<u32>
+MANUAL main.k:33:13 c0001 field 'xs': cxx::std::vector<u32>
+MANUAL main.k:45:1 c0001 because a record that would stop being copyable (main.k) is copied here
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     1         0         0         1         0         0         3
+TOTAL                                      1         0         0         1         0         0         3
+classes: 1 CONVERT, 0 LLVM, 0 KEEP, 1 MANUAL
