@@ -17,7 +17,6 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "stack"
 ffi "c++" import "array"
-ffi "c++" import "bit"
 ffi "c++" import "string"
 ffi "c++" import "utility"
 ffi "c++" import "vector"
@@ -824,8 +823,8 @@ pub class Lexer {
                     consumed += limit
                     continue
                 } else { // first non-ASCII stops SIMD processing
-                    // countr_zero returns int; the limits it meets are usize.
-                    var first = cxx::std::countr_zero(mask) as usize
+                    // __builtin_ctz returns u32; the limits it meets are usize.
+                    var first = __builtin_ctz(mask) as usize
 
                     var limit = first
                     if out_i + limit > N {
@@ -871,7 +870,7 @@ pub class Lexer {
                     consumed += limit
                     continue
                 } else {
-                    var first = cxx::std::countr_zero(hi)
+                    var first = __builtin_ctz(hi as u32) as usize
 
                     var limit = first
                     if out_i + limit > N {
@@ -916,7 +915,7 @@ pub class Lexer {
                     consumed += limit
                     continue
                 } else {
-                    var first = cxx::std::countr_zero(hi as u32) as usize
+                    var first = __builtin_ctz(hi as u32) as usize
 
                     var limit = first
                     if out_i + limit > N {
@@ -972,8 +971,8 @@ pub class Lexer {
                     consumed += limit
                     continue
                 } else {
-                    // countr_zero returns int; the limits it meets are usize.
-                    var first = cxx::std::countr_zero(bitmask) as usize
+                    // __builtin_ctz returns u32; the limits it meets are usize.
+                    var first = __builtin_ctz(bitmask) as usize
 
                     var limit = first
                     if out_i + limit > N {

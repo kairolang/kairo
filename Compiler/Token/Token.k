@@ -11,7 +11,6 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "set"
 ffi "c++" import "vector"
 
 import Location::SourceLocation::SourceLocation
@@ -106,14 +105,6 @@ pub class Token { // size=16B, align=4
 
     pub fn set_imm(self, value: u32) {
         self.imm = value
-    }
-
-    fn op == (self, const kinds: cxx::std::set<TokenKind>) -> bool {
-        return kinds.contains(self.kind)
-    }
-
-    fn op != (self, const kinds: cxx::std::set<TokenKind>) -> bool {
-        return !kinds.contains(self.kind)
     }
 
     fn op == (self, const kinds: [TokenKind]) -> bool {
