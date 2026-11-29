@@ -98,6 +98,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::AttrFacts::AttrFacts
 import AST::Context::InstantiationRegistry::InstanceEntry
@@ -251,10 +252,10 @@ pub class InterfaceEmitter {
     /// A TU under the interface PCH: the records whose definitions its plan
     /// named and the PCH holds (keep_pch_statics), in plan order. The TU
     /// writes their dynamic static definitions itself, at the end of tier 1.
-    pub var pch_static_owners: cxx::std::vector<unsafe *Decl>
+    pub var pch_static_owners: [unsafe *Decl]
     /// The value-parameter templates tier 1 has forward-declared
     /// (_vp_fwd_decls), each once.
-    prot var _vp_declared: cxx::std::vector<unsafe *Decl>
+    prot var _vp_declared: [unsafe *Decl]
 
     pub fn InterfaceEmitter(self, cg: unsafe *CodegenContext, plan: unsafe *EmitPlan) {
         self._cg    = cg
@@ -267,7 +268,7 @@ pub class InterfaceEmitter {
     /// record has a static the PCH left out.
     pub fn keep_pch_statics(self, d: unsafe *Decl) {
         if self._has_dynamic_statics(d) {
-            self.pch_static_owners.push_back(d)
+            self.pch_static_owners.push(d)
         }
     }
 
@@ -289,7 +290,7 @@ pub class InterfaceEmitter {
     /// enum / class rows or the assert. FIXME(FMT-DYN-WIDE): rows for them
     /// gated on the target.
     priv fn _fmt_dyn_helper(self) -> string {
-        var kinds = cxx::std::vector<BuiltinKind>()
+        var kinds = llvm::SmallVector<BuiltinKind, 16>()
         kinds.push_back(BuiltinKind::Bool)
         kinds.push_back(BuiltinKind::Char)
         kinds.push_back(BuiltinKind::I8)
@@ -945,13 +946,13 @@ pub class InterfaceEmitter {
         // that item where it is declared: it is declared once those are
         // defined instead (_late_decls), and EmitPlan::_early puts every
         // item that calls it after them too.
-        var late   = cxx::std::vector<unsafe *Declarations::FunctionDecl>()
-        var late_d = cxx::std::vector<unsafe *Decl>()
-        var todo   = cxx::std::vector<unsafe *Decl>() // the early items tier 1 below still defines.
+        var late:   [unsafe *Declarations::FunctionDecl]
+        var late_d: [unsafe *Decl]
+        var todo:   [unsafe *Decl] // the early items tier 1 below still defines.
         for var j: usize = i; j < n && self._plan->entries[j].tier == PlanTier::Definitions; ++j {
             var *te = &self._plan->entries[j]
             if te->eval_item != &null && (!header || te->own) {
-                todo.push_back(te->eval_item)
+                todo.push(te->eval_item)
             }
         }
 
@@ -984,8 +985,8 @@ pub class InterfaceEmitter {
             var sig = cxx::std::vector<unsafe *Decl>()
             self._plan->sig_items(ef, unsafe &sig)
             if sig.size() > 0 {
-                late.push_back(ef)
-                late_d.push_back(ee->decl)
+                late.push(ef)
+                late_d.push(ee->decl)
                 continue
             }
 
@@ -1048,10 +1049,10 @@ pub class InterfaceEmitter {
                     local_ir.early(e->eval_item)
                 }
 
-                var left = cxx::std::vector<unsafe *Decl>()
+                var left: [unsafe *Decl]
                 for var k: usize = 0; k < todo.size(); ++k {
                     if todo[k] != e->eval_item {
-                        left.push_back(todo[k])
+                        left.push(todo[k])
                     }
                 }
 
@@ -1426,11 +1427,11 @@ pub class InterfaceEmitter {
     /// item its signature needs is still in `todo`; one defined meanwhile
     /// needs no declaration. Taken off `late` either way.
     priv fn _late_decls(self,
-                        @inout late:   cxx::std::vector<unsafe *Declarations::FunctionDecl>,
-                        @inout late_d: cxx::std::vector<unsafe *Decl>,
-                        const todo:    cxx::std::vector<unsafe *Decl>) {
-        var keep   = cxx::std::vector<unsafe *Declarations::FunctionDecl>()
-        var keep_d = cxx::std::vector<unsafe *Decl>()
+                        @inout late:   [unsafe *Declarations::FunctionDecl],
+                        @inout late_d: [unsafe *Decl],
+                        todo:          [const unsafe *Decl;]) {
+        var keep:   [unsafe *Declarations::FunctionDecl]
+        var keep_d: [unsafe *Decl]
         for var k: usize = 0; k < late.size(); ++k {
             var unsafe *f      = (late)[k]
             var unsafe *fd     = unsafe (f as unsafe *Decl)
@@ -1459,8 +1460,8 @@ pub class InterfaceEmitter {
             }
 
             if !ready {
-                keep.push_back(f)
-                keep_d.push_back((late_d)[k])
+                keep.push(f)
+                keep_d.push((late_d)[k])
                 continue
             }
 

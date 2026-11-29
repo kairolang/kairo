@@ -80,8 +80,8 @@ import Support::FlagSet::FlagSet
 ///        spelled name, which Pipeline.md invariant 24 makes the same text everywhere.
 pub class IncludedDecls {
     pub var written:   FlagSet<HelperBlock, u32> ///< InterfaceEmitter::written
-    pub var tid_seen:  cxx::std::vector<u64>     ///< InterfaceEmitter::tid_seen
-    pub var estr_seen: cxx::std::vector<u64>     ///< InterfaceEmitter::estr_seen
+    pub var tid_seen:  [u64]                     ///< InterfaceEmitter::tid_seen
+    pub var estr_seen: [u64]                     ///< InterfaceEmitter::estr_seen
     /// A decl or instance with its tier in the low bits (nodes are 8-aligned):
     /// `class X;` is not `class X { ... };`, and a Fwd entry must not keep
     /// a later include from defining X.
@@ -94,7 +94,7 @@ pub class IncludedDecls {
     /// members' bodies both.
     priv var _bodies: llvm::DenseSet<u64>
     /// #include lines already entered (system headers, ffi header sets).
-    priv var _lines: cxx::std::vector<string>
+    priv var _lines: [string]
 
     fn IncludedDecls(self) { }
 
@@ -117,7 +117,7 @@ pub class IncludedDecls {
             }
         }
 
-        self._lines.push_back(l.copy())
+        self._lines.push(l.copy())
         return true
     }
 
@@ -200,12 +200,12 @@ pub class IncludedDecls {
         self.written = ie->written
         self.tid_seen.clear()
         for var k: usize = 0; k < ie->tid_seen.size(); ++k {
-            self.tid_seen.push_back(ie->tid_seen[k])
+            self.tid_seen.push(ie->tid_seen[k])
         }
 
         self.estr_seen.clear()
         for var k: usize = 0; k < ie->estr_seen.size(); ++k {
-            self.estr_seen.push_back(ie->estr_seen[k])
+            self.estr_seen.push(ie->estr_seen[k])
         }
     }
 
@@ -241,7 +241,7 @@ pub class IncludedDecls {
 }
 
 /// `tu`'s ffi header set into `sets`, once.
-priv fn _add_set(tu: *TranslationUnit?, @inout sets: cxx::std::vector<unsafe *HeaderSet>) {
+priv fn _add_set(tu: *TranslationUnit?, @inout sets: [unsafe *HeaderSet]) {
     if tu == &null || tu->header_set == &null {
         return
     }
@@ -257,7 +257,7 @@ priv fn _add_set(tu: *TranslationUnit?, @inout sets: cxx::std::vector<unsafe *He
         }
     }
 
-    sets.push_back(hs)
+    sets.push(hs)
 }
 
 /// `hs`'s direct includes as lines, as a Kairo TU gets a set it cannot
@@ -425,12 +425,12 @@ pub class IncludeEmitter {
         // run. The host instantiates what it uses implicitly (linkonce_odr),
         // the homes' explicit definitions are weak_odr, and the linker keeps
         // one.
-        var fresh  = cxx::std::vector<PlanEntry>()
-        var pruned = cxx::std::vector<*InstanceEntry>()
+        var fresh                    = cxx::std::vector<PlanEntry>()
+        var pruned: [*InstanceEntry]
         for var i: usize = 0; i < plan->entries.size(); ++i {
             if plan->entries[i].tier == PlanTier::Instantiations {
                 if plan->entries[i].inst != &null {
-                    pruned.push_back(unwrap!(plan->entries[i].inst))
+                    pruned.push(unwrap!(plan->entries[i].inst))
                 }
 
                 continue
@@ -513,7 +513,7 @@ pub class IncludeEmitter {
         }
 
         if !program { // no set lines (see `program`).
-            var sets = cxx::std::vector<unsafe *HeaderSet>()
+            var sets: [unsafe *HeaderSet]
             for var i: usize = 0; i < plan->entries.size(); ++i {
                 _add_set(Speller::tu_of(plan->entries[i].decl), &sets)
             }

@@ -386,10 +386,7 @@ pub class KairoInject {
     /// each also reported (I012W) into `ctx`'s sink unless the run only
     /// counts (agree_start). `path` names the TU in the INFO line that
     /// gives the walk's counts, which is logged either way.
-    fn agree_report(self,
-                    ctx:        *ASTContext,
-                    const path: string,
-                    @inout out: cxx::std::vector<AgreeFinding>) {
+    fn agree_report(self, ctx: *ASTContext, const path: string, @inout out: [AgreeFinding]) {
         if self.agree == &null || self.sink == &null {
             return
         }
@@ -415,7 +412,7 @@ pub class KairoInject {
                 agree_emit(ctx, f)
             }
 
-            out.push_back(f)
+            out.push(f)
         }
     }
 

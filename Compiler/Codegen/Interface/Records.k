@@ -16,6 +16,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::AttrFacts::AttrFacts
 import AST::DeclFacts
@@ -154,7 +155,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            self._vp_declared.push_back(f->decl)
+            self._vp_declared.push(f->decl)
             var unsafe *fd = f->decl
             self._wrapped(fd, fn () { self._fwd_decl(fd) })
         }
@@ -647,7 +648,7 @@ extend InterfaceEmitter {
                          at:     SourceRange) -> u8 {
         var cur  = cur_in
         var own  = self._spell->leaf(unsafe (d as unsafe *Decl))
-        var done = cxx::std::vector<string>()
+        var done = llvm::SmallVector<string, 32>()
         for var i: usize = 0; i < d->methods.size(); ++i {
             var unsafe *m = d->methods[i]
             if m == &null || m->is_implicit {
@@ -678,7 +679,7 @@ extend InterfaceEmitter {
                     continue
                 }
 
-                var seen = cxx::std::vector<unsafe *Decl>()
+                var seen: [unsafe *Decl]
                 var found = self._base_method_named(
                     self._edge_decl(e),
                     nm,
@@ -729,13 +730,13 @@ extend InterfaceEmitter {
                             d:      unsafe *Declarations::ClassDecl,
                             cur_in: u8,
                             at:     SourceRange) -> u8 {
-        var        cur  = cur_in
-        var unsafe *dd  = unsafe (d as unsafe *Decl)
-        var        fid  = Speller::fid_of(dd)
-        var        mine = cxx::std::vector<string>()
+        var        cur            = cur_in
+        var unsafe *dd            = unsafe (d as unsafe *Decl)
+        var        fid            = Speller::fid_of(dd)
+        var        mine: [string]
         for var i: usize = 0; i < d->fields.size(); ++i {
             if d->fields[i] != &null {
-                mine.push_back(
+                mine.push(
                     self._spell->leaf(unsafe (d->fields[i] as unsafe *Decl)),
                 )
             }
@@ -743,7 +744,7 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < d->methods.size(); ++i {
             if d->methods[i] != &null {
-                mine.push_back(
+                mine.push(
                     self._spell->leaf(unsafe (d->methods[i] as unsafe *Decl)),
                 )
             }
@@ -760,9 +761,9 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var names = cxx::std::vector<string>()
-            var acc   = cxx::std::vector<u8>()
-            var seen  = cxx::std::vector<unsafe *Decl>()
+            var names: [string]
+            var acc:   [u8]
+            var seen:  [unsafe *Decl]
             self._edge_names(
                 self._edge_decl(e),
                 fid,
@@ -812,9 +813,9 @@ extend InterfaceEmitter {
     priv fn _edge_names(self,
                         b:     unsafe *Decl,
                         fid:   u32,
-                        names: unsafe *cxx::std::vector<string>,
-                        acc:   unsafe *cxx::std::vector<u8>,
-                        seen:  unsafe *cxx::std::vector<unsafe *Decl>,
+                        names: unsafe *[string],
+                        acc:   unsafe *[u8],
+                        seen:  unsafe *[unsafe *Decl],
                         depth: u32) {
         if b == &null || depth > 64 || !isa<Declarations::ClassDecl>(b) {
             return
@@ -826,10 +827,10 @@ extend InterfaceEmitter {
             }
         }
 
-        seen->push_back(b)
+        seen->push(b)
         var unsafe *cd     = cast<Declarations::ClassDecl>(b)
         var        own     = self._spell->leaf(b)
-        var        members = cxx::std::vector<unsafe *Decl>()
+        var        members = llvm::SmallVector<unsafe *Decl, 8>()
         for var i: usize = 0; i < cd->fields.size(); ++i {
             if cd->fields[i] != &null {
                 members.push_back(unsafe (cd->fields[i] as unsafe *Decl))
@@ -872,8 +873,8 @@ extend InterfaceEmitter {
             }
 
             if at == names->size() {
-                names->push_back(nm)
-                acc->push_back(a)
+                names->push(nm)
+                acc->push(a)
                 continue
             }
 
@@ -939,7 +940,7 @@ extend InterfaceEmitter {
     priv fn _base_method_named(self,
                                b:        unsafe *Decl,
                                const nm: string,
-                               seen:     unsafe *cxx::std::vector<unsafe *Decl>,
+                               seen:     unsafe *[unsafe *Decl],
                                depth:    u32,
                                fid:      u32) -> u8 {
         if b == &null || depth > 64 || !isa<Declarations::ClassDecl>(b) {
@@ -952,7 +953,7 @@ extend InterfaceEmitter {
             }
         }
 
-        seen->push_back(b)
+        seen->push(b)
         var unsafe *cd     = cast<Declarations::ClassDecl>(b)
         var        hit: u8 = 0
         for var i: usize = 0; i < cd->methods.size(); ++i {

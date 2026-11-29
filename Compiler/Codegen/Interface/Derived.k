@@ -18,6 +18,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::DeclFacts
 import AST::LangItems::LowerTargets
@@ -308,7 +309,7 @@ extend InterfaceEmitter {
     prot fn _derived_cmps(self, d: unsafe *Decl, cur: u8, at: SourceRange) -> u8 {
         var methods  = DeclFacts::decl_methods(d)
         var has_eq   = false
-        var declared = cxx::std::vector<TokenKind>()
+        var declared = llvm::SmallVector<TokenKind, 2>()
         for var i: usize = 0; i < methods.size(); ++i {
             var unsafe *m = methods[i]
             if m == &null || !m->is_operator {
@@ -328,14 +329,14 @@ extend InterfaceEmitter {
             declared.push_back(k)
         }
 
-        var ops = cxx::std::vector<TokenKind>()
+        var ops = llvm::SmallVector<TokenKind, 8>()
         ops.push_back(TokenKind::OpLess)
         ops.push_back(TokenKind::OpLessEqual)
         ops.push_back(TokenKind::OpGreater)
         ops.push_back(TokenKind::OpGreaterEqual)
         ops.push_back(TokenKind::OpEqualEqual)
         ops.push_back(TokenKind::OpExclaimEqual)
-        var syms = cxx::std::vector<string>()
+        var syms = llvm::SmallVector<string, 8>()
         syms.push_back("<")
         syms.push_back("<=")
         syms.push_back(">")
@@ -559,15 +560,15 @@ extend InterfaceEmitter {
 
     /// The C++ spelling of each part of `d` whose type depends on a
     /// generic parameter: its bases (`bases`), or its by-value fields.
-    priv fn _dependent_parts(self, d: unsafe *Decl, bases: bool) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    priv fn _dependent_parts(self, d: unsafe *Decl, bases: bool) -> [string] {
+        var out: [string]
         if bases {
             if isa<Declarations::ClassDecl>(d) {
                 var unsafe *c = cast<Declarations::ClassDecl>(d)
                 for var i: usize = 0; i < c->derives_list.size(); ++i {
                     var unsafe *e = c->derives_list.get(i)
                     if e != &null && self._dependent(e->base) {
-                        out.push_back(self._spell->_type(e->base))
+                        out.push(self._spell->_type(e->base))
                     }
                 }
             }
@@ -579,7 +580,7 @@ extend InterfaceEmitter {
         for var i: usize = 0; i < fields.size(); ++i {
             var unsafe *f = fields[i]
             if f != &null && !f->is_static() && self._dependent(f->type_) {
-                out.push_back(self._spell->_type(f->type_, &null, d))
+                out.push(self._spell->_type(f->type_, &null, d))
             }
         }
 

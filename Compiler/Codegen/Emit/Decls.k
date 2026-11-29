@@ -20,6 +20,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::DeclContext
@@ -646,9 +647,9 @@ extend EmitIR {
         var unsafe *cls   = Speller::rep(unwrap!(f->semantic_dc)->dc_owner)
         var        cgs    = decl_generic_params(cls)
         var        fgs    = f->generic_params
-        var        cond_t = cxx::std::vector<string>()
-        var        cond_u = cxx::std::vector<string>()
-        var        calls  = cxx::std::vector<string>()
+        var        cond_t = llvm::SmallVector<string, 8>()
+        var        cond_u = llvm::SmallVector<string, 8>()
+        var        calls  = llvm::SmallVector<string, 8>()
         for var i: usize = 0; i < specs.size(); ++i {
             var unsafe *s   = cast<FunctionDecl>(specs[i])
             var unsafe *ext = decl_extension_of(specs[i])
@@ -697,7 +698,7 @@ extend EmitIR {
             var ta  = ""
             var tps = Speller::template_params(specs[i])
             if tps.size() > 0 {
-                var names = cxx::std::vector<string>()
+                var names = llvm::SmallVector<string, 8>()
                 if !fixed_t {
                     for var k: usize = 0; k < cgs.size(); ++k {
                         names.push_back(self._spell.tparam_name(cgs[k], cls))
@@ -1177,8 +1178,8 @@ extend EmitIR {
         self._stmts(unwrap!(b), from)
         self._pf_seq = saved_seq
         while self._dc_decl.size() > saved_dc {
-            self._dc_decl.pop_back()
-            self._dc_ctx.pop_back()
+            self._dc_decl.pop()
+            self._dc_ctx.pop()
         }
 
         // A function is a coroutine only when its body holds a coroutine

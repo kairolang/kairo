@@ -16,6 +16,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::DeclContext::DeclContext
 import AST::DeclFacts
@@ -226,7 +227,7 @@ extend InterfaceEmitter {
 
         var one = "alignof(" + nm + ")"
         var arr = "(alignof(" + nm + ") > 2 * sizeof(void*) ? alignof(" + nm + ") : 2 * sizeof(void*))"
-        var forms: cxx::std::vector<string>
+        var forms: llvm::SmallVector<string, 16>
         for var k: usize = 0; k < 2; ++k {
             var fnm = if (k == 0) => ("operator new") else => "operator new[]"
             var al  = if (k == 0) => (one.copy()) else => arr.copy()
@@ -444,16 +445,14 @@ extend InterfaceEmitter {
                                en:       unsafe *Declarations::EnumDecl,
                                lay:      unsafe *Declarations::StructDecl,
                                const nm: string,
-                               const mk: string) -> cxx::std::vector<string> {
-        var unsafe *d                              = unsafe (en as unsafe *Decl)
-        var        taken: cxx::std::vector<string>
-        taken.push_back(nm.copy())
-        taken.push_back(mk.copy())
+                               const mk: string) -> [string] {
+        var unsafe *d              = unsafe (en as unsafe *Decl)
+        var        taken: [string]
+        taken.push(nm.copy())
+        taken.push(mk.copy())
         var gps = Speller::template_params(d)
         for var i: usize = 0; i < gps.size(); ++i {
-            taken.push_back(
-                self._spell->tok_name(gps[i]->name, Speller::fid_of(d)),
-            )
+            taken.push(self._spell->tok_name(gps[i]->name, Speller::fid_of(d)))
         }
 
         // Every member the record is written with: its nested types and
@@ -471,50 +470,50 @@ extend InterfaceEmitter {
                 continue
             }
 
-            taken.push_back(self._spell->leaf(nd))
+            taken.push(self._spell->leaf(nd))
         }
 
         for var i: usize = 0; i < lay->fields.size(); ++i {
             var unsafe *f = lay->fields[i]
             if f != &null && !f->is_anonymous_union {
-                taken.push_back(self._spell->leaf(unsafe (f as unsafe *Decl)))
+                taken.push(self._spell->leaf(unsafe (f as unsafe *Decl)))
             }
         }
 
         for var i: usize = 0; i < lay->methods.size(); ++i {
             var unsafe *m = lay->methods[i]
             if m != &null {
-                taken.push_back(self._spell->leaf(unsafe (m as unsafe *Decl)))
+                taken.push(self._spell->leaf(unsafe (m as unsafe *Decl)))
             }
         }
 
         for var i: usize = 0; i < en->variants.size(); ++i {
             var unsafe *v = en->variants[i]
             if v != &null && v->adt_member != &null {
-                taken.push_back(self._spell->leaf(v->adt_member))
+                taken.push(self._spell->leaf(v->adt_member))
             }
         }
 
-        taken.push_back(LowerTargets::adt_tag_field())
-        taken.push_back(LowerTargets::adt_tag_type())
-        taken.push_back(LowerTargets::adt_destroy())
-        taken.push_back(LowerTargets::adt_construct_from())
-        taken.push_back(LowerTargets::adt_which())
-        taken.push_back(LowerTargets::niche_count())
-        taken.push_back(LowerTargets::niche_test())
+        taken.push(LowerTargets::adt_tag_field())
+        taken.push(LowerTargets::adt_tag_type())
+        taken.push(LowerTargets::adt_destroy())
+        taken.push(LowerTargets::adt_construct_from())
+        taken.push(LowerTargets::adt_which())
+        taken.push(LowerTargets::niche_count())
+        taken.push(LowerTargets::niche_test())
         // The Null surface's names are not reserved (`is_null`), so
         // only the record that has that surface takes them.
         for var i: usize = 0; i < lay->methods.size(); ++i {
             var unsafe *m = lay->methods[i]
             if m != &null && Declarations::adt_role_is_nullable(m->adt_role) {
-                taken.push_back(LowerTargets::nullable_is_null())
-                taken.push_back(LowerTargets::nullable_value())
+                taken.push(LowerTargets::nullable_is_null())
+                taken.push(LowerTargets::nullable_value())
                 break
             }
         }
 
-        var out:    cxx::std::vector<string>
-        var clash:  cxx::std::vector<u8> // 1 where the variant's own name was taken
+        var out:    [string]
+        var clash:  llvm::SmallVector<u8, 2> // 1 where the variant's own name was taken
         var members                          = taken.size()
         for var i: usize = 0; i < en->variants.size(); ++i {
             var unsafe *v   = en->variants[i]
@@ -532,7 +531,7 @@ extend InterfaceEmitter {
             }
 
             if !keep {
-                out.push_back("")
+                out.push("")
                 clash.push_back(0)
                 continue
             }
@@ -546,10 +545,10 @@ extend InterfaceEmitter {
                 }
             }
 
-            out.push_back(n.copy())
+            out.push(n.copy())
             clash.push_back(if (hit) => (1 as u8) else => (0 as u8))
             if !hit {
-                taken.push_back(n)
+                taken.push(n)
             }
         }
 
@@ -576,7 +575,7 @@ extend InterfaceEmitter {
             }
 
             out[i] = n.copy()
-            taken.push_back(n)
+            taken.push(n)
         }
 
         return out
