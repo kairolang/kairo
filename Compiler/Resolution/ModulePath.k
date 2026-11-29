@@ -12,7 +12,6 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "vector"
-ffi "c++" import "algorithm"
 
 import AST::ForeignReservedWords::is_cxx_keyword
 import Support::Ascii::is_ident_char
@@ -22,7 +21,10 @@ pub class ModulePath { // 256-bit class (32 bytes - max)
     pub var segments: cxx::std::vector<IdentifierToken> ///< each segment is an identifier token this does not include the "::" tokens
 
     fn op < (const self, other: ModulePath) -> bool {
-        var n = cxx::std::min(self.segments.size(), other.segments.size())
+        var n = self.segments.size()
+        if other.segments.size() < n {
+            n = other.segments.size()
+        }
 
         for i in (0 as usize)..(n) {
             if self.segments[i].name != other.segments[i].name {

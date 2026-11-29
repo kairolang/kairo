@@ -70,15 +70,20 @@
 
 ffi "c++" import "vector"
 ffi "c++" import "llvm/Support/Allocator.h"
-ffi "c++" import "memory"
 
 import AST::Context::InstantiationRegistry::{
     ConformanceRow,
     InstanceEntry,
 }
 import AST::DeclFacts::{
-    decl_extension_of,    decl_generic_params, decl_is_ctor_requirement, decl_is_imported,
-    decl_is_instance,     decl_is_requirement, decl_name,                decl_pattern,
+    decl_extension_of,
+    decl_generic_params,
+    decl_is_ctor_requirement,
+    decl_is_imported,
+    decl_is_instance,
+    decl_is_requirement,
+    decl_name,
+    decl_pattern,
     param_is_plain_value,
 }
 import AST::LangItems::{
@@ -1503,7 +1508,7 @@ pub class EmitWitness {
         }
 
         var unsafe *e = self._dep_arena.Allocate(1)
-        cxx::std::construct_at(e)
+        __builtin_construct_at<InstanceEntry>(unsafe (e as unsafe *u8))
         e->primary = sd
         for var i: usize = 0; i < src->args.size(); ++i {
             e->args.push_back(src->args[i])
