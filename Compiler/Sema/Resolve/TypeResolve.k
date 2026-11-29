@@ -206,7 +206,10 @@ import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
 import Token::Token::Token
-import Token::TokenKind::TokenKind
+import Token::TokenKind::{
+    TokenKind,
+    is_annotation,
+}
 
 /// One generic-parameter scope on T's lexical stack. Generic params are
 /// NOT in any symbol table (they come off the declaring node), so T
@@ -2324,6 +2327,49 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         ct->poison()
     }
 
+    /// R025E: segment `seg` of `ct` is a primitive keyword (`i32` of
+    /// `cxx::std::i32<N>`). A primitive is in no scope, so the fix-it names
+    /// it bare, without the qualification or generic arguments it cannot
+    /// take. Poisons `ct`.
+    priv fn _primitive_member(self,
+                              ct:   unsafe *ChainType,
+                              seg:  unsafe *ChainType::ChainSegment,
+                              prev: unsafe *ChainType::ChainSegment) {
+        var sp  = self.sc->ctx->get_spelling(seg->name->name)
+        var pnm = self.sc->ctx->get_spelling(prev->name->name)
+        var b = self.sc->diag->report(
+            DiagID::R025E,
+            seg->name->range.start,
+            f"no type named '{sp}' in '{pnm}'",
+        )
+
+        b.first(seg->range)
+        // `f8` is a reserved keyword that names no format (see the head case
+        // in _resolve_chain), so the bare spelling would be no fix.
+        if seg->name->name.kind == TokenKind::AtF8 {
+            b.note(
+                seg->name->range.start,
+                "'f8' is a reserved primitive keyword; an 8-bit float names its format: 'f8e4m3' or 'f8e5m2'",
+            )
+
+            b.fix(
+                ct->range,
+                "f8e4m3",
+                "write the primitive 'f8e4m3' on its own",
+            )
+        } else {
+            b.note(
+                seg->name->range.start,
+                f"'{sp}' is a primitive type: it belongs to no scope and takes no generic arguments",
+            )
+
+            b.fix(ct->range, sp, f"write the primitive '{sp}' on its own")
+        }
+
+        b.emit()
+        ct->poison()
+    }
+
     priv fn _resolve_chain(self, ct: unsafe *ChainType) {
         var n = ct->segments.size()
         if n == 0 {
@@ -2691,6 +2737,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // into until instantiation. Mark and stop; M2 owns it (hard
             // invariant #5: dependent = deferred, not failed).
             var unsafe *prev = ct->segments.get(i - 1)
+            // `cxx::std::i32<N>`: a primitive keyword names no identifier, so
+            // no scope can hold it. Diagnosed here, before any branch below
+            // poisons the chain on its missing name without a word.
+            if is_annotation(seg->name->name.kind) {
+                self._primitive_member(ct, seg, prev)
+                return
+            }
+
             // `Self::Item::Inner` (or bare `Item::Inner`) inside the
             // interface: Item is abstract here, and what follows it is
             // named through ITS bounds, as through `T::Item` outside.
