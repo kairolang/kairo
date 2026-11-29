@@ -8,14 +8,12 @@ each class becomes, and records a reason and a confidence for it:
     [const T;]     a slice: a parameter that reads the vector and keeps nothing of it
     [T;]           past the call ('const' when nothing writes an element through it);
     [T; N]         a fixed array: one owner, built with a constant count, never resized;
-    StackBuf       a temp: a local whose vector is built and dropped inside one function
-    llvm::SmallVector  (never returned, stored, moved out or read by a closure), in a class
-                   that is the local and what names it there. A kairo::std::StackBuf<T, N>
-                   (Native/Types.hh) within that buffer's limits (an element trivially
-                   copied and destroyed, never looped over or assigned), else an
-                   llvm::SmallVector<T, N>, which keeps a std::vector's members. N is a
-                   bound the facts prove, else what the size profile measured at the site
-                   (size_profile.py), else 8; a temp the profile shows to be large stays a
+    llvm::SmallVector  a temp: a local whose vector is built and dropped inside one function
+                   (never returned, stored, moved out or read by a closure), in a class
+                   that is the local and what names it there. An llvm::SmallVector<T, N>
+                   keeps a std::vector's members. N is a bound the facts prove, else what
+                   the size profile measured at the site (size_profile.py), else 8; a temp
+                   whose N elements would take more than SMALL_BYTES inline stays a
                    vector. Also an llvm::SmallVector: a class LLVM takes a range of;
     FrozenList     the field of a record that lives in an arena (or that owns one), filled
     ArenaList      by whole values in one place and then only read (FrozenList), growing
@@ -49,16 +47,19 @@ PUSHES = {"push_back", "emplace_back", "insert"}
 SMALL_MAX = 64     # the largest inline size of a small buffer
 SMALL_DEFAULT = 8  # its inline size when neither the facts nor the size profile give one
 SMALL_SHARE = 0.9  # the share of a site's vectors, in the size profile, its inline size must hold
-# What kairo::std::StackBuf offers of the members the tool sees called on a std::vector
-# ('empty' as is_empty; 'emplace_back' of one value as push_back; a reserve is dropped,
-# its count being the buffer's own).
-STACK_BUF_HAS = {"push_back", "emplace_back", "size", "empty", "clear", "data", "reserve"}
 ARRAY_MAX = 4096   # the largest count a fixed array is proposed for
 CONTIGUOUS = {"[T]", "scoped [T]", "[T; N]"}
 SLICES = {"[const T;]", "[T;]"}
 # The C++ buffers a temp becomes: an argument of a slice parameter is written as a slice
 # of the buffer's storage.
-SMALL = {"StackBuf", "llvm::SmallVector"}
+SMALL = {"llvm::SmallVector"}
+# The inline storage of a small buffer is at most this many bytes: past it the buffer costs
+# more frame than it saves, and a site that needs more stays a vector (which is what the
+# buffer costs past its inline size anyway).
+SMALL_BYTES = 512
+ELEM_UNSIZED = 32  # the size taken for an element the text does not size
+SIZES = {"bool": 1, "u8": 1, "i8": 1, "byte": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "f32": 4,
+         "u64": 8, "i64": 8, "f64": 8, "usize": 8, "isize": 8}
 
 # A MANUAL class with one of these among its reasons has flows the walk did not see: the
 # target chosen for it rests on incomplete facts.
@@ -88,19 +89,34 @@ def literal(text: bytes):
     return int(m.group(1)) if m else None
 
 
+def elem_size(elem: str) -> int:
+    """The bytes one element takes, as far as its written type says: a pointer, a
+    builtin number; ELEM_UNSIZED for anything else (a record, an enum, a string)."""
+    t = "".join(elem.split()).rstrip("?")
+    if re.fullmatch(r"(unsafe)?\*.*", t) or t.startswith("fn("):
+        return 8
+    return SIZES.get(t, ELEM_UNSIZED)
+
+
 def load_profile(path) -> dict:
-    """The size profile, as {declaration key: {n, count, held, max}}: 'count' vectors
-    were built at the site in the profiled run, SMALL_SHARE of them held at most 'held'
-    elements, and 'n' is the inline size that holds those (size_profile.py beside this file
-    writes the file; a site the run never reached has a count of 0)."""
+    """The size profile, as {site: {n, count, held, max}}: 'count' vectors were built
+    at the site in the profiled run, SMALL_SHARE of them held at most 'held' elements,
+    and 'n' is the inline size that holds those (size_profile.py beside this file writes
+    the file; a site the run never reached has a count of 0). A site is named by its
+    file, its function, the local's name and which of the function's locals of that name
+    it is (size_profile.site_key): a name that an edit elsewhere in the file leaves
+    alone, where a byte offset would not."""
     out = {}
     if not path:
         return out
     with open(path) as f:
         head = f.readline().rstrip("\n").split("\t")
+        if "site" not in head:
+            raise SystemExit(f"{path} names its sites by byte offset: give it this walk's names first "
+                             "(--profile-adopt)")
         for line in f:
             r = dict(zip(head, line.rstrip("\n").split("\t")))
-            out[r["node"]] = dict(n=int(r["n"]), count=int(r["count"]), held=int(r["held"]), max=int(r["max"]))
+            out[r["site"]] = dict(n=int(r["n"]), count=int(r["count"]), held=int(r["held"]), max=int(r["max"]))
     return out
 
 
@@ -133,27 +149,53 @@ class Stage:
         self.base = B.Decider(a, model, tree, walked, audit=False)
         self.not_view, self.soft, self.dropped, self.twins, self._spelled = {}, {}, {}, {}, None
         self.profile = load_profile(getattr(a, "profile", None))
-        slices, arrays, bufs, smalls, rounds = self.slice_candidates(), {}, {}, {}, 0
+        # The arguments of each call: what tells two arguments of one call from two calls.
+        self.by_call = defaultdict(list)
+        for x, y, f, line, why, s, _e in m.edges:
+            if why.startswith("passed to"):
+                self.by_call[self.call_key(f, s, line)].append((x, y))
+        # Every function by its name: an overload is a function of the same name in the
+        # same record, wherever an 'extend' of the record is written.
+        self.fns_named = defaultdict(list)
+        for f, v in self.fn_spans.items():
+            for s, e, key, kind, name in v:
+                if kind != "closure" and name:
+                    self.fns_named[name].append((f, s, e, key))
+        self._site_keys, self._owners, self._names_of = None, {}, {}
+        slices, arrays, smalls, rounds = self.slice_candidates(), {}, {}, 0
         while True:
             rounds += 1
             self.small_miss = {}
-            self.d = B.Decider(a, model, tree, walked, slices=slices, arrays=arrays, stackbufs=bufs, smalls=smalls,
-                               audit=False)
+            self.d = B.Decider(a, model, tree, walked, slices=slices, arrays=arrays, smalls=smalls, audit=False)
             self.decide()
             drop = self.unfit_slices()
             found = {c["owner"]: c for c in self.cls.values() if c["target"] == "[T; N]"}
-            stack = {c["owner"]: c for c in self.cls.values() if c["target"] == "StackBuf"}
             small = {c["owner"]: c for c in self.cls.values() if c["target"] == "llvm::SmallVector" and c.get("temp")}
-            if (not drop and set(found) == set(arrays) and set(stack) == set(bufs) and set(small) == set(smalls)) \
-                    or rounds > 24:
+            if (not drop and set(found) == set(arrays) and set(small) == set(smalls)) or rounds > 24:
                 break
             for k, why in drop.items():
                 slices.pop(k, None)
                 self.dropped[k] = why
-            arrays, bufs, smalls = found, stack, small
+            arrays, smalls = found, small
         self.settle()
 
     # --- places ----------------------------------------------------------------------------
+
+    def call_key(self, file: str, at: int, line: int):
+        """What names the call an argument at byte 'at' belongs to: the call's own
+        offset, which the walk writes on the argument's row. Facts without it fall back
+        to the argument's line, which two arguments of a call written over several lines
+        do not share."""
+        call = self.m.call_of.get((file, at))
+        return (file, call) if call else (file, -line)
+
+    def site_key(self, k: str):
+        """The name of the local 'k' as the size profile has it (size_profile.site_key),
+        or None when 'k' is no local of a function."""
+        if self._site_keys is None:
+            import size_profile
+            self._site_keys = size_profile.site_keys(self)
+        return self._site_keys.get(k)
 
     def fn_at(self, file: str, off: int):
         """The innermost function or closure that holds byte 'off': (key, kind, name)."""
@@ -484,16 +526,37 @@ class Stage:
                 if n is not None and n.kind in ("field", "global") and "ptr" in n.flags:
                     return "low", (f"a pointer to a vector of its argument's class is kept in {self.named(z)}: "
                                    "the vector can be grown through it while the slice is read")
-        for y, f, line, why, _s, _e in self.inn.get(k, []):
+        # The call must hand the callee no second name for the vector: not the vector
+        # again ('f(v, &v)'), and no pointer or binder that names it ('var *p = &v' and
+        # 'f(v, p)'). Told by the call, not by its line: a call written over several
+        # lines has an argument on each. Another vector of the same class is no alias.
+        for y, f, line, why, s, _e in self.inn.get(k, []):
             if not why.startswith("passed to"):
                 continue
-            for x2, f2, line2, why2, _s2, _e2 in self.out.get(y, []):
-                if x2 != k and x2 not in d.slices and f2 == f and line2 == line and why2.startswith("passed to"):
-                    return "low", (f"the call at {f}:{line} also hands the same vector to {self.named(x2)}, "
-                                   "which may grow it while the slice is read")
+            for x2, y2 in self.by_call.get(self.call_key(f, s, line), []):
+                if x2 == k or x2 in d.slices:
+                    continue
+                if y2 == y or y2 in self.names_of(y):
+                    what = "the same vector" if y2 == y else f"{self.named(y2)}, which names the same vector,"
+                    return "low", (f"the call at {f}:{line} also hands {what} to {self.named(x2)}, "
+                                   "which may grow the vector while the slice is read")
         if not srcs:
             return "high", "no call of it is in the walked code"
         return "high", "every argument is a local, a by-value parameter or a temporary of its caller"
+
+    def names_of(self, y: str) -> set:
+        """The declarations that name the vector of 'y' without holding one of their
+        own: the pointers, binders and reference parameters its value reaches, directly
+        or through one another."""
+        if y not in self._names_of:
+            seen, work = set(), [y]
+            while work:
+                for x, *_ in self.out.get(work.pop(), []):
+                    if x not in seen and self.role(x) == "name":
+                        seen.add(x)
+                        work.append(x)
+            self._names_of[y] = seen
+        return self._names_of[y]
 
     def unfit_slices(self) -> dict:
         """The slice parameters an argument of which ends as storage that gives no slice."""
@@ -661,15 +724,42 @@ class Stage:
             mine, self.twins[fn] = self.signature(file, s, e, True), None
             if mine == self.signature(file, s, e, False):
                 mine = ""   # no vector among its parameters: respelling it declares nothing twice
-            for s2, e2, key2, kind2, name2 in self.fn_spans.get(file, []):
-                if key2 != fn and name2 == name and kind2 != "closure" and mine and \
-                        self.signature(file, s2, e2, False) == mine:
-                    text = self.d.text(file)
+            # An overload is a function of the same name in the same record, wherever it
+            # is written: an 'extend' in another file adds methods to the record it names.
+            # Two free functions are overloads when one file holds both. A function of
+            # that name in another record is no overload.
+            owner = self.owner_name(fn)
+            for file2, s2, e2, key2 in sorted(self.fns_named.get(name, []) if mine else []):
+                if key2 == fn or self.owner_name(key2) != owner or (owner is None and file2 != file):
+                    continue
+                if self.signature(file2, s2, e2, False) == mine:
+                    text, text2 = self.d.text(file), self.d.text(file2)
+                    there = f"line {text2.count(b'\n', 0, s2) + 1}" if file2 == file else \
+                        f"{file2}:{text2.count(b'\n', 0, s2) + 1}"
                     self.twins[fn] = (f"'{name}' ({file}:{text.count(b'\n', 0, s) + 1}) has an overload that "
-                                      f"already takes the Kairo vector (line {text.count(b'\n', 0, s2) + 1}): "
+                                      f"already takes the Kairo vector ({there}): "
                                       "respelling this one would declare it twice; it goes when its callers "
                                       "pass Kairo vectors")
+                    break
         return self.twins[fn]
+
+    def owner_name(self, fn: str):
+        """The name of the record the function 'fn' is a method of, or None for a free
+        function. The walk names the declaration that holds the function, a record or an
+        'extend' block; an 'extend' is read for the record it names, so a method added in
+        another file has the owner its record's own methods have. Records are told apart
+        by name alone: two of one name in different modules count as one."""
+        own = self.m.fn_owner.get(fn)
+        if not own:
+            return None
+        if own not in self._owners:
+            at = own.rsplit(":", 1)[1]
+            text = self.d.text(self.B.key_file(own))
+            # The key is where the declaration's keyword starts.
+            head = text[int(at):int(at) + 240] if at.isdigit() else b""
+            got = re.match(rb"(?:class|struct|union|interface|enum|extend)\s+(?:<[^>{]*>\s*)?([\w:]+)", head)
+            self._owners[own] = got.group(1).decode().split("::")[-1] if got else own
+        return self._owners[own]
 
     def twins_of(self, c: list) -> list:
         """The functions with a parameter or the return in class 'c' that have an
@@ -690,19 +780,25 @@ class Stage:
         overload that already takes the Kairo vector, declared twice."""
         out = {f: list(e) for f, e in edits.items()}
         for fn in self.cls[i].get("twins", ()):
-            file, s, e, _kind, _name = self.fn_by_key[fn]
-            text = self.d.text(file)
-            start = text.rfind(b"\n", 0, s) + 1
-            while start > 0:
-                prev = text.rfind(b"\n", 0, start - 1) + 1
-                if not text[prev:start].lstrip().startswith(b"//"):
-                    break
-                start = prev
-            end = text.find(b"\n", e) + 1
-            if text[end:end + 1] == b"\n":
-                end += 1
+            file, start, end = self.twin_range(fn)
             out[file] = [x for x in out.get(file, []) if not (start <= x[0] and x[1] <= end)] + [(start, end, "")]
         return out
+
+    def twin_range(self, fn: str) -> tuple:
+        """(file, start, end) of what goes with the overload 'fn': the function, the
+        doc comment above it and one blank line after it."""
+        file, s, e, _kind, _name = self.fn_by_key[fn]
+        text = self.d.text(file)
+        start = text.rfind(b"\n", 0, s) + 1
+        while start > 0:
+            prev = text.rfind(b"\n", 0, start - 1) + 1
+            if not text[prev:start].lstrip().startswith(b"//"):
+                break
+            start = prev
+        end = text.find(b"\n", e) + 1
+        if text[end:end + 1] == b"\n":
+            end += 1
+        return file, start, end
 
     def array(self, i: int, c: list):
         """[T; N]: one owner, built with a constant count and never resized or assigned."""
@@ -901,12 +997,11 @@ class Stage:
         out as a slice by then; a temp that fills through another function's pointer or
         @inout parameter shares that parameter's class and stays a vector.
 
-        kairo::std::StackBuf<T, N> when its limits hold (an element trivially copied and
-        destroyed; only the members it has; never looped over, assigned, named by another
-        local or viewed by LLVM), else llvm::SmallVector<T, N>, whose members are a
-        std::vector's. Both spill to the heap past N, so N is a hint: a bound the facts
-        prove, else what the size profile saw at the site, else a reserve's constant,
-        else SMALL_DEFAULT."""
+        It becomes an llvm::SmallVector<T, N>, whose members are a std::vector's. The
+        buffer spills to the heap past N, so N is a hint: a bound the facts prove, else
+        what the size profile saw at the site, else a reserve's constant, else
+        SMALL_DEFAULT. N elements take at most SMALL_BYTES inline (elem_size): a temp
+        that needs more stays a vector."""
         m, B = self.m, self.B
         owners = [k for k in c if self.role(k) in ("store", "temp")]
         if len(owners) != 1:
@@ -960,7 +1055,7 @@ class Stage:
                     proven = False
         if m.ctor_args.get(o) or names or any(e[3] == "assigned" for e in self.events(o)):
             proven = False
-        seen = self.profile.get(o)
+        seen = self.profile.get(self.site_key(o))
         if proven and bound > 0:
             count, source = bound, f"proven: at most {bound} element(s), from {pushes} push site(s)"
         elif seen is not None and seen["count"] > 0:
@@ -972,35 +1067,27 @@ class Stage:
         else:
             count = SMALL_DEFAULT
             source = "default" + (": the profile run never built it" if seen is not None else "")
-        if miss is None and count > SMALL_MAX:
-            miss = f"it is not small ({source})"
-        if miss:
-            self.small_miss[o] = miss
-            return None
         size = 2
         while size < count:
             size *= 2
+        each = elem_size(elem)
+        if miss is None and count > SMALL_MAX:
+            miss = f"it is not small ({source})"
+        elif miss is None and size * each > SMALL_BYTES:
+            sized = f"{each} bytes" if each != ELEM_UNSIZED or "".join(elem.split()) in SIZES else \
+                f"taken as {each} bytes, its type not being one the text sizes"
+            miss = (f"its {size} elements ({source}) would take more than {SMALL_BYTES} bytes inline "
+                    f"(an element is {sized})")
+        if miss:
+            self.small_miss[o] = miss
+            return None
         where = fn[2] or "its function"
         base = (f"a temp: built and dropped in '{where}', never returned, stored, moved out or read by a closure; "
                 f"its inline size is {size} ({source})")
-        # The limits of StackBuf.
         llvm = any(kind == "llvm" for k in c for kind, *_ in m.pins.get(k, [])) or "view" in n.flags
-        storage = any(STORAGE in w for k in c for _kind, _f, _l, _c, w in m.pins.get(k, []))
-        if "triv" in n.flags and not names and not llvm and not storage and not (called - STACK_BUF_HAS) \
-                and not m.ranged.get(o) and not m.binders.get(o) and not m.borrows.get(o) \
-                and not m.ctor_args.get(o) and not any(e[3] == "assigned" for e in self.events(o)):
-            return dict(target="StackBuf", conf="high", owner=o, n=size, n_from=source, temp=True,
-                        reason=f"{base}; its element is trivially copied and destroyed and it is never looped "
-                               f"over, assigned or named by another local: kairo::std::StackBuf<{elem}, {size}>")
-        why = ("its element is not trivially copied and destroyed" if "triv" not in n.flags else
-               "LLVM takes a range of it" if llvm else
-               "C++ takes its iterators or storage" if storage else
-               "a 'for' runs over it" if m.ranged.get(o) or m.binders.get(o) else
-               f"'{sorted(called - STACK_BUF_HAS)[0]}' is called on it" if called - STACK_BUF_HAS else
-               "it is assigned, constructed with arguments, borrowed from or named by another local")
         return dict(target="llvm::SmallVector", conf="high", owner=o, n=size, n_from=source, temp=True,
-                    reason=f"{base}; {why}, which a StackBuf does not allow: llvm::SmallVector<{elem}, {size}>, "
-                           "whose members are a std::vector's")
+                    reason=f"{base}: llvm::SmallVector<{elem}, {size}>, whose members are a std::vector's"
+                           + ("; LLVM takes a range of it" if llvm else ""))
 
     # --- per declaration -------------------------------------------------------------------
 
@@ -1086,6 +1173,18 @@ class Stage:
             else:
                 self.action[i] = own[i]
         self.edits = {i: self.without_twins(i, d.edits[i]) for i in d.edits if self.action[i] == "auto"}
+        # What another class would write inside an overload that goes (a member of a field
+        # the overload's body uses) goes with it.
+        gone = defaultdict(list)
+        for i in self.edits:
+            for fn in self.cls[i].get("twins", ()):
+                file, start, end = self.twin_range(fn)
+                gone[file].append((start, end))
+        for i, edits in self.edits.items():
+            for f in edits:
+                if gone.get(f):
+                    edits[f] = [x for x in edits[f] if (x[0], x[1]) in gone[f]
+                                or not any(s <= x[0] and x[1] <= e for s, e in gone[f])]
 
     def rows(self) -> list:
         """One row per declaration in scope: a dict of the columns of the decision table."""
@@ -1098,9 +1197,16 @@ class Stage:
                     continue
                 role, target, reason, conf = self.node_target(i, k)
                 action = self.action[i]
-                if role == "view" and k not in d.slices:
-                    action = ("manual: the tool writes a slice only for a 'const' parameter it can prove safe"
-                              + ("; it converts with its class meanwhile" if self.action[i] == "auto" else ""))
+                if role == "view" and k not in d.slices and self.action[i] == "auto" and target in SLICES:
+                    # Written with its class, as the reference or the pointer it is: what
+                    # the row says is what the apply step writes.
+                    how = "pointer" if "ptr" in n.flags else "@inout reference" if n.mode == "inout" else \
+                        "const reference" if n.mode == "const" else "value"
+                    reason = (f"it converts with its class, as the {how} it is; it has a slice's shape "
+                              f"({target}), which a person may still choose: {reason}")
+                    target, conf = self.cls[i]["target"], self.cls[i]["conf"]
+                elif role == "view" and k not in d.slices and target in SLICES:
+                    action = "manual: the tool writes a slice only for a 'const' parameter it can prove safe"
                 elif role == "builder":
                     action = "manual: it changes with the arena container it is handed to"
                 elif target == "keep C++" and not self.cls[i]["target"].startswith("keep"):
@@ -1123,6 +1229,12 @@ class Stage:
                             name="-", type="-", verdict="-",
                             report_class="-", report_verdict="-", spellings=1, n="", n_from="",
                             stack="no: no declaration"))
+        # The table is the edit set: a class is auto exactly when its edits are applied.
+        auto = {int(r["cls"][1:]) for r in out if r["action"] == "auto"}
+        if auto != set(self.edits):
+            odd = sorted(auto ^ set(self.edits))[:5]
+            raise SystemExit("the decision table and the edit set differ: classes "
+                             + ", ".join(f"c{i:04d}" for i in odd))
         return out
 
     def spellings(self) -> dict:
@@ -1193,7 +1305,7 @@ def family(target: str) -> str:
         return "vector"
     if target in ("ArenaList", "FrozenList"):
         return "arena"
-    return {"StackBuf": "stackbuf", "[T; N]": "array", "keep C++": "keep", "llvm::SmallVector": "llvm",
+    return {"[T; N]": "array", "keep C++": "keep", "llvm::SmallVector": "llvm",
             "llvm::ArrayRef": "llvm"}.get(target, "undecided")
 
 
@@ -1220,16 +1332,13 @@ WHY = {
                         "a Kairo vector does not give",
     ("vector", "arena"): "a refinement: the survey had no arena target; the vector is a field of a record that "
                          "lives in an arena",
-    ("vector", "stackbuf"): "a refinement: the survey named no small-buffer target; the local has a small bound",
     ("vector", "array"): "a refinement: the vector is built with a constant count and never resized",
     ("keep", "vector"): "the survey's reason (a C++ or LLVM boundary in the file) is not on this declaration's "
                         "class, or C++ takes only its iterators or storage, which a Kairo vector also gives",
     ("keep", "arena"): "as for keep and vector, and the vector is a field of a record that lives in an arena",
-    ("keep", "stackbuf"): "as for keep and vector, and the local has a small bound",
     ("keep", "llvm"): "both keep it out of Kairo; the tool names the LLVM vector the range needs",
     ("llvm", "vector"): "the survey chose llvm::SmallVector for an element or a use the walk finds no LLVM range for",
     ("llvm", "keep"): "the class hands its value to C++ itself, which an llvm::SmallVector would not satisfy either",
-    ("llvm", "stackbuf"): "the survey's llvm::SmallVector was a small-buffer choice; the tool names the compiler's own",
     ("array", "vector"): "a vector the survey wanted as a fixed array; the walk finds no constant count, or it is "
                          "resized",
     ("array", "keep"): "the class reaches C++",
@@ -1275,7 +1384,7 @@ def compare(stage: Stage, rows: list, path) -> dict:
             continue
         # A row the tool only refines: the survey said vector, and what differs is a
         # target the survey had no name for.
-        if said == "vector" and set(fams) <= {"vector", "arena", "stackbuf", "array"}:
+        if said == "vector" and set(fams) <= {"vector", "arena", "array"}:
             out["refined"] += 1
         else:
             out["differ"] += 1
@@ -1302,7 +1411,7 @@ def summary(stage: Stage, rows: list, cmp) -> str:
            "account for, and how many the tool can write now.", "",
            "| target | high | low | all | classes | spellings | auto now | manual, review or waiting |",
            "|---|---|---|---|---|---|---|---|"]
-    targets = ["[T]", "[const T;]", "[T;]", "[T; N]", "StackBuf", "llvm::SmallVector", "llvm::ArrayRef",
+    targets = ["[T]", "[const T;]", "[T;]", "[T; N]", "llvm::SmallVector", "llvm::ArrayRef",
                "FrozenList", "ArenaList", "scoped [T]", "keep C++"]
     tot = Counter()
     for t in targets:
@@ -1337,7 +1446,13 @@ def summary(stage: Stage, rows: list, cmp) -> str:
     out += ["", f"Classes: {len(d.classes)} after the cut at slice parameters ({len(stage.base.classes)} in the plain "
             f"report). {len(d.slices)} `const` parameters are slices; {len(stage.dropped)} more had the shape and went "
             "back into their class (an argument gives no slice, or is storage other code can reach during the call); "
-            f"{len(stage.soft)} parameters have a view's shape and are left to a person (role `view`, not `auto`).", "",
+            f"{len(stage.soft)} parameters have a view's shape without being a slice the facts prove: "
+            f"{sum(r['role'] == 'view' and r['action'] == 'auto' and r['target'] not in SLICES for r in real)} of "
+            "them are in a class the tool writes and convert with it, as the reference or pointer they are (role "
+            "`view`, `auto`); the others wait for their class.", "",
+            f"The edit set: {sum(r['action'] == 'auto' for r in rows)} declarations in "
+            f"{len({r['cls'] for r in rows if r['action'] == 'auto'})} classes, which are the `auto` rows of the "
+            "table and no others.", "",
             "Declarations the tool can write now, per directory:", "", "| directory | auto | all |", "|---|---|---|"]
     dirs, alls = Counter(), Counter()
     for r in real:
@@ -1357,7 +1472,7 @@ def summary(stage: Stage, rows: list, cmp) -> str:
                 "exactly that written type (the survey's spelling differs, or the vector is inside a larger type).",
                 f"- {cmp['agree']} rows agree: every declaration of that type in the file ends in the survey's family.",
                 f"- {cmp['refined']} rows are refined: the survey says vector, and the tool gives some of the row's "
-                "declarations a target the survey had no name for (an arena container, a StackBuf, a fixed array).",
+                "declarations a target the survey had no name for (an arena container, a fixed array).",
                 f"- {cmp['differ']} rows differ ({cmp['mixed']} of the refined and differing rows agree in part).",
                 f"- {cmp['unsure_rows']} rows are unsure in the survey: the tool decides them as {dict(cmp['unsure'])}.",
                 f"- {cmp['other_rows']} rows: the survey wants another container (a map, a set, a string) for a "
@@ -1384,9 +1499,13 @@ def summary(stage: Stage, rows: list, cmp) -> str:
                        f"{r['action']} | {r['reason']} |")
         out.append("")
     if stage.profile:
-        known = sum(k in m.nodes for k in stage.profile)
-        out += [f"Size profile: {len(stage.profile)} sites, {known} of them declarations of this walk (a site is "
-                "named by its byte offset: a profile is valid for the sources it was measured on).", ""]
+        import size_profile
+        mine = set(size_profile.site_keys(stage).values())
+        known = sum(k in mine for k in stage.profile)
+        out += [f"Size profile: {len(stage.profile)} sites, {known} of them locals of this walk (a site is named by "
+                "its file, its function and the local's name, which an edit elsewhere in the file does not change; "
+                f"the other {len(stage.profile) - known} were renamed, moved or removed since it was measured, and "
+                "their locals take the default).", ""]
     locals_ = [r for r in real if r["kind"] == "local" and r["role"] in ("temp", "builder")]
     yes = [r for r in locals_ if r["stack"].startswith("yes")]
     out += ["## Stack candidates", "",
@@ -1416,7 +1535,7 @@ def summary(stage: Stage, rows: list, cmp) -> str:
     no = Counter(re.sub(r"\([^)]*\)|'[^']*'", "..", r["stack"][4:]).strip() for r in locals_ if r not in yes)
     out += ["", "Why the others are not:", ""] + [f"- {c}: {w}" for w, c in no.most_common()] + [""]
     small = [r for r in real if r["target"] in SMALL and r["role"] == "temp" and r["n_from"] != "default"
-             or r["target"] == "StackBuf" or (r["target"] == "llvm::SmallVector" and r["stack"].startswith("yes"))]
+             or (r["target"] == "llvm::SmallVector" and r["stack"].startswith("yes"))]
     out += ["## Small buffers", "",
             f"{len(small)} temps become a small buffer: " + ", ".join(
                 f"{c} `{t}`" for t, c in Counter(r["target"] for r in small).most_common()) + ". "

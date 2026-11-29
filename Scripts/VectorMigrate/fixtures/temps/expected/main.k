@@ -1,29 +1,24 @@
 // Temps: locals whose vector is built and dropped inside one function.
 //
-// A temp becomes a small buffer, which keeps its first N elements in the
-// frame and spills to the heap past them. A kairo::std::StackBuf<T, N>
-// when its limits hold: an element trivially copied and destroyed, only
-// the members it has, never looped over or assigned. `two` is pushed to
-// twice; `cells` in two loops with constant counts (3 * 2, so N is 8).
-// The buffer's size and index are u32: a size is widened and a usize
-// index narrowed. `both` is handed to a const parameter, which becomes a
-// slice: the argument is written as a slice of the buffer's storage.
-//
-// The others become an llvm::SmallVector<T, N>, whose members are a
-// std::vector's: `names` holds strings and grows past N, `three` is
-// looped over, `again` is assigned a fresh vector, `ranks` is sorted
-// through its iterators and read with `at`, `sevens` is constructed with
-// a count.
+// A temp becomes an llvm::SmallVector<T, N>, which keeps its first N
+// elements in the frame and spills to the heap past them, and whose
+// members are a std::vector's. `two` is pushed to twice; `cells` in two
+// loops with constant counts (3 * 2, so N is 8). `both` is handed to a
+// const parameter, which becomes a slice: the argument is written as a
+// slice of the buffer's storage. `names` holds strings and grows past N,
+// `three` is looped over, `again` is assigned a fresh vector, `ranks` is
+// sorted through its iterators and read with `at`, `sevens` is
+// constructed with a count.
 //
 // N is a bound the facts prove (`two`, `cells`, `three`, `ranks`), else
 // what the size profile measured at the site (`many`: 16), else the
 // constant of a reserve (`few`), else 8. `lots` stays a vector: the
-// profile shows it holds hundreds of elements. `out` is no temp: it
-// leaves its function.
+// profile shows it holds hundreds of elements. So does `rows`: the
+// profile says 32 of them, and 32 records would take more than 512 bytes
+// of the frame. `out` is no temp: it leaves its function.
 
 ffi "c++" import "vector"
 ffi "c++" import "algorithm"
-ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 fn total(xs: [const u32;]) -> u32 {
@@ -36,10 +31,10 @@ fn total(xs: [const u32;]) -> u32 {
 }
 
 fn pair(a: u32, b: u32) -> u32 {
-    var two: kairo::std::StackBuf<u32, 2>
+    var two = llvm::SmallVector<u32, 2>()
     two.push_back(a)
     two.push_back(b)
-    if two.is_empty() {
+    if two.empty() {
         return 0
     }
 
@@ -47,7 +42,7 @@ fn pair(a: u32, b: u32) -> u32 {
 }
 
 fn grid() -> u32 {
-    var cells: kairo::std::StackBuf<u32, 8>
+    var cells: llvm::SmallVector<u32, 8>
     for var r: u32 = 0; r < 3; ++r {
         for var c: u32 = 0; c < 2; ++c {
             cells.push_back(r * c)
@@ -55,21 +50,22 @@ fn grid() -> u32 {
     }
 
     var sum: u32 = 0
-    for var i: usize = 0; i < (cells.size() as usize); ++i {
-        sum += cells[i as u32]
+    for var i: usize = 0; i < cells.size(); ++i {
+        sum += cells[i]
     }
 
     var last: u32 = 5
-    return sum + cells[last] + cells[((cells.size() as usize) - 1) as u32]
+    return sum + cells[last] + cells[cells.size() - 1]
 }
 
 fn hinted(n: u32) -> usize {
-    var few: kairo::std::StackBuf<u32, 4>
+    var few = llvm::SmallVector<u32, 4>()
+    few.reserve(4)
     for var i: u32 = 0; i < n; ++i {
         few.push_back(i)
     }
 
-    return (few.size() as usize)
+    return few.size()
 }
 
 fn named(n: u32) -> usize {
@@ -92,10 +88,10 @@ fn named(n: u32) -> usize {
 }
 
 fn shared() -> u32 {
-    var both: kairo::std::StackBuf<u32, 2>
+    var both = llvm::SmallVector<u32, 2>()
     both.push_back(4)
     both.push_back(5)
-    return total(Slice<const u32>(both.data(), both.size() as usize))
+    return total(Slice<const u32>(both.data(), both.size()))
 }
 
 fn walked() -> u32 {
@@ -135,12 +131,12 @@ fn filled() -> u32 {
 }
 
 fn open_ended(n: u32) -> usize {
-    var many: kairo::std::StackBuf<u32, 16>
+    var many = llvm::SmallVector<u32, 16>()
     for var i: u32 = 0; i < n; ++i {
         many.push_back(i)
     }
 
-    return (many.size() as usize)
+    return many.size()
 }
 
 fn large(n: u32) -> usize {
@@ -150,6 +146,22 @@ fn large(n: u32) -> usize {
     }
 
     return lots.size()
+}
+
+struct Row {
+    pub var a: u64 = 0
+    pub var b: u64 = 0
+}
+
+fn wide(n: u32) -> usize {
+    var rows: [Row]
+    for var i: u32 = 0; i < n; ++i {
+        var r: Row
+        r.a = (i as u64)
+        rows.push(r)
+    }
+
+    return rows.size()
 }
 
 fn handed() -> [u32] {
@@ -171,6 +183,7 @@ pub fn main() -> i32 {
         && filled() == 8
         && open_ended(40) == 40
         && large(500) == 500
+        && wide(30) == 30
         && got.size() == 1
     if ok {
         return 0

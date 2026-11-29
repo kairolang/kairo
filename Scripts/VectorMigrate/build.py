@@ -41,16 +41,22 @@ and LLVM classes by byte offset, after checking the bytes at each offset are the
 walker saw, and runs kfmt on the files it touched. It needs --tree and writes nowhere else.
 
 --decisions runs the five-way stage (targets.py beside this file): what each class should
-become ([T], a slice, a fixed array, a small buffer for a temp (kairo::std::StackBuf or
-llvm::SmallVector), an arena container, or C++), with a reason and a confidence, one row
+become ([T], a slice, a fixed array, an llvm::SmallVector for a temp, an arena container,
+or C++), with a reason and a confidence, one row
 per declaration. --profile names the size profile the inline size of a small buffer is
 read from: --probe writes the probes that measure it into a scratch copy of the tree,
 and --probe-read turns what a compiler built from that copy wrote into the profile
 (size_profile.py). It reads no survey file to decide;
 --summary compares its table with --audit afterwards. --apply --targets writes the edits of
 that stage in place of the plain report's: the classes whose target the facts prove and the
-tool can spell ([T], slices, fixed arrays, StackBufs), each together with the classes it is
-cut from.
+tool can spell ([T], slices, fixed arrays, small buffers), each together with the classes
+it is cut from. Before it writes, --apply --targets reads the tree again: the decisions are
+those of the tree it is given, never of an earlier walk.
+
+--post-check <base> walks --tree, a tree rewritten from <base>, and <base>, and fails on
+every by-value read of a value that moves, out of what is no local of its function (a
+field of self, a global, what a pointer or an @inout parameter names), that <base> does
+not have: a copy the rewrite turned into a move that empties its source.
 
 --roots limits what is edited, never what is walked. A use outside the roots that reads the
 same on both types (a subscript by a usize, a loop over the elements) does not hold a class
@@ -281,6 +287,11 @@ class Model:
         self.nullable, self.held_as_element = defaultdict(list), set()
         self.type_spans, self.pin_at, self.made_sites = {}, defaultdict(dict), defaultdict(list)
         self.usize_subs, self.ranged, self.u32_subs = defaultdict(list), defaultdict(list), set()
+        # The call each argument edge belongs to, by (file, the argument's offset); the
+        # record each function is a method of; the copies that are a local's last read;
+        # the addresses taken of an element; the moves out of what is no local.
+        self.call_of, self.fn_owner, self.last_copies = {}, {}, set()
+        self.element_addrs, self.moved_out = defaultdict(list), []
         # What the walk reported per file, as byte ranges and offsets: a vector spelled
         # outside all of them is one the walk missed.
         self.ranges, self.marks = defaultdict(list), defaultdict(list)
@@ -311,6 +322,8 @@ class Model:
             elif k == "E":
                 self.edges.append((self.rel_key(f[1]), self.rel_key(f[2]), self.rel(f[3]), int(f[5]), f[7],
                                    int(f[8]), int(f[9])))
+                if len(f) > 10 and f[10] != "0":
+                    self.call_of[(self.rel(f[3]), int(f[8]))] = int(f[10])
             elif k == "P":
                 self.pins[self.rel_key(f[1])].append((f[2], self.rel(f[3]), int(f[5]), int(f[6]), f[7]))
                 self.marks[self.rel(f[3])].append(int(f[4]))
@@ -330,6 +343,8 @@ class Model:
                 self.binders[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), int(f[6]), f[7] == "1"))
             elif k == "Y":
                 self.copies[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), int(f[6]), int(f[7]), f[8] == "1"))
+                if len(f) > 9 and f[9] == "1":
+                    self.last_copies.add((self.rel(f[2]), int(f[6])))
             elif k == "C":
                 self.record_copies[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4])))
             elif k == "O":
@@ -368,6 +383,8 @@ class Model:
             elif k == "Z":
                 self.fns[self.rel(f[2])].append((int(f[3]), int(f[4]), self.rel_key(f[1]), f[5],
                                                  f[6] if len(f) > 6 else ""))
+                if len(f) > 7 and f[7]:
+                    self.fn_owner[self.rel_key(f[1])] = self.rel_key(f[7])
             elif k == "D":
                 rk = self.rel_key(f[1])
                 self.made[rk].add(f[2])
@@ -382,15 +399,15 @@ class Model:
                 self.ranged[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4])))
             elif k == "NL":
                 self.nullable[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), f[6] if len(f) > 6 else ""))
+            elif k == "DP":
+                self.element_addrs[self.rel_key(f[1])].append((self.rel(f[2]), int(f[4]), int(f[5]), int(f[6]), int(f[7])))
+            elif k == "MV":
+                self.moved_out.append(dict(file=self.rel(f[1]), at=int(f[2]), line=int(f[3]), col=int(f[4]),
+                                           end=int(f[5]), root=f[6], text=f[7] if len(f) > 7 else ""))
             elif k == "UNCHECKED":
                 self.unchecked.append(self.rel(f[1]))
             elif k == "DIAG":
                 self.diags.append(f[1].replace(self.tree, ""))
-        # A file-scope 'var' is reported as a local: one that no function or closure
-        # holds is a global, which lives as long as the program.
-        for n in self.nodes.values():
-            if n.kind == "local" and not any(s <= n.off < e for s, e, *_ in self.fns.get(n.file, [])):
-                n.kind = "global"
         self.tie_asks()
 
     def source(self, file: str) -> bytes:
@@ -497,6 +514,7 @@ class Model:
                         if i in passed:
                             key, at, a, b = passed[i]
                             self.edges.append((pkey, key, file, line, f"passed to '{name}'", a, b))
+                            self.call_of[(file, a)] = off + 1
                     if target:
                         self.edges.append((target, c["ret"], file, line, "returned", off, close))
                         followed.add((file, off))
@@ -655,6 +673,10 @@ class Model:
         return self.rel(k)
 
 
+DATA_POINTER = ("the address of element 0 is taken ('&v[0]'): a std::vector gives its data pointer there even "
+                "when it holds nothing, a Kairo vector's subscript traps; write data() and test it")
+END_POINTER = ("the address of the element at size() is taken: a std::vector gives its end there, a Kairo "
+               "vector's subscript traps; write the end from data() and size()")
 PER_INSTANCE = "resolves per instance"
 VIRTUAL = "virtual or an interface's requirement"
 UNFOLLOWED_RETURN = "takes a value the walk cannot follow (returned)"
@@ -916,18 +938,17 @@ def member_edit(m: dict, text: bytes):
 
 
 class Decider:
-    def __init__(self, a, model: Model, tree: Path, walked=WALKED, slices=None, arrays=None, stackbufs=None,
-                 smalls=None, audit=True):
+    def __init__(self, a, model: Model, tree: Path, walked=WALKED, slices=None, arrays=None, smalls=None,
+                 audit=True):
         """'slices' names the parameters that become slices ({key: "const" | "mut"}): an
         argument does not tie its declaration to such a parameter, so each is a class of
         its own (with the binders of the loops over it). 'arrays' names the declarations
-        that become fixed arrays and 'stackbufs' the locals that become
-        kairo::std::StackBuf<T, N> (each {key: {"n": count}}). 'smalls' names the locals
+        that become fixed arrays (each {key: {"n": count}}). 'smalls' names the locals
         that become llvm::SmallVector<T, N>: their classes are written as the LLVM classes
         are (the members stay), whatever C++ algorithm takes their iterators. 'audit': read
         the survey files and let them change verdicts."""
         self.a, self.m, self.tree, self.walked = a, model, tree, walked
-        self.slices, self.arrays, self.stackbufs = dict(slices or {}), dict(arrays or {}), dict(stackbufs or {})
+        self.slices, self.arrays = dict(slices or {}), dict(arrays or {})
         self.smalls = dict(smalls or {})
         self.audit = load_audit(a.audit if audit else None)
         self.deferred = load_deferred(a.deferred if audit else None)
@@ -951,6 +972,7 @@ class Decider:
             for k in c:
                 self.ids[k] = i
         self.verdict, self.why, self.edits, self.disagree = {}, {}, {}, defaultdict(list)
+        self._names = None   # declaration -> the pointers and binders that name its vector (sole_name)
         self.reasons = {}   # class -> every reason found for it, by kind, whatever its verdict
         self.decide()
 
@@ -1004,10 +1026,6 @@ class Decider:
         for k in c:
             n = m.nodes.get(k)
             where = n.where() if n else key_file(k)
-            if target == "CONVERT" and k in self.stackbufs:
-                self.stackbuf_edits(k, n, edits, bad)
-                self.slice_args(k, edits, bad, " as usize")
-                continue
             for form, file, s, _b, _e, _end, name_end in m.sites.get(k, []):
                 if not self.in_scope(file):
                     bad.append((where, self.out_of_scope_why(file)))
@@ -1086,6 +1104,8 @@ class Decider:
             for file, line, s, e, paren in m.copies.get(k, []):
                 if not self.in_scope(file):
                     bad.append((f"{file}:{line}:1", self.out_of_scope_why(file)))
+                elif (file, s) in m.last_copies and self.sole_name(k):
+                    pass   # the local's last read: the bare name moves it, which is what the copy was for
                 elif paren:
                     edits[file] += [(s, s, "("), (e, e, ").copy()")]
                 else:
@@ -1209,7 +1229,7 @@ class Decider:
         self.slice_args(k, edits, bad, "")
 
     def slice_args(self, k: str, edits: dict, bad: list, widen: str):
-        """Where the buffer 'k' (an llvm::SmallVector, a StackBuf) is the argument of a
+        """Where the buffer 'k' (an llvm::SmallVector) is the argument of a
         parameter that becomes a slice: the argument is a slice of its storage, which a
         C++ buffer does not turn into by itself. 'widen' is appended to its size."""
         m = self.m
@@ -1224,73 +1244,49 @@ class Decider:
             const = "const " if self.slices[x] == "const" else ""
             edits[file].append((s, e, f"Slice<{const}{elem}>({arg}.data(), {arg}.size(){widen})"))
 
-    def stackbuf_edits(self, k: str, n: Node, edits: dict, bad: list):
-        """The edits that turn the local 'k' into a kairo::std::StackBuf<T, N>: its type,
-        and the uses that differ from a std::vector's. The buffer keeps the C++ member
-        names; its size and its index are u32, so a size is widened and a usize index
-        narrowed; 'empty' is is_empty; a reserve goes, its count being N."""
-        m, count = self.m, self.stackbufs[k]["n"]
+    def sole_name(self, k: str) -> bool:
+        """True when nothing but its own name reaches the vector of the local 'k' once a
+        call has returned: no closure reads it, and its address is kept in no local,
+        field or global, directly or through the pointer parameters it is handed to. A
+        read through such a second name after the local was moved would find it empty,
+        where the copy left it whole, and the compiler does not follow a second name."""
+        m = self.m
+        if k in m.captured:
+            return False
+        if self._names is None:
+            self._names = defaultdict(list)
+            for x, y, *_ in m.edges:
+                n = m.nodes.get(x)
+                if n is None or x in m.refers or "ptr" in n.flags:
+                    self._names[y].append(x)
+        seen, work = {k}, [k]
+        while work:
+            for x in self._names.get(work.pop(), []):
+                n = m.nodes.get(x)
+                if n is None or n.kind != "param":
+                    return False
+                if x not in seen:
+                    seen.add(x)
+                    work.append(x)
+        return True
 
-        def narrowed(file, s, e, plain):
-            return [(e, e, " as u32")] if plain else [(s, s, "("), (e, e, ") as u32")]
-
-        for form, file, s, _b, _e, _end, name_end in m.sites.get(k, []):
-            text, where = self.text(file), n.where()
-            b = opener_end(text, s)
-            gt = closer(text, b) if b > 0 else -1
-            if not self.in_scope(file) or gt < 0 or b"cxx::std::vector" in text[b:gt]:
-                bad.append((where, "a vector the tool cannot respell as a StackBuf"))
-            elif form == "type":
-                edits[file] += [(s, b, "kairo::std::StackBuf<"), (gt, gt + 1, f", {count}>")]
-            else:
-                end = after_call(text, gt + 1)
-                eq = text.rfind(b"=", 0, s)
-                if end < 0 or eq < 0 or text[eq + 1:s].strip():
-                    bad.append((where, "the construction is not the whole initialiser of its variable"))
-                elif name_end:
-                    # var v = cxx::std::vector<T>()  ->  var v: kairo::std::StackBuf<T, N>
-                    edits[file] += [(name_end, b, ": kairo::std::StackBuf<"), (gt, end, f", {count}>")]
-                elif squeeze(text[m.type_spans.get(k, ("", 0, eq))[2]:s].decode(errors="replace")) not in ("=", ""):
-                    bad.append((where, "a vector assigned to the local after its declaration: a StackBuf is not assigned"))
-                else:
-                    # var v: <type> = cxx::std::vector<T>()  ->  var v: <type>
-                    while text[eq - 1:eq] == b" ":
-                        eq -= 1
-                    edits[file].append((eq, end, ""))
-            end, headers = m.files.get(file, (0, ""))
-            if "Native/Types.hh" not in headers:
-                if end:
-                    edits[file].append((end, end, '\nffi "c++" import "Native/Types.hh"'))
-                else:
-                    bad.append((file, "the file has no ffi import to add Native/Types.hh after"))
-        for mem in m.members.get(k, []):
-            file, name, where = mem["file"], mem["name"], f"{mem['file']}:{mem['line']}:{mem['col']}"
-            text = self.text(file)
-            if not self.in_scope(file):
-                bad.append((where, self.out_of_scope_why(file)))
-            elif name == "size" and not mem["args"]:
-                # One replacement, not two insertions: a subscript that starts with this
-                # call inserts its own parenthesis at the same offset.
-                edits[file].append((mem["rs"], mem["ce"], f"({text[mem['rs']:mem['ce']].decode()} as usize)"))
-            elif name == "empty" and not mem["args"]:
-                edits[file].append((mem["ns"], mem["ne"], "is_empty"))
-            elif name == "emplace_back" and len(mem["args"]) == 1:
-                edits[file].append((mem["ns"], mem["ne"], "push_back"))
-            elif name == "reserve":
-                start, end = text.rfind(b"\n", 0, mem["rs"]) + 1, text.find(b"\n", mem["ce"])
-                if not mem["stmt"] or text[start:mem["rs"]].strip() or text[mem["ce"]:end].strip():
-                    bad.append((where, "a reserve that is not a statement on a line of its own"))
-                else:
-                    edits[file].append((start, end + 1, ""))
-            elif not (name in ("push_back", "clear", "data") and len(mem["args"]) == (name == "push_back")):
-                bad.append((where, f"'{name}' has no spelling on a StackBuf"))
-        for file, _line, s, e, plain, cls in m.casts.get(k, []):
-            if cls != "i":
-                bad.append((f"{file}:{_line}:1", "a subscript whose index is not an integer"))
-            elif (file, s) not in m.u32_subs:
-                edits[file] += narrowed(file, s, e, plain)
-        for file, _line, s, e, plain in m.usize_subs.get(k, []):
-            edits[file] += narrowed(file, s, e, plain)
+    def data_pointers(self, c: list) -> list:
+        """The places that take the address of element 0 of a vector of class 'c', or of
+        the element at its size: '&v[0]' is a std::vector's data pointer and
+        '&v[v.size()]' its end, which both exist when the vector holds nothing. A Kairo
+        vector's subscript traps there. Only an index that is the literal 0 or a size()
+        by itself is read this way; any other index is taken to be in range."""
+        m, out = self.m, []
+        for k in c:
+            for file, line, col, s, e in m.element_addrs.get(k, []):
+                index = self.text(file)[s:e].strip()
+                if re.fullmatch(rb"0(?:[ui](?:8|16|32|64|size))?", index):
+                    out.append((f"{file}:{line}:{col}", DATA_POINTER))
+                elif re.fullmatch(rb"\(*[\w.:>\-*()]*?(\.|->)\s*size\s*\(\s*\)\)*(\s+as\s+usize)?", index):
+                    # The size itself: 'v.size() - 1' is the last element, which is there
+                    # unless the vector is empty on either type.
+                    out.append((f"{file}:{line}:{col}", END_POINTER))
+        return out
 
     def outer_site(self, key: str):
         """The offset of the spelling of node 'key' that no other of its spellings holds:
@@ -1396,6 +1392,10 @@ class Decider:
                         continue   # an llvm::SmallVector has the same iterators and storage
                     {"keep": keep, "manual": manual, "llvm": llvm}[kind].append((f"{file}:{line}:{col}", why))
             manual += self.held_borrows(c)
+            if not (llvm or small):
+                # An llvm::SmallVector's subscript does not check: it keeps what a
+                # std::vector gave there.
+                manual += self.data_pointers(c)
             self.reasons[i] = dict(keep=list(keep), manual=list(manual), llvm=list(llvm))
             if keep:
                 v, why = "KEEP", keep
@@ -1646,6 +1646,39 @@ def unseen(d: Decider) -> list:
     return out
 
 
+def moved_sites(model: Model) -> dict:
+    """The moves out of what is no local, by a name an edit elsewhere in the file does
+    not change: (file, the function that holds it, what the place is rooted at, its
+    text) -> the rows, in source order."""
+    named = {f: [(s, e, name) for s, e, _key, kind, name in spans if kind != "closure" and name]
+             for f, spans in model.fns.items()}
+    out = defaultdict(list)
+    for mv in sorted(model.moved_out, key=lambda r: (r["file"], r["at"])):
+        inner = None
+        for s, e, name in named.get(mv["file"], []):
+            if s <= mv["at"] < e and (inner is None or s >= inner[0]):
+                inner = (s, e, name)
+        out[(mv["file"], inner[2] if inner else "", mv["root"], squeeze(mv["text"]))].append(mv)
+    return out
+
+
+def new_moves(base: Model, after: Model) -> list:
+    """The moves out of what is no local that 'after' has and 'base' does not: one row
+    for each such read beyond those 'base' has of the same text in the same function."""
+    was, out = moved_sites(base), []
+    for key, rows in sorted(moved_sites(after).items()):
+        out += rows[len(was.get(key, ())):]
+    return out
+
+
+def moves_report(rows: list) -> str:
+    what = {"self": "a field of self", "global": "a global", "inout": "what an @inout parameter names",
+            "pointer": "what a pointer names", "const": "a const value", "element": "an element of a container"}
+    return "".join(f"MOVE {r['file']}:{r['line']}:{r['col']} '{r['text']}' is read by value and moves out of "
+                   f"{what.get(r['root'], 'storage that is no local')}: write .copy(), or move(...) where the "
+                   "source is meant to be left empty\n" for r in rows)
+
+
 def five_way(a, model: Model, tree: Path, walked=WALKED):
     """The five-way stage over 'model' (targets.py): build.py itself is what it reads
     the helpers of."""
@@ -1654,8 +1687,18 @@ def five_way(a, model: Model, tree: Path, walked=WALKED):
 
 def splice(data: bytes, edits: list) -> bytes:
     """'data' with 'edits' ((start, end, text)) applied. An insertion at an offset goes
-    before a replacement that starts there. Overlapping edits are an error."""
-    order = sorted(set(edits), key=lambda e: (e[0], e[1] != e[0], e[1]))
+    before a replacement that starts there. Overlapping edits are an error. Two equal
+    insertions at one offset are two edits ('((' opens two casts) and both are written.
+    What two classes ask for in the same words is written once: an import line, and a
+    replacement of the same bytes (the removal of an overload two classes hold)."""
+    order, once = [], set()
+    for edit in edits:
+        if edit[1] > edit[0] or edit[2].lstrip().startswith("ffi "):
+            if edit in once:
+                continue
+            once.add(edit)
+        order.append(edit)
+    order.sort(key=lambda e: (e[0], e[1] != e[0], e[1]))
     out, at = [], 0
     for s, e, t in order:
         if s < at:
@@ -1677,9 +1720,17 @@ def apply(a, d, tree: Path) -> list:
     touched = []
     read = d.d.text if hasattr(d, "d") else d.text
     for f, edits in sorted(per_file.items()):
+        if not edits:
+            continue   # a class names the file and changes nothing in it: neither written nor formatted
         p = (tree / f).resolve()
         if root not in p.parents:
             sys.exit(f"refusing to write {p}: it is outside {root}")
+        plain = [e for e in edits if e[0] == e[1] and not e[2].lstrip().startswith("ffi ")]
+        if len(plain) != len(set(plain)):
+            # Equal insertions at one offset are each written (splice): say so, a fact
+            # reported twice would show here as a doubled edit.
+            print(f"{f}: {len(plain) - len(set(plain))} insertion(s) equal to another at the same offset",
+                  file=sys.stderr)
         p.write_bytes(splice(read(f), edits))
         touched.append(p)
     kfmt = a.kfmt or shutil.which("kfmt")
@@ -1716,13 +1767,20 @@ def check(a, exe: Path) -> int:
     # The compiler's own modules, for a fixture that builds records in its arena.
     flags += ["-I", str(ROOT / "Compiler")]
     failed = 0
+    # splice() itself: two equal insertions at one offset are both written; an import
+    # line and a replacement two classes ask for are written once.
+    got = (splice(b"v[i]", [(0, 0, "("), (0, 0, "("), (4, 4, ")"), (4, 4, ")")]),
+           splice(b"ab", [(1, 1, '\nffi "c++" import "x.h"')] * 2), splice(b"abc", [(1, 2, "")] * 2))
+    if got != (b"((v[i]))", b'a\nffi "c++" import "x.h"b', b"ac"):
+        print(f"splice: FAILED: {got!r}", flush=True)
+        failed += 1
     for fx in sorted(p for p in (HERE / "fixtures").iterdir() if p.is_dir()):
         if a.only and fx.name not in a.only:
             continue
         work = a.out / "fixtures" / fx.name
         if work.exists():
             shutil.rmtree(work)
-        shutil.copytree(fx, work, ignore=shutil.ignore_patterns("expected", "expected.*"))
+        shutil.copytree(fx, work, ignore=shutil.ignore_patterns("expected", "expected.*", "after"))
         args = argparse.Namespace(**vars(a))
         args.roots, args.audit, args.deferred, args.targets, args.profile = None, None, None, False, None
         if (work / "args").is_file():
@@ -1774,6 +1832,28 @@ def check(a, exe: Path) -> int:
             problems.append("a second run still finds classes to convert")
         if remodel.forwarders:
             problems.append("the converted program calls a std-named forwarder on a Kairo vector")
+        # A copy must not have become a move that empties a field, a global or a pointer's
+        # target. A fixture may hold a rewrite made by hand ('after/'), which is checked
+        # against expected.moves in place of the tool's own.
+        moved = moves_report(new_moves(model, remodel))
+        if (fx / "after").is_dir():
+            hand = a.out / "fixtures" / f"{fx.name}-after"
+            if hand.exists():
+                shutil.rmtree(hand)
+            shutil.copytree(fx / "after", hand)
+            by_hand = Model([l for l in walk(exe, [str(hand / "main.k"), "-I", str(hand)] + flags, hand,
+                                             [str(hand) + "/"], a.out / f"fixture-{fx.name}-after.txt")
+                             if "\t" in l], hand)
+            rc, log = run_program(kairo, hand, flags, a.out / "bin" / f"fixture-{fx.name}-hand")
+            if rc != 0:
+                problems.append(f"the program rewritten by hand fails ({rc}): {log}")
+            moved = moves_report(new_moves(model, by_hand))
+        want = fx / "expected.moves"
+        if a.accept and (moved or want.is_file()):
+            want.write_text(moved)
+        elif moved != (want.read_text() if want.is_file() else ""):
+            problems.append("the moves out of what is no local differ from expected.moves:\n    "
+                            + moved.replace("\n", "\n    ").rstrip())
         print(f"fixture {fx.name}: " + ("ok" if not problems else "FAILED\n  " + "\n  ".join(problems)), flush=True)
         failed += bool(problems)
     return 1 if failed else 0
@@ -1827,8 +1907,11 @@ def main() -> int:
                     "file, tab-separated: one row per declaration with its target, reason and confidence")
     ap.add_argument("--summary", type=Path, help="with --decisions: write the counts, the comparison with "
                     "--audit and the sample rows to this file")
+    ap.add_argument("--post-check", type=Path, metavar="BASE", help="walk --tree, a tree rewritten from BASE, "
+                    "and BASE, and fail on a by-value read that moves out of a field of self, a global or what a "
+                    "pointer names and that BASE does not have")
     ap.add_argument("--targets", action="store_true", help="with --apply: write the edits of the five-way "
-                    "stage (slices, fixed arrays and StackBufs as well as [T]) instead of the plain report's")
+                    "stage (slices, fixed arrays and small buffers as well as [T]) instead of the plain report's")
     ap.add_argument("--profile", type=Path, help="the size profile (size_profile.py beside this file writes it): "
                     "the inline size of a small buffer whose bound the facts do not prove")
     ap.add_argument("--probe", type=Path, metavar="COPY", help="write a size probe after each temp into COPY, "
@@ -1836,6 +1919,11 @@ def main() -> int:
                     "from COPY writes what it measures into $KAIRO_VEC_PROFILE")
     ap.add_argument("--probe-read", type=Path, metavar="DIR", help="read what a probed compiler wrote into DIR "
                     "and write the size profile to --profile; prints the distribution")
+    ap.add_argument("--profile-adopt", type=Path, metavar="OLD", help="OLD is a profile of an earlier tree that "
+                    "names its sites by byte offset: write it to --profile-out under this walk's site names")
+    ap.add_argument("--profile-merge", type=Path, nargs="+", metavar="PROFILE", help="write the profiles of "
+                    "several runs of one tree to --profile-out as one")
+    ap.add_argument("--profile-out", type=Path, help="where --profile-adopt and --profile-merge write")
     a = ap.parse_args()
     a.out = a.out.resolve()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -1852,10 +1940,31 @@ def main() -> int:
         rows = size_profile.read(size_profile.load_sites(a.out / "size-sites.tsv"), a.probe_read, targets.SMALL_SHARE)
         a.profile.write_text(size_profile.profile_table(rows))
         sys.stdout.write(size_profile.distribution(rows, top))
-    if not (a.report or a.apply or a.decisions or a.probe):
+    if a.profile_merge:
+        if not a.profile_out:
+            sys.exit("--profile-merge needs --profile-out: the file to write")
+        rows = size_profile.merge([size_profile.load_profile_rows(p) for p in a.profile_merge], targets.SMALL_SHARE)
+        a.profile_out.write_text(size_profile.profile_table(rows))
+        sys.stdout.write(size_profile.distribution(rows, top))
+        return 0
+    if a.post_check:
+        if not a.tree:
+            sys.exit("--post-check needs --tree: the rewritten tree")
+        base = Model(collect(a, exe, a.post_check.resolve()), a.post_check.resolve())
+        after = Model(collect(a, exe, a.tree.resolve()), a.tree.resolve())
+        fresh = [r for r in new_moves(base, after)
+                 if any(r["file"].startswith(d + "/") for d in WALKED)]
+        sys.stdout.write(moves_report(fresh))
+        print(f"post-check: {len(fresh)} move(s) out of what is no local that {a.post_check} does not have",
+              file=sys.stderr)
+        return 1 if fresh else 0
+    if not (a.report or a.apply or a.decisions or a.probe or a.profile_adopt):
         return 0
     if a.apply and not a.tree:
         sys.exit("--apply needs --tree: the checkout to convert")
+    if a.apply and a.reuse:
+        sys.exit("--apply decides from a walk of the tree it writes: drop --reuse (the facts of an earlier walk "
+                 "give byte offsets that any edit since has moved)")
     tree = (a.tree or ROOT).resolve()
     model = Model(collect(a, exe, tree), tree)
     d = Decider(a, model, tree)
@@ -1865,8 +1974,20 @@ def main() -> int:
             a.save.write_text(text)
         sys.stdout.write(text)
     stage = None
-    if a.decisions or a.targets or a.probe:
+    if a.decisions or a.targets or a.probe or a.profile_adopt:
         stage = five_way(a, model, tree)
+        if stage.profile:
+            mine = set(size_profile.site_keys(stage).values())
+            lost = sum(k not in mine for k in stage.profile)
+            if lost:
+                print(f"profile: {lost} of its {len(stage.profile)} sites name no local of this tree (renamed, moved "
+                      "or removed since it was measured): such a local takes the default size", file=sys.stderr)
+    if a.profile_adopt:
+        if not a.profile_out:
+            sys.exit("--profile-adopt needs --profile-out: the file to write")
+        rows, lost = size_profile.adopt(size_profile.load_profile_rows(a.profile_adopt), stage)
+        a.profile_out.write_text(size_profile.profile_table(rows))
+        print(f"profile: {len(rows)} sites adopted, {lost} found no local of this walk", file=sys.stderr)
     if a.probe:
         found = size_profile.write(stage, a.probe.resolve(), tree)
         (a.out / "size-sites.tsv").write_text(size_profile.sites_table(found))

@@ -2,6 +2,7 @@ CONVERT main.k:26:13 c0000 field 'kids': cxx::std::vector<u32>
 CONVERT main.k:27:13 c0001 field 'notes': cxx::std::vector<u32>
 MANUAL main.k:28:13 c0002 field 'tags': cxx::std::vector<u32>
 MANUAL main.k:91:18 c0002 because the address of an element is held while the vector can grow (line 92)
+MANUAL main.k:91:30 c0002 because the address of element 0 is taken ('&v[0]'): a std::vector gives its data pointer there even when it holds nothing, a Kairo vector's subscript traps; write data() and test it
 CONVERT main.k:29:13 c0003 field 'cells': cxx::std::vector<u32>
 CONVERT main.k:30:13 c0004 field 'names': cxx::std::vector<string>
 CONVERT main.k:39:13 c0005 field 'ids': cxx::std::vector<u32>

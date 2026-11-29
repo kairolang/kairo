@@ -1,0 +1,20 @@
+CONVERT main.k:15:9 c0000 param 'out': *cxx::std::vector<u32>
+CONVERT main.k:19:17 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:19:44 c0000 param 'out': *cxx::std::vector<u32>
+CONVERT main.k:28:14 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:28:41 c0000 param 'out': *cxx::std::vector<u32>
+CONVERT main.k:37:15 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:37:42 c0000 param 'out': *cxx::std::vector<u32>
+CONVERT main.k:46:4 c0000 return 'pair': cxx::std::vector<u32>
+CONVERT main.k:47:9 c0000 local 'out': (inferred)
+CONVERT main.k:54:9 c0000 local 'a': (inferred)
+CONVERT main.k:55:9 c0000 local 'b': (inferred)
+CONVERT main.k:58:9 c0000 local 'one_vector_that_is_read_and_grown_under_two_names': (inferred)
+CONVERT main.k:64:9 c0000 local 'w': (inferred)
+CONVERT main.k:66:10 c0000 local 'p': (inferred)
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                    14         0         0         0         0         0        26
+TOTAL                                     14         0         0         0         0         0        26
+classes: 1 CONVERT, 0 LLVM, 0 KEEP, 0 MANUAL
