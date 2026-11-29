@@ -167,7 +167,7 @@ pub class IndexObserver derives SemaObserver {
     priv var mu_: kairo::std::Mutex
 
     /// Walked at on_checked, written at on_lowered (or by flush).
-    priv var held_: [unsafe *IndexWalker]
+    priv var held_: [*IndexWalker]
 
     pub fn IndexObserver(self) = default
 
@@ -205,11 +205,11 @@ pub class IndexObserver derives SemaObserver {
             // Outside what is indexed (the library): no rows, but its
             // declarations are what the indexed files name and complete.
             if (!sc->ctx->syntax_skipped) && (!sc->tu->is_foreign) {
-                var        tw0 = worker_us()
-                var unsafe *tw = unsafe (@create IndexWalker(sc) as unsafe *IndexWalker)
+                var tw0 = worker_us()
+                var *tw = @create IndexWalker(sc)
                 tw->run_table(fid)
                 var table: string = tw->table.copy()
-                @destroy unsafe (tw as *IndexWalker)
+                @destroy tw
                 var lock = kairo::std::LockGuard(self.mu_)
                 self.walk_us += worker_us() - tw0
                 self.keep_table_(path, table)
@@ -234,9 +234,9 @@ pub class IndexObserver derives SemaObserver {
             self.partial.push(path.copy())
         }
 
-        var        t0      = worker_us()
-        var unsafe *walker = unsafe (@create IndexWalker(sc) as unsafe *IndexWalker)
-        walker->facts = unsafe &self.facts
+        var t0      = worker_us()
+        var *walker = @create IndexWalker(sc)
+        walker->facts = &self.facts
         walker->run(fid)
         walker->named_ = named
         walker->path_  = path.copy()
@@ -252,7 +252,7 @@ pub class IndexObserver derives SemaObserver {
 
     /* OVERRIDE */
     pub fn on_lowered(self, sc: unsafe *SemaContext) {
-        var walker: unsafe *IndexWalker = &null
+        var walker: *IndexWalker? = null
         {
             var lock = kairo::std::LockGuard(self.mu_)
             for var i: usize = 0; i < self.held_.size(); ++i {
@@ -265,19 +265,20 @@ pub class IndexObserver derives SemaObserver {
             }
         }
 
-        if walker == &null {
+        if walker == null {
             return
         }
 
-        walker->fill_layouts_()
-        self.finish_(walker)
+        var held: *IndexWalker = walker
+        held->fill_layouts_()
+        self.finish_(held)
     }
 
     /// Whatever on_lowered never got back (a run that stopped between the
     /// two calls): written without the layout lines, after the compile.
     pub fn flush(self) {
         while !self.held_.is_empty() {
-            var unsafe *walker = self.held_[self.held_.size() - 1]
+            var walker: *IndexWalker = self.held_[self.held_.size() - 1]
             self.held_.pop()
             walker->sc = &null
             self.finish_(walker)
@@ -313,16 +314,14 @@ pub class IndexObserver derives SemaObserver {
         self.t_seq.push(self.seq)
     }
 
-    priv fn finish_(self, walker: unsafe *IndexWalker) {
+    priv fn finish_(self, walker: *IndexWalker) {
         var t1 = worker_us()
         var w  = JsonWriter()
         walker->write(&w)
         var named         = walker->named_
         var wpath         = walker->path_.copy()
         var table: string = walker->table.copy()
-        if walker != &null {
-            @destroy unsafe (walker as *IndexWalker)
-        }
+        @destroy walker
 
         var t2 = worker_us()
 
@@ -703,9 +702,9 @@ fn syntax_answer(const file:   string,
         @destroy unsafe (ci as *CompilerInstance)
     }
 
-    var unsafe *collector = unsafe (@create DiagCollector(ci->sm()) as unsafe *DiagCollector)
+    var *collector = @create DiagCollector(ci->sm())
     finally {
-        @destroy unsafe (collector as *DiagCollector)
+        @destroy collector
     }
 
     collector->syntax_only = true
@@ -715,7 +714,7 @@ fn syntax_answer(const file:   string,
 
     ci->initialize(Path::cwd())
     var saved = ci->diag()->take_consumers()
-    ci->diag()->add_consumer(collector)
+    ci->diag()->add_consumer(unsafe (collector as unsafe *DiagConsumer))
     // No limit on errors, set here because the syntax server builds its
     // own command line: a file parsed alone reports every import it cannot
     // resolve (not kept: not about the text), and under the default limit
@@ -989,11 +988,11 @@ pub fn worker_main(const args: [string]) -> i32 {
         @destroy unsafe (ci as *CompilerInstance)
     }
 
-    var unsafe *collector = unsafe (@create DiagCollector(ci->sm()) as unsafe *DiagCollector)
-    var unsafe *observer  = unsafe (@create IndexObserver() as unsafe *IndexObserver)
+    var *collector = @create DiagCollector(ci->sm())
+    var *observer  = @create IndexObserver()
     finally {
-        @destroy unsafe (observer as *IndexObserver)
-        @destroy unsafe (collector as *DiagCollector)
+        @destroy observer
+        @destroy collector
     }
 
     if !ci->args_ok() {
@@ -1044,7 +1043,7 @@ pub fn worker_main(const args: [string]) -> i32 {
     ci->initialize(Path::cwd())
 
     var saved = ci->diag()->take_consumers()
-    ci->diag()->add_consumer(collector)
+    ci->diag()->add_consumer(unsafe (collector as unsafe *DiagConsumer))
 
     var t_run = worker_us()
     var opts  = ParseOptions{}

@@ -96,9 +96,9 @@ import Workspace::CompileCommandsLoader::{
 import std::io
 
 pub fn server_main(const self_path: string) -> i32 {
-    var unsafe *s = unsafe (@create Server() as unsafe *Server)
+    var *s = @create Server()
     finally {
-        @destroy unsafe (s as *Server)
+        @destroy s
     }
 
     s->exe = self_path.copy()
