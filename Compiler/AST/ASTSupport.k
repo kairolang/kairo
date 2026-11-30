@@ -57,7 +57,7 @@ pub class <T: type> FrozenList {
         self.items = l->freeze(arena)
     }
 
-    pub fn from_vec(self, v: unsafe *cxx::std::vector<T>, ctx: *ASTContext) {
+    pub fn from_vec(self, v: unsafe *[T], ctx: *ASTContext) {
         if v == &null || v->size() == 0 {
             self.count = 0
             self.items = &null

@@ -73,8 +73,8 @@ import Token::TokenCacheManager::TokenCacheManager
 import Token::TokenKind::TokenKind
 
 pub struct PPResult {
-    pub var ok:   bool                  = false
-    pub var fids: cxx::std::vector<u32>         ///< entry's transitive graph, sorted ascending.
+    pub var ok:   bool  = false
+    pub var fids: [u32]         ///< entry's transitive graph, sorted ascending.
     /// The builtin module's fid (`builtin/module.k`), or u32::MAX when there
     /// is no builtin root or the prelude is off. Not 0: that is the first
     /// file loaded, which is builtin's module.k when that file is the entry.
@@ -620,10 +620,10 @@ pub class PreProcessor {
             return
         }
 
-        var segs = cxx::std::vector<string>()
-        segs.push_back(root.copy())
-        segs.push_back(dir.copy())
-        segs.push_back(leaf.copy())
+        var segs: [string]
+        segs.push(root.copy())
+        segs.push(dir.copy())
+        segs.push(leaf.copy())
         var w_fid = scanner->add_module_dependency(segs, graph)
         if w_fid == u32::MAX {
             return
@@ -934,8 +934,8 @@ pub class PreProcessor {
                     scanner.add_root_dependency(p_fid, &graph)
                 }
             } else {
-                var segs = cxx::std::vector<string>()
-                segs.push_back(builtin_root_name())
+                var segs: [string]
+                segs.push(builtin_root_name())
                 p_fid = scanner.add_module_dependency(segs, &graph)
                 // Only the real builtin module is reported: a custom --prelude
                 // is a file, not the lang-item root, and sema must not read
@@ -982,10 +982,10 @@ pub class PreProcessor {
         if !self._opts.no_prelude
             && self._opts.prelude_path.size() == 0
             && graph.alloc_sugar.size() > 0 {
-            var asegs = cxx::std::vector<string>()
-            asegs.push_back(builtin_root_name())
-            asegs.push_back("base")
-            asegs.push_back("alloc")
+            var asegs: [string]
+            asegs.push(builtin_root_name())
+            asegs.push("base")
+            asegs.push("alloc")
             var users: [u32]
             for f in graph.alloc_sugar {
                 users.push(f)
@@ -1165,10 +1165,10 @@ pub class PreProcessor {
         out.ok = !self._diag->has_fatal()
         out.fids.reserve(graph.all_fids.size())
         for fid in graph.all_fids {
-            out.fids.push_back(fid)
+            out.fids.push(fid)
         }
 
-        cxx::std::sort(out.fids.begin(), out.fids.end())
+        out.fids.sort()
         return out
     }
 }

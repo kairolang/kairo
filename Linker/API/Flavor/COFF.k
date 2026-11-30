@@ -168,7 +168,7 @@ pub class COFFArgs {
         }
 
         /// # search path, user's first
-        for *d in o->lib_dirs {
+        for const *d in o->lib_dirs {
             argv.push(f"-libpath:{*d}")
         }
 

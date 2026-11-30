@@ -171,8 +171,8 @@ pub class CodeGenOptions {
     pub var disabled_passes: [string] ///< --disable-llvm-pass (repeatable)
     /// --disable-kairo-pass (repeatable): Kairo's own LLVM passes turned
     /// off, by name (Optimize/PassRegistry.k).
-    pub var kairo_pass_off: cxx::std::vector<string>
-    pub var mllvm_flags:    [string]                 ///< --mllvm (repeatable)
+    pub var kairo_pass_off: [string]
+    pub var mllvm_flags:    [string] ///< --mllvm (repeatable)
     /// --cxx-flags: clang DRIVER words for C/C++ inputs, verbatim and last,
     /// so they win. Kairo's own TUs never see them (they are driver
     /// spellings, and that line is cc1). What kcc's clang-only words become.
@@ -344,7 +344,7 @@ pub class CodeGenOptions {
         }
 
         for s in *args.get_list("disable-kairo-pass") {
-            o.kairo_pass_off.push_back(s.copy())
+            o.kairo_pass_off.push(s.copy())
         }
 
         for s in *args.get_list("mllvm") {

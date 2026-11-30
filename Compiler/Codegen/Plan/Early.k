@@ -18,6 +18,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContextKind
@@ -79,9 +80,9 @@ extend EmitPlan {
     /// mutual recursion stays free of cycles).
     fn _early(self) {
         for var i: usize = 0; i < self._set.size(); ++i {
-            var unsafe *d    = self._set[i]
-            var        seeds = cxx::std::vector<unsafe *Decl>()
-            var        rec   = self._is_type_decl(d)
+            var unsafe *d                    = self._set[i]
+            var        seeds: [unsafe *Decl]
+            var        rec                   = self._is_type_decl(d)
             if rec {
                 if self._need[i] != PlanNeed::Complete {
                     continue
@@ -109,7 +110,7 @@ extend EmitPlan {
                 continue
             }
 
-            var cl = cxx::std::vector<unsafe *Decl>()
+            var cl: [unsafe *Decl]
             self._early_close(seeds, 0, unsafe &cl)
             for var k: usize = 0; k < cl.size(); ++k {
                 EarlyNeeds::_once(&self.early, cl[k])
@@ -122,7 +123,7 @@ extend EmitPlan {
         for var k: usize = 0; k < self.early.size(); ++k {
             var unsafe *x = self.early[k]
             self._early_needs(x)
-            var defs = cxx::std::vector<unsafe *Decl>()
+            var defs = llvm::SmallVector<unsafe *Decl, 2>()
             var want = if (isa<Declarations::VariableDecl>(x)) => (0 as u8) else => (1)
             for var i: usize = 0; i < self._en.size(); ++i {
                 if self._en[i].item != x {
@@ -142,8 +143,13 @@ extend EmitPlan {
                 }
             }
 
-            var cl = cxx::std::vector<unsafe *Decl>()
-            self._early_close(defs, 0, unsafe &cl)
+            var cl: [unsafe *Decl]
+            self._early_close(
+                Slice<const unsafe *Decl>(defs.data(), defs.size()),
+                0,
+                unsafe &cl,
+            )
+
             for var i: usize = 0; i < cl.size(); ++i {
                 if cl[i] != x {
                     self._eo_add(x, cl[i])
@@ -166,7 +172,7 @@ extend EmitPlan {
                     continue
                 }
 
-                var sig = cxx::std::vector<unsafe *Decl>()
+                var sig: [unsafe *Decl]
                 self.sig_items(y, unsafe &sig)
                 for var si: usize = 0; si < sig.size(); ++si {
                     if sig[si] != x {
@@ -180,14 +186,12 @@ extend EmitPlan {
     /// The early items `f`'s own signature computes from (`eval fn f(a: [i32;
     /// g(1)])`, a computed return type): C++ evaluates them where f is
     /// DECLARED, so f is declared only after they are defined. Never f itself.
-    fn sig_items(self,
-                 f:   unsafe *Declarations::FunctionDecl,
-                 out: unsafe *cxx::std::vector<unsafe *Decl>) {
+    fn sig_items(self, f: unsafe *Declarations::FunctionDecl, out: unsafe *[unsafe *Decl]) {
         if f == &null {
             return
         }
 
-        var all = cxx::std::vector<unsafe *Decl>()
+        var all: [unsafe *Decl]
         for var p: usize = 0; p < f->params.size(); ++p {
             var unsafe *pd = f->params[p]
             if pd != &null && !pd->is_self {
@@ -258,10 +262,7 @@ extend EmitPlan {
     }
 
     /// `seeds` and every item they read (kind 0), transitively, into `out`.
-    fn _early_close(self,
-                    const seeds: cxx::std::vector<unsafe *Decl>,
-                    kind:        u8,
-                    out:         unsafe *cxx::std::vector<unsafe *Decl>) {
+    fn _early_close(self, seeds: [const unsafe *Decl;], kind: u8, out: unsafe *[unsafe *Decl]) {
         for var i: usize = 0; i < seeds.size(); ++i {
             EarlyNeeds::_once(&*out, (seeds)[i])
         }
@@ -280,7 +281,7 @@ extend EmitPlan {
     /// The items the types written in record `d`'s definition compute from:
     /// fields, bases, method signatures, nested records' (they are defined
     /// inside it).
-    priv fn _decl_type_items(self, d: unsafe *Decl, out: unsafe *cxx::std::vector<unsafe *Decl>) {
+    priv fn _decl_type_items(self, d: unsafe *Decl, out: unsafe *[unsafe *Decl]) {
         var unsafe *rec = self.adt_record(d)
         var fields:  unsafe *FrozenList<unsafe *Declarations::FieldDecl>    = &null
         var methods: unsafe *FrozenList<unsafe *Declarations::FunctionDecl> = &null
@@ -372,7 +373,7 @@ extend EmitPlan {
     }
 
     /// The items computed values in `t` name.
-    priv fn _type_items(self, t: unsafe *Type, out: unsafe *cxx::std::vector<unsafe *Decl>) {
+    priv fn _type_items(self, t: unsafe *Type, out: unsafe *[unsafe *Decl]) {
         if t == &null {
             return
         }

@@ -1346,10 +1346,10 @@ pub class Command {
     /// parse words that did not come from main's argv (no program
     /// name in front): the kairo words FlagTranslator::from_driver
     /// makes of a clang command line. Same parser, same checks.
-    pub fn parse_words(self, const words: cxx::std::vector<string>) -> ParsedArgs {
+    pub fn parse_words(self, words: [const string;]) -> ParsedArgs {
         var args: [string]
         args.push("kairo")
-        for *w in words {
+        for const *w in words {
             args.push(w->copy())
         }
 

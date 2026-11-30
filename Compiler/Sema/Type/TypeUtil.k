@@ -1251,7 +1251,7 @@ pub class TypeUtil {
             return &null
         }
 
-        var none = cxx::std::vector<unsafe *Type>()
+        var none: [unsafe *Type]
         return self.sc->types->record(home, unsafe &none)
     }
 
@@ -1746,9 +1746,7 @@ pub class TypeUtil {
     /// written `[T;]` and one a literal takes share an identity AND a registry
     /// entry (without which the instance has no home TU and its bodies are
     /// emitted nowhere).
-    fn lang_record(self,
-                   k:    WellKnownType,
-                   args: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Type {
+    fn lang_record(self, k: WellKnownType, args: unsafe *[unsafe *Type]) -> unsafe *Type {
         return self.sc->lang_record(k, args)
     }
 
@@ -1761,8 +1759,8 @@ pub class TypeUtil {
             return &null
         }
 
-        var a = cxx::std::vector<unsafe *Type>()
-        a.push_back(elem)
+        var a: [unsafe *Type]
+        a.push(elem)
         return self.lang_record(WellKnownType::Vector, unsafe &a)
     }
 
@@ -1771,8 +1769,8 @@ pub class TypeUtil {
             return &null
         }
 
-        var a = cxx::std::vector<unsafe *Type>()
-        a.push_back(elem)
+        var a: [unsafe *Type]
+        a.push(elem)
         return self.lang_record(WellKnownType::Slice, unsafe &a)
     }
 
@@ -1797,8 +1795,8 @@ pub class TypeUtil {
             return &null
         }
 
-        var a = cxx::std::vector<unsafe *Type>()
-        a.push_back(elem)
+        var a: [unsafe *Type]
+        a.push(elem)
         return self.lang_record(WellKnownType::HashSet, unsafe &a)
     }
 
@@ -1807,14 +1805,14 @@ pub class TypeUtil {
             return &null
         }
 
-        var a = cxx::std::vector<unsafe *Type>()
-        a.push_back(k)
-        a.push_back(v)
+        var a: [unsafe *Type]
+        a.push(k)
+        a.push(v)
         return self.lang_record(WellKnownType::HashMap, unsafe &a)
     }
 
     fn string_type(self) -> unsafe *Type {
-        var a = cxx::std::vector<unsafe *Type>()
+        var a: [unsafe *Type]
         return self.lang_record(WellKnownType::String, unsafe &a)
     }
 

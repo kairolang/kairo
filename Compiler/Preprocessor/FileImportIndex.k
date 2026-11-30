@@ -124,9 +124,9 @@ pub class FileImportIndex {
     /// edge; a zero return contributes no edge.
     fn record(self, id: unsafe *ImportDecl) -> u32 {
         /// ## base path segments -> strings
-        var segs = cxx::std::vector<string>()
+        var segs: [string]
         for var i: usize = 0; i < id->path_segments.size(); ++i {
-            segs.push_back(self._spell(id->path_segments[i]))
+            segs.push(self._spell(id->path_segments[i]))
         }
 
         if segs.size() == 0 {
@@ -200,9 +200,9 @@ pub class FileImportIndex {
         if id->last_seg_is_macro {
             // `import Foo::mac!` resolve Foo (all but last), macro = last seg.
             // Registers the bare name the same way the braced form does.
-            var base = cxx::std::vector<string>()
+            var base: [string]
             for var i: usize = 0; i + 1 < segs.size(); ++i {
-                base.push_back(segs[i].copy())
+                base.push(segs[i].copy())
             }
 
             var rr = self._resolve(base, id)
@@ -364,9 +364,7 @@ pub class FileImportIndex {
     /// the import spelled, so a module's identity (and therefore its C++
     /// namespace path) is the same in every file that imports it, however
     /// it was anchored.
-    priv fn _resolve(self,
-                     const segs: cxx::std::vector<string>,
-                     id:         unsafe *ImportDecl) -> Self::ResolveOut {
+    priv fn _resolve(self, const segs: [string], id: unsafe *ImportDecl) -> Self::ResolveOut {
         var out = Self::ResolveOut()
         if segs.size() == 0 {
             return out
@@ -402,7 +400,7 @@ pub class FileImportIndex {
         // root-relative import this is exactly `segs`.
         var src = copy_strings(place.canonical)
         for var i: usize = place.seg_count; i < segs.size(); ++i {
-            src.push_back(segs[i].copy())
+            src.push(segs[i].copy())
         }
 
         out.found        = true
@@ -424,13 +422,10 @@ pub class FileImportIndex {
     }
 
     /// A plain import only the importing file's directory answered.
-    priv fn _legacy_sibling(self,
-                            id:         unsafe *ImportDecl,
-                            const segs: cxx::std::vector<string>,
-                            seg_count:  usize) {
-        var file = cxx::std::vector<string>()
+    priv fn _legacy_sibling(self, id: unsafe *ImportDecl, const segs: [string], seg_count: usize) {
+        var file: [string]
         for var i: usize = 0; i < seg_count && i < segs.size(); ++i {
-            file.push_back(segs[i].copy())
+            file.push(segs[i].copy())
         }
 
         var first = id->path_segments[0].range
@@ -454,7 +449,7 @@ pub class FileImportIndex {
     }
 
     /// `import module::x` in a file with no module.k at or above it.
-    priv fn _no_module_root(self, id: unsafe *ImportDecl, const segs: cxx::std::vector<string>) {
+    priv fn _no_module_root(self, id: unsafe *ImportDecl, const segs: [string]) {
         var b = self._diag->report(
             DiagCode(DiagID::R069E),
             id->range.start,
@@ -512,7 +507,7 @@ pub class FileImportIndex {
         }
     }
 
-    priv fn _segs_to_path(self, const segs: cxx::std::vector<string>) -> ModulePath {
+    priv fn _segs_to_path(self, const segs: [string]) -> ModulePath {
         var p = ModulePath()
         for var i: usize = 0; i < segs.size(); ++i {
             var id = IdentifierToken()
@@ -524,7 +519,7 @@ pub class FileImportIndex {
         return p
     }
 
-    priv fn _unresolved(self, id: unsafe *ImportDecl, segs: cxx::std::vector<string>) {
+    priv fn _unresolved(self, id: unsafe *ImportDecl, segs: [string]) {
         // `import module::x` with no module root already said why.
         if id->import_kind == ImportKind::ModuleRelative && !self._has_module_root() {
             return

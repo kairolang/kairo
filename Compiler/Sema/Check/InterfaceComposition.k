@@ -807,7 +807,7 @@ pub class InterfaceComposition {
             return canon_unqual(c)
         }
 
-        var empty = cxx::std::vector<unsafe *Type>()
+        var empty: [unsafe *Type]
         return canon_unqual(
             d.replace_self(
                 c,
@@ -1067,14 +1067,14 @@ pub class InterfaceComposition {
             unsafe (id as unsafe *Decl),
         )
 
-        var args = cxx::std::vector<unsafe *Type>()
+        var args: [unsafe *Type]
         for var i: usize = 0; i < id->generic_params.size(); ++i {
             var unsafe *gp = id->generic_params[i]
             if gp == &null {
                 continue
             }
 
-            args.push_back(
+            args.push(
                 self.sc->types->generic_param(rep, gp->index, gp->is_pack),
             )
         }

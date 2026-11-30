@@ -4047,7 +4047,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if ft == &null {
-            var a = cxx::std::vector<*Type>()
+            var a: [*Type]
             ft = self.dyn()->tu.lang_record(WellKnownType::Panic, &a)
         }
 

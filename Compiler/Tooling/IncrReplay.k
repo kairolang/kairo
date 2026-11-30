@@ -436,12 +436,12 @@ pub fn incr_replay_main(argc:         i32,
                         argv:         unsafe *(unsafe *c_char),
                         const script: string,
                         const dump:   string) -> i32 {
-    var words      = cxx::std::vector<string>()
-    var in_place   = false
-    var strict_cxx = false
-    var bufs       = ReplayBuffers()
-    var observe    = false
-    var two        = false
+    var words:     [string]
+    var in_place            = false
+    var strict_cxx          = false
+    var bufs                = ReplayBuffers()
+    var observe             = false
+    var two                 = false
     for var i: i32 = 1; i < argc; ++i {
         var w = string(
             unsafe ((argv[i] as unsafe *const u8) as *const u8),
@@ -478,7 +478,7 @@ pub fn incr_replay_main(argc:         i32,
             continue
         }
 
-        words.push_back(w)
+        words.push(w)
     }
 
     var text = ""

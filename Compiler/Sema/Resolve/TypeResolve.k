@@ -498,8 +498,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         if t->canonical != &null && !t->is_poisoned() {
             if t->is_yield() || t->is_async() {
                 var ek = if (t->is_yield()) => (WellKnownType::Yield) else => WellKnownType::Future
-                var ea = cxx::std::vector<unsafe *Type>()
-                ea.push_back(t->canonical)
+                var ea: [unsafe *Type]
+                ea.push(t->canonical)
                 t->canonical = self._lang_record(t, ek, unsafe &ea)
             }
         }
@@ -572,7 +572,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _lang_record(self,
                          n:    unsafe *Type,
                          k:    WellKnownType,
-                         args: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Type {
+                         args: unsafe *[unsafe *Type]) -> unsafe *Type {
         var unsafe *d = self.sc->well_known->get(k)
         if d == &null {
             self.sc->diag->report(
@@ -592,8 +592,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
-        args.push_back(n->element->canonical)
+        var args: [unsafe *Type]
+        args.push(n->element->canonical)
         n->canonical = self._lang_record(n, WellKnownType::Vector, unsafe &args)
     }
 
@@ -602,8 +602,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
-        args.push_back(n->element->canonical)
+        var args: [unsafe *Type]
+        args.push(n->element->canonical)
         n->canonical = self._lang_record(
             n,
             WellKnownType::HashSet,
@@ -663,9 +663,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
-        args.push_back(n->key->canonical)
-        args.push_back(n->value->canonical)
+        var args: [unsafe *Type]
+        args.push(n->key->canonical)
+        args.push(n->value->canonical)
         n->canonical = self._lang_record(
             n,
             WellKnownType::HashMap,
@@ -740,8 +740,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return
             }
 
-            var sargs = cxx::std::vector<unsafe *Type>()
-            sargs.push_back(elem)
+            var sargs: [unsafe *Type]
+            sargs.push(elem)
             n->canonical = self._lang_record(
                 n,
                 WellKnownType::Slice,
@@ -1829,7 +1829,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        var pset = cxx::std::vector<unsafe *Type>()
+        var pset: [unsafe *Type]
         if n->is_panic() {
             var tu = TypeUtil(self.sc)
             canonical_set(unsafe &tu, &n->panic_set, unsafe &pset)
@@ -2042,15 +2042,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return spec
         }
 
-        var gps  = decl_generic_params(canon)
-        var args = cxx::std::vector<unsafe *Type>()
+        var gps                  = decl_generic_params(canon)
+        var args: [unsafe *Type]
         for var i: usize = 0; i < gps.size(); ++i {
             var unsafe *gp = gps[i]
             if gp == &null {
                 continue
             }
 
-            args.push_back(
+            args.push(
                 self.sc->types->generic_param(canon, gp->index, gp->is_pack),
             )
         }
@@ -2078,14 +2078,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var sargs = decl_spec_args(canon)
-        var args  = cxx::std::vector<unsafe *Type>()
+        var sargs                = decl_spec_args(canon)
+        var args: [unsafe *Type]
         for var i: usize = 0; i < sargs.size(); ++i {
             if sargs[i] == &null || sargs[i]->canonical == &null {
                 return &null
             }
 
-            args.push_back(sargs[i]->canonical)
+            args.push(sargs[i]->canonical)
         }
 
         if k == Declarations::SpecKind::Explicit {
@@ -3203,7 +3203,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
+        var args: [unsafe *Type]
         if !self._collect_args(seg, ct, canon, gps, unsafe &args) {
             return &null
         }
@@ -3249,7 +3249,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var gargs = cxx::std::vector<unsafe *Type>()
+        var gargs: [unsafe *Type]
         if td->generic_params.size() > 0 {
             if !self._collect_args(
                 seg,
@@ -3798,7 +3798,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return true
             }
 
-            var args = cxx::std::vector<unsafe *Type>()
+            var args: [unsafe *Type]
             if hit->generic_params.size() > 0 {
                 if !self._collect_args(
                     seg,
@@ -4062,7 +4062,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
+        var args: [unsafe *Type]
         if !self._collect_args(seg, ct, canon, gps, unsafe &args) {
             return &null
         }
@@ -4616,7 +4616,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     return &null
                 }
 
-                var args = cxx::std::vector<unsafe *Type>()
+                var args: [unsafe *Type]
                 if !self._collect_args(seg, ct, d, gps, unsafe &args) {
                     return &null
                 }
@@ -4681,7 +4681,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
+        var args: [unsafe *Type]
         if !self._collect_args(seg, ct, canon, gps, unsafe &args) {
             return &null
         }
@@ -4775,7 +4775,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _apply_alias(self,
                          td:         unsafe *Declarations::TypeAliasDecl,
                          gps:        FrozenList<unsafe *Declarations::GenericParamDecl>,
-                         const args: cxx::std::vector<unsafe *Type>,
+                         const args: [unsafe *Type],
                          body:       unsafe *Type) -> unsafe *Type {
         if body == &null {
             return &null
@@ -4858,7 +4858,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                           ct:      unsafe *ChainType,
                           primary: unsafe *Decl,
                           gps:     FrozenList<unsafe *Declarations::GenericParamDecl>,
-                          out:     unsafe *cxx::std::vector<unsafe *Type>) -> bool {
+                          out:     unsafe *[unsafe *Type]) -> bool {
         if !self._resolve_args(seg, ct) {
             return false
         }
@@ -6533,11 +6533,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var saved = self._enter_decl_scope(d)
 
-        var sargs         = decl_spec_args(d)
-        var args          = cxx::std::vector<unsafe *Type>()
-        var ok            = true
-        var dep           = false
-        var pack_reported = false
+        var sargs                        = decl_spec_args(d)
+        var args:         [unsafe *Type]
+        var ok                           = true
+        var dep                          = false
+        var pack_reported                = false
         for var i: usize = 0; i < sargs.size(); ++i {
             var unsafe *a = sargs[i]
             if a == &null {
@@ -6590,7 +6590,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 dep = true
             }
 
-            args.push_back(a->canonical)
+            args.push(a->canonical)
         }
 
         // A `requires`-selected partial's clause is read by the registry's

@@ -62,10 +62,10 @@ pub class DriverIncludeSource derives KairoIncludeSource {
     /// lowered trees.
     priv var _lowered: bool = false
 
-    priv var _locmap: unsafe *ClangLocMap                 = &null ///< owned; this host TU's
-    priv var _bound:  unsafe *clang::CompilerInstance     = &null
-    priv var _sinks:  cxx::std::vector<unsafe *TokenSink>         ///< owned; this host TU's
-    priv var _seen:   IncludedDecls                               ///< this host TU's
+    priv var _locmap: unsafe *ClangLocMap             = &null ///< owned; this host TU's
+    priv var _bound:  unsafe *clang::CompilerInstance = &null
+    priv var _sinks:  [unsafe *TokenSink]                     ///< owned; this host TU's
+    priv var _seen:   IncludedDecls                           ///< this host TU's
     /// The records of `agree`, on the Kairo side and in its order, and for
     /// each the context of the file whose stream wrote it.
     priv var _agree_sites: [AgreeSite]
@@ -169,7 +169,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
         // The stream's records join the host TU's table before clang lexes
         // the stream: the walk runs as its declarations are parsed.
         if self.agree != &null && self._sinks.size() > before {
-            var unsafe *s = self._sinks.back()
+            var unsafe *s = self._sinks[self._sinks.size() - 1]
             self.agree->block_base = self._locmap->block_base()
             self.agree->block_n    = self._locmap->mapped_count() as u32
             agree_fill_from(self.agree, s)

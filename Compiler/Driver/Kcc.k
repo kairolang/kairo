@@ -117,15 +117,15 @@ pub fn _kcc_usage() {
 /// table rejects a word.
 pub fn _kcc_words(argc:       i32,
                   argv:       unsafe *(unsafe *c_char),
-                  @inout out: cxx::std::vector<string>,
+                  @inout out: [string],
                   error:      unsafe *string) -> bool {
-    var clang            = cxx::std::vector<string>()
+    var clang:  [string]
     var passed: [string]
     var cl               = _kcc_cl_mode(argc, argv)
     // A name ending in -cl (kcc-cl, kcc-cl.exe) is clang-cl's, as clang's
     // driver reads its own name; the words below carry the mode on.
     if cl && _kcc_driver_mode(argc, argv).is_empty() {
-        clang.push_back("--driver-mode=cl")
+        clang.push("--driver-mode=cl")
     }
 
     for var i: i32 = 1; i < argc; ++i {
@@ -162,15 +162,15 @@ pub fn _kcc_words(argc:       i32,
             continue
         }
 
-        clang.push_back(a)
+        clang.push(a)
     }
 
-    var kw           = cxx::std::vector<string>()
+    var kw: [string]
     var cw: [string]
     // clang compiles for the target's default CPU unless -march or -mcpu
     // says otherwise, and so does kcc: kairo's host CPU default is turned
     // off first, where a translated -mcpu= still replaces it.
-    kw.push_back("--mcpu=baseline")
+    kw.push("--mcpu=baseline")
     if !FlagTranslator::from_driver(&clang, &kw, &cw, &*error, cl) {
         return false
     }
@@ -189,9 +189,9 @@ pub fn _kcc_words(argc:       i32,
 
     cw = kept
     if emit_llvm {
-        var asm_ = false
-        var obj  = false
-        var rest = cxx::std::vector<string>()
+        var asm_           = false
+        var obj            = false
+        var rest: [string]
         for *w in kw {
             if *w == "-S" {
                 asm_ = true
@@ -203,14 +203,14 @@ pub fn _kcc_words(argc:       i32,
                 continue
             }
 
-            rest.push_back(w->copy())
+            rest.push(w->copy())
         }
 
         kw = rest
         if asm_ {
-            kw.push_back("--emit=llvm-ir")
+            kw.push("--emit=llvm-ir")
         } else if obj {
-            kw.push_back("--emit=llvm-bc")
+            kw.push("--emit=llvm-bc")
         } else {
             *error = "-emit-llvm needs -S or -c"
             return false
@@ -237,11 +237,11 @@ pub fn _kcc_words(argc:       i32,
     }
 
     if !has_std {
-        out.push_back("--cxx-std=c++23")
+        out.push("--cxx-std=c++23")
     }
 
     for *w in kw {
-        out.push_back(w->copy())
+        out.push(w->copy())
     }
 
     // clang's -D is a C/C++ macro (--cxx-define); this one is the Kairo
@@ -252,7 +252,7 @@ pub fn _kcc_words(argc:       i32,
     var gdef_eq = gdef.copy() + "="
     for *w in kw {
         if *w == gdef || w->starts_with(gdef_eq) {
-            out.push_back("--global-allocator-set")
+            out.push("--global-allocator-set")
             break
         }
     }
@@ -268,34 +268,34 @@ pub fn _kcc_words(argc:       i32,
     }
 
     if compile_only {
-        out.push_back("--emit-scope=inputs")
+        out.push("--emit-scope=inputs")
     }
 
-    out.push_back("--kairo-lib")
+    out.push("--kairo-lib")
     for *w in cw {
         // kcc's own answer (see the header); clang's would name clang.
         if *w == "--version" {
-            out.push_back("--version")
+            out.push("--version")
             continue
         }
 
         // Probes (CMake and friends ask the compiler for these): answered by
         // clang's driver itself, with no input (--print-clang-query).
         if _kcc_is_clang_query(*w) {
-            out.push_back("--print-clang-query")
+            out.push("--print-clang-query")
         }
 
         // The jobs, not run: each cc1 line and the link (--print-jobs).
         if *w == "-###" {
-            out.push_back("--print-jobs")
+            out.push("--print-jobs")
             continue
         }
 
-        out.push_back("--cxx-flags=" + *w)
+        out.push("--cxx-flags=" + *w)
     }
 
     for *w in passed {
-        out.push_back(w->copy())
+        out.push(w->copy())
     }
 
     return true
@@ -397,14 +397,14 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         @cxx::delete llvm_init
     }
 
-    var words = cxx::std::vector<string>()
-    var error = ""
+    var words: [string]
+    var error           = ""
     if !_kcc_words(argc, argv, &words, unsafe &error) {
         io::eprintln(f"kcc: error: {error}")
         return EXIT_FAILURE
     }
 
-    var unsafe *ci = unsafe (@create CompilerInstance(words) as unsafe *CompilerInstance)
+    var unsafe *ci = unsafe (@create CompilerInstance(words.copy()) as unsafe *CompilerInstance)
     finally {
         @destroy unsafe (ci as *CompilerInstance)
     }

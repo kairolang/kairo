@@ -471,7 +471,7 @@ pub class ExprTyper
             return self.tu.builtin(BuiltinKind::U32)
         }
 
-        var a = cxx::std::vector<unsafe *Type>()
+        var a: [unsafe *Type]
         return self.sc->types->record(rep, unsafe &a)
     }
 
@@ -1464,7 +1464,7 @@ pub class ExprTyper
                 }
             }
 
-            var args = cxx::std::vector<unsafe *Type>()
+            var args: [unsafe *Type]
             if !ga.collect(d, gps, gargs, true, unsafe &args) {
                 self.poison_only(at)
                 return &null
@@ -1488,10 +1488,10 @@ pub class ExprTyper
             return if (applied != &null) => (applied) else => body
         }
 
-        var unsafe *rep = NameLookup::representative(d)
-        var        gps  = self.tu.generic_params_of(rep)
-        var        args = cxx::std::vector<unsafe *Type>()
-        var        dep  = false
+        var unsafe *rep                 = NameLookup::representative(d)
+        var        gps                  = self.tu.generic_params_of(rep)
+        var        args: [unsafe *Type]
+        var        dep                  = false
         if gargs.size() > 0 {
             var ga = GenericArgs(self.sc)
             if !ga.check_arity(
@@ -1532,7 +1532,7 @@ pub class ExprTyper
                 }
 
                 dep = true
-                args.push_back(
+                args.push(
                     self.sc->types->generic_param(rep, gp->index, gp->is_pack),
                 )
             }
@@ -1764,7 +1764,7 @@ pub class ExprTyper
         // A bare `panic` function's set is inferred only past the Typed
         // barrier, so its value type carries `panic` with no set here, and
         // PanicEffectChecking rejects such a function used as a value.
-        var pset = cxx::std::vector<unsafe *Type>()
+        var pset: [unsafe *Type]
         if f->is_panic() {
             canonical_set(
                 unsafe &self.tu,
@@ -1857,8 +1857,8 @@ pub class ExprTyper
             return &null
         }
 
-        var pset0 = cxx::std::vector<unsafe *Type>()
-        var pset  = cxx::std::vector<unsafe *Type>()
+        var pset0: [unsafe *Type]
+        var pset:  [unsafe *Type]
         if f->is_panic() {
             canonical_set(
                 unsafe &self.tu,
@@ -1873,7 +1873,7 @@ pub class ExprTyper
                 return &null
             }
 
-            pset.push_back(e)
+            pset.push(e)
         }
 
         var cc = f->call_conv
@@ -2161,7 +2161,7 @@ pub class ExprTyper
             return &null
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
+        var args: [unsafe *Type]
         if !self.conv.extension_binds(f, canon_unqual(from), unsafe &args) {
             return &null
         }

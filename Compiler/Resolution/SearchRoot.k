@@ -43,7 +43,7 @@ pub class SearchRoot {
     /// identifier: Kairo's own standard library registers under `kairo::std`
     /// so that `Lib/std/vec.k` is `kairo::std::vec` and emits into
     /// `::kairo::std`, which can never collide with C++'s own `std`.
-    pub var name: cxx::std::vector<string>
+    pub var name: [string]
 
     /// The leading segments an IMPORT writes to reach this root. Equal to
     /// `name` unless the root registered a shorter spelling: the std root is
@@ -51,7 +51,7 @@ pub class SearchRoot {
     /// source writes `import std::io` and still gets `kairo::std::io`.
     /// resolve_module_rel matches on this; canonical_module_path never reads
     /// it, which is what keeps the emitted namespace independent of it.
-    pub var spelling: cxx::std::vector<string>
+    pub var spelling: [string]
 
     /// A library named by its pinned module.k (`module foo`): found in an
     /// immediate subdirectory of another root, or an -I dir whose own
@@ -72,8 +72,8 @@ pub class SearchRoot {
                   const path:     Path,
                   priority:       u32,
                   ext_cfg:        unsafe *FileExtensions,
-                  const name:     cxx::std::vector<string> = cxx::std::vector<string>(),
-                  const spelling: cxx::std::vector<string> = cxx::std::vector<string>()) {
+                  const name:     [string] = Vector<string>(),
+                  const spelling: [string] = Vector<string>()) {
         self.base_path = path.copy()
         self.real_dir  = Path::real_path_of(path.full_path())
         self.priority  = priority
@@ -112,9 +112,9 @@ pub class SearchRoot {
 /// segments. One home for the split so a module.k pin, the driver's own
 /// registrations and any future caller agree on what a dotted name means.
 /// An empty or all-separator name yields an empty vec: an unnamed search dir.
-pub fn split_module_name(const name: string) -> cxx::std::vector<string> {
-    var out     = cxx::std::vector<string>()
-    var current = string()
+pub fn split_module_name(const name: string) -> [string] {
+    var out:    [string]
+    var current          = string()
 
     // `run` is the offset of the first byte not yet in `current`; every cut
     // is at an ASCII colon, so no run ends inside a character.
@@ -126,7 +126,7 @@ pub fn split_module_name(const name: string) -> cxx::std::vector<string> {
             && name.data()[i + 1] == (':' as u8) {
             current += name[run..i]
             if current.size() > 0 {
-                out.push_back(current.copy())
+                out.push(current.copy())
                 current = string()
             }
 
@@ -140,7 +140,7 @@ pub fn split_module_name(const name: string) -> cxx::std::vector<string> {
 
     current += name[run..]
     if current.size() > 0 {
-        out.push_back(current.copy())
+        out.push(current.copy())
     }
 
     return out
@@ -180,8 +180,7 @@ pub fn module_dir_at_or_above(const dir: string) -> string {
 /// Two roots claiming ONE name is a build error (Compiler/Spec/Imports.md#path-resolution); two roots
 /// where one name is a PREFIX of the other is not, because longest-first
 /// matching in resolve_module_rel decides between them unambiguously.
-pub fn root_names_equal(const a: cxx::std::vector<string>,
-                        const b: cxx::std::vector<string>) -> bool {
+pub fn root_names_equal(const a: [string], const b: [string]) -> bool {
     if a.size() != b.size() {
         return false
     }
@@ -198,8 +197,7 @@ pub fn root_names_equal(const a: cxx::std::vector<string>,
 /// True when `name` is a leading-segment prefix of `segments`. The empty
 /// name (an unnamed search dir) is a prefix of everything, so callers that must not
 /// match it check `name.size() > 0` first.
-pub fn root_name_matches(const name:     cxx::std::vector<string>,
-                         const segments: cxx::std::vector<string>) -> bool {
+pub fn root_name_matches(const name: [string], const segments: [string]) -> bool {
     if name.size() > segments.size() {
         return false
     }
@@ -296,8 +294,8 @@ pub class ModulePinScanner {
         return out
     }
 
-    fn scan(self) -> cxx::std::vector<string> {
-        var none = cxx::std::vector<string>()
+    fn scan(self) -> [string] {
+        var none: [string]
         // A UTF-8 BOM is not a declaration.
         if self.at(0) == 0xEF && self.at(1) == 0xBB && self.at(2) == 0xBF {
             self.i = 3
@@ -308,7 +306,7 @@ pub class ModulePinScanner {
             return none
         }
 
-        var segs = cxx::std::vector<string>()
+        var segs: [string]
         while true {
             self.skip(false)
             var seg = self.ident()
@@ -316,7 +314,7 @@ pub class ModulePinScanner {
                 return none
             }
 
-            segs.push_back(seg)
+            segs.push(seg)
             self.skip(false)
             if self.at(self.i) == (':' as u8) && self.at(self.i + 1) == (':' as u8) {
                 self.i += 2
@@ -348,11 +346,11 @@ pub class ModulePinScanner {
     }
 }
 
-pub fn read_module_pin(file: string) -> cxx::std::vector<string> {
+pub fn read_module_pin(file: string) -> [string] {
     var buf = MappedFileBuffer()
     buf.load(unsafe &file)
     if !buf.is_valid() {
-        return cxx::std::vector<string>()
+        return Vector<string>()
     }
 
     var mem = buf.bytes()
@@ -362,8 +360,7 @@ pub fn read_module_pin(file: string) -> cxx::std::vector<string> {
 /// The library name pinned by the first declaration of the text
 /// `data[0..size]`, or empty: read_module_pin's scan over bytes already in
 /// memory.
-pub fn read_module_pin_bytes(data: kairo::std::ConstPtr<u8>,
-                             size: usize) -> cxx::std::vector<string> {
+pub fn read_module_pin_bytes(data: kairo::std::ConstPtr<u8>, size: usize) -> [string] {
     var sc = ModulePinScanner{}
     sc.d = data
     sc.n = size
@@ -373,7 +370,7 @@ pub fn read_module_pin_bytes(data: kairo::std::ConstPtr<u8>,
 /// read_module_pin of `file`, from the unsaved buffer `sm` holds for it
 /// when it holds one (a language server's open document), else from the
 /// disk. `sm` may be null.
-pub fn read_module_pin_in(sm: *SourceManager?, file: string) -> cxx::std::vector<string> {
+pub fn read_module_pin_in(sm: *SourceManager?, file: string) -> [string] {
     if sm != null {
         var data: kairo::std::ConstPtr<u8> = &null
         var size: usize                    = 0

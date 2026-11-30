@@ -657,7 +657,7 @@ fn syntax_main(const out_path: string,
                const file:     string,
                real:           *const [string],
                tmps:           *const [string],
-               @inout words:   cxx::std::vector<string>) -> i32 {
+               @inout words:   [string]) -> i32 {
     // A test knob: a process pass that takes at least this long, so a test
     // can change the buffer while it runs (smoke.py, stale_syntax).
     var unsafe *delay = getenv(r"KALS_DEBUG_SYNTAX_DELAY_MS")
@@ -696,8 +696,8 @@ fn syntax_main(const out_path: string,
 fn syntax_answer(const file:   string,
                  real:         *const [string],
                  texts:        *const [string],
-                 @inout words: cxx::std::vector<string>) -> string {
-    var unsafe *ci = unsafe (@create CompilerInstance(words) as unsafe *CompilerInstance)
+                 @inout words: [string]) -> string {
+    var unsafe *ci = unsafe (@create CompilerInstance(words.copy()) as unsafe *CompilerInstance)
     finally {
         @destroy unsafe (ci as *CompilerInstance)
     }
@@ -832,14 +832,14 @@ fn syntax_server_main(const base: [string]) -> i32 {
                 continue
             }
 
-            var words: cxx::std::vector<string>
+            var words: [string]
             for var i: usize = 0; i < base.size(); ++i {
-                words.push_back(base[i].copy())
+                words.push(base[i].copy())
             }
 
-            words.push_back(files[k].copy())
-            words.push_back(CF_TYPE_CHECK_ONLY.copy())
-            words.push_back(CF_THREADS_ONE.copy())
+            words.push(files[k].copy())
+            words.push(CF_TYPE_CHECK_ONLY.copy())
+            words.push(CF_THREADS_ONE.copy())
             var real: [string]
             real.push(files[k].copy())
             var txt: [string]
@@ -888,7 +888,7 @@ pub fn worker_main(const args: [string]) -> i32 {
     var tmps:        [string]
     // The one C++ container in the Analyzer: CompilerInstance's word
     // constructor takes a std::vector, and that signature is the compiler's.
-    var words: cxx::std::vector<string>
+    var words: [string]
 
     var i: usize = 1
     while i < args.size() {
@@ -944,26 +944,26 @@ pub fn worker_main(const args: [string]) -> i32 {
     }
 
     while i < args.size() {
-        words.push_back(args[i].copy())
+        words.push(args[i].copy())
         i += 1
     }
 
     // An editor never wants an object file out of a keystroke.
-    words.push_back(CF_TYPE_CHECK_ONLY.copy())
+    words.push(CF_TYPE_CHECK_ONLY.copy())
     // After the entry's own arguments, so it wins over a limit they set.
-    words.push_back(CF_NO_ERROR_LIMIT.copy())
+    words.push(CF_NO_ERROR_LIMIT.copy())
 
     // The index run checks what syntax errors leave sound
     // (LanguageServer.md section 9); the syntax pass stops at the parse.
     if syntax_file.is_empty() {
-        words.push_back(CF_CHECK_PAST_SYNTAX_ERRORS.copy())
+        words.push(CF_CHECK_PAST_SYNTAX_ERRORS.copy())
     }
 
     if !syntax_file.is_empty() {
         // One file has nothing to share out: a thread pool of every core
         // costs more to start and stop (and to schedule on a busy machine)
         // than the parse it would run.
-        words.push_back(CF_THREADS_ONE.copy())
+        words.push(CF_THREADS_ONE.copy())
         return syntax_main(
             out_path,
             syntax_file,
@@ -983,7 +983,7 @@ pub fn worker_main(const args: [string]) -> i32 {
         }
     }
 
-    var unsafe *ci = unsafe (@create CompilerInstance(words) as unsafe *CompilerInstance)
+    var unsafe *ci = unsafe (@create CompilerInstance(words.copy()) as unsafe *CompilerInstance)
     finally {
         @destroy unsafe (ci as *CompilerInstance)
     }
@@ -1003,7 +1003,7 @@ pub fn worker_main(const args: [string]) -> i32 {
     }
 
     var inputs = copy_strings(ci->invocation()->input_files)
-    if inputs.empty() {
+    if inputs.is_empty() {
         return worker_fail(out_path, "the compile command names no entry file")
     }
 

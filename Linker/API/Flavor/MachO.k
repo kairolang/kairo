@@ -152,7 +152,7 @@ pub class MachOArgs {
         /// # search path, user's first
         /// The SDK's usr/lib comes from -syslibroot. A manifest sysroot may list
         /// others, which lld would not find on its own.
-        for *d in o->lib_dirs {
+        for const *d in o->lib_dirs {
             argv.push(f"-L{*d}")
         }
 

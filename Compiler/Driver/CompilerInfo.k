@@ -315,7 +315,7 @@ extend CompilerInstance {
         // The driver probe's own warnings (AVR's "no target
         // microcontroller") are a compile's to say, not this query's.
         var cfg = self._backend_config()
-        cfg.driver_words.push_back("-w")
+        cfg.driver_words.push("-w")
         var unsafe *be = unsafe (@create ClangBackend(self._sm, cfg) as unsafe *ClangBackend)
 
         finally {
@@ -731,7 +731,7 @@ extend CompilerInstance {
     /// Exit 1 if clang's table or kairo's parser rejected a word.
     fn print_from_clang(self) -> i32 {
         var clang_argv          = copy_strings(self.invocation()->input_files)
-        var kw                  = cxx::std::vector<string>()
+        var kw:        [string]
         var cw:        [string]
         var err                 = ""
         if !FlagTranslator::from_driver(&clang_argv, &kw, &cw, &err) {
@@ -763,8 +763,8 @@ extend CompilerInstance {
         // never emits one) satisfies "at least one input" for a clang line
         // that names only flags.
         var check = kw
-        check.push_back("--")
-        check.push_back("<from-clang>")
+        check.push("--")
+        check.push("<from-clang>")
         var parsed = cmd->parse_words(check)
         self.flush_errors()
         return if (parsed.ok) => (EXIT_OK) else => EXIT_FAILURE

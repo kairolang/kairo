@@ -32,10 +32,10 @@ import Support::Ascii::copy_strings
 pub class PreprocessorOptions {
     /// # CLI defines: each entry is "NAME" or "NAME=VALUE"
 
-    pub var defines: cxx::std::vector<string> ///< -D flags
+    pub var defines: [string] ///< -D flags
     /// # forced includes prepended before every source file
 
-    pub var force_includes: cxx::std::vector<string> ///< --force-include
+    pub var force_includes: [string] ///< --force-include
     /// Some file of the program sets the global allocator, so every Kairo
     /// file is compiled with __KAIRO_GLOBAL_ALLOCATOR_SET defined (the
     /// builtin's Global goes through the kairo_global_* symbols). From
@@ -152,11 +152,11 @@ pub class PreprocessorOptions {
         o.no_stdlib = args.get_bool("no-stdlib") || args.get_bool("freestanding")
 
         for *s in *args.get_list("define") {
-            o.defines.push_back(s->copy())
+            o.defines.push(s->copy())
         }
 
         for *s in *args.get_list("force-include") {
-            o.force_includes.push_back(s->copy())
+            o.force_includes.push(s->copy())
         }
 
         o.global_allocator_set = args.get_bool("global-allocator-set")

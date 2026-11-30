@@ -38,7 +38,7 @@ pub struct ImportPlace {
     var seg_count: usize = 0 ///< leading segments that name the file; the rest name symbols in it
     /// The file's module path from its owning search root: its identity,
     /// whatever anchor the import was written with.
-    var canonical: cxx::std::vector<string>
+    var canonical: [string]
     /// A plain import only the importing file's directory answered
     /// (Compiler/Spec/Imports.md#migration); the walk reports R068E.
     var legacy_sibling: bool = false
@@ -48,7 +48,7 @@ pub struct ImportPlace {
 }
 
 /// `a::b::c` from its segments.
-pub fn join_import_segments(const segs: cxx::std::vector<string>) -> string {
+pub fn join_import_segments(const segs: [string]) -> string {
     var s = ""
     for var i: usize = 0; i < segs.size(); ++i {
         if i > 0 {
@@ -78,7 +78,7 @@ pub fn join_import_segments(const segs: cxx::std::vector<string>) -> string {
 pub fn resolve_import_place(res:        *ImportResolver,
                             sm:         *SourceManager,
                             kind:       ImportKind,
-                            const segs: cxx::std::vector<string>,
+                            const segs: [string],
                             const dir:  Path,
                             has_dir:    bool,
                             diag:       *DiagEngine?,
@@ -137,7 +137,7 @@ pub fn resolve_import_place(res:        *ImportResolver,
 /// alone (`in_dir`), else in the search roots relative to `from_dir`.
 priv fn _import_place_greedy(res:            *ImportResolver,
                              sm:             *SourceManager,
-                             const segs:     cxx::std::vector<string>,
+                             const segs:     [string],
                              in_dir:         bool,
                              const dir:      Path,
                              const from_dir: Path,
@@ -147,9 +147,9 @@ priv fn _import_place_greedy(res:            *ImportResolver,
     var out     = ImportPlace()
     var try_len = segs.size()
     while try_len > 0 {
-        var try_segs = cxx::std::vector<string>()
+        var try_segs: [string]
         for var i: usize = 0; i < try_len; ++i {
-            try_segs.push_back(segs[i].copy())
+            try_segs.push(segs[i].copy())
         }
 
         var rr: ModuleResolution
@@ -182,7 +182,7 @@ priv fn _import_place_greedy(res:            *ImportResolver,
 
 priv fn _report_ambiguous_place(diag:           *DiagEngine,
                                 at:             SourceRange,
-                                const try_segs: cxx::std::vector<string>,
+                                const try_segs: [string],
                                 const rr:       ModuleResolution) {
     if rr.ambiguous && rr.cross_root {
         // Two unnamed search dirs hold one path. Qualifying cannot help: an

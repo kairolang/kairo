@@ -1052,9 +1052,9 @@ fn live_slice(st:   *LiveState,
 /// `kals --worker --index-server [--cwd <dir>] [--root <dir>] --
 /// <kairo args> <entry>`. Exits at EOF.
 pub fn index_server_main(const args: [string]) -> i32 {
-    var st                              = LiveState()
-    var words: cxx::std::vector<string>
-    var i:     usize                    = 1
+    var st              = LiveState()
+    var words: [string]
+    var i:     usize    = 1
     while i < args.size() {
         var a = args[i].copy()
         if a == WA_END {
@@ -1078,21 +1078,21 @@ pub fn index_server_main(const args: [string]) -> i32 {
     }
 
     while i < args.size() {
-        words.push_back(args[i].copy())
+        words.push(args[i].copy())
         i += 1
     }
 
     // A refresh re-renders nothing it kept, which the pretty renderer's
     // coalescing across files does not allow (LiveCheck refuses it). The
     // worker reads Diagnostic objects: the format changes nothing it sends.
-    words.push_back(CF_ERROR_FORMAT_BASIC.copy())
+    words.push(CF_ERROR_FORMAT_BASIC.copy())
     // A WHOLE check of a graph that holds a file with syntax errors (on the
     // disk, or a buffer sent before its verdict) indexes what they leave
     // sound, as a run does (Worker.k): without it such a graph has no rows
     // at all. A re-check in place never takes such a file (LiveCheck).
-    words.push_back(CF_CHECK_PAST_SYNTAX_ERRORS.copy())
+    words.push(CF_CHECK_PAST_SYNTAX_ERRORS.copy())
     // After the entry's own arguments, so it wins over a limit they set.
-    words.push_back(CF_NO_ERROR_LIMIT.copy())
+    words.push(CF_NO_ERROR_LIMIT.copy())
 
     var *obs = @create IndexObserver()
     finally {

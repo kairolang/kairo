@@ -635,9 +635,9 @@ extend EmitIR {
             // deduce them from every parameter that names them:
             // `has(const View<T> *, T const &)` on a `View<const U>` with a
             // `U` argument is T := const U to Sema and a conflict to clang.
-            var da = cxx::std::vector<unsafe *Type>()
+            var da: [unsafe *Type]
             for var i: usize = 0; i < n->dep_args.size(); ++i {
-                da.push_back(n->dep_args[i])
+                da.push(n->dep_args[i])
             }
 
             self._cg->sink->spell(
@@ -1117,9 +1117,9 @@ extend EmitIR {
 
     /// The generic arguments written on a plain callee (`f<A>` or
     /// `ns::f<A>`), as canonicals in order; empty when none were written.
-    prot fn _written_targs(self, c: *Expr) -> cxx::std::vector<unsafe *Type> {
-        var out = cxx::std::vector<unsafe *Type>()
-        var gl: unsafe *FrozenList<ChainType::GenericArg> = &null
+    prot fn _written_targs(self, c: *Expr) -> [unsafe *Type] {
+        var out: [unsafe *Type]
+        var gl:  unsafe *FrozenList<ChainType::GenericArg> = &null
         if isa<NamedIdentExpr>(c) {
             gl = unsafe &cast<NamedIdentExpr>(c)->generic_args
         }
@@ -1142,7 +1142,7 @@ extend EmitIR {
                 )
             }
 
-            out.push_back(ga->ty->canonical)
+            out.push(ga->ty->canonical)
         }
 
         return out

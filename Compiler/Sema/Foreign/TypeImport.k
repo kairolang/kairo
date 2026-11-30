@@ -703,7 +703,7 @@ pub class TypeImport {
                 return &null
             }
 
-            var args = cxx::std::vector<unsafe *Type>()
+            var args: [unsafe *Type]
             return self.store->record(
                 NameLookup::representative(kd),
                 unsafe &args,
@@ -724,7 +724,7 @@ pub class TypeImport {
                 return &null
             }
 
-            var args = cxx::std::vector<unsafe *Type>()
+            var args: [unsafe *Type]
             if !self._args(tst->template_arguments(), &args) {
                 return &null
             }
@@ -789,7 +789,7 @@ pub class TypeImport {
                 return &null
             }
 
-            var args = cxx::std::vector<unsafe *Type>()
+            var args: [unsafe *Type]
             if !self._args(spec->getTemplateArgs().asArray(), &args) {
                 return &null
             }
@@ -860,13 +860,13 @@ pub class TypeImport {
         var unsafe *rep = NameLookup::representative(kd)
         // A template's own record (the injected-class-name / pattern) is the
         // primary with its own params as args, dependent by construction.
-        var        args   = cxx::std::vector<unsafe *Type>()
+        var args: [unsafe *Type]
         var unsafe *cxx_v = llvm::dyn_cast<clang::CXXRecordDecl>(rd)
         if cxx_v != &null && cxx_v->getDescribedClassTemplate() != &null {
             var unsafe *tpl = cxx_v->getDescribedClassTemplate()->getTemplateParameters()
             for var i: u32 = 0; i < tpl->size(); ++i {
                 var unsafe *p = tpl->getParam(i)
-                args.push_back(
+                args.push(
                     self.store->generic_param(rep, i, p->isParameterPack()),
                 )
             }
@@ -891,7 +891,7 @@ pub class TypeImport {
     /// opaque).
     priv fn _args(self,
                   list:       llvm::ArrayRef<clang::TemplateArgument>,
-                  @inout out: cxx::std::vector<unsafe *Type>) -> bool {
+                  @inout out: [unsafe *Type]) -> bool {
         for var i: usize = 0; i < list.size(); ++i {
             var a = list[i]
             if a.getKind() == clang::TemplateArgument::Type {
@@ -912,7 +912,7 @@ pub class TypeImport {
                         fparams.push(self._map_or_opaque(afp->getParamType(j)))
                     }
 
-                    out.push_back(
+                    out.push(
                         self.store->func(
                             unsafe &fparams,
                             &null,
@@ -926,7 +926,7 @@ pub class TypeImport {
                     continue
                 }
 
-                out.push_back(self._map_or_opaque(a.getAsType()))
+                out.push(self._map_or_opaque(a.getAsType()))
                 continue
             }
 
@@ -950,7 +950,7 @@ pub class TypeImport {
                     return false
                 }
 
-                out.push_back(va)
+                out.push(va)
                 continue
             }
 
@@ -979,7 +979,7 @@ pub class TypeImport {
                     return false
                 }
 
-                out.push_back(
+                out.push(
                     self.store->opaque(
                         TypeImport::opaque_key(
                             TypeImport::qualified_name(self.cctx, ctd),

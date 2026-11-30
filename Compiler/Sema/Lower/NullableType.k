@@ -178,8 +178,8 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
                 continue
             }
 
-            var args = cxx::std::vector<unsafe *Type>()
-            args.push_back(n->inner)
+            var args: [unsafe *Type]
+            args.push(n->inner)
             var unsafe *r = self.sc->lang_record(
                 WellKnownType::Null,
                 unsafe &args,

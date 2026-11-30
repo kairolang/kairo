@@ -302,11 +302,11 @@ pub enum AdtShape derives u8 {
 /// points at, what M2 fills) and the EMIT-side fact (the explicit
 /// instantiation directive EmitPlan writes, once, in `home_fid`).
 pub class InstanceEntry {
-    pub var primary:     unsafe *Decl                   = &null ///< the primary's representative.
-    pub var args:        cxx::std::vector<unsafe *Type> ///< canonical, parameter order, packs flat.
-    pub var decl:        unsafe *Decl                   = &null ///< THE instance: explicit spec (representative) or implicit node.
-    pub var is_explicit: bool                           = false ///< `decl` is user-written.
-    pub var home_fid:    u32                            = 0 ///< TU that first named it; EmitPlan's home.
+    pub var primary:     unsafe *Decl   = &null ///< the primary's representative.
+    pub var args:        [unsafe *Type] ///< canonical, parameter order, packs flat.
+    pub var decl:        unsafe *Decl   = &null ///< THE instance: explicit spec (representative) or implicit node.
+    pub var is_explicit: bool           = false ///< `decl` is user-written.
+    pub var home_fid:    u32            = 0 ///< TU that first named it; EmitPlan's home.
     /// The instance of a record whose transfers its pattern leaves to the
     /// instance (ImplicitTransfer::Open) is not COPY to Kairo: MOVE or
     /// NON_TRANSFER. Written by ClassLifecycle::instance_failures; C++'s
@@ -534,10 +534,8 @@ pub class InstantiationRegistry {
     /// # Lookup / create
 
     /// The entry for (primary, args), or null if none was ever named.
-    pub fn find(self,
-                primary: unsafe *Decl,
-                args_in: unsafe *cxx::std::vector<unsafe *Type>) -> *InstanceEntry? {
-        var        dd    = cxx::std::vector<unsafe *Type>()
+    pub fn find(self, primary: unsafe *Decl, args_in: unsafe *[unsafe *Type]) -> *InstanceEntry? {
+        var dd: [unsafe *Type]
         var unsafe *args = self._set_args(primary, args_in, unsafe &dd)
         var        rlock = kairo::std::SharedLock(self._mu)
         return self._probe(self._hash(primary, args), primary, *args)
@@ -562,7 +560,7 @@ pub class InstantiationRegistry {
     /// promise that (T on a dependent use) must not call this.
     pub fn instance_for(self,
                         primary: unsafe *Decl,
-                        args_in: unsafe *cxx::std::vector<unsafe *Type>,
+                        args_in: unsafe *[unsafe *Type],
                         fid:     u32,
                         ctx:     *ASTContext?) -> *InstanceEntry? {
         if primary == &null || args_in == &null || ctx == &null {
@@ -577,7 +575,7 @@ pub class InstantiationRegistry {
             deps->body(primary as usize as u64)
         }
 
-        var        dd    = cxx::std::vector<unsafe *Type>()
+        var dd: [unsafe *Type]
         var unsafe *args = self._set_args(primary, args_in, unsafe &dd)
         var        h     = self._hash(primary, args)
 
@@ -615,14 +613,14 @@ pub class InstantiationRegistry {
     ///                                was seen. T diagnoses.
     pub fn register_explicit(self,
                              primary: unsafe *Decl,
-                             args_in: unsafe *cxx::std::vector<unsafe *Type>,
+                             args_in: unsafe *[unsafe *Type],
                              spec:    unsafe *Decl,
                              fid:     u32) -> *InstanceEntry? {
         if primary == &null || args_in == &null || spec == &null {
             return &null
         }
 
-        var        dd    = cxx::std::vector<unsafe *Type>()
+        var dd: [unsafe *Type]
         var unsafe *args = self._set_args(primary, args_in, unsafe &dd)
         var        h     = self._hash(primary, args)
 
@@ -781,7 +779,7 @@ pub class InstantiationRegistry {
     /// Q := P, and a bare `T` selects nothing.
     pub fn select_partial(self,
                           primary:  unsafe *Decl,
-                          args:     unsafe *cxx::std::vector<unsafe *Type>,
+                          args:     unsafe *[unsafe *Type],
                           out_args: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Decl {
         if primary == &null || args == &null {
             return &null
@@ -803,7 +801,7 @@ pub class InstantiationRegistry {
     /// (ForeignInstantiate), so it never selects here.
     priv fn _select(self,
                     primary:   unsafe *Decl,
-                    args:      unsafe *cxx::std::vector<unsafe *Type>,
+                    args:      unsafe *[unsafe *Type],
                     out_args:  unsafe *cxx::std::vector<unsafe *Type>,
                     amb_a:     unsafe *(unsafe *Decl),
                     amb_b:     unsafe *(unsafe *Decl),
@@ -917,7 +915,7 @@ pub class InstantiationRegistry {
     /// rejects at the declaration).
     priv fn _matches(self,
                      spec:       unsafe *Decl,
-                     const args: cxx::std::vector<unsafe *Type>,
+                     const args: [unsafe *Type],
                      binds:      unsafe *cxx::std::vector<unsafe *Type>) -> bool {
         var pat = decl_spec_args(spec)
         if pat.size() != args.size() {
@@ -968,7 +966,7 @@ pub class InstantiationRegistry {
         return ba && !ab
     }
 
-    priv fn _any_dependent(self, const args: cxx::std::vector<unsafe *Type>) -> bool {
+    priv fn _any_dependent(self, const args: [unsafe *Type]) -> bool {
         for var i: usize = 0; i < args.size(); ++i {
             var unsafe *t = (args)[i]
             if t != &null && (t->is_dependent() || t->is_instantiation_dependent()) {
@@ -1265,14 +1263,14 @@ pub class InstantiationRegistry {
     }
 
     priv fn _covers(self, general: unsafe *Decl, special: unsafe *Decl) -> bool {
-        var sp   = decl_spec_args(special)
-        var args = cxx::std::vector<unsafe *Type>()
+        var sp                   = decl_spec_args(special)
+        var args: [unsafe *Type]
         for var i: usize = 0; i < sp.size(); ++i {
             if sp[i] == &null || sp[i]->canonical == &null {
                 return false
             }
 
-            args.push_back(sp[i]->canonical)
+            args.push(sp[i]->canonical)
         }
 
         var binds = cxx::std::vector<unsafe *Type>()
@@ -1647,9 +1645,7 @@ pub class InstantiationRegistry {
     /// a new one after every earlier one, so the order is first-found order
     /// and the same on every run. Never a first-writer: a TU that checks
     /// the instance after another adds what it found, however it differs.
-    pub fn add_rows(self,
-                    e:    *InstanceEntry?,
-                    rows: unsafe *cxx::std::vector<unsafe *ConformanceRow>) {
+    pub fn add_rows(self, e: *InstanceEntry?, rows: unsafe *[unsafe *ConformanceRow]) {
         if e == &null || rows == &null {
             return
         }
@@ -2248,9 +2244,7 @@ pub class InstantiationRegistry {
 
     /// # Internals
 
-    priv fn _hash(self,
-                  primary: unsafe *Decl,
-                  args:    unsafe *cxx::std::vector<unsafe *Type>) -> u64 {
+    priv fn _hash(self, primary: unsafe *Decl, args: unsafe *[unsafe *Type]) -> u64 {
         var h        = canon_hash_ptr(0, unsafe (primary as unsafe *void))
         var n: usize = 0
         if args != &null {
@@ -2305,14 +2299,14 @@ pub class InstantiationRegistry {
     /// (decl_dedup_pack_args), in `scratch` when anything was dropped.
     priv fn _set_args(self,
                       primary: unsafe *Decl,
-                      args:    unsafe *cxx::std::vector<unsafe *Type>,
-                      scratch: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *cxx::std::vector<unsafe *Type> {
+                      args:    unsafe *[unsafe *Type],
+                      scratch: unsafe *[unsafe *Type]) -> unsafe *[unsafe *Type] {
         if args == &null || decl_pack_set_at(primary) == usize::MAX {
             return args
         }
 
         for var i: usize = 0; i < args->size(); ++i {
-            scratch->push_back((*args)[i])
+            scratch->push((*args)[i])
         }
 
         decl_dedup_pack_args(primary, scratch, self.pack_order)
@@ -2323,7 +2317,7 @@ pub class InstantiationRegistry {
     priv fn _probe(self,
                    h:          u64,
                    primary:    unsafe *Decl,
-                   const args: cxx::std::vector<unsafe *Type>) -> *InstanceEntry? {
+                   const args: [unsafe *Type]) -> *InstanceEntry? {
         var it = self._table.find(h)
         if it == self._table.end() {
             return &null
@@ -2359,7 +2353,7 @@ pub class InstantiationRegistry {
 
     priv fn _new_entry(self,
                        primary:     unsafe *Decl,
-                       const args:  cxx::std::vector<unsafe *Type>,
+                       const args:  [unsafe *Type],
                        decl:        unsafe *Decl,
                        is_explicit: bool,
                        fid:         u32,
@@ -2378,7 +2372,7 @@ pub class InstantiationRegistry {
         e->ord_rank    = kr
         e->ord_seq     = ks
         for var i: usize = 0; i < args.size(); ++i {
-            e->args.push_back((args)[i])
+            e->args.push((args)[i])
         }
 
         // Every caller holds the lock: the worklist insert is the mint.

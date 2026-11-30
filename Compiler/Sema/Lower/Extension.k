@@ -558,7 +558,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         // does not keep yet: those still end here.
         var unsafe *req = self._requirement_of(f)
         if req != &null && req->generic_params.size() == 0 {
-            var none = cxx::std::vector<unsafe *Type>()
+            var none: [unsafe *Type]
             return self.sc->types->record(
                 NameLookup::representative(unsafe (req as unsafe *Decl)),
                 unsafe &none,

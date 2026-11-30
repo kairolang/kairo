@@ -235,16 +235,14 @@ pub class <T: type> MemberTyping {
 
     /// `st`'s written generic arguments as canonicals, into `out`; false
     /// when one is unresolved (its own error, or dependent past knowing).
-    priv fn _step_type_args(self,
-                            st:         unsafe *ChainExpr::Step,
-                            @inout out: cxx::std::vector<unsafe *Type>) -> bool {
+    priv fn _step_type_args(self, st: unsafe *ChainExpr::Step, @inout out: [unsafe *Type]) -> bool {
         for var i: usize = 0; i < st->generic_args.size(); ++i {
             var unsafe *g = st->generic_args.get(i)
             if g->ty == &null || g->ty->is_poisoned() || g->ty->canonical == &null {
                 return false
             }
 
-            out.push_back(g->ty->canonical)
+            out.push(g->ty->canonical)
         }
 
         return true
@@ -262,7 +260,7 @@ pub class <T: type> MemberTyping {
             return &null
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
+        var args: [unsafe *Type]
         if !self._step_type_args(st, &args) {
             return &null
         }
@@ -907,8 +905,8 @@ pub class <T: type> MemberTyping {
                                         ),
                                     ),
                                 ) {
-                                var ai    = self.dyn()->tu.assoc_iface(ct0, d)
-                                var sargs = cxx::std::vector<unsafe *Type>()
+                                var ai = self.dyn()->tu.assoc_iface(ct0, d)
+                                var sargs: [unsafe *Type]
                                 if ai != &null && self._step_type_args(st, &sargs) {
                                     at = Substitution(self.dyn()->sc).assoc_type(
                                         ct0,

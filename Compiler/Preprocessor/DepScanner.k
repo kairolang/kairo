@@ -194,7 +194,7 @@ pub class DepScanner {
     /// a real fid: the first file loaded). Silent on a
     /// miss, as everything else in the scanner is: the PP walk
     /// re-resolves and owns the diagnostic.
-    fn add_module_dependency(self, segments: cxx::std::vector<string>, graph: *DepGraph) -> u32 {
+    fn add_module_dependency(self, segments: [string], graph: *DepGraph) -> u32 {
         var dep = self.resolve_segments(segments, false, Path(), Path(), false)
         if dep.fid == u32::MAX {
             return u32::MAX
@@ -490,9 +490,9 @@ pub class DepScanner {
             cur->ig_bump()
         }
 
-        var segs = cxx::std::vector<string>()
+        var segs: [string]
         for var i: usize = 0; i < spec.segments.size(); ++i {
-            segs.push_back(TokenText::spelling(spec.segments[i], self._tcm))
+            segs.push(TokenText::spelling(spec.segments[i], self._tcm))
         }
 
         if segs.size() == 0 {
@@ -512,7 +512,7 @@ pub class DepScanner {
         var has_dir  = from_dir.full_path().size() > 0
 
         if spec.last_seg_is_macro && !(spec.is_wildcard || spec.items.size() > 0) {
-            segs.pop_back() // last seg is the macro name
+            segs.pop() // last seg is the macro name
             if segs.size() == 0 {
                 return
             }
@@ -581,7 +581,7 @@ pub class DepScanner {
     }
 
     priv fn resolve_segments(self,
-                             segments:       cxx::std::vector<string>,
+                             segments:       [string],
                              in_dir:         bool,
                              const dir:      Path,
                              const from_dir: Path,
@@ -617,7 +617,7 @@ pub class DepScanner {
         return result
     }
 
-    priv fn segments_to_module_path(self, segments: cxx::std::vector<string>) -> ModulePath {
+    priv fn segments_to_module_path(self, segments: [string]) -> ModulePath {
         var path = ModulePath()
         for *seg in segments {
             var ident = IdentifierToken()

@@ -93,21 +93,21 @@ pub fn plan_join(v: *[string], const sep: string) -> string {
 /// then `diag <bytes>`, the diagnostics as the run rendered them,
 /// and `end`.
 pub class PlanModule {
-    pub var name:    string                   = ""
-    pub var path:    string                   = ""
-    pub var hash:    string                   = "" ///< I(m)
-    pub var macros:  string                   = ""
-    pub var decls:   cxx::std::vector<string>
-    pub var scopes:  cxx::std::vector<string>
-    pub var surface: cxx::std::vector<string>
-    pub var names:   cxx::std::vector<string>
-    pub var overlay: cxx::std::vector<string>
+    pub var name:    string   = ""
+    pub var path:    string   = ""
+    pub var hash:    string   = "" ///< I(m)
+    pub var macros:  string   = ""
+    pub var decls:   [string]
+    pub var scopes:  [string]
+    pub var surface: [string]
+    pub var names:   [string]
+    pub var overlay: [string]
     pub var rows:    [string]
     /// The module's own diagnostics, rendered, in delivery order.
     pub var diag: string = ""
     /// Files those diagnostics name a position in, the module's own left
     /// out: a note into another file is stale once that file's text moves.
-    pub var diag_files: cxx::std::vector<string>
+    pub var diag_files: [string]
 
     pub fn PlanModule(self) = default
 
@@ -182,19 +182,19 @@ pub class PlanModule {
                 var body = l.subslice(2, l.size() - 2)
                 var tag  = l.data()[0]
                 if tag == ('E' as u8) {
-                    self.decls.push_back(body)
+                    self.decls.push(body)
                 } else if tag == ('C' as u8) {
-                    self.scopes.push_back(body)
+                    self.scopes.push(body)
                 } else if tag == ('S' as u8) {
-                    self.surface.push_back(body)
+                    self.surface.push(body)
                 } else if tag == ('N' as u8) {
-                    self.names.push_back(body)
+                    self.names.push(body)
                 } else if tag == ('O' as u8) {
-                    self.overlay.push_back(body)
+                    self.overlay.push(body)
                 } else if tag == ('D' as u8) {
                     self.rows.push(body)
                 } else if tag == ('F' as u8) {
-                    self.diag_files.push_back(body)
+                    self.diag_files.push(body)
                 } else {
                     return false
                 }

@@ -210,7 +210,7 @@ extend EmitIR {
             return ""
         }
 
-        var v = cxx::std::vector<unsafe *Type>()
+        var v: [unsafe *Type]
         for var i: usize = 0; i < gl->size(); ++i {
             var unsafe *ga = gl->get(i)
             if ga->ty == &null || ga->ty->canonical == &null {
@@ -220,7 +220,7 @@ extend EmitIR {
                 )
             }
 
-            v.push_back(ga->ty->canonical)
+            v.push(ga->ty->canonical)
         }
 
         return self._spell.args_str(v)

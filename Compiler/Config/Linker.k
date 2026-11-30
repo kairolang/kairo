@@ -29,28 +29,28 @@ import Config::Frontend::EmitKinds
 pub class LinkerOptions {
     /// # output shape and inputs
 
-    pub var lib_dirs:        cxx::std::vector<string> ///< -L (repeatable)
+    pub var lib_dirs:        [string] ///< -L (repeatable)
     pub var link_libs:       [string] ///< -l [static:|dynamic:]name (repeatable)
-    pub var shared:          bool                     = false ///< --shared, or --dll
-    pub var static_link:     bool                     = false ///< --static
-    pub var no_entry:        bool                     = false ///< --no-entry: no crt, no -e
-    pub var freestanding:    bool                     = false ///< implies no_crt and no_default_libs
-    pub var no_crt:          bool                     = false ///< --no-crt
-    pub var no_default_libs: bool                     = false ///< --no-default-libs
-    pub var entry:           string                   = "main" ///< ELF entry only when there is no crt
-    pub var cache_dir:       string                   = "" ///< --cache-dir: where objects go
-    pub var save_temps:      bool                     = false ///< keep the object dir after linking
-    pub var compile_only:    bool                     = false ///< -c, -S, or an --emit set that does not link (EmitKinds::links)
-    pub var emit_scope:      string                   = "graph" ///< --emit-scope: graph | inputs
-    pub var kairo_lib:       bool                     = false ///< --kairo-lib: link the cached builtin/std/runtime
-    pub var print_ld_args:   bool                     = false ///< print the link line instead of linking
-    pub var strip:           bool                     = false
-    pub var strip_debug:     bool                     = false
-    pub var icf:             bool                     = false
-    pub var icf_mode:        string                   = "safe"
-    pub var rtlib:           string                   = "" ///< "" = the sysroot's choice, else host detection
-    pub var unwindlib:       string                   = "" ///< "" = follows rtlib / the sysroot
-    pub var heaplib:         string                   = "" ///< --heaplib: "" = kairo with Kairo code in the link, else libc
+    pub var shared:          bool     = false ///< --shared, or --dll
+    pub var static_link:     bool     = false ///< --static
+    pub var no_entry:        bool     = false ///< --no-entry: no crt, no -e
+    pub var freestanding:    bool     = false ///< implies no_crt and no_default_libs
+    pub var no_crt:          bool     = false ///< --no-crt
+    pub var no_default_libs: bool     = false ///< --no-default-libs
+    pub var entry:           string   = "main" ///< ELF entry only when there is no crt
+    pub var cache_dir:       string   = "" ///< --cache-dir: where objects go
+    pub var save_temps:      bool     = false ///< keep the object dir after linking
+    pub var compile_only:    bool     = false ///< -c, -S, or an --emit set that does not link (EmitKinds::links)
+    pub var emit_scope:      string   = "graph" ///< --emit-scope: graph | inputs
+    pub var kairo_lib:       bool     = false ///< --kairo-lib: link the cached builtin/std/runtime
+    pub var print_ld_args:   bool     = false ///< print the link line instead of linking
+    pub var strip:           bool     = false
+    pub var strip_debug:     bool     = false
+    pub var icf:             bool     = false
+    pub var icf_mode:        string   = "safe"
+    pub var rtlib:           string   = "" ///< "" = the sysroot's choice, else host detection
+    pub var unwindlib:       string   = "" ///< "" = follows rtlib / the sysroot
+    pub var heaplib:         string   = "" ///< --heaplib: "" = kairo with Kairo code in the link, else libc
     /// The sanitizers the objects were instrumented for, by runtime name
     /// ("address", "thread"): each one's compiler-rt runtime is linked.
     pub var sanitizers:            [string]
@@ -153,7 +153,7 @@ pub class LinkerOptions {
 
         /// ## output shape and inputs
         for s in *args.get_list("lib-dirs") {
-            o.lib_dirs.push_back(s.copy())
+            o.lib_dirs.push(s.copy())
         }
 
         for s in *args.get_list("link-libs") {

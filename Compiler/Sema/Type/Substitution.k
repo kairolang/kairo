@@ -183,7 +183,7 @@ pub class Substitution {
     /// Null otherwise, and the argument is substituted as any other.
     priv fn _cxx_default_arg(self,
                              r:      unsafe *RecordType,
-                             placed: unsafe *cxx::std::vector<unsafe *Type>,
+                             placed: unsafe *[unsafe *Type],
                              i:      usize) -> unsafe *Type {
         var unsafe *g = dyn_cast<GenericParamType>(canon_unqual(r->args[i]))
         if g == &null || g->is_pack || g->owner == &null {
@@ -501,7 +501,7 @@ pub class Substitution {
     pub fn bind_params(self,
                        owner:      unsafe *Decl,
                        gps:        FrozenList<unsafe *GenericParamDecl>,
-                       const args: cxx::std::vector<unsafe *Type>) -> bool {
+                       const args: [unsafe *Type]) -> bool {
         var at: usize = 0
         for var i: usize = 0; i < gps.size(); ++i {
             var unsafe *gp = gps[i]
@@ -722,9 +722,9 @@ pub class Substitution {
                 // The effect survives substitution; a `fn` type whose set
                 // names a generic parameter is gated (PanicEffectChecking),
                 // so its set is concrete.
-                var pset = cxx::std::vector<unsafe *Type>()
+                var pset: [unsafe *Type]
                 for var i: usize = 0; i < f->panic_set.size(); ++i {
-                    pset.push_back(f->panic_set[i])
+                    pset.push(f->panic_set[i])
                 }
 
                 return self.sc->types->func(
@@ -758,8 +758,8 @@ pub class Substitution {
                     outer = self._owner_through(r->decl) // null: the owners' parameters are not bound here.
                 }
 
-                var args = cxx::std::vector<unsafe *Type>()
-                var dep  = false
+                var args: [unsafe *Type]
+                var dep                  = false
                 for var i: usize = 0; i < r->args.size(); ++i {
                     // A C++ default its primary's own param stands in for
                     // (GenericArgs: `vector<T>`'s `allocator<T>` while T is
@@ -768,7 +768,7 @@ pub class Substitution {
                     // the one the same type written out names.
                     var unsafe *fill = self._cxx_default_arg(r, unsafe &args, i)
                     if fill != &null {
-                        args.push_back(fill)
+                        args.push(fill)
                         continue
                     }
 
@@ -790,7 +790,7 @@ pub class Substitution {
                                 dep = true
                             }
 
-                            args.push_back(els[k])
+                            args.push(els[k])
                         }
 
                         continue
@@ -805,7 +805,7 @@ pub class Substitution {
                         dep = true
                     }
 
-                    args.push_back(a)
+                    args.push(a)
                 }
 
                 var unsafe *primary = NameLookup::representative(
@@ -899,8 +899,8 @@ pub class Substitution {
 
                 // A generic associated type's arguments substitute as a
                 // record's do (`T::Map<K>` under K := i32).
-                var args = cxx::std::vector<unsafe *Type>()
-                var same = b == a->base && i == a->iface
+                var args: [unsafe *Type]
+                var same                 = b == a->base && i == a->iface
                 for var k: usize = 0; k < a->args.size(); ++k {
                     var unsafe *x = self.substitute(a->args[k])
                     if x == &null {
@@ -911,7 +911,7 @@ pub class Substitution {
                         same = false
                     }
 
-                    args.push_back(x)
+                    args.push(x)
                 }
 
                 if same {
@@ -938,14 +938,14 @@ pub class Substitution {
         }
 
         o = NameLookup::representative(o)
-        var gps = decl_generic_params(o)
-        var own = cxx::std::vector<unsafe *Type>()
+        var gps                 = decl_generic_params(o)
+        var own: [unsafe *Type]
         for var i: usize = 0; i < gps.size(); ++i {
             if gps[i] == &null {
                 return &null
             }
 
-            own.push_back(
+            own.push(
                 self.sc->types->generic_param(o, i as u32, gps[i]->is_pack),
             )
         }
@@ -987,8 +987,8 @@ pub class Substitution {
                     }
                 }
 
-                var args    = cxx::std::vector<unsafe *Type>()
-                var changed = false
+                var args:   [unsafe *Type]
+                var changed                = false
                 for var i: usize = 0; i < r->args.size(); ++i {
                     var unsafe *a = self.replace_self(
                         r->args[i],
@@ -1001,7 +1001,7 @@ pub class Substitution {
                         changed = true
                     }
 
-                    args.push_back(a)
+                    args.push(a)
                 }
 
                 if !changed {
@@ -1093,9 +1093,9 @@ pub class Substitution {
                     }
                 }
 
-                var pset = cxx::std::vector<unsafe *Type>()
+                var pset: [unsafe *Type]
                 for var i: usize = 0; i < f->panic_set.size(); ++i {
-                    pset.push_back(f->panic_set[i])
+                    pset.push(f->panic_set[i])
                 }
 
                 return if (!changed) => (t)
@@ -1114,10 +1114,10 @@ pub class Substitution {
                 // it is a conformer the type is that conformer's alias. A
                 // conformer that supplies none leaves the requirement's
                 // spelling: its conformance is what fails, and reports.
-                var unsafe *a   = cast<AssocType>(t)
-                var unsafe *b   = self.replace_self(a->base, iface, with, own)
-                var        args = cxx::std::vector<unsafe *Type>()
-                var        same = b == a->base
+                var unsafe *a = cast<AssocType>(t)
+                var unsafe *b = self.replace_self(a->base, iface, with, own)
+                var args: [unsafe *Type]
+                var same                 = b == a->base
                 for var k: usize = 0; k < a->args.size(); ++k {
                     var unsafe *x = self.replace_self(
                         a->args[k],
@@ -1130,7 +1130,7 @@ pub class Substitution {
                         same = false
                     }
 
-                    args.push_back(x)
+                    args.push(x)
                 }
 
                 if same {
@@ -1193,7 +1193,7 @@ pub class Substitution {
                      x_in:  unsafe *Type,
                      iface: unsafe *Type,
                      assoc: unsafe *Decl,
-                     args:  unsafe *cxx::std::vector<unsafe *Type> = &null) -> unsafe *Type {
+                     args:  unsafe *[unsafe *Type] = &null) -> unsafe *Type {
         var unsafe *x = canon_unqual(x_in)
         if x == &null || iface == &null || assoc == &null {
             return &null
@@ -1409,7 +1409,7 @@ pub class Substitution {
                   base:  unsafe *Type,
                   iface: unsafe *Type,
                   req:   unsafe *Decl,
-                  args:  unsafe *cxx::std::vector<unsafe *Type> = &null) -> unsafe *Type {
+                  args:  unsafe *[unsafe *Type] = &null) -> unsafe *Type {
         var unsafe *t = self.sc->types->assoc(
             base,
             iface,
@@ -1641,7 +1641,7 @@ pub class Substitution {
     fn assoc_named(self,
                    t:          unsafe *Type,
                    const name: string,
-                   args:       unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Type {
+                   args:       unsafe *[unsafe *Type]) -> unsafe *Type {
         var bs           = self.bound_ifaces(t)
         var nargs: usize = 0
         if args != &null {

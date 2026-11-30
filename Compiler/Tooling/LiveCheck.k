@@ -173,7 +173,7 @@ pub class LiveCheck {
     /// diagnostics of the refused file are in file_diags(), without an owner.
     pub var aside: bool = false
 
-    priv var _words:  cxx::std::vector<string>
+    priv var _words:  [string]
     priv var _ci:     unsafe *CompilerInstance = &null
     priv var _fd:     unsafe *FileDiagConsumer = &null
     priv var _action: unsafe *FrontendAction   = &null
@@ -196,9 +196,9 @@ pub class LiveCheck {
     /// ### Parameters
     /// - `words`: the compile command without its program name: the entry
     ///   and its flags. --type-check-only is added.
-    pub fn LiveCheck(self, const words: cxx::std::vector<string>) {
+    pub fn LiveCheck(self, const words: [string]) {
         self._words = copy_strings(words)
-        self._words.push_back("--type-check-only")
+        self._words.push("--type-check-only")
     }
 
     @copy fn LiveCheck(self, const other: Self) = delete
@@ -1494,7 +1494,7 @@ pub class LiveCheck {
         self.warnings = 0
         self.files    = 0
         var words = copy_strings(self._words)
-        self._ci = unsafe (@create CompilerInstance(words) as unsafe *CompilerInstance)
+        self._ci = unsafe (@create CompilerInstance(words.copy()) as unsafe *CompilerInstance)
         if !self._ci->args_ok() {
             return false
         }
@@ -1531,7 +1531,7 @@ pub class LiveCheck {
 
         self._ci->initialize(Path::cwd())
         var inputs = copy_strings(self._ci->invocation()->input_files)
-        if inputs.empty() {
+        if inputs.is_empty() {
             return false
         }
 

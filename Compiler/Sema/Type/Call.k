@@ -1328,7 +1328,7 @@ pub class <T: type> CallTyping {
                     ).size())
                     else => (0)
         if f->generic_params.size() > 0 || ext_n > 0 {
-            var args = cxx::std::vector<unsafe *Type>()
+            var args: [unsafe *Type]
             var ok = (ext == &null || self._bound_args(r, ext, &args))
                 && self._bound_args(r, unsafe (f as unsafe *Decl), &args)
             if ok {
@@ -2054,7 +2054,7 @@ pub class <T: type> CallTyping {
     priv fn _bound_args(self,
                         r:          *OvlResult,
                         owner:      unsafe *Decl,
-                        @inout out: cxx::std::vector<unsafe *Type>) -> bool {
+                        @inout out: [unsafe *Type]) -> bool {
         var gps = decl_generic_params(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var unsafe *gp = gps[i]
@@ -2073,7 +2073,7 @@ pub class <T: type> CallTyping {
                         return false
                     }
 
-                    out.push_back(els[k])
+                    out.push(els[k])
                 }
 
                 continue
@@ -2084,7 +2084,7 @@ pub class <T: type> CallTyping {
                 return false
             }
 
-            out.push_back(b)
+            out.push(b)
         }
 
         return true

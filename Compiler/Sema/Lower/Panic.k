@@ -435,7 +435,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             }
         }
 
-        var set = cxx::std::vector<unsafe *Type>()
+        var set: [unsafe *Type]
         if panic_set_of_fn(unsafe &self.tu, f, unsafe &set) != PanicKnown::Set {
             return &null
         }
@@ -557,9 +557,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return t
         }
 
-        var els = cxx::std::vector<unsafe *Type>()
+        var els: [unsafe *Type]
         for var i: usize = 1; i < args.size(); ++i {
-            els.push_back(canon_unqual(args[i]))
+            els.push(canon_unqual(args[i]))
         }
 
         var unsafe *r = PanicSets(self.sc).form(
@@ -626,14 +626,14 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
-        var set = cxx::std::vector<unsafe *Type>()
+        var set: [unsafe *Type]
         if c->panic_set.size() > 0 {
             if !canonical_set(unsafe &self.tu, &c->panic_set, unsafe &set) {
                 return &null
             }
         } else if c->panic_state == PanicSetState::Final {
             for var i: usize = 0; i < c->panic_eff.size(); ++i {
-                set.push_back(c->panic_eff[i])
+                set.push(c->panic_eff[i])
             }
         }
 
@@ -682,9 +682,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
-        var set = cxx::std::vector<unsafe *Type>()
+        var set: [unsafe *Type]
         for var i: usize = 0; i < fp->panic_set.size(); ++i {
-            set.push_back(fp->panic_set[i])
+            set.push(fp->panic_set[i])
         }
 
         var unsafe *r = PanicSets(self.sc).form(
@@ -1386,7 +1386,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         rc = self._self_at_call(c, f, rc)
         self._dep(rc)
-        var set = cxx::std::vector<unsafe *Type>()
+        var set: [unsafe *Type]
         r.call = c
         r.rc   = rc
         r.fails = panic_call_set(unsafe &self.tu, f, c, recv, unsafe &set) == PanicKnown::Set
@@ -1422,9 +1422,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return rc
         }
 
-        var els = cxx::std::vector<unsafe *Type>()
+        var els: [unsafe *Type]
         for var i: usize = 1; i < args.size(); ++i {
-            els.push_back(canon_unqual(args[i]))
+            els.push(canon_unqual(args[i]))
         }
 
         var unsafe *r = PanicSets(self.sc).form(c->range, own, unsafe &els)
@@ -2069,26 +2069,26 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                       res:         unsafe *VariableDecl,
                       reach:       unsafe *FrozenList<unsafe *Type> = &null) -> *Stmt {
         var hset = self.tu.record_args(self.tu.as_value(h->type_))
-        var can  = cxx::std::vector<unsafe *Type>()
+        var can: [unsafe *Type]
         if reach != &null {
             for var i: usize = 0;
             i < reach->size();
             ++i {
-                can.push_back(canon_unqual((*reach)[i]))
+                can.push(canon_unqual((*reach)[i]))
             }
         }
 
-        var held = cxx::std::vector<unsafe *Type>()
+        var held: [unsafe *Type]
         for var i: usize = 1; i < hset.size(); ++i {
             var unsafe *c = canon_unqual(hset[i])
             if reach == &null || pset_has(unsafe &can, c) {
-                held.push_back(c)
+                held.push(c)
             }
         }
 
-        var typed: [usize]
-        var caught         = cxx::std::vector<unsafe *Type>()
-        var bare:  i64     = -1
+        var typed:  [usize]
+        var caught: [unsafe *Type]
+        var bare:   i64            = -1
         for var i: usize = 0; i < arms.size(); ++i {
             var unsafe *a = unsafe &(arms)[i]
             if a->filter == &null {
@@ -2106,7 +2106,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             }
 
             typed.push(i)
-            caught.push_back(c)
+            caught.push(c)
         }
 
         // The tail: the bare arm, or what is left delivered, when anything
@@ -2392,9 +2392,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     priv fn _slot_type(self,
                        at:          SourceRange,
                        const reach: FrozenList<unsafe *Type>) -> unsafe *Type {
-        var set = cxx::std::vector<unsafe *Type>()
+        var set: [unsafe *Type]
         for var i: usize = 0; i < reach.size(); ++i {
-            set.push_back((reach)[i])
+            set.push((reach)[i])
         }
 
         var unsafe *st = PanicSets(self.sc).form(
@@ -2789,9 +2789,9 @@ pub class PanicInstances {
             return &null
         }
 
-        var els = cxx::std::vector<unsafe *Type>()
+        var els: [unsafe *Type]
         for var i: usize = 1; i < args.size(); ++i {
-            els.push_back(canon_unqual(args[i]))
+            els.push(canon_unqual(args[i]))
         }
 
         var unsafe *r = PanicSets(self.sc).form(

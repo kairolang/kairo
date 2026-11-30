@@ -268,7 +268,7 @@ pub class PPWalker {
     /// deduped, in SOURCE ORDER: the key of the one HeaderSet _finalize
     /// requests. Order is part of the key because it is part of the meaning:
     /// a header may depend on what an earlier one declared or defined.
-    priv var _ffi_headers: cxx::std::vector<string>
+    priv var _ffi_headers: [string]
     /// Parallel to _ffi_headers: written `ffi "c"`. Carried into the set so
     /// the C ones are parsed, and linked, as extern "C".
     priv var _ffi_c: [u8]
@@ -1585,7 +1585,7 @@ pub class PPWalker {
                 }
 
                 if !dup && h.size() > 0 {
-                    self._ffi_headers.push_back(h)
+                    self._ffi_headers.push(h)
                     self._ffi_c.push(
                         (self._ffi_lang_kind(lang_tok) == LinkageKind::C) as u8,
                     )

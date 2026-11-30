@@ -78,7 +78,7 @@ pub class HeaderSetCache {
 
     /// The language is part of the key: one header imported as C and as C++
     /// is two parses with two linkages, never one shared set.
-    static fn key_of(const headers: cxx::std::vector<string>, c_linkage: [const u8;]) -> string {
+    static fn key_of(const headers: [string], c_linkage: [const u8;]) -> string {
         var k: string = ""
         for var i: usize = 0; i < headers.size(); ++i {
             if i < c_linkage.size() && c_linkage[i] != 0 {
@@ -96,7 +96,7 @@ pub class HeaderSetCache {
     /// calls this from the pool (the wave walks files in parallel); `_mu`
     /// covers the map, and the build touches only the set it was given.
     pub fn request(self,
-                   const headers:    cxx::std::vector<string>,
+                   const headers:    [string],
                    c_linkage:        [u8],
                    locs:             [SourceRange],
                    const import_dir: string) -> unsafe *HeaderSet {
@@ -198,11 +198,11 @@ pub class HeaderSetCache {
             },
         )
 
-        var u_headers               = cxx::std::vector<string>()
-        var u_c:      [u8]
-        var u_locs:   [SourceRange]
-        var seen                    = llvm::StringMap<bool>()    // resolved -> c linkage
-        var conflict                = false
+        var u_headers: [string]
+        var u_c:       [u8]
+        var u_locs:    [SourceRange]
+        var seen                     = llvm::StringMap<bool>() // resolved -> c linkage
+        var conflict                 = false
         for var v: unsafe *HeaderSet in views {
             for var i: usize = 0; i < v->headers.size(); ++i {
                 var r = HeaderSetCache::resolve_spelling(
@@ -221,7 +221,7 @@ pub class HeaderSetCache {
                 }
 
                 seen.try_emplace(kairo::sref(r), c)
-                u_headers.push_back(r)
+                u_headers.push(r)
                 u_c.push(c as u8)
                 var at = SourceRange::invalid()
                 if i < v->header_locs.size() {

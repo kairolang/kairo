@@ -230,7 +230,7 @@ extend Speller {
     /// instance is the specialization's body, so no explicit instantiation
     /// of the primary is written for it.
     static fn fn_spec_for(prim: unsafe *Decl,
-                          args: unsafe *cxx::std::vector<unsafe *Type>,
+                          args: unsafe *[unsafe *Type],
                           reg:  unsafe *InstantiationRegistry = &null) -> unsafe *Decl {
         var specs: [unsafe *Decl]
         Speller::fn_specs_of(prim, unsafe &specs, reg)
@@ -281,8 +281,8 @@ extend Speller {
             return ""
         }
 
-        var sargs = DeclFacts::decl_spec_args(d)
-        var args  = cxx::std::vector<unsafe *Type>()
+        var sargs                = DeclFacts::decl_spec_args(d)
+        var args: [unsafe *Type]
         for var i: usize = 0; i < sargs.size(); ++i {
             if sargs[i] == &null || sargs[i]->canonical == &null {
                 kairo::std::ice_fail(
@@ -290,7 +290,7 @@ extend Speller {
                 )
             }
 
-            args.push_back(sargs[i]->canonical)
+            args.push(sargs[i]->canonical)
         }
 
         return self.args_str(args)
@@ -456,7 +456,7 @@ extend Speller {
                 // (GenericArgs). That param is clang's and has no Kairo
                 // name; every param after it is defaulted too, so stop
                 // there and let C++ apply its defaults itself.
-                var v = cxx::std::vector<unsafe *Type>()
+                var v: [unsafe *Type]
                 for var i: usize = 0; i < r->args.size(); ++i {
                     var unsafe *g = dyn_cast<GenericParamType>(
                         canon_unqual(r->args[i]),
@@ -484,7 +484,7 @@ extend Speller {
                         break
                     }
 
-                    v.push_back(r->args[i])
+                    v.push(r->args[i])
                 }
 
                 if v.size() == 0 {
@@ -536,9 +536,9 @@ extend Speller {
 
         var targs = ""
         if r->args.size() > 0 {
-            var v = cxx::std::vector<unsafe *Type>()
+            var v: [unsafe *Type]
             for var i: usize = 0; i < r->args.size(); ++i {
-                v.push_back(r->args[i])
+                v.push(r->args[i])
             }
 
             targs = self.args_str(v, subst, scope)

@@ -166,7 +166,7 @@ pub fn pset_before(tu: unsafe *TypeUtil, a: unsafe *Type, b: unsafe *Type) -> bo
 }
 
 /// `t` is in `s` (canonical, unqualified on both sides).
-pub fn pset_has(s: unsafe *cxx::std::vector<unsafe *Type>, t: unsafe *Type) -> bool {
+pub fn pset_has(s: unsafe *[unsafe *Type], t: unsafe *Type) -> bool {
     for var i: usize = 0; i < s->size(); ++i {
         if (*s)[i] == t {
             return true
@@ -177,9 +177,7 @@ pub fn pset_has(s: unsafe *cxx::std::vector<unsafe *Type>, t: unsafe *Type) -> b
 }
 
 /// Insert `t` into `s` where the order puts it; false when it was there.
-pub fn pset_add(tu:   unsafe *TypeUtil,
-                s:    unsafe *cxx::std::vector<unsafe *Type>,
-                t_in: unsafe *Type) -> bool {
+pub fn pset_add(tu: unsafe *TypeUtil, s: unsafe *[unsafe *Type], t_in: unsafe *Type) -> bool {
     if t_in == &null {
         return false
     }
@@ -201,7 +199,7 @@ pub fn pset_add(tu:   unsafe *TypeUtil,
         }
     }
 
-    s->push_back(t)
+    s->push(t)
     var j = s->size() - 1
     while j > at {
         (*s)[j] = (*s)[j - 1]
@@ -216,7 +214,7 @@ pub fn pset_add(tu:   unsafe *TypeUtil,
 /// element did not resolve, so the set is not known.
 pub fn canonical_set(tu:      unsafe *TypeUtil,
                      written: *FrozenList<unsafe *Type>,
-                     out:     unsafe *cxx::std::vector<unsafe *Type>) -> bool {
+                     out:     unsafe *[unsafe *Type]) -> bool {
     for var i: usize = 0; i < written->size(); ++i {
         var unsafe *w = (*written)[i]
         if w == &null || w->canonical == &null || w->is_poisoned() {
@@ -230,7 +228,7 @@ pub fn canonical_set(tu:      unsafe *TypeUtil,
 }
 
 /// `'A', 'B' and 'C'`: a set as a message names it.
-pub fn pset_names(tu: *TypeUtil, s: unsafe *cxx::std::vector<unsafe *Type>) -> string {
+pub fn pset_names(tu: *TypeUtil, s: unsafe *[unsafe *Type]) -> string {
     var out = ""
     for var i: usize = 0; i < s->size(); ++i {
         if i > 0 {
@@ -248,7 +246,7 @@ pub fn pset_names(tu: *TypeUtil, s: unsafe *cxx::std::vector<unsafe *Type>) -> s
 }
 
 /// `A, B`: a set as the source spells it, for a fix-it.
-pub fn pset_spelling(tu: *TypeUtil, s: unsafe *cxx::std::vector<unsafe *Type>) -> string {
+pub fn pset_spelling(tu: *TypeUtil, s: unsafe *[unsafe *Type]) -> string {
     var out = ""
     for var i: usize = 0; i < s->size(); ++i {
         if i > 0 {
@@ -370,7 +368,7 @@ pub fn panic_lifecycle_fn(tu: unsafe *TypeUtil, f: unsafe *Declarations::Functio
 /// One function's own set, a `where` member's included (its body's).
 pub fn panic_set_of_member(tu:         unsafe *TypeUtil,
                            f_in:       unsafe *Declarations::FunctionDecl,
-                           @inout out: cxx::std::vector<unsafe *Type>) -> PanicKnown {
+                           @inout out: [unsafe *Type]) -> PanicKnown {
     if f_in == &null {
         return PanicKnown::Unknown
     }
@@ -388,7 +386,7 @@ pub fn panic_set_of_member(tu:         unsafe *TypeUtil,
 
     if f->panic_state == Declarations::PanicSetState::Final {
         for var i: usize = 0; i < f->panic_eff.size(); ++i {
-            out.push_back(f->panic_eff[i])
+            out.push(f->panic_eff[i])
         }
 
         return if (out.size() > 0) => (PanicKnown::Set) else => PanicKnown::No
@@ -402,13 +400,13 @@ pub fn panic_set_of_member(tu:         unsafe *TypeUtil,
     // Declared: the set is the declaration, whatever the body does (a body
     // breaking it is reported at the body).
     if f->has_panic_set() {
-        var s = cxx::std::vector<unsafe *Type>()
+        var s: [unsafe *Type]
         if !canonical_set(tu, &f->panic_set, unsafe &s) {
             return PanicKnown::Unknown
         }
 
         for var i: usize = 0; i < s.size(); ++i {
-            out.push_back(s[i])
+            out.push(s[i])
         }
 
         return PanicKnown::Set
@@ -423,7 +421,7 @@ pub fn panic_set_of_member(tu:         unsafe *TypeUtil,
 /// (Compiler/Spec/Panic.md#crashes-are-not-panics), each member's its own body's.
 pub fn panic_set_of_fn(tu:   unsafe *TypeUtil,
                        f_in: unsafe *Declarations::FunctionDecl,
-                       out:  unsafe *cxx::std::vector<unsafe *Type>) -> PanicKnown {
+                       out:  unsafe *[unsafe *Type]) -> PanicKnown {
     if f_in == &null {
         return PanicKnown::Unknown
     }
@@ -432,7 +430,7 @@ pub fn panic_set_of_fn(tu:   unsafe *TypeUtil,
     if lead != &null && lead->where_group.size() > 0 {
         var any = false
         for var i: usize = 0; i < lead->where_group.size(); ++i {
-            var s = cxx::std::vector<unsafe *Type>()
+            var s: [unsafe *Type]
             var k = panic_set_of_member(tu, lead->where_group[i], &s)
             if k == PanicKnown::Unknown {
                 return PanicKnown::Unknown
@@ -805,9 +803,9 @@ pub fn panic_call_set(tu:   unsafe *TypeUtil,
                       f:    unsafe *Declarations::FunctionDecl,
                       c:    *CallExpr?,
                       recv: unsafe *Type,
-                      out:  unsafe *cxx::std::vector<unsafe *Type>) -> PanicKnown {
-    var raw = cxx::std::vector<unsafe *Type>()
-    var k   = panic_set_of_fn(tu, f, unsafe &raw)
+                      out:  unsafe *[unsafe *Type]) -> PanicKnown {
+    var raw: [unsafe *Type]
+    var k                   = panic_set_of_fn(tu, f, unsafe &raw)
     if k != PanicKnown::Set {
         return k
     }
@@ -1155,9 +1153,9 @@ pub fn panic_overridden(tu: unsafe *TypeUtil,
 pub fn panic_set_through(tu:  unsafe *TypeUtil,
                          sup: unsafe *Declarations::FunctionDecl,
                          at:  unsafe *Type,
-                         out: unsafe *cxx::std::vector<unsafe *Type>) -> PanicKnown {
-    var raw = cxx::std::vector<unsafe *Type>()
-    var k   = panic_set_of_fn(tu, sup, unsafe &raw)
+                         out: unsafe *[unsafe *Type]) -> PanicKnown {
+    var raw: [unsafe *Type]
+    var k                   = panic_set_of_fn(tu, sup, unsafe &raw)
     if k != PanicKnown::Set {
         return k
     }
@@ -1187,7 +1185,7 @@ pub fn panic_set_through(tu:  unsafe *TypeUtil,
 /// Write `s` as the final set of `f`'s whole redeclaration chain.
 pub fn panic_store_fn(ctx: *ASTContext,
                       f:   unsafe *Declarations::FunctionDecl,
-                      s:   unsafe *cxx::std::vector<unsafe *Type>,
+                      s:   unsafe *[unsafe *Type],
                       st:  Declarations::PanicSetState) {
     if f == &null {
         return
@@ -1218,7 +1216,7 @@ pub fn panic_store_fn(ctx: *ASTContext,
 /// it is written: unknown here.
 pub fn panic_set_of_fn_type(tu:         *TypeUtil,
                             t_in:       unsafe *Type,
-                            @inout out: cxx::std::vector<unsafe *Type>) -> PanicKnown {
+                            @inout out: [unsafe *Type]) -> PanicKnown {
     if t_in == &null {
         return PanicKnown::No
     }
@@ -1238,7 +1236,7 @@ pub fn panic_set_of_fn_type(tu:         *TypeUtil,
     }
 
     for var i: usize = 0; i < f->panic_set.size(); ++i {
-        out.push_back(f->panic_set[i])
+        out.push(f->panic_set[i])
     }
 
     return PanicKnown::Set
@@ -1250,10 +1248,10 @@ pub fn panic_set_of_fn_type(tu:         *TypeUtil,
 /// resolved to a function) whose callee's set is not empty.
 pub class PanicSite {
     pub var range:  SourceRange
-    pub var callee: unsafe *Decl                   = &null ///< the FunctionDecl called; null for a `panic`.
-    pub var raise:  *PanicStmt?                    = null ///< the `panic` statement; null for a call.
-    pub var all:    cxx::std::vector<unsafe *Type> ///< everything it may panic with.
-    pub var left:   cxx::std::vector<unsafe *Type> ///< what no enclosing `try` discharges.
+    pub var callee: unsafe *Decl   = &null ///< the FunctionDecl called; null for a `panic`.
+    pub var raise:  *PanicStmt?    = null  ///< the `panic` statement; null for a call.
+    pub var all:    [unsafe *Type]         ///< everything it may panic with.
+    pub var left:   [unsafe *Type]         ///< what no enclosing `try` discharges.
     /// The operator node the call is written as (`a + b`, `-a`, `a[i]`,
     /// `a as T`), or null; PanicLowering lowers it, and PanicEffectChecking
     /// reports the forms it cannot.
@@ -1266,11 +1264,11 @@ pub class PanicSite {
 /// One `try`, as the walk saw it: what reached it from its body, and the
 /// arms. `node` is the TryCatchStmt or TryCatchExpr.
 pub class PanicTry {
-    pub var stmt:  *TryCatchStmt?                 = null
-    pub var expr:  *TryCatchExpr?                 = null
-    pub var reach: cxx::std::vector<unsafe *Type> ///< the body's set (§3.1).
-    pub var types: cxx::std::vector<unsafe *Type> ///< each typed arm's filter, canonical; null for an unresolved or bare one.
-    pub var bare:  bool                           = false ///< it has a bare `catch`.
+    pub var stmt:  *TryCatchStmt? = null
+    pub var expr:  *TryCatchExpr? = null
+    pub var reach: [unsafe *Type] ///< the body's set (§3.1).
+    pub var types: [unsafe *Type] ///< each typed arm's filter, canonical; null for an unresolved or bare one.
+    pub var bare:  bool           = false ///< it has a bare `catch`.
     fn PanicTry(self) { }
 }
 
@@ -1284,7 +1282,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     pub var sites:      [PanicSite]
     pub var keep_sites: bool        = false
     /// What leaves the body: the union of every site's `left`.
-    pub var escape: cxx::std::vector<unsafe *Type>
+    pub var escape: [unsafe *Type]
     /// Every `try` met, in walk order (a nested one after its parent).
     pub var tries: [PanicTry]
     /// Calls whose callee's set names a type parameter they do not bind
@@ -1408,7 +1406,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             return true
         }
 
-        var s = cxx::std::vector<unsafe *Type>()
+        var s: [unsafe *Type]
         // `panic e` of a bare arm's binding re-panics what that arm caught:
         // everything its `try` left after the typed arms before it.
         var rp = self._bare_repanic(n->payload)
@@ -1417,7 +1415,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             for var i: usize = 0; i < t->reach.size(); ++i {
                 var unsafe *x = t->reach[i]
                 if !pset_has(unsafe &t->types, x) {
-                    s.push_back(x)
+                    s.push(x)
                 }
             }
         } else {
@@ -1434,7 +1432,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             // A dependent type is an element like any other: a generic
             // body's set names its parameters, and C++ orders it at
             // each instance.
-            s.push_back(c)
+            s.push(c)
         }
 
         self._site(n->range, &null, n, unsafe &s)
@@ -1464,7 +1462,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             return true
         }
 
-        var s = cxx::std::vector<unsafe *Type>()
+        var s: [unsafe *Type]
         if panic_set_of_fn_type(&self.tu, ce->type_, &s) == PanicKnown::Set {
             self._site(n->range, &null, &null, unsafe &s)
         }
@@ -1546,7 +1544,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
                   f:    unsafe *Declarations::FunctionDecl,
                   c:    *CallExpr?,
                   recv: unsafe *Type) {
-        var s = cxx::std::vector<unsafe *Type>()
+        var s: [unsafe *Type]
         var k = panic_call_set(unsafe &self.tu, f, c, recv, unsafe &s)
         if k == PanicKnown::Unbound {
             self.unbound_at.push(at)
@@ -1579,22 +1577,22 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
                   at:     SourceRange,
                   callee: unsafe *Decl,
                   raise:  *PanicStmt?,
-                  s:      unsafe *cxx::std::vector<unsafe *Type>) {
+                  s:      unsafe *[unsafe *Type]) {
         if s->size() == 0 {
             return
         }
 
-        var left = cxx::std::vector<unsafe *Type>()
+        var left: [unsafe *Type]
         for var i: usize = 0; i < s->size(); ++i {
             pset_add(unsafe &self.tu, unsafe &left, (*s)[i])
         }
 
-        var all = left
+        var all = left.copy()
         var k   = self._open.size()
         while k > 0 && left.size() > 0 {
             k -= 1
-            var *t   = &self.tries[self._open[k]]
-            var next = cxx::std::vector<unsafe *Type>()
+            var *t                   = &self.tries[self._open[k]]
+            var next: [unsafe *Type]
             for var i: usize = 0; i < left.size(); ++i {
                 pset_add(unsafe &self.tu, unsafe &t->reach, left[i])
                 if t->bare {
@@ -1605,7 +1603,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
                     continue
                 }
 
-                next.push_back(left[i])
+                next.push(left[i])
             }
 
             left = next
@@ -1900,7 +1898,7 @@ pub class EffectTable {
         var from = self.entries.size()
         var col  = EffectCollect(sc, unsafe &self.entries)
         col.run()
-        var empty = cxx::std::vector<unsafe *Type>()
+        var empty: [unsafe *Type]
         for var i: usize = from; i < self.entries.size(); ++i {
             var e = self.entries[i]
             if e.fd != &null {
@@ -1926,18 +1924,18 @@ pub class EffectTable {
             changed = false
             self.rounds += 1
             for var i: usize = 0; i < self.entries.size(); ++i {
-                var e   = self.entries[i]
-                var w   = PanicWalk(e.sc)
-                var cur = cxx::std::vector<unsafe *Type>()
+                var e                   = self.entries[i]
+                var w                   = PanicWalk(e.sc)
+                var cur: [unsafe *Type]
                 if e.fd != &null {
                     w.walk_fn(e.fd)
                     for var k: usize = 0; k < e.fd->panic_eff.size(); ++k {
-                        cur.push_back(e.fd->panic_eff[k])
+                        cur.push(e.fd->panic_eff[k])
                     }
                 } else {
                     w.walk_closure(e.ce)
                     for var k: usize = 0; k < unwrap!(e.ce)->panic_eff.size(); ++k {
-                        cur.push_back(unwrap!(e.ce)->panic_eff[k])
+                        cur.push(unwrap!(e.ce)->panic_eff[k])
                     }
                 }
 

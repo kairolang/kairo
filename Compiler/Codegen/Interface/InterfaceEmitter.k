@@ -982,7 +982,7 @@ pub class InterfaceEmitter {
                 continue
             }
 
-            var sig = cxx::std::vector<unsafe *Decl>()
+            var sig: [unsafe *Decl]
             self._plan->sig_items(ef, unsafe &sig)
             if sig.size() > 0 {
                 late.push(ef)
@@ -1373,9 +1373,7 @@ pub class InterfaceEmitter {
 
     /// # Namespace wrapping
 
-    priv fn _same_ns(self,
-                     const a: cxx::std::vector<string>,
-                     const b: cxx::std::vector<string>) -> bool {
+    priv fn _same_ns(self, a: [const string;], b: [const string;]) -> bool {
         if a.size() != b.size() {
             return false
         }
@@ -1391,7 +1389,7 @@ pub class InterfaceEmitter {
 
     /// Returns how many braces were opened: the named namespace, plus an
     /// unnamed one nested in it for a decl with no linkage outside its file.
-    priv fn _ns_open(self, d: unsafe *Decl, const ns: cxx::std::vector<string>, anon: bool) -> u32 {
+    priv fn _ns_open(self, d: unsafe *Decl, const ns: [string], anon: bool) -> u32 {
         var at     = self._at(d)
         var n: u32 = 0
         if ns.size() > 0 {
@@ -1447,7 +1445,7 @@ pub class InterfaceEmitter {
                 continue
             }
 
-            var sig = cxx::std::vector<unsafe *Decl>()
+            var sig: [unsafe *Decl]
             self._plan->sig_items(f, unsafe &sig)
             var ready = true
             for var a: usize = 0; a < sig.size() && ready; ++a {
@@ -1487,7 +1485,7 @@ pub class InterfaceEmitter {
     }
 
     /// A plan entry's namespace: an extension scope's own, else its decl's.
-    priv fn _entry_ns(self, e: *PlanEntry) -> cxx::std::vector<string> {
+    priv fn _entry_ns(self, e: *PlanEntry) -> [string] {
         if e->scope != &null {
             return copy_strings(e->scope->ns)
         }

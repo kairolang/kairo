@@ -534,22 +534,22 @@ pub class FileFacts {
     pub var macros: string = ""
     /// One JSON object per exported declaration, sorted (each starts with
     /// its id, so the order is the id's).
-    pub var decls: cxx::std::vector<string>
+    pub var decls: [string]
     /// One JSON object per scope with its names, sorted.
-    pub var scopes: cxx::std::vector<string>
+    pub var scopes: [string]
     /// Declaration rows of the dependency log found by reading the checked
     /// tree: `<part>\t<DeclId>`, sorted, unique.
-    pub var rows: cxx::std::vector<string>
+    pub var rows: [string]
     /// `decls` and `scopes` again, as the tab-separated lines a plan record
     /// stores and the invalidation rules read (Sema/Incremental/Plan.k):
     /// `id, scope, name, I, body, ext, refs` and `scope, ext, names`, sorted.
-    pub var plain_decls:  cxx::std::vector<string>
-    pub var plain_scopes: cxx::std::vector<string>
+    pub var plain_decls:  [string]
+    pub var plain_scopes: [string]
     /// The TU's own diagnostics as the run rendered them, in delivery
     /// order, and the files they name a position in besides this one. The
     /// driver fills both when it drains the TU's sink.
-    pub var diag:       string                   = ""
-    pub var diag_files: cxx::std::vector<string>
+    pub var diag:       string   = ""
+    pub var diag_files: [string]
 
     /// A copy of every field; the strings and string vectors are not
     /// copyable by assignment.
@@ -631,19 +631,11 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             }
         }
 
-        llvm::sort(out->decls.begin(), out->decls.end(), string_less)
-        llvm::sort(out->scopes.begin(), out->scopes.end(), string_less)
-        llvm::sort(
-            out->plain_decls.begin(),
-            out->plain_decls.end(),
-            string_less,
-        )
+        out->decls.sort()
+        out->scopes.sort()
+        out->plain_decls.sort()
 
-        llvm::sort(
-            out->plain_scopes.begin(),
-            out->plain_scopes.end(),
-            string_less,
-        )
+        out->plain_scopes.sort()
 
         self._lines.sort()
         var mac: string = ""
@@ -684,7 +676,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         // over a tree whose types exist.
         if tu->dep_log != &null && tu->program != &null {
             RecursiveASTVisitor<IncrFacts>::run(self, tu)
-            llvm::sort(out->rows.begin(), out->rows.end(), string_less)
+            out->rows.sort()
         }
     }
 
@@ -810,7 +802,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         s += "]}"
-        self._out->scopes.push_back(s)
+        self._out->scopes.push(s)
         var pn = ""
         for var i: usize = 0; i < names.size(); ++i {
             if i > 0 {
@@ -820,7 +812,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             pn += names[i]
         }
 
-        self._out->plain_scopes.push_back(scope.copy() + "\t" + ext + "\t" + pn)
+        self._out->plain_scopes.push(scope.copy() + "\t" + ext + "\t" + pn)
     }
 
     /// Extensions are in no table (an `extend` has no name), so they are
@@ -1146,8 +1138,8 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             prefs += last
         }
 
-        self._out->decls.push_back(row.copy() + "]}")
-        self._out->plain_decls.push_back(
+        self._out->decls.push(row.copy() + "]}")
+        self._out->plain_decls.push(
             id.copy() + "\t" + scope + "\t" + name + "\t" + ih + "\t" + body + "\t" + ext + "\t" + prefs,
         )
 
@@ -1172,7 +1164,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         self._rows.try_emplace(kairo::sref(k), (1 as u8))
-        self._out->rows.push_back(k)
+        self._out->rows.push(k)
     }
 
     /// A value of a type is a read of the type's layout: its size, whether
@@ -1278,25 +1270,25 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 pub class FileDeps {
     /// `{"module", "scope", "name"}` objects: a lookup that consulted that
     /// scope of that file, found or not.
-    pub var names: cxx::std::vector<string>
+    pub var names: [string]
     /// `names` again as `<module>\t<scope>\t<name>`, for a plan record.
-    pub var plain_names: cxx::std::vector<string>
+    pub var plain_names: [string]
     /// Overlay probes: `<module of the overlay's file>\t<name>`. The overlay
     /// of a file stands for the file scope of every file in its `surface`.
-    pub var overlay: cxx::std::vector<string>
+    pub var overlay: [string]
     /// `<part>\t<DeclId>` rows the hooks logged (bodies).
-    pub var rows: cxx::std::vector<string>
+    pub var rows: [string]
     /// The modules whose file scopes this file's overlay folds: its imports,
     /// and what they re-export, transitively.
-    pub var surface: cxx::std::vector<string>
+    pub var surface: [string]
 }
 
-priv fn _incr_unique(@inout v: cxx::std::vector<string>) {
-    llvm::sort(v.begin(), v.end(), string_less)
-    var out = cxx::std::vector<string>()
+priv fn _incr_unique(@inout v: [string]) {
+    v.sort()
+    var out: [string]
     for var i: usize = 0; i < v.size(); ++i {
         if i == 0 || v[i] != v[i - 1] {
-            out.push_back(v[i].copy())
+            out.push(v[i].copy())
         }
     }
 
@@ -1314,7 +1306,7 @@ priv fn _incr_name_row(const mod_name: string, const scope: string, const name: 
 priv fn _incr_surface(tu:   *TranslationUnit?,
                       g:    *GlobalDisambigTable,
                       psym: *PreprocessorSymbolTable?,
-                      out:  unsafe *cxx::std::vector<string>) {
+                      out:  unsafe *[string]) {
     var seen                     = llvm::DenseSet<u64>()
     var work: [*TranslationUnit]
     var first                    = true
@@ -1357,7 +1349,7 @@ priv fn _incr_surface(tu:   *TranslationUnit?,
 
             seen.insert(unwrap!(c->tu) as usize as u64)
             work.push(unwrap!(c->tu))
-            out->push_back(incr_module(c, psym))
+            out->push(incr_module(c, psym))
         }
     }
 
@@ -1394,7 +1386,7 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
         var name = DeclName::ident(0)
         name.kind    = (((key >> 32 & 0xFF) as u8) as DeclNameKind)
         name.payload = ((key & 0xFFFFFFFF) as u32)
-        out->names.push_back(
+        out->names.push(
             _incr_name_row(
                 incr_module(src->ctx, psym),
                 incr_scope_id(dc, psym),
@@ -1402,7 +1394,7 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
             ),
         )
 
-        out->plain_names.push_back(
+        out->plain_names.push(
             incr_module(src->ctx, psym) + "\t" + incr_scope_id(dc, psym) + "\t" + incr_key_name(
                 src->ctx,
                 name,
@@ -1418,7 +1410,7 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
             continue
         }
 
-        out->names.push_back(
+        out->names.push(
             _incr_name_row(
                 incr_module(src->ctx, psym),
                 incr_scope_id(dc, psym),
@@ -1426,7 +1418,7 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
             ),
         )
 
-        out->plain_names.push_back(
+        out->plain_names.push(
             incr_module(src->ctx, psym) + "\t" + incr_scope_id(
                 dc,
                 psym,
@@ -1451,7 +1443,7 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
             continue
         }
 
-        out->overlay.push_back(
+        out->overlay.push(
             incr_module(home->ctx, psym) + "\t" + imms->get_ident(key),
         )
 
@@ -1478,7 +1470,7 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
                 sdc = d->lexical_dc
             }
 
-            out->names.push_back(
+            out->names.push(
                 _incr_name_row(
                     incr_module(dctx, psym),
                     incr_scope_id(sdc, psym),
@@ -1486,7 +1478,7 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
                 ),
             )
 
-            out->plain_names.push_back(
+            out->plain_names.push(
                 incr_module(dctx, psym) + "\t" + incr_scope_id(
                     sdc,
                     psym,
@@ -1502,7 +1494,7 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
             continue
         }
 
-        out->rows.push_back("body\t" + incr_decl_id(d, psym))
+        out->rows.push("body\t" + incr_decl_id(d, psym))
     }
 
     _incr_unique(&out->names)

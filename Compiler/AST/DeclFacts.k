@@ -1522,7 +1522,7 @@ pub fn decl_pack_set_at(d: unsafe *Decl) -> usize {
 /// inside type formation.
 pub class PackSetOrder {
     fn PackSetOrder(self) { }
-    virtual fn order(self, d: unsafe *Decl, args: unsafe *cxx::std::vector<unsafe *Type>) { }
+    virtual fn order(self, d: unsafe *Decl, args: unsafe *[unsafe *Type]) { }
 }
 
 /// `R<i32, string, string>` IS `R<i32, string>` when R's pack is expanded
@@ -1532,7 +1532,7 @@ pub class PackSetOrder {
 /// after it sees one list: the instance's args, the expansions' tags, C++'s template
 /// arguments. `d` is the primary or an instance of it.
 pub fn decl_dedup_pack_args(d:    unsafe *Decl,
-                            args: unsafe *cxx::std::vector<unsafe *Type>,
+                            args: unsafe *[unsafe *Type],
                             ord:  unsafe *PackSetOrder = &null) {
     if d == &null || args == &null {
         return
@@ -1564,7 +1564,7 @@ pub fn decl_dedup_pack_args(d:    unsafe *Decl,
     if out.size() != args->size() {
         args->clear()
         for var i: usize = 0; i < out.size(); ++i {
-            args->push_back(out[i])
+            args->push(out[i])
         }
     }
 

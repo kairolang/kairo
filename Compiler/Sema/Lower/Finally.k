@@ -393,8 +393,8 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         // namespace scope (Speller::is_hoisted_local); this one captures
         // the body's locals by address and stays in it.
         rec->is_implicit = true
-        var *rdc    = unsafe (rec as *StructDecl)
-        var no_args = cxx::std::vector<unsafe *Type>()
+        var *rdc                    = unsafe (rec as *StructDecl)
+        var no_args: [unsafe *Type]
         var unsafe *rec_ty = self.sc->types->record(
             unsafe (rec as unsafe *Decl),
             unsafe &no_args,

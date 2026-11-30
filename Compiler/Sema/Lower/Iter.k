@@ -1587,8 +1587,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     }
 
     priv fn _yield_of(self, elem: unsafe *Type) -> unsafe *Type {
-        var a = cxx::std::vector<unsafe *Type>()
-        a.push_back(elem)
+        var a: [unsafe *Type]
+        a.push(elem)
         var unsafe *t = self.sc->lang_record(WellKnownType::Yield, unsafe &a)
         if t == &null {
             kairo::std::ice_fail("IterLowering: the Yield lang item is unbound")

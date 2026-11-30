@@ -1139,7 +1139,7 @@ pub class Conversion {
             return self._same_through(rt, tq, pat, unsafe &args)
         }
 
-        var binds = cxx::std::vector<unsafe *Type>()
+        var binds: [unsafe *Type]
         if !self.extension_binds(f, fu, unsafe &binds) {
             return false
         }
@@ -1158,7 +1158,7 @@ pub class Conversion {
     fn extension_binds(self,
                        f:     unsafe *FunctionDecl,
                        fu:    unsafe *Type,
-                       binds: unsafe *cxx::std::vector<unsafe *Type>) -> bool {
+                       binds: unsafe *[unsafe *Type]) -> bool {
         var unsafe *ext = decl_extension_of(f)
         if ext == &null || ext->target == &null || ext->target->canonical == &null {
             return false
@@ -1198,7 +1198,7 @@ pub class Conversion {
                           pattern:  unsafe *Type,
                           concrete: unsafe *Type,
                           owner:    unsafe *Decl,
-                          binds:    unsafe *cxx::std::vector<unsafe *Type>) -> bool {
+                          binds:    unsafe *[unsafe *Type]) -> bool {
         if pattern == &null || concrete == &null {
             return false
         }

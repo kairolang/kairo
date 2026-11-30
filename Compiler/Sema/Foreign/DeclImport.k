@@ -1865,7 +1865,7 @@ pub class DeclImport {
             return
         }
 
-        var fields = cxx::std::vector<unsafe *Declarations::FieldDecl>()
+        var fields: [unsafe *Declarations::FieldDecl]
         self._collect_fields(t, def, &fields, ti)
         if isa<Declarations::StructDecl>(kd) {
             cast<Declarations::StructDecl>(kd)->fields.from_vec(
@@ -1897,8 +1897,8 @@ pub class DeclImport {
             return
         }
 
-        var fields  = cxx::std::vector<unsafe *Declarations::FieldDecl>()
-        var methods = cxx::std::vector<unsafe *Declarations::FunctionDecl>()
+        var fields:  [unsafe *Declarations::FieldDecl]
+        var methods: [unsafe *Declarations::FunctionDecl]
         self._collect_fields(t, def, &fields, ti)
         for m in def->methods() {
             if m->isImplicit() && !m->isUserProvided() {
@@ -1913,17 +1913,17 @@ pub class DeclImport {
                 continue
             }
 
-            methods.push_back(cast<Declarations::FunctionDecl>(km))
+            methods.push(cast<Declarations::FunctionDecl>(km))
         }
 
-        var bases = cxx::std::vector<Declarations::InheritEdge>()
+        var bases: [Declarations::InheritEdge]
         for b in def->bases() {
             var e = Declarations::InheritEdge{}
             e.base       = ti->_import(b.getType())
             e.is_virtual = b.isVirtual()
             e.visibility = (self._vis_of_access(b.getAccessSpecifier()) as u8)
             e.range      = self.range_of(def)
-            bases.push_back(e)
+            bases.push(e)
         }
 
         if isa<Declarations::ClassDecl>(kd) {
@@ -1976,7 +1976,7 @@ pub class DeclImport {
     priv fn _collect_fields(self,
                             t:          unsafe *HeaderTarget,
                             def:        unsafe *clang::RecordDecl,
-                            @inout out: cxx::std::vector<unsafe *Declarations::FieldDecl>,
+                            @inout out: [unsafe *Declarations::FieldDecl],
                             ti:         unsafe *TypeImport) {
         for f in def->fields() {
             if f->isAnonymousStructOrUnion() {
@@ -1998,7 +1998,7 @@ pub class DeclImport {
                 continue
             }
 
-            out.push_back(cast<Declarations::FieldDecl>(kf))
+            out.push(cast<Declarations::FieldDecl>(kf))
         }
     }
 
@@ -2126,10 +2126,10 @@ pub class DeclImport {
             return
         }
 
-        var unsafe *rep = NameLookup::representative(prim)
-        var        args = cxx::std::vector<unsafe *Type>()
-        var        ok   = true
-        var        list = sp->getTemplateArgs().asArray()
+        var unsafe *rep                 = NameLookup::representative(prim)
+        var        args: [unsafe *Type]
+        var        ok                   = true
+        var        list                 = sp->getTemplateArgs().asArray()
         for var i: usize = 0; i < list.size(); ++i {
             // A variadic primary's arguments arrive as one Pack: flattened,
             // as the registry keys an instance (`tuple<i32, f32>` is [i32,
@@ -2145,7 +2145,7 @@ pub class DeclImport {
                         break
                     }
 
-                    args.push_back(ti->_import(pk[j].getAsType()))
+                    args.push(ti->_import(pk[j].getAsType()))
                 }
 
                 if !ok {
@@ -2160,7 +2160,7 @@ pub class DeclImport {
                 break
             }
 
-            args.push_back(ti->_import(list[i].getAsType()))
+            args.push(ti->_import(list[i].getAsType()))
         }
 
         if !ok { // non-type args: no registry shape.
@@ -2204,7 +2204,7 @@ pub class DeclImport {
                       kd:          unsafe *Decl,
                       k:           Declarations::SpecKind,
                       prim:        unsafe *Decl,
-                      @inout args: cxx::std::vector<unsafe *Type>,
+                      @inout args: [unsafe *Type],
                       ctx:         *ASTContext) {
         decl_set_spec_kind(kd, k)
         decl_set_instantiated_from(kd, prim)
@@ -2236,7 +2236,7 @@ pub class DeclImport {
                             tpl:        unsafe *const clang::TemplateParameterList,
                             ti:         unsafe *TypeImport,
                             @inout out: FrozenList<unsafe *Declarations::GenericParamDecl>) {
-        var gps = cxx::std::vector<unsafe *Declarations::GenericParamDecl>()
+        var gps: [unsafe *Declarations::GenericParamDecl]
         for var i: u32 = 0; i < tpl->size(); ++i {
             var unsafe *p = tpl->getParam(i)
             var        nm = self._str(p->getName())
@@ -2300,7 +2300,7 @@ pub class DeclImport {
             // Template template params: recorded as an opaque type param.
             gp->impl_bounds.from_raw(&null, 0)
             gp->derives_bounds.from_raw(&null, 0)
-            gps.push_back(gp)
+            gps.push(gp)
         }
 
         out.from_vec(unsafe &gps, t->ctx)
@@ -2327,7 +2327,7 @@ pub class DeclImport {
 
         ke->mark_definition()
         ke->underlying = ti->_import(def->getIntegerType())
-        var vs = cxx::std::vector<unsafe *Declarations::EnumVariantDecl>()
+        var vs: [unsafe *Declarations::EnumVariantDecl]
         for ec in def->enumerators() {
             var unsafe *kv = self._find(
                 (TypeImport::usr_of(ec->getCanonicalDecl())).str(),
@@ -2337,7 +2337,7 @@ pub class DeclImport {
                 continue
             }
 
-            vs.push_back(cast<Declarations::EnumVariantDecl>(kv))
+            vs.push(cast<Declarations::EnumVariantDecl>(kv))
         }
 
         ke->variants.from_vec(unsafe &vs, t->ctx)
@@ -2357,8 +2357,8 @@ pub class DeclImport {
             self._generic_params(t, kd, tpl, ti, &kf->generic_params)
         }
 
-        var params     = cxx::std::vector<unsafe *Declarations::ParamDecl>()
-        var idx:   u32 = 0
+        var params: [unsafe *Declarations::ParamDecl]
+        var idx:    u32                               = 0
 
         // Receiver. A non-static method gets Kairo's `self`, typed as the
         // record (what T's _synthesize_receiver would write). Statics have
@@ -2378,7 +2378,7 @@ pub class DeclImport {
             sp->type_    = ti->_import(m->getThisType()->getPointeeType())
             sp->is_const = m->isConst()
             sp->index    = 0
-            params.push_back(sp)
+            params.push(sp)
             idx = 1
             kf->ffi_ref_qualifier =      if (m->getRefQualifier() == clang::RQ_LValue) => (1)
                                     else if (m->getRefQualifier() == clang::RQ_RValue) => (2)
@@ -2435,7 +2435,7 @@ pub class DeclImport {
             kp->cxx_int_alias = ti->is_int_alias(p->getType())
             kp->cxx_alias_ptr = ti->is_alias_indirect(p->getType())
             kf->cxx_param_spellings.push_back(ti->spelling(p->getType()))
-            params.push_back(kp)
+            params.push(kp)
             idx += 1
         }
 
@@ -2460,9 +2460,9 @@ pub class DeclImport {
             var k0 = TokenKind::TkUnknown
             var k1 = TokenKind::TkUnknown
             if self._op_kinds(fd->getOverloadedOperator(), &k0, &k1) {
-                var toks = cxx::std::vector<Token>()
-                var at   = self.name_range_of(fd)
-                toks.push_back(
+                var toks: [Token]
+                var at            = self.name_range_of(fd)
+                toks.push(
                     self._tok(
                         t,
                         at,
@@ -2474,7 +2474,7 @@ pub class DeclImport {
                 )
 
                 if k1 != TokenKind::TkUnknown {
-                    toks.push_back(self._tok(t, at, k1, ""))
+                    toks.push(self._tok(t, at, k1, ""))
                 }
 
                 kf->op_token.from_vec(unsafe &toks, t->ctx)
@@ -2484,8 +2484,8 @@ pub class DeclImport {
         if llvm::isa<clang::CXXConversionDecl>(fd) {
             kf->is_operator       = true
             kf->ffi_conversion_op = true
-            var toks = cxx::std::vector<Token>()
-            toks.push_back(
+            var toks: [Token]
+            toks.push(
                 self._tok(t, self.name_range_of(fd), TokenKind::KwAs, "as"),
             )
 
@@ -2494,8 +2494,8 @@ pub class DeclImport {
 
         if is_dtor {
             kf->is_operator = true
-            var toks = cxx::std::vector<Token>()
-            toks.push_back(
+            var toks: [Token]
+            toks.push(
                 self._tok(
                     t,
                     self.name_range_of(fd),

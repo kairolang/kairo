@@ -71,9 +71,9 @@ extend Speller {
 
     /// `namespace std`'s segments: where a std::hash adapter is written
     /// (EmitWitness::_std_hash_decl).
-    static fn std_ns() -> cxx::std::vector<string> {
-        var v = cxx::std::vector<string>()
-        v.push_back("std")
+    static fn std_ns() -> [string] {
+        var v: [string]
+        v.push("std")
         return v
     }
 

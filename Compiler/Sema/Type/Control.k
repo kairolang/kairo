@@ -1026,8 +1026,8 @@ pub class <T: type> ControlTyping {
             k = WellKnownType::RangeTo
         }
 
-        var a = cxx::std::vector<unsafe *Type>()
-        a.push_back(elem)
+        var a: [unsafe *Type]
+        a.push(elem)
         var r = self.dyn()->tu.lang_record(k, &a)
         if r == &null {
             self.dyn()->missing_lang_item(n, to_string(k))
@@ -1168,8 +1168,8 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        var a = cxx::std::vector<*Type>()
-        a.push_back(ot)
+        var a: [*Type]
+        a.push(ot)
         var f = self.dyn()->tu.lang_record(WellKnownType::Future, &a)
         if f == &null {
             self.dyn()->missing_lang_item(n, to_string(WellKnownType::Future))
@@ -1279,8 +1279,8 @@ pub class <T: type> ControlTyping {
         // The effect is part of the type (Compiler/Spec/Panic.md#declared-sets): the declared set,
         // which a closure must write; a bare `panic` closure is the
         // error PanicEffectChecking reports, and its type has no set.
-        var panics = ((n->modifiers as u16) & (FnModifier::IsPanic as u16)) != 0
-        var pset   = cxx::std::vector<*Type>()
+        var panics         = ((n->modifiers as u16) & (FnModifier::IsPanic as u16)) != 0
+        var pset:  [*Type]
         if panics {
             canonical_set(&self.dyn()->tu, &n->panic_set, &pset)
         }
