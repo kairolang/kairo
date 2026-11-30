@@ -332,6 +332,8 @@ pub class <T: type> MemberTyping {
 
     fn type_chain(self, n: *ChainExpr, expected: unsafe *Type) -> unsafe *Type {
         var info = self.dyn()->new_chain_info(n)
+        // typed: a generic base's body resolves members by name
+        var cands: *cxx::std::vector<unsafe *Decl> = &info->callable_cands
 
         /// ## base
         var cur:          unsafe *Type            = &null // value type of the current position
@@ -710,11 +712,11 @@ pub class <T: type> MemberTyping {
                     k2 = st->op_tokens[2].kind
                 }
 
-                info->callable_cands.clear()
+                cands->clear()
                 self.dyn()->ml.lookup(
                     self.dyn()->tu.strip_nullable(owner_ty),
                     DeclName::op_name_of(k0, k1, k2),
-                    &info->callable_cands,
+                    cands,
                 )
 
                 if k0 == TokenKind::KwFinally {
@@ -730,7 +732,7 @@ pub class <T: type> MemberTyping {
                     return &null
                 }
 
-                if info->callable_cands.size() == 0 {
+                if cands->size() == 0 {
                     self.dyn()->fail(
                         n,
                         DiagID::SC102E,
@@ -750,9 +752,9 @@ pub class <T: type> MemberTyping {
                 // `Box<T>::f` names the pattern's overloads; the instance
                 // (or the dependent pattern) is what spells them.
                 st->through = self._instance_through(st, cur_kind, cur_type)
-                info->callable_cands.clear()
+                cands->clear()
                 for var j: usize = 0; j < st->candidate_cell->size(); ++j {
-                    info->callable_cands.push_back(st->candidate_cell->get(j))
+                    cands->push_back(st->candidate_cell->get(j))
                 }
 
                 cur_kind = ChainKind::Callable
@@ -875,8 +877,8 @@ pub class <T: type> MemberTyping {
                     // member is spelled `H::get`, the template with no
                     // arguments. A call has CallExpr::qualifier too.
                     st->through = self._instance_through(st, cur_kind, cur_type)
-                    info->callable_cands.clear()
-                    info->callable_cands.push_back(d)
+                    cands->clear()
+                    cands->push_back(d)
                     cur_kind = ChainKind::Callable
                 } case DeclKind::ModuleDecl {
                     cur_kind = ChainKind::Module
@@ -1017,8 +1019,8 @@ pub class <T: type> MemberTyping {
                 return &null
             } case ChainKind::Callable {
                 // a unique non-method function named through a path is a value.
-                if info->callable_cands.size() == 1 && !info->has_receiver {
-                    var f = dyn_cast<FunctionDecl>(info->callable_cands[0])
+                if cands->size() == 1 && !info->has_receiver {
+                    var f = dyn_cast<FunctionDecl>((*cands)[0])
                     if f != &null && !f->is_method() && f->generic_params.size() == 0 {
                         n->value_category = Expr::ValueCategory::RValue
                         return self.dyn()->fn_pointer_type(f)
@@ -1808,9 +1810,12 @@ pub class <T: type> MemberTyping {
             return
         }
 
-        var gets  = cxx::std::vector<*Decl>()
-        var sets  = cxx::std::vector<*Decl>()
-        var bound = self.dyn()->bound_scopes(recv)
+        var gets = cxx::std::vector<*Decl>()
+        var sets = cxx::std::vector<*Decl>()
+        var bound: cxx::std::vector<unsafe *Type> = self.dyn()->bound_scopes(
+            recv,
+        )
+
         if bound.size() > 0 {
             for var i: usize = 0; i < bound.size(); ++i {
                 self.dyn()->ml.lookup(
@@ -1978,7 +1983,10 @@ pub class <T: type> MemberTyping {
                 // interface's witness (Compiler/Spec/Witnesses.md#call-sites), or a `derives`
                 // bound's base's own `op []`, an ordinary member. `op []=`
                 // the same way.
-                var bound = self.dyn()->bound_scopes(recv)
+                var bound: cxx::std::vector<unsafe *Type> = self.dyn()->bound_scopes(
+                    recv,
+                )
+
                 if bound.size() > 0 {
                     for var i: usize = 0; i < bound.size(); ++i {
                         self.dyn()->ml.lookup(bound[i], sub_name, &cands)

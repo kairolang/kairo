@@ -404,10 +404,12 @@ pub class <T: type> LiteralTyping {
             kids.push(sh)
         }
 
-        a->elems_lo = self.dyn()->ovl.list_shapes.size()
+        // typed: a generic base's body resolves members by name
+        var shapes: *cxx::std::vector<ListShape> = &self.dyn()->ovl.list_shapes
+        a->elems_lo = shapes->size()
         a->elems_n  = kids.size()
         for var i: usize = 0; i < kids.size(); ++i {
-            self.dyn()->ovl.list_shapes.push_back(kids[i].copy())
+            shapes->push_back(kids[i].copy())
         }
 
         return true
@@ -464,10 +466,11 @@ pub class <T: type> LiteralTyping {
 
         a->lit      = LitKind::Range
         a->lit_bits = form
-        a->elems_lo = self.dyn()->ovl.list_shapes.size()
+        var shapes: *cxx::std::vector<ListShape> = &self.dyn()->ovl.list_shapes
+        a->elems_lo = shapes->size()
         a->elems_n  = kids.size()
         for var i: usize = 0; i < kids.size(); ++i {
-            self.dyn()->ovl.list_shapes.push_back(kids[i].copy())
+            shapes->push_back(kids[i].copy())
         }
 
         return true
@@ -1264,12 +1267,13 @@ pub class <T: type> LiteralTyping {
 
         b.first(n->range, "the null address")
         var why = f"a pointer that may be absent is '{ts}?', and a raw pointer that may hold '&null' is 'unsafe {ts}'"
-        var slot: unsafe *NullTarget = &null
-        var i                        = self.dyn()->null_targets.size()
+        var slot:    unsafe *NullTarget            = &null
+        var targets: *cxx::std::vector<NullTarget> = &self.dyn()->null_targets
+        var i                                      = targets->size()
         while i > 0 {
             i -= 1
-            if self._value_of(self.dyn()->null_targets[i].root, e) {
-                slot = &self.dyn()->null_targets[i]
+            if self._value_of((*targets)[i].root, e) {
+                slot = unsafe &(*targets)[i]
                 break
             }
         }

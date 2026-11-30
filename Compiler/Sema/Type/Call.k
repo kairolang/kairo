@@ -185,6 +185,7 @@ import Sema::Type::OverloadResolution::{
     cxx_lref_inout,
     has_opaque_ffi,
 }
+import Sema::Type::Stmt::TyperFrame
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::constraint_conjuncts
 import Support::FlagSet::FlagSet
@@ -1703,7 +1704,9 @@ pub class <T: type> CallTyping {
         var cr = OvlResult()
         {
             var _ctx = OvlCallScope(unsafe &self.dyn()->ovl)
-            self.dyn()->ovl.explicit_args.clear()
+            // typed: a generic base's body resolves members by name
+            var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+            eargs->clear()
             self.dyn()->ovl.call_syntax = true
             cr = self.dyn()->ovl.resolve(
                 &cands,
@@ -1880,7 +1883,8 @@ pub class <T: type> CallTyping {
     /// mismatch is the instance's), or one deriving it. A `derives` bound is
     /// taken on trust: whether the base conforms is not read here.
     priv fn _param_meets(self, x: unsafe *Type, iface: unsafe *Type) -> bool {
-        if self.dyn()->tu.bound_bases(x).size() > 0 {
+        var bbs: cxx::std::vector<unsafe *Type> = self.dyn()->tu.bound_bases(x)
+        if bbs.size() > 0 {
             return true
         }
 
@@ -1892,7 +1896,7 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        var bis   = self.dyn()->tu.bound_ifaces(x)
+        var bis: cxx::std::vector<unsafe *Type> = self.dyn()->tu.bound_ifaces(x)
         var subst = Substitution(self.dyn()->sc)
         for var i: usize = 0; i < bis.size(); ++i {
             var bi = canon_unqual(bis[i])
@@ -1933,11 +1937,15 @@ pub class <T: type> CallTyping {
                               iface: unsafe *Type,
                               more:  [const *ConstraintExpr;],
                               fixit: bool) {
-        var pname   = self.dyn()->tu.decl_name(cgp)
-        var fname   = self.dyn()->tu.decl_name(owner)
-        var is      = self.dyn()->tu.str(iface)
-        var x       = cgp->range
-        var bounded = self.dyn()->tu.bound_ifaces(xt).size() > 0
+        var pname = self.dyn()->tu.decl_name(cgp)
+        var fname = self.dyn()->tu.decl_name(owner)
+        var is    = self.dyn()->tu.str(iface)
+        var x     = cgp->range
+        var bis: cxx::std::vector<unsafe *Type> = self.dyn()->tu.bound_ifaces(
+            xt,
+        )
+
+        var bounded = bis.size() > 0
         var msg     = f"'{fname}' needs '{pname}' to implement '{is}'"
         if bounded {
             var b = self.dyn()->sc->diag->report(
@@ -2005,10 +2013,14 @@ pub class <T: type> CallTyping {
                               part:  *Expr,
                               cgp:   unsafe *GenericParamDecl,
                               xt:    unsafe *Type) {
-        var pname   = self.dyn()->tu.decl_name(cgp)
-        var name    = self.dyn()->tu.decl_name(owner)
-        var x       = cgp->range
-        var bounded = self.dyn()->tu.bound_ifaces(xt).size() > 0
+        var pname = self.dyn()->tu.decl_name(cgp)
+        var name  = self.dyn()->tu.decl_name(owner)
+        var x     = cgp->range
+        var bis: cxx::std::vector<unsafe *Type> = self.dyn()->tu.bound_ifaces(
+            xt,
+        )
+
+        var bounded = bis.size() > 0
         var msg     = f"'{name}' needs '{pname}' to meet this part of its 'requires' clause"
         if bounded {
             var b = self.dyn()->sc->diag->report(
@@ -2194,7 +2206,8 @@ pub class <T: type> CallTyping {
                     true,
                 )
 
-                self.dyn()->ovl.explicit_args.clear()
+                var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+                eargs->clear()
                 return rt
             }
 
@@ -2277,7 +2290,8 @@ pub class <T: type> CallTyping {
                     id->resolved_decl = d
                 }
 
-                self.dyn()->ovl.explicit_args.clear()
+                var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+                eargs->clear()
                 return rt
             }
 
@@ -2366,14 +2380,16 @@ pub class <T: type> CallTyping {
             var info = self.dyn()->chain_info(ce)
             // No method to settle a receiver subscript against (a `fn`
             // value called through a field, an unknown callee): it is read.
-            if info == &null || info->callable_cands.size() == 0 {
-                self.dyn()->settle_receiver_subscript(ce, &null)
-            }
-
             if info == &null {
+                self.dyn()->settle_receiver_subscript(ce, &null)
                 self.dyn()->mark_unknown(n)
                 self._type_args_blind(n)
                 return &null
+            }
+
+            var ccands: *cxx::std::vector<unsafe *Decl> = &info->callable_cands
+            if ccands->size() == 0 {
+                self.dyn()->settle_receiver_subscript(ce, &null)
             }
 
             if info->last_is_type {
@@ -2386,7 +2402,7 @@ pub class <T: type> CallTyping {
                 return self._ctor_call(n, rec)
             }
 
-            if info->callable_cands.size() > 0 {
+            if ccands->size() > 0 {
                 var unsafe *last = ce->steps.get(ce->steps.size() - 1)
                 var        nm    = "<operator>"
                 if last->name != &null {
@@ -2397,7 +2413,7 @@ pub class <T: type> CallTyping {
                 self.dyn()->ovl.recv_cat = info->receiver_cat
                 var r = self._call_candidates(
                     n,
-                    &info->callable_cands,
+                    ccands,
                     info->has_receiver,
                     info->receiver,
                     nm,
@@ -2405,7 +2421,8 @@ pub class <T: type> CallTyping {
                     last,
                 )
 
-                self.dyn()->ovl.explicit_args.clear()
+                var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+                eargs->clear()
                 self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
                 if !n->is_poisoned() {
                     self.dyn()->settle_receiver_subscript(
@@ -2448,7 +2465,7 @@ pub class <T: type> CallTyping {
                         self.dyn()->ovl.recv_cat = info->receiver_cat
                         r = self._call_candidates(
                             n,
-                            &info->callable_cands,
+                            ccands,
                             info->has_receiver,
                             rb->type_,
                             nm,
@@ -2456,7 +2473,7 @@ pub class <T: type> CallTyping {
                             last,
                         )
 
-                        self.dyn()->ovl.explicit_args.clear()
+                        eargs->clear()
                         self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
                     }
                 }
@@ -2640,9 +2657,10 @@ pub class <T: type> CallTyping {
         var scan                      = BindingWriteScan(vd)
         var fd:  unsafe *FunctionDecl = &null
         if !global {
-            for var k: usize = self.dyn()->frames.size(); k > 0; --k {
-                if self.dyn()->frames[k - 1].fn_decl != &null {
-                    fd = self.dyn()->frames[k - 1].fn_decl
+            var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
+            for var k: usize = frames->size(); k > 0; --k {
+                if (*frames)[k - 1].fn_decl != &null {
+                    fd = (*frames)[k - 1].fn_decl
                     break
                 }
             }
@@ -2746,7 +2764,8 @@ pub class <T: type> CallTyping {
     /// "explicit generic arguments are ignored" ticket). One that did not
     /// resolve leaves the list empty: the call deduces as it did before.
     priv fn _set_explicit(self, gargs: *FrozenList<ChainType::GenericArg>) {
-        self.dyn()->ovl.explicit_args.clear()
+        var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+        eargs->clear()
         var tmp = llvm::SmallVector<unsafe *Type, 2>()
         for var i: usize = 0; i < gargs->size(); ++i {
             var unsafe *a = gargs->get(i)
@@ -2758,7 +2777,7 @@ pub class <T: type> CallTyping {
         }
 
         for var i: usize = 0; i < tmp.size(); ++i {
-            self.dyn()->ovl.explicit_args.push_back(tmp[i])
+            eargs->push_back(tmp[i])
         }
     }
 
@@ -2933,7 +2952,8 @@ pub class <T: type> CallTyping {
         var ok = false
         {
             var _ctx = OvlCallScope(unsafe &self.dyn()->ovl)
-            self.dyn()->ovl.explicit_args.clear()
+            var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+            eargs->clear()
             self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
             ok                       = self.build_args(n->args, &args, cands)
         }
@@ -3158,13 +3178,16 @@ pub class <T: type> CallTyping {
         n->instance     = r.instance
         n->cxx_spec     = r.cxx_spec
         n->cxx_spec_set = r.cxx_spec_set
-        if r.instance == &null && r.dep_args.size() > 0 {
-            var arr = self.dyn()->sc->ctx->alloc_array<*Type>(r.dep_args.size())
-            for var i: usize = 0; i < r.dep_args.size(); ++i {
-                arr[i] = r.dep_args[i]
-            }
+        if r.instance == &null {
+            var dargs: *cxx::std::vector<unsafe *Type> = &r.dep_args
+            if dargs->size() > 0 {
+                var arr = self.dyn()->sc->ctx->alloc_array<*Type>(dargs->size())
+                for var i: usize = 0; i < dargs->size(); ++i {
+                    arr[i] = (*dargs)[i]
+                }
 
-            n->dep_args.from_raw(arr, r.dep_args.size())
+                n->dep_args.from_raw(arr, dargs->size())
+            }
         }
 
         if rt == &null {

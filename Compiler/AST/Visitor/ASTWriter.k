@@ -350,7 +350,11 @@ pub class <D: type> ASTWriter {
                 continue
             }
 
-            var results = self.dyn()->transform_stmt(orig)
+            // typed: a generic base's body resolves members by name
+            var results: cxx::std::vector<*Stmt> = self.dyn()->transform_stmt(
+                orig,
+            )
+
             if !changed {
                 if results.size() == 1 && results[0] == orig {
                     continue
@@ -526,7 +530,10 @@ pub class <D: type> ASTWriter {
                 }
 
                 if d != &null {
-                    var results = self.dyn()->transform_decl(d)
+                    var results: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
+                        d,
+                    )
+
                     if results.size() == 1 && results[0] == d {
                         continue
                     }
@@ -562,7 +569,10 @@ pub class <D: type> ASTWriter {
                 continue
             }
 
-            var results = self.dyn()->transform_decl(d)
+            var results: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
+                d,
+            )
+
             for var j: usize = 0; j < results.size(); j++ {
                 buf.push(results[j])
             }
@@ -584,7 +594,7 @@ pub class <D: type> ASTWriter {
             return &null
         }
 
-        var results = self.dyn()->transform_stmt(s)
+        var results: cxx::std::vector<*Stmt> = self.dyn()->transform_stmt(s)
         if results.size() == 0 {
             return &null
         }
@@ -609,7 +619,10 @@ pub class <D: type> ASTWriter {
             return &null
         }
 
-        var results = self.dyn()->transform_decl(d)
+        var results: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
+            d,
+        )
+
         if results.size() == 0 {
             return &null
         }
@@ -1820,7 +1833,10 @@ pub class <D: type> ASTWriter {
             return self._one_stmt(n)
         }
 
-        var decls = self.dyn()->transform_decl(n->decl)
+        var decls: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
+            n->decl,
+        )
+
         if decls.size() == 1 {
             n->decl = decls[0]
             return self._one_stmt(n)
@@ -2757,12 +2773,18 @@ pub class <D: type> ASTWriter {
 
             match item.kind {
                 case TopLevelKind::Decl {
-                    var results = self.dyn()->transform_decl(item.as_decl())
+                    var results: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
+                        item.as_decl(),
+                    )
+
                     for var j: usize = 0; j < results.size(); j++ {
                         buf.push(TopLevelItem::from_decl(results[j]))
                     }
                 } case TopLevelKind::Stmt {
-                    var results = self.dyn()->transform_stmt(item.as_stmt())
+                    var results: cxx::std::vector<*Stmt> = self.dyn()->transform_stmt(
+                        item.as_stmt(),
+                    )
+
                     for var j: usize = 0; j < results.size(); j++ {
                         buf.push(TopLevelItem::from_stmt(results[j]))
                     }
