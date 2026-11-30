@@ -53,28 +53,28 @@ pub class DepLog {
     /// is in the table's own TU's space. Insertion-ordered for the dump;
     /// `_seen_*` dedupes. A lookup that misses is a row like any other: the
     /// name staying absent is what the reader depends on.
-    pub var  tables:     cxx::std::vector<u64>
-    pub var  table_keys: cxx::std::vector<u64>
+    pub var  tables:     [u64]
+    pub var  table_keys: [u64]
     priv var _seen_tab:  llvm::DenseSet<u64>
 
     /// Probes by a spelling the table's TU never interned: provably a miss
     /// today, and the row that makes a later declaration of that name
     /// invalidate this TU. There is no key to store, so the string is kept.
-    pub var  spelled_tables: cxx::std::vector<u64>
-    pub var  spelled_names:  cxx::std::vector<string>
+    pub var  spelled_tables: [u64]
+    pub var  spelled_names:  [string]
     priv var _seen_spelled:  llvm::StringMap<u8>
 
     /// (overlay, key) probes, hit or miss, of any TU's import overlay: this
     /// TU's own for its unqualified names, another's when T reads a node of
     /// an imported file. An overlay is a view of its sources' file scopes;
     /// the dump expands a row to each of them.
-    pub var  overlays:     cxx::std::vector<u64>
-    pub var  overlay_keys: cxx::std::vector<u64>
+    pub var  overlays:     [u64]
+    pub var  overlay_keys: [u64]
     priv var _seen_ov:     llvm::DenseSet<u64>
 
     /// Declarations whose BODY (or folded initializer) was read: a generic
     /// instantiated, a constant folded through.
-    pub var  bodies:     cxx::std::vector<u64>
+    pub var  bodies:     [u64]
     priv var _seen_body: llvm::DenseSet<u64>
 
     fn DepLog(self) { }
@@ -108,8 +108,8 @@ pub class DepLog {
         }
 
         self._seen_tab.insert(m)
-        self.tables.push_back(table)
-        self.table_keys.push_back(key)
+        self.tables.push(table)
+        self.table_keys.push(key)
     }
 
     pub fn probe_spelled(self, root: u64, table: u64, const spelling: string) {
@@ -123,8 +123,8 @@ pub class DepLog {
         }
 
         self._seen_spelled.try_emplace(kairo::sref(k), (1 as u8))
-        self.spelled_tables.push_back(table)
-        self.spelled_names.push_back(spelling.copy())
+        self.spelled_tables.push(table)
+        self.spelled_names.push(spelling.copy())
     }
 
     pub fn overlay_probe(self, overlay: u64, key: u64) {
@@ -134,8 +134,8 @@ pub class DepLog {
         }
 
         self._seen_ov.insert(m)
-        self.overlays.push_back(overlay)
-        self.overlay_keys.push_back(key)
+        self.overlays.push(overlay)
+        self.overlay_keys.push(key)
     }
 
     pub fn body(self, d: u64) {
@@ -148,7 +148,7 @@ pub class DepLog {
         }
 
         self._seen_body.insert(d)
-        self.bodies.push_back(d)
+        self.bodies.push(d)
     }
 }
 

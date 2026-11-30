@@ -257,6 +257,7 @@ import Sema::Type::PanicSets::PanicSets
 import Sema::Type::TypeUtil::TypeUtil
 import Token::Token::Token
 import Token::TokenKind::TokenKind
+import std
 
 /// How an ADT value is laid out at one type (EnumLayoutQuery::shape_at).
 ///   Tagged  a tag field and a payload union: the tag is read directly.
@@ -2233,11 +2234,9 @@ pub class EnumLayoutQuery {
                 names.push(self.tu.str(e->args[i]))
             }
 
-            for var i: usize = 0; i < ids.size(); ++i {
-                e->type_ids.push_back(ids[i])
-                e->type_keys.push_back(keys[i])
-                e->type_names.push_back(names[i].copy())
-            }
+            e->type_ids   = std::move(ids)
+            e->type_keys  = std::move(keys)
+            e->type_names = std::move(names)
         }
 
         if size <= 16 || e->formed_fid != self.sc->ctx->fid || !e->formed_at.is_valid() {

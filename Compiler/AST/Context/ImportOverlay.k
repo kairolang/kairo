@@ -158,16 +158,16 @@ pub class OverlayEntry {
 /// rewrite. Locked because T reads nodes of imported files through
 /// THEIR overlay, from another TU's worker.
 pub class ImportUseLog {
-    pub var  keys: cxx::std::vector<u32>
-    pub var  ats:  cxx::std::vector<u32>
+    pub var  keys: [u32]
+    pub var  ats:  [u32]
     priv var _mu:  kairo::std::Mutex
 
     fn ImportUseLog(self) { }
 
     pub fn record(self, key: u32, at: u32) {
         var lock = kairo::std::LockGuard(self._mu)
-        self.keys.push_back(key)
-        self.ats.push_back(at)
+        self.keys.push(key)
+        self.ats.push(at)
     }
 }
 

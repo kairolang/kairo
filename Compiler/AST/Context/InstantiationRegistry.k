@@ -76,6 +76,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "memory"
 
+import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
 import AST::Context::CanonicalTypes::{
     canon_hash_ptr,
@@ -168,46 +169,46 @@ pub class ConformanceRow {
     pub var declared: unsafe *Decl = &null
     /// Parallel to `iface_decl`'s methods: the implementing decl, or null
     /// where the conformer has none (then `ok` is false).
-    pub var witnesses: cxx::std::vector<unsafe *Decl>
+    pub var witnesses: FrozenList<unsafe *Decl>
     /// Parallel to `witnesses`: the requirement each implements (the
     /// interface's composed list), for the checks that hold a witness to its
     /// requirement (PanicEffectChecking: its panic set within the
     /// requirement's).
-    pub var reqs: cxx::std::vector<unsafe *Decl>
+    pub var reqs: FrozenList<unsafe *Decl>
     /// A witness that is a GENERIC extension's member is called with the
     /// extension's arguments, as the conformer binds them (`extend <E>
     /// Wrap<E>` met by `Wrap<i32>`: E := i32): flat, `ext_arg_count[i]` of
     /// them per witness, in witness order, zero for any other.
-    pub var ext_args:      cxx::std::vector<unsafe *Type>
-    pub var ext_arg_count: cxx::std::vector<usize>
+    pub var ext_args:      FrozenList<unsafe *Type>
+    pub var ext_arg_count: FrozenList<usize>
     /// Parallel to `witnesses`: the interface instance requirement i came
     /// through, at THIS row's arguments (`interface <T> F derives
     /// Container<T>` met as `F<i32>`: Container<i32>). The composed list
     /// keeps a source in the composing interface's own parameters, which
     /// codegen cannot substitute; a specialization spells the requirement
     /// through this instance instead.
-    pub var sources: cxx::std::vector<unsafe *Type>
+    pub var sources: FrozenList<unsafe *Type>
     /// Parallel to `witnesses`: for an associated-type requirement, the
     /// type the conformer supplies (its alias, or the default an explicit
     /// conformance takes; Substitution::assoc_witness), null for any other
     /// requirement. Its witness is the alias decl, or the requirement
     /// itself for a default. EmitWitness spells it as the specialization's
     /// member type.
-    pub var assoc_types: cxx::std::vector<unsafe *Type>
+    pub var assoc_types: FrozenList<unsafe *Type>
     /// The rows proving each supplied associated type meets that
     /// associated type's own bounds (`type Item impl Holder`, Item := Purse:
     /// `Purse impl Holder`). They are this row's facts too: a body bounded
     /// by the interface reaches members through the associated type, and
     /// those spell the bound's witness at the supplied type, so EmitPlan
     /// admits them wherever it admits this row.
-    pub var assoc_rows: cxx::std::vector<unsafe *ConformanceRow>
+    pub var assoc_rows: FrozenList<unsafe *ConformanceRow>
     /// The rows the bounds of a witness's extension rest on at this row's
     /// arguments (`extend <I impl DoubleEnded> Filter<I> impl DoubleEnded`
     /// met by `Filter<Map<S, U>>`: `Map<S, U> impl DoubleEnded`). The
     /// specialization's forwarders call the extension's members there, and
     /// C++ checks their bounds where the forwarder is written, so EmitPlan
     /// admits them wherever it admits this row.
-    pub var bound_rows: cxx::std::vector<unsafe *ConformanceRow>
+    pub var bound_rows: FrozenList<unsafe *ConformanceRow>
     /// A concrete row that a GENERIC declared row (`extend <E> Wrap<E> impl
     /// I`, conformer over its own parameters) covers: same witnesses, its
     /// conformer and interface at this row's arguments, or null. EmitPlan
@@ -222,7 +223,7 @@ pub class ConformanceRow {
     /// This is the per-TU filter Sema's lookup applies to it. The
     /// declaring TU first, then each one that found it visible, in the
     /// order they asked. Writer: row_mark_visible, under the lock.
-    pub var seen_by: cxx::std::vector<u32>
+    pub var seen_by: [u32]
     /// A DETACHED row only (row_detached, never in the table): the
     /// requirement match for one TU that could not use the table's row.
     /// `hidden` is an implementing decl the match skipped because the TU
@@ -365,11 +366,11 @@ pub class InstanceEntry {
     /// its C++ spelling that keys its `__kairo_tid` specialization's guard,
     /// in element order. Empty for every other instance. One writer,
     /// EnumLayoutQuery::sweep; InterfaceEmitter writes the specializations.
-    pub var type_ids:  cxx::std::vector<u32>
-    pub var type_keys: cxx::std::vector<u64>
+    pub var type_ids:  [u32]
+    pub var type_keys: [u64]
     /// Each element's Kairo name (`ConfigError`, `i64`), the one the C++
     /// view's `what()` prints (Compiler/Spec/Panic.md#the-c-view): its specialization carries it.
-    pub var type_names: cxx::std::vector<string>
+    pub var type_names: [string]
     /// Where its payloads start (the union's alignment), 0 unknown.
     pub var payload_offset: u64 = 0
     /// Where such an instance's set was first formed, and in which TU: the
@@ -1499,7 +1500,7 @@ pub class InstantiationRegistry {
             }
         }
 
-        row->seen_by.push_back(fid)
+        row->seen_by.push(fid)
     }
 
     /// TU `fid` is already known to be able to use `row`.
@@ -1518,6 +1519,29 @@ pub class InstantiationRegistry {
         return false
     }
 
+    /// `l`'s elements, copied into the arena: a caller's row may view its
+    /// own locals (Conformance::conforms). Caller holds the lock.
+    priv fn <T> _freeze(self, l: FrozenList<T>) -> FrozenList<T> {
+        var out = FrozenList<T>::empty()
+        if l.count == 0 {
+            return out
+        }
+
+        var mem: unsafe *void = self._arena.alloc(
+            sizeof(T) * l.count,
+            alignof(T),
+        )
+
+        __builtin_copy(
+            unsafe (mem as unsafe *u8),
+            unsafe (l.items as unsafe *const u8),
+            sizeof(T) * l.count,
+        )
+
+        out.from_raw(unsafe (mem as unsafe *T), l.count)
+        return out
+    }
+
     /// Caller holds the lock.
     priv fn _row_copy(self, r: unsafe *ConformanceRow) -> unsafe *ConformanceRow {
         var mem: unsafe *void = self._arena.alloc(
@@ -1526,48 +1550,21 @@ pub class InstantiationRegistry {
         )
 
         var unsafe *row = kairo::construct_at<ConformanceRow>(mem)
-        row->conformer  = r->conformer
-        row->iface      = r->iface
-        row->iface_decl = r->iface_decl
-        row->declared   = r->declared
-        row->covered_by = r->covered_by
-        row->ok         = r->ok
-        for var i: usize = 0; i < r->witnesses.size(); ++i {
-            row->witnesses.push_back(r->witnesses[i])
-        }
-
-        for var i: usize = 0; i < r->reqs.size(); ++i {
-            row->reqs.push_back(r->reqs[i])
-        }
-
-        for var i: usize = 0; i < r->ext_args.size(); ++i {
-            row->ext_args.push_back(r->ext_args[i])
-        }
-
-        for var i: usize = 0; i < r->ext_arg_count.size(); ++i {
-            row->ext_arg_count.push_back(r->ext_arg_count[i])
-        }
-
-        for var i: usize = 0; i < r->sources.size(); ++i {
-            row->sources.push_back(r->sources[i])
-        }
-
-        for var i: usize = 0; i < r->seen_by.size(); ++i {
-            row->seen_by.push_back(r->seen_by[i])
-        }
-
-        for var i: usize = 0; i < r->assoc_types.size(); ++i {
-            row->assoc_types.push_back(r->assoc_types[i])
-        }
-
-        for var i: usize = 0; i < r->assoc_rows.size(); ++i {
-            row->assoc_rows.push_back(r->assoc_rows[i])
-        }
-
-        for var i: usize = 0; i < r->bound_rows.size(); ++i {
-            row->bound_rows.push_back(r->bound_rows[i])
-        }
-
+        row->conformer     = r->conformer
+        row->iface         = r->iface
+        row->iface_decl    = r->iface_decl
+        row->declared      = r->declared
+        row->covered_by    = r->covered_by
+        row->ok            = r->ok
+        row->witnesses     = self._freeze(r->witnesses)
+        row->reqs          = self._freeze(r->reqs)
+        row->ext_args      = self._freeze(r->ext_args)
+        row->ext_arg_count = self._freeze(r->ext_arg_count)
+        row->sources       = self._freeze(r->sources)
+        row->seen_by       = r->seen_by.copy()
+        row->assoc_types   = self._freeze(r->assoc_types)
+        row->assoc_rows    = self._freeze(r->assoc_rows)
+        row->bound_rows    = self._freeze(r->bound_rows)
         return row
     }
 
@@ -1981,11 +1978,11 @@ pub class InstantiationRegistry {
             r->hidden     = &null
             r->covered_by = &null
             r->clash      = &null
-            r->witnesses.clear()
-            r->reqs.clear()
-            r->assoc_rows.clear()
-            r->bound_rows.clear()
-            r->ok = false
+            r->witnesses  = FrozenList<unsafe *Decl>::empty()
+            r->reqs       = FrozenList<unsafe *Decl>::empty()
+            r->assoc_rows = FrozenList<unsafe *ConformanceRow>::empty()
+            r->bound_rows = FrozenList<unsafe *ConformanceRow>::empty()
+            r->ok         = false
         }
 
         // The dropped entries and their nodes: unreachable, and what they

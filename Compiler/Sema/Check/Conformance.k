@@ -5969,6 +5969,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var decls: [unsafe *Decl]
         var srcs:  [unsafe *Type]
         self._reqs(idecl, iface, &decls, &srcs)
+        // The row's lists view these locals (and decls, srcs) until
+        // row_add / row_detached copies it; no local grows after its view.
+        var ws:    [unsafe *Decl]
+        var ats:   [unsafe *Type]
+        var cnt:   [usize]
+        var eas:   [unsafe *Type]
+        var arows: [unsafe *ConformanceRow]
+        var brows: [unsafe *ConformanceRow]
         for var i: usize = 0; i < decls.size(); ++i {
             var unsafe *m = dyn_cast<Declarations::FunctionDecl>(decls[i])
             var w:  unsafe *Decl   = &null
@@ -5986,7 +5994,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                         ta,
                         x,
                         if (srcs[i] != &null) => (srcs[i]) else => iface,
-                        &row.assoc_rows,
+                        &arows,
                     ) {
                     w = &null
                 }
@@ -6025,17 +6033,22 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 }
             }
 
-            row.witnesses.push_back(w)
-            row.reqs.push_back(decls[i])
-            row.sources.push_back(srcs[i])
-            row.assoc_types.push_back(at)
-            row.ext_arg_count.push_back(ea.size())
+            ws.push(w)
+            ats.push(at)
+            cnt.push(ea.size())
             for var k2: usize = 0; k2 < ea.size(); ++k2 {
-                row.ext_args.push_back(ea[k2])
+                eas.push(ea[k2])
             }
         }
 
-        row.hidden = self._hidden
+        row.witnesses     = self._view(&ws)
+        row.reqs          = self._view(&decls)
+        row.ext_args      = self._view(&eas)
+        row.ext_arg_count = self._view(&cnt)
+        row.sources       = self._view(&srcs)
+        row.assoc_types   = self._view(&ats)
+        row.assoc_rows    = self._view(&arows)
+        row.hidden        = self._hidden
         if hit != &null {
             if row.ok {
                 row.ok    = false
@@ -6057,18 +6070,24 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 )
 
                 if wf != &null {
-                    self._extension_bound_rows(
-                        wf,
-                        x,
-                        unsafe &row.bound_rows,
-                        &null,
-                    )
+                    self._extension_bound_rows(wf, x, unsafe &brows, &null)
                 }
             }
         }
 
-        row.seen_by.push_back(self.sc->ctx->fid)
+        row.bound_rows = self._view(&brows)
+        row.seen_by.push(self.sc->ctx->fid)
         return self.sc->instances->row_add(unsafe &row)
+    }
+
+    /// A view of `v`'s elements, valid while `v` lives and does not grow.
+    priv fn <T> _view(self, v: *[T]) -> FrozenList<T> {
+        var l = FrozenList<T>::empty()
+        if v->size() > 0 {
+            l.from_raw(unsafe (unwrap!(v->data_mut()) as unsafe *T), v->size())
+        }
+
+        return l
     }
 
     /// ## visibility (the extension-visibility rule, per TU)
@@ -6606,7 +6625,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _extension_bound_rows(self,
                                   f:    unsafe *Declarations::FunctionDecl,
                                   x:    unsafe *Type,
-                                  out:  unsafe *cxx::std::vector<unsafe *ConformanceRow>,
+                                  out:  unsafe *[unsafe *ConformanceRow],
                                   fail: unsafe *ImplBlocker) -> *ConstraintExpr? {
         var unsafe *ext = decl_extension_of(unsafe (f as unsafe *Decl))
         if ext == &null || x == &null || x->is_dependent() {
@@ -6667,17 +6686,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return b
             }
 
-            if out != &null {
-                var have = false
-                for var k: usize = 0; k < out->size(); ++k {
-                    if (*out)[k] == row {
-                        have = true
-                    }
-                }
-
-                if !have {
-                    out->push_back(row)
-                }
+            if out != &null && !(row in *out) {
+                out->push(row)
             }
         }
 
@@ -7100,7 +7110,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                               ta:          unsafe *Declarations::TypeAliasDecl,
                               x:           unsafe *Type,
                               iface:       unsafe *Type,
-                              @inout rows: cxx::std::vector<unsafe *ConformanceRow>) -> bool {
+                              @inout rows: [unsafe *ConformanceRow]) -> bool {
         if t->is_dependent() && ta->generic_params.size() > 0 {
             return true
         }
@@ -7129,7 +7139,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             // A generic row's dependent supply (`Item = Wrap<N>`) is no row of
             // its own: its instances' rows are, when they are formed.
             if r != &null && !t->is_dependent() {
-                rows.push_back(r)
+                rows.push(r)
             }
         }
 

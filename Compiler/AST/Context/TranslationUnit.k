@@ -346,13 +346,13 @@ pub class TranslationUnit derives DeclContext {
     /// (Speller::is_anon). Filled once, by this
     /// TU's first EmitPlan (EmitPlan::_find_escaping), from the file alone,
     /// so every run spells them the same.
-    pub var cxx_escaping:      cxx::std::vector<unsafe *Decl>
-    pub var cxx_escaping_done: bool                           = false
+    pub var cxx_escaping:      [unsafe *Decl]
+    pub var cxx_escaping_done: bool           = false
 
     /// Compiler/Spec/Panic.md#site-ids: this TU's panic sites, in registration order, ids
     /// unique within the TU. One writer, PanicSites::site_id (Sema); one
     /// reader, EmitIR, which writes them to the `__kairo_panic_sites` table.
-    pub var panic_sites: cxx::std::vector<PanicSiteRec>
+    pub var panic_sites: [PanicSiteRec]
 
     /// The path of this file's bare `module a::b` declaration, one token per
     /// segment, or empty. Recorded by the parser in any file; read by
