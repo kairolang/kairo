@@ -751,9 +751,11 @@ pub class <T: type> CastTyping {
         //     A bounds-checked parameter's `op as` is its bounds' (Compiler/Spec/Generics.md
         //     D0): looked up in them, and absent there is the error below,
         //     never a conversion C++ might find per instance.
-        var cands  = cxx::std::vector<*Decl>()
-        var cg     = self.dyn()->tu.checked_head(src)
-        var cbound = Substitution(self.dyn()->sc).bound_ifaces(src)
+        var cands = cxx::std::vector<*Decl>()
+        var cg    = self.dyn()->tu.checked_head(src)
+        var cbound: cxx::std::vector<unsafe *Type> = Substitution(
+            self.dyn()->sc,
+        ).bound_ifaces(src)
         if cg != &null {
             for var i: usize = 0; i < cbound.size(); ++i {
                 self.dyn()->ml.lookup(
