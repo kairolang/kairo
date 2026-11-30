@@ -805,17 +805,17 @@ pub class CodegenJob {
             // resource layout places it, and the directories passed in its
             // place.
             if !ci->target.resource_dir.is_empty() {
-                a->lib_roots.push_back(
+                a->lib_roots.push(
                     ci->target.resource_dir.copy() + "/" + ResourceLayout::builtin_subdir(),
                 )
 
-                a->lib_roots.push_back(
+                a->lib_roots.push(
                     ci->target.resource_dir.copy() + "/" + ResourceLayout::std_subdir(),
                 )
             }
 
-            a->lib_roots.push_back(ci->pp.builtins_dir.copy())
-            a->lib_roots.push_back(ResourceLayout::std_root_of(ci))
+            a->lib_roots.push(ci->pp.builtins_dir.copy())
+            a->lib_roots.push(ResourceLayout::std_root_of(ci))
         }
 
         var cg = CodegenBackend(

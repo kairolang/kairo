@@ -216,8 +216,8 @@ pub class MemberLookup {
     /// Unseen extensions whose target T has not resolved yet (their file is
     /// checked after this one): matched by the target's spelled leaf, so
     /// the note does not depend on check order either.
-    priv var _hidden_unresolved: cxx::std::vector<unsafe *Declarations::ExtensionDecl>
-    priv var _indexed:           bool                                                  = false
+    priv var _hidden_unresolved: [unsafe *Declarations::ExtensionDecl]
+    priv var _indexed:           bool                                  = false
 
     // No _ext_by_shape index: `extend <T> [T]` targets
     // record(Vector, [T]) and keys on the Vector primary through
@@ -307,7 +307,7 @@ pub class MemberLookup {
 
             if e->target->canonical == &null { // errored, or a TU whose T has not run.
                 if self.sc != &null && !self.sc->sees_extension_file(fid) {
-                    self._hidden_unresolved.push_back(e)
+                    self._hidden_unresolved.push(e)
                 }
 
                 return

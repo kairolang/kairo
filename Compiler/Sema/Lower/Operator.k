@@ -145,8 +145,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
     /// lower_one's calls, in the order built: when set, each call
     /// _call_tokens builds is kept on `made`.
-    priv var _record: bool                        = false
-    pub var  made:    cxx::std::vector<*CallExpr>
+    priv var _record: bool        = false
+    pub var  made:    [*CallExpr]
 
     fn OperatorLowering(self) { }
 
@@ -1219,7 +1219,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         call->instance = inst
         call->via_adl  = via_free
         if self._record {
-            self.made.push_back(call)
+            self.made.push(call)
         }
 
         return call

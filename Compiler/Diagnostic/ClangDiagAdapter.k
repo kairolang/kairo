@@ -132,8 +132,8 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     pub var fidmap: unsafe *const llvm::DenseMap<u64, u32> = &null ///< HeaderSet::cfid_to_kfid (u64 key: see there).
     /// A header set's synthesized main buffer: line - 1 -> the .k import
     /// span that line includes (HeaderSet::_main_locs). Null otherwise.
-    pub var  main_locs: unsafe *const cxx::std::vector<SourceRange> = &null
-    priv var _lo:       unsafe *const clang::LangOptions            = &null ///< owned by the CI, valid for the action.
+    pub var  main_locs: unsafe *const [SourceRange]      = &null
+    priv var _lo:       unsafe *const clang::LangOptions = &null ///< owned by the CI, valid for the action.
 
     /// Note-attachment state: clang emits notes as separate HandleDiagnostic
     /// calls (lvl == Note) immediately after their primary, which stays
@@ -153,7 +153,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     pub var cxx_chain: bool = false
     /// Directories whose `.k` files are the library's (builtin, std): a frame
     /// there is never the anchor, the user's call into it is.
-    pub var lib_roots: cxx::std::vector<string>
+    pub var lib_roots: [string]
 
     /// The group being collected: clang's primary and the notes after it,
     /// built into one Diagnostic when the next primary arrives or at

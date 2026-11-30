@@ -309,7 +309,7 @@ pub class HeaderSet {
     /// <injected> line - 1 -> the .k import that line includes; invalid for
     /// the extern "C" brace lines. The adapter's only way back from the
     /// buffer to Kairo source: without it every bad include is <injected>:1:10.
-    priv var _main_locs: cxx::std::vector<SourceRange>
+    priv var _main_locs: [SourceRange]
     /// The Kairo files the headers include, in include order; reported and
     /// emptied by drain_diags. Written by the first build only (pool thread,
     /// before the build group joins), so it needs no lock.
@@ -1016,7 +1016,7 @@ pub class HeaderSet {
         for *l in fp_open {
             self._main.push_str(*l)
             self._main.push_str("\n")
-            self._main_locs.push_back(SourceRange::invalid())
+            self._main_locs.push(SourceRange::invalid())
         }
 
         for var i: usize = 0; i < self.headers.size(); ++i {
@@ -1028,16 +1028,16 @@ pub class HeaderSet {
 
             if c {
                 self._main.push_str("extern \"C\" {\n")
-                self._main_locs.push_back(SourceRange::invalid())
+                self._main_locs.push(SourceRange::invalid())
             }
 
             self._main.push_str("#include \"")
             self._main.push_str(self.headers[i])
             self._main.push_str("\"\n")
-            self._main_locs.push_back(at)
+            self._main_locs.push(at)
             if c {
                 self._main.push_str("}\n")
-                self._main_locs.push_back(SourceRange::invalid())
+                self._main_locs.push(SourceRange::invalid())
             }
         }
 
@@ -1051,7 +1051,7 @@ pub class HeaderSet {
         for *l in fp_close {
             self._main.push_str(*l)
             self._main.push_str("\n")
-            self._main_locs.push_back(last_at)
+            self._main_locs.push(last_at)
         }
 
         var buf = llvm::MemoryBuffer::getMemBuffer(

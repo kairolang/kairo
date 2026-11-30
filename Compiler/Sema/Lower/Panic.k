@@ -1135,7 +1135,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         var *r   = self._ol.lower_one(e)
-        var made = self._ol.made
+        var made = self._ol.made.copy()
         for var i: usize = 0; i < made.size(); ++i {
             var *c = made[i]
             var pc = self._as_call(c)

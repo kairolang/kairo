@@ -966,8 +966,8 @@ pub class LowerSynth {
         return false
     }
 
-    priv var _acc:       cxx::std::vector<unsafe *Decl>
-    priv var _acc_ready: bool                           = false
+    priv var _acc:       [unsafe *Decl]
+    priv var _acc_ready: bool           = false
 
     priv fn _resolve_accessors(self) {
         self._acc_ready = true
@@ -989,7 +989,7 @@ pub class LowerSynth {
             )
 
             if m != &null {
-                self._acc.push_back(m)
+                self._acc.push(m)
             }
         }
     }
