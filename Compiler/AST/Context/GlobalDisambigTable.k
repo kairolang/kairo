@@ -398,16 +398,16 @@ pub class GlobalDisambigTable {
         return scope->lookup_existing(segments)
     }
 
-    pub fn all_fids(self) -> cxx::std::vector<u32> {
-        var result = cxx::std::vector<u32>()
-        result.reserve(self._by_fid.size())
+    pub fn all_fids(self) -> [u32] {
+        var result: [u32]
+        result.reserve(self._by_fid.size() as usize)
         for var it = self._by_fid.begin(); it != self._by_fid.end(); ++it {
-            result.push_back(it->first as u32)
+            result.push(it->first as u32)
         }
 
         // Fid order: callers index per fid (MemberLookup) and "which file
         // first" must not follow the hash table.
-        llvm::sort(result.begin(), result.end())
+        result.sort()
         return result
     }
 

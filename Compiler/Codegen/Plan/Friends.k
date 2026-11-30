@@ -199,8 +199,8 @@ extend EmitPlan {
 
     /// The headers of cycle group `g`, in path order: the same list for
     /// every header of the group, whichever run wrote it.
-    pub static fn cycle_members(g: u32) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    pub static fn cycle_members(g: u32) -> [string] {
+        var out: [string]
         for var i: usize = 0; i < _HDR_CYCLE_PATH.size(); ++i {
             if _HDR_CYCLE_SCC[i] != g {
                 continue
@@ -211,7 +211,7 @@ extend EmitPlan {
                 at -= 1
             }
 
-            out.insert(out.cbegin() + (at as isize), _HDR_CYCLE_PATH[i].copy())
+            out.insert(at as usize, _HDR_CYCLE_PATH[i].copy())
         }
 
         return out
@@ -231,7 +231,7 @@ extend EmitPlan {
     /// group's first header in path order).
     pub static fn cycle_open_macro(g: u32) -> string {
         var members = EmitPlan::cycle_members(g)
-        if members.empty() {
+        if members.is_empty() {
             return "__KAIRO_HDR_CYCLE"
         }
 

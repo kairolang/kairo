@@ -961,7 +961,7 @@ pub class CodegenJob {
 pub class CodegenQueue {
     pub var  run:    *CodegenRun
     priv var _jobs:  [unsafe *CodegenJob]
-    priv var _order: cxx::std::vector<usize>
+    priv var _order: [usize]
     priv var _next:  kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(0)
 
     pub fn add(self, j: unsafe *CodegenJob) {
@@ -978,7 +978,7 @@ pub class CodegenQueue {
                 at -= 1
             }
 
-            self._order.insert(self._order.cbegin() + (at as isize), i)
+            self._order.insert(at as usize, i)
         }
     }
 
