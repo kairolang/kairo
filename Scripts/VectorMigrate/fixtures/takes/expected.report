@@ -1,0 +1,27 @@
+CONVERT main.k:20:13 c0000 field 'found': cxx::std::vector<u32>
+CONVERT main.k:27:12 c0000 return 'take': cxx::std::vector<u32>
+CONVERT main.k:28:13 c0000 local 'out': (inferred)
+CONVERT main.k:66:9 c0000 local 'a': (inferred)
+MANUAL main.k:22:13 c0001 field 'late': cxx::std::vector<u32>
+MANUAL main.k:33:12 c0001 return 'take_late': cxx::std::vector<u32>
+MANUAL main.k:34:13 c0001 local 'out': (inferred)
+MANUAL main.k:77:9 c0001 local 'b': (inferred)
+MANUAL main.k:34:19 c0001 because a move: it moves out of a member of self: C++ leaves the member empty and usable, a Kairo vector stays moved-from until it is assigned again
+MANUAL main.k:23:13 c0002 field 'seen': cxx::std::vector<u32>
+MANUAL main.k:38:12 c0002 return 'take_seen': cxx::std::vector<u32>
+MANUAL main.k:40:17 c0002 local 'first': (inferred)
+MANUAL main.k:45:13 c0002 local 'out': (inferred)
+MANUAL main.k:67:9 c0002 local 'c': (inferred)
+MANUAL main.k:40:25 c0002 because a move: it moves out of a member of self: C++ leaves the member empty and usable, a Kairo vector stays moved-from until it is assigned again; the release list read 1 such move(s) in this file and the walk finds 2
+MANUAL main.k:45:19 c0002 because a move: it moves out of a member of self: C++ leaves the member empty and usable, a Kairo vector stays moved-from until it is assigned again; the release list read 1 such move(s) in this file and the walk finds 2
+CONVERT main.k:21:13 c0003 field 'parked': cxx::std::vector<u32>
+CONVERT main.k:51:4 c0003 return 'drain': cxx::std::vector<u32>
+CONVERT main.k:53:13 c0003 local 'every': (inferred)
+CONVERT main.k:57:9 c0003 local 'some': (inferred)
+CONVERT main.k:74:9 c0003 local 'd': (inferred)
+
+TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
+directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
+main.k                                     9         0         0         9         0         0        11
+TOTAL                                      9         0         0         9         0         0        11
+classes: 2 CONVERT, 0 LLVM, 0 KEEP, 2 MANUAL

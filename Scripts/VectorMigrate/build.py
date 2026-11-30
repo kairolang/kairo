@@ -265,16 +265,37 @@ class Node:
         return f"{self.file}:{self.line}:{self.col}"
 
 
+class Released(set):
+    """The release list: the asks read as ties by name only, as {(record, name)}, and in
+    'moves' the moves read as right the way they are written, as {(file, expression): n}."""
+
+    def __init__(self):
+        super().__init__()
+        self.moves = {}
+
+
 def load_released(path) -> set:
-    """The asks a person has read and found to be ties by name only, as {(record, name)}:
-    a file of 'Record::name<TAB>why' lines ('#' starts a comment). A declaration of that
-    name in that record is not what any per-instance use of the name reaches."""
-    out = set()
+    """What a person has read, from a file of tab-separated lines ('#' starts a comment).
+
+    'Record::name<TAB>why': an ask found to be a tie by name only. A declaration of that
+    name in that record is not what any per-instance use of the name reaches.
+
+    'move<TAB>file<TAB>expression<TAB>n<TAB>why': the 'n' moves of that expression in that
+    file, out of a member of self or of what a pointer names, each read to its function's
+    end: the source is assigned again, or dropped, before anything reads it. A file with
+    another number of such moves is one nobody has read."""
+    out = Released()
     if not path:
         return out
     for line in Path(path).read_text().splitlines():
         line = line.split("#", 1)[0].strip()
         if not line:
+            continue
+        cells = [c.strip() for c in line.split("\t")]
+        if cells[0] == "move":
+            if len(cells) < 5 or not cells[3].isdigit():
+                sys.exit(f"{path}: a move is 'move<TAB>file<TAB>expression<TAB>count<TAB>why': '{line}'")
+            out.moves[(cells[1], cells[2])] = int(cells[3])
             continue
         what = line.split("\t", 1)[0].strip()
         if "::" not in what:
@@ -288,6 +309,7 @@ class Model:
     def __init__(self, lines: list, tree: Path, released=None):
         self.tree = str(tree.resolve()) + "/"
         self.released, self.released_used, self._records = set(released or ()), set(), {}
+        self.read_moves, self.read_moves_used = dict(getattr(released, "moves", {})), set()
         self.nodes, self.sites, self.members = {}, defaultdict(list), defaultdict(list)
         self.edges, self.pins = [], defaultdict(list)
         self.casts, self.copies, self.binders = defaultdict(list), defaultdict(list), defaultdict(list)
@@ -1713,6 +1735,28 @@ class Decider:
                 out.add(k)
         return out
 
+    def move_is_read(self, mv: dict) -> str:
+        """'' when the release list covers this move (load_released), else what to say
+        after the reason: nothing, or how the list and the file disagree."""
+        m = self.m
+        if not m.read_moves:
+            return None
+        if not hasattr(self, "_moves_in"):
+            seen, self._moves_in = set(), defaultdict(int)
+            for rows in m.moves.values():
+                for r in rows:
+                    if r["why"] and (r["file"], r["cs"]) not in seen:
+                        seen.add((r["file"], r["cs"]))
+                        self._moves_in[(r["file"], self.text(r["file"])[r["as_"]:r["ae"]].strip().decode())] += 1
+        key = (mv["file"], self.text(mv["file"])[mv["as_"]:mv["ae"]].strip().decode())
+        want = m.read_moves.get(key)
+        if want is None:
+            return None
+        m.read_moves_used.add(key)
+        if want != self._moves_in[key]:
+            return f"; the release list read {want} such move(s) in this file and the walk finds {self._moves_in[key]}"
+        return ""
+
     def decide(self):
         m = self.m
         self.views = self.find_views()
@@ -1733,7 +1777,11 @@ class Decider:
                                    "the vector), so neither its element nor its uses can be read"))
                 for mv in m.moves.get(k, []):
                     if mv["why"]:
+                        read = self.move_is_read(mv)
+                        if read == "":
+                            continue
                         at = f" (line {self.line_col(mv['file'], mv['used'])[0]})" if mv["used"] else ""
+                        at += read or ""
                         manual.append((f"{mv['file']}:{mv['line']}:{mv['col']}", f"a move: {mv['why']}{at}"
                                        if self.text(mv["file"])[mv["cs"]:mv["cs"] + 5] == b"std::" else
                                        f"cxx::std::move: {mv['why']}{at}"))
@@ -2410,6 +2458,11 @@ def main() -> int:
         print(f"released: {len(model.released_used)} of the {len(model.released)} listed asks name a "
               "declaration" + (f"; these name none: {', '.join('::'.join(x) for x in idle)}" if idle else ""),
               file=sys.stderr)
+        lost = sorted(set(model.read_moves) - model.read_moves_used)
+        if model.read_moves:
+            print(f"released: {len(model.read_moves_used)} of the {len(model.read_moves)} listed moves are in the "
+                  "walk" + (f"; these are not: {', '.join(f'{f} {e}' for f, e in lost)}" if lost else ""),
+                  file=sys.stderr)
     return 0
 
 
