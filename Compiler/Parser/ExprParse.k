@@ -5930,7 +5930,7 @@ pub class <T: type> ExprParse {
             if i + 1 < (arms.size() as usize) {
                 self._require_parens(unwrap!(body))
             } else if self._is_open_form(body)
-                && isa<Expressions::TryCatchExpr>(unwrap!(body))
+                && isa_and_present<Expressions::TryCatchExpr>(body)
                 && self._overran_default(cast<Expressions::TryCatchExpr>(unwrap!(body))) {
                 self._report_try_in_try(unwrap!(body))
             }

@@ -105,6 +105,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -1016,7 +1017,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
         var *a? = dyn_cast<AssignOperatorExpr>(n->expr)
         if a != &null && a->op_token.kind == TokenKind::OpEqual && a->resolved_op == &null {
             var *l?      = self.tu.strip_parens(a->lhs)
-            var *li?     = dyn_cast<NamedIdentExpr>(unwrap!(l))
+            var *li?     = dyn_cast_if_present<NamedIdentExpr>(l)
             var gi:  i64 = -1
             if li != &null {
                 gi = self._index_of(li->resolved_decl)

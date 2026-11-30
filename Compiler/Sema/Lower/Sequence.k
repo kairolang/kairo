@@ -1610,14 +1610,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// in `stmts` and the chain's base rewritten to read it.
     priv fn _extend_receiver_temp(self, e: *Expr?, stmts: unsafe *ListBuilder<*Stmt>) {
         var *x?                = self.tu.strip_parens(e)
-        var *call?             = dyn_cast<Expressions::CallExpr>(unwrap!(x))
+        var *call?             = dyn_cast_if_present<Expressions::CallExpr>(x)
         var ch:    *ChainExpr? = null
         if call != &null {
             ch = dyn_cast_if_present<ChainExpr>(
                 self.tu.strip_parens(call->callee),
             )
         } else {
-            ch = dyn_cast<ChainExpr>(unwrap!(x))
+            ch = dyn_cast_if_present<ChainExpr>(x)
         }
 
         if ch == &null || ch->base == &null {
@@ -1905,7 +1905,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         // the PRVALUE is bound (elided: no copy or move asked of the type) and
         // its address, or the object, is handed back.
         var *x?   = self.tu.strip_parens(e)
-        var *u?   = dyn_cast<Expressions::UnaryOperatorExpr>(unwrap!(x))
+        var *u?   = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(x)
         var deref = false
         if u != &null
             && u->is_prefix()

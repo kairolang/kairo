@@ -137,6 +137,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -746,7 +747,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// A module- or class-body `eval if` (the carrier holds it). An `eval
     /// for` there stays for FeatureGateCheck.
     fn transform_eval_block_decl(self, n: unsafe *Declarations::EvalBlockDecl) -> [unsafe *Decl] {
-        if n->stmt == &null || !isa<ConditionalStmt>(unwrap!(n->stmt)) {
+        if n->stmt == &null || !isa_and_present<ConditionalStmt>(n->stmt) {
             return ASTWriter<EvalIfFolding>::transform_eval_block_decl(self, n)
         }
 
@@ -879,13 +880,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 break
             }
 
-            if isa<ConditionalStmt>(unwrap!(c->else_)) {
+            if isa_and_present<ConditionalStmt>(c->else_) {
                 c = cast<ConditionalStmt>(unwrap!(c->else_))
                 continue
             }
 
-            chosen = dyn_cast<CompoundStmt>(unwrap!(c->else_))
-            found = true
+            chosen = dyn_cast_if_present<CompoundStmt>(c->else_)
+            found  = true
         }
 
         self._drop_untaken(n, chosen)
@@ -1108,7 +1109,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 break
             }
 
-            if isa<ConditionalStmt>(unwrap!(c->else_)) {
+            if isa_and_present<ConditionalStmt>(c->else_) {
                 c = cast<ConditionalStmt>(unwrap!(c->else_))
                 continue
             }
@@ -1247,7 +1248,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 break
             }
 
-            if isa<ConditionalStmt>(unwrap!(c->else_)) {
+            if isa_and_present<ConditionalStmt>(c->else_) {
                 c = cast<ConditionalStmt>(unwrap!(c->else_))
                 continue
             }
@@ -1389,15 +1390,15 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             e = cast<ParenExpr>(e)->inner
         }
 
-        if isa<BooleanLiteralExpr>(unwrap!(e)) {
+        if isa_and_present<BooleanLiteralExpr>(e) {
             return self._bool(cast<BooleanLiteralExpr>(unwrap!(e))->value)
         }
 
-        if isa<DefinedExpr>(unwrap!(e)) {
+        if isa_and_present<DefinedExpr>(e) {
             return self._bool(self._macro(cast<DefinedExpr>(unwrap!(e))->name))
         }
 
-        if isa<IntegerLiteralExpr>(unwrap!(e)) {
+        if isa_and_present<IntegerLiteralExpr>(e) {
             var r = self._ce.eval_int(e)
             if !r.ok {
                 return self._no(e, "this literal has no value")
@@ -1406,7 +1407,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._int(r)
         }
 
-        if isa<UnaryOperatorExpr>(unwrap!(e)) {
+        if isa_and_present<UnaryOperatorExpr>(e) {
             var *u = cast<UnaryOperatorExpr>(unwrap!(e))
             var k  = u->op_token.kind
             var x  = self._fold(u->operand, depth)
@@ -1432,11 +1433,11 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             )
         }
 
-        if isa<BinaryOperatorExpr>(unwrap!(e)) {
+        if isa_and_present<BinaryOperatorExpr>(e) {
             return self._binary(cast<BinaryOperatorExpr>(unwrap!(e)), depth)
         }
 
-        if isa<NamedIdentExpr>(unwrap!(e)) {
+        if isa_and_present<NamedIdentExpr>(e) {
             var unsafe *d = self._lookup(cast<NamedIdentExpr>(unwrap!(e))->name, e)
             if d == &null {
                 return self._no_or_wait(e)
@@ -1445,7 +1446,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._ref(e, d, depth)
         }
 
-        if isa<ChainExpr>(unwrap!(e)) {
+        if isa_and_present<ChainExpr>(e) {
             var unsafe *d = self._chain(cast<ChainExpr>(unwrap!(e)))
             if d == &null {
                 if self._pending_name {
@@ -1461,11 +1462,11 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._ref(e, d, depth)
         }
 
-        if isa<CallExpr>(unwrap!(e)) && self._dq.call_of(unwrap!(e)) != &null {
+        if isa_and_present<CallExpr>(e) && self._dq.call_of(unwrap!(e)) != &null {
             return self._declared(cast<CallExpr>(unwrap!(e)))
         }
 
-        if isa<CallExpr>(unwrap!(e)) {
+        if isa_and_present<CallExpr>(e) {
             return self._no(
                 e,
                 "a call is computed by C++ after names are resolved; use an 'eval' constant, a literal or 'defined!' here",
@@ -1474,18 +1475,18 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         // Compiler/Spec/Eval.md#deferred-conditions: a type fact. E cannot answer one (types are not
         // resolved), so the `eval if` waits for the late fold, which can.
-        if isa<SizeOfExpr>(unwrap!(e)) || isa<AlignOfExpr>(unwrap!(e)) {
+        if isa_and_present<SizeOfExpr>(e) || isa_and_present<AlignOfExpr>(e) {
             if !self._late() {
                 return self._defer(e, "")
             }
 
-            var is_size = isa<SizeOfExpr>(unwrap!(e))
+            var is_size = isa_and_present<SizeOfExpr>(e)
             var unsafe *ta = if (is_size) => (cast<SizeOfExpr>(unwrap!(e))->type_arg)
                              else => cast<AlignOfExpr>(unwrap!(e))->type_arg
             return self._layout_fact(e, ta, is_size)
         }
 
-        if isa<TypeTraitExpr>(unwrap!(e)) {
+        if isa_and_present<TypeTraitExpr>(e) {
             if !self._late() {
                 return self._defer(e, "")
             }
@@ -2163,7 +2164,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 return
             }
 
-            if isa<ConditionalStmt>(unwrap!(c->else_)) {
+            if isa_and_present<ConditionalStmt>(c->else_) {
                 self._drop_untaken(c->else_, keep)
                 return
             }

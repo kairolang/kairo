@@ -165,7 +165,7 @@ import std
 
 /// `self` as a ParamDecl, the one place the question is answered.
 pub fn ctor_init_is_self(e: *Expr?) -> bool {
-    var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(e))
+    var *ni? = dyn_cast_if_present<NamedIdentExpr>(e)
     if ni == &null || ni->resolved_decl == &null {
         return false
     }

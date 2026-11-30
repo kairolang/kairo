@@ -634,7 +634,7 @@ pub class PatternSpace {
         }
 
         var *s? = self.tu.strip_parens(e)
-        if isa<NullLiteralExpr>(unwrap!(s)) {
+        if isa_and_present<NullLiteralExpr>(s) {
             return "null"
         }
 

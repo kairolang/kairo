@@ -54,6 +54,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -1784,7 +1785,7 @@ extend EmitIR {
             x = cast<ParenExpr>(x)->inner
         }
 
-        var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(x))
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
         if ni == &null || ni->resolved_decl == &null {
             return false
         }

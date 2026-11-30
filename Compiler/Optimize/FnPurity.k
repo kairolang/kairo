@@ -2102,7 +2102,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             )
         }
 
-        var *u? = dyn_cast<Expressions::UnaryOperatorExpr>(unwrap!(dst))
+        var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(dst)
         if u == &null
             || u->op_token.kind != TokenKind::OpAmp
             || u->resolved_op != &null

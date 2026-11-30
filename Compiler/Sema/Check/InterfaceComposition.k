@@ -65,6 +65,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -242,7 +243,7 @@ pub class InterfaceComposition {
                   e:          *Expr?,
                   leaf:       unsafe *usize,
                   @inout out: [Requirement]) -> bool {
-        var *b? = dyn_cast<BinaryOperatorExpr>(unwrap!(e))
+        var *b? = dyn_cast_if_present<BinaryOperatorExpr>(e)
         if b != &null {
             var l: [Requirement]
             var r: [Requirement]

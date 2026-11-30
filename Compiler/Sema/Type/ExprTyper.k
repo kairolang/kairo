@@ -2489,9 +2489,9 @@ pub class ExprTyper
 
             b.first(e->range)
             var *ue? = self.tu.strip_parens(e)
-            if isa<Expressions::BinaryOperatorExpr>(unwrap!(ue))
-                || isa<Expressions::AssignOperatorExpr>(unwrap!(ue))
-                || isa<Expressions::RangeExpr>(unwrap!(ue)) {
+            if isa_and_present<Expressions::BinaryOperatorExpr>(ue)
+                || isa_and_present<Expressions::AssignOperatorExpr>(ue)
+                || isa_and_present<Expressions::RangeExpr>(ue) {
                 b.insert(e->range.start, "(", "convert explicitly")
                 b.insert(e->range.end, f") as {tn}", "convert explicitly")
             } else {

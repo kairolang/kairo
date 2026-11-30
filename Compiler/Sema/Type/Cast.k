@@ -1535,7 +1535,7 @@ pub class <T: type> CastTyping {
     /// operands whose type the cast decides.
     priv fn _is_literal_shape(self, e: *Expr) -> bool {
         var s: *Expr? = self.dyn()->tu.strip_parens(e)
-        if isa<IntegerLiteralExpr>(unwrap!(s))
+        if isa_and_present<IntegerLiteralExpr>(s)
             || isa_and_present<FloatingLiteralExpr>(s)
             || isa_and_present<CharacterLiteralExpr>(s)
             || isa_and_present<BooleanLiteralExpr>(s)
@@ -1569,7 +1569,7 @@ pub class <T: type> CastTyping {
     /// A literal, through parens and prefix operators only.
     priv fn _is_plain_literal(self, e: *Expr) -> bool {
         var s: *Expr? = self.dyn()->tu.strip_parens(e)
-        if isa<IntegerLiteralExpr>(unwrap!(s))
+        if isa_and_present<IntegerLiteralExpr>(s)
             || isa_and_present<FloatingLiteralExpr>(s)
             || isa_and_present<CharacterLiteralExpr>(s)
             || isa_and_present<BooleanLiteralExpr>(s)

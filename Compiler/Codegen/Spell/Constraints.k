@@ -36,6 +36,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations
@@ -1176,7 +1177,7 @@ extend Speller {
             ie = cast<ParenExpr>(ie)->inner
         }
 
-        var *ic? = dyn_cast<CallExpr>(unwrap!(ie))
+        var *ic? = dyn_cast_if_present<CallExpr>(ie)
         if ic == &null || ic->args.size() != 0 || ic->callee == &null {
             return ""
         }

@@ -473,7 +473,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         }
 
         var what = "an 'eval for'"
-        if isa<ConditionalStmt>(unwrap!(n->stmt)) {
+        if isa_and_present<ConditionalStmt>(n->stmt) {
             what = "an 'eval if'"
         }
 

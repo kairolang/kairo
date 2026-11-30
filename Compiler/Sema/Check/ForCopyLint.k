@@ -141,12 +141,12 @@ fn for_copy_place(e: *Expr, d: unsafe *Decl) -> bool {
 fn for_copy_rooted(e: *Expr, d: unsafe *Decl) -> bool {
     var *x? = strip_parens(e)
 
-    var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(x))
+    var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
     if ni != &null {
         return ni->resolved_decl == d
     }
 
-    var *c? = dyn_cast<ChainExpr>(unwrap!(x))
+    var *c? = dyn_cast_if_present<ChainExpr>(x)
     if c == &null {
         return false
     }

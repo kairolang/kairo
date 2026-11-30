@@ -323,7 +323,7 @@ pub class <T: type> MemberTyping {
     /// otherwise.
     fn chain_self_param(self, n: *ChainExpr) -> unsafe *ParamDecl {
         var b:   *Expr? = self.dyn()->tu.strip_parens(n->base)
-        var *id?        = dyn_cast<NamedIdentExpr>(unwrap!(b))
+        var *id?        = dyn_cast_if_present<NamedIdentExpr>(b)
         if id == &null || id->resolved_decl == &null {
             return &null
         }
@@ -1059,7 +1059,7 @@ pub class <T: type> MemberTyping {
     /// reference is its referee), not through a pointer.
     /// `e` is the bare identifier `cxx`, bound to this TU's std overlay.
     priv fn _is_cxx_head(self, e: *Expr?) -> bool {
-        if !isa<NamedIdentExpr>(unwrap!(e)) {
+        if !isa_and_present<NamedIdentExpr>(e) {
             return false
         }
 
@@ -1594,7 +1594,7 @@ pub class <T: type> MemberTyping {
 
         var b0:  *Expr?       = self.dyn()->tu.strip_parens(n->base)
         var d:   unsafe *Decl = &null
-        var *id?              = dyn_cast<NamedIdentExpr>(unwrap!(b0))
+        var *id?              = dyn_cast_if_present<NamedIdentExpr>(b0)
         if id != &null {
             d = id->resolved_decl
         }

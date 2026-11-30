@@ -76,6 +76,7 @@ import AST::Node::Casting::{
     dyn_cast,
     is_recovery,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -1218,7 +1219,7 @@ pub class ASTParse
             return
         }
 
-        if isa<ConditionalStmt>(unwrap!(c->else_)) {
+        if isa_and_present<ConditionalStmt>(c->else_) {
             self._index_eval_branches(
                 c->else_,
                 walk_dc,

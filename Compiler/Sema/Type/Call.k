@@ -2676,27 +2676,27 @@ pub class <T: type> CallTyping {
     priv fn _copy_literal(self, e: *Expr?, at: SourceRange) -> *Expr? {
         var ctx         = self.dyn()->sc->ctx
         var out: *Expr? = null
-        if isa<IntegerLiteralExpr>(unwrap!(e)) {
+        if isa_and_present<IntegerLiteralExpr>(e) {
             var x = ctx->alloc<IntegerLiteralExpr>()
             *x  = std::move(*cast<IntegerLiteralExpr>(unwrap!(e)))
             out = x
-        } else if isa<FloatingLiteralExpr>(unwrap!(e)) {
+        } else if isa_and_present<FloatingLiteralExpr>(e) {
             var x = ctx->alloc<FloatingLiteralExpr>()
             *x  = std::move(*cast<FloatingLiteralExpr>(unwrap!(e)))
             out = x
-        } else if isa<BooleanLiteralExpr>(unwrap!(e)) {
+        } else if isa_and_present<BooleanLiteralExpr>(e) {
             var x = ctx->alloc<BooleanLiteralExpr>()
             *x  = std::move(*cast<BooleanLiteralExpr>(unwrap!(e)))
             out = x
-        } else if isa<CharacterLiteralExpr>(unwrap!(e)) {
+        } else if isa_and_present<CharacterLiteralExpr>(e) {
             var x = ctx->alloc<CharacterLiteralExpr>()
             *x  = std::move(*cast<CharacterLiteralExpr>(unwrap!(e)))
             out = x
-        } else if isa<NullLiteralExpr>(unwrap!(e)) {
+        } else if isa_and_present<NullLiteralExpr>(e) {
             var x = ctx->alloc<NullLiteralExpr>()
             *x  = std::move(*cast<NullLiteralExpr>(unwrap!(e)))
             out = x
-        } else if isa<StringLiteralExpr>(unwrap!(e)) && !cast<StringLiteralExpr>(unwrap!(e))->is_format() {
+        } else if isa_and_present<StringLiteralExpr>(e) && !cast<StringLiteralExpr>(unwrap!(e))->is_format() {
             var x = ctx->alloc<StringLiteralExpr>()
             *x  = std::move(*cast<StringLiteralExpr>(unwrap!(e)))
             out = x

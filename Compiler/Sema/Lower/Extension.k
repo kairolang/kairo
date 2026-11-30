@@ -803,7 +803,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     }
 
     priv fn _is_self(self, e: *Expr?) -> bool {
-        var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(e))
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(e)
         if ni == &null {
             return false
         }
@@ -813,7 +813,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     }
 
     priv fn _is_deref(self, e: *Expr?) -> bool {
-        var *u? = dyn_cast<UnaryOperatorExpr>(unwrap!(e))
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(e)
         return u != &null
             && u->is_prefix()
             && u->resolved_op == &null

@@ -2296,7 +2296,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
 
             var *x? = self._tu.strip_parens(es[a])
-            var *u? = dyn_cast<Expressions::UnaryOperatorExpr>(unwrap!(x))
+            var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(x)
             var addr = u != &null
                 && u->operand != &null
                 && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
@@ -2384,7 +2384,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 )
             }
 
-            var *u? = dyn_cast<Expressions::UnaryOperatorExpr>(unwrap!(x))
+            var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(x)
             var addr = u != &null
                 && u->operand != &null
                 && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
@@ -2666,8 +2666,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                         }
 
                         var *x? = self._tu.strip_parens(es[a])
-                        var *u? = dyn_cast<Expressions::UnaryOperatorExpr>(
-                            unwrap!(x),
+                        var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(
+                            x,
                         )
 
                         if u != &null
@@ -4875,7 +4875,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     priv fn _note_borrow(self, e: *Expr?, out: unsafe *[*Expr]) {
         // `&x` committed as the `@inout` marker borrows `x`.
         var *x?  = self._tu.strip_parens(e)
-        var *mk? = dyn_cast<Expressions::UnaryOperatorExpr>(unwrap!(x))
+        var *mk? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(x)
         if mk != &null && mk->is_mode_marker {
             x = self._tu.strip_parens(mk->operand)
         }
@@ -5103,7 +5103,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// the test true and false.
     priv fn _null_split(self, e: *Expr?, on_t: u8, on_f: u8) -> CondStates {
         var *x? = self._tu.strip_parens(e)
-        if isa<Expressions::CallExpr>(unwrap!(x)) {
+        if isa_and_present<Expressions::CallExpr>(x) {
             return self._split_call(cast<Expressions::CallExpr>(unwrap!(x)), on_t, on_f)
         }
 
@@ -5283,8 +5283,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             built = n->dep_args[0]
         } else {
             var *c?  = self._tu.strip_parens(n->callee)
-            var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(c))
-            var *ch? = dyn_cast<ChainExpr>(unwrap!(c))
+            var *ni? = dyn_cast_if_present<NamedIdentExpr>(c)
+            var *ch? = dyn_cast_if_present<ChainExpr>(c)
             if ni != &null && ni->generic_args.size() > 0 {
                 built = ni->generic_args.get(0)->ty
             } else if ch != &null
@@ -6037,7 +6037,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `x` names a local variable or a by-value parameter of the function
     /// being checked: what C++ moves from when it is returned by name.
     priv fn _returned_local(self, x: *Expr?) -> bool {
-        if !isa<NamedIdentExpr>(unwrap!(x)) || self._fn == &null {
+        if !isa_and_present<NamedIdentExpr>(x) || self._fn == &null {
             return false
         }
 

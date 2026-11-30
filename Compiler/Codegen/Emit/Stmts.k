@@ -50,6 +50,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -114,7 +115,7 @@ const ASSERT_TEXT_MAX: usize = 4096
 /// literal alone, whose bytes argument is that literal. A call that merely
 /// takes a literal argument (`f("x")`) spans more than the literal.
 fn _literal_message(m: *Expr?) -> bool {
-    var *call? = dyn_cast<CallExpr>(unwrap!(m))
+    var *call? = dyn_cast_if_present<CallExpr>(m)
     if call == &null || call->args.size() == 0 {
         return false
     }

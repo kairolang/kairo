@@ -2018,7 +2018,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self.dyn()->flow.env = null_env_copy(c.f)
         // An else-if link is a ConditionalStmt of its own, decided when it
         // is dispatched; a final `else` here is the dependent chain's.
-        var sup_else = sel == 2 && n->else_ != &null && !isa<Statements::ConditionalStmt>(unwrap!(n->else_))
+        var sup_else = sel == 2
+            && n->else_ != &null
+            && !isa_and_present<Statements::ConditionalStmt>(n->else_)
         if sup_else {
             self.dyn()->sc->diag->push_suppress()
         }

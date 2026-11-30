@@ -616,7 +616,7 @@ extend EmitIR {
         )
 
         if n->init != &null {
-            var *ds? = dyn_cast<DeclStmt>(unwrap!(n->init))
+            var *ds? = dyn_cast_if_present<DeclStmt>(n->init)
             if ds == &null {
                 self._ice(n->range, "EmitIR: for-init is not a DeclStmt")
             }

@@ -708,7 +708,7 @@ extend EmitIR {
 
     /// An unknown expression that is a duck chain, or a call through one.
     prot fn _duck_rooted_expr(self, e: *Expr?) -> bool {
-        var *c? = dyn_cast<CallExpr>(unwrap!(e))
+        var *c? = dyn_cast_if_present<CallExpr>(e)
         // A call Sema left untyped because an argument is dependent
         // (`self.prec_of(cur)`, `cur` deduced from a duck call): its result is
         // the instance's, so a local initialised from it is `auto` too.
@@ -723,33 +723,33 @@ extend EmitIR {
         // `unsafe &self.dyn()->frames[i]`: the address of / index into
         // a duck chain is the instance's too, so a local initialised from it
         // is `auto` and its member steps go with the instance.
-        var *ue? = dyn_cast<UnsafeExpr>(unwrap!(e))
+        var *ue? = dyn_cast_if_present<UnsafeExpr>(e)
         if ue != &null {
             return self._duck_rooted_expr(ue->operand)
         }
 
-        var *tc? = dyn_cast<TypeCastExpr>(unwrap!(e))
+        var *tc? = dyn_cast_if_present<TypeCastExpr>(e)
         if tc != &null {
             return self._duck_rooted_expr(tc->operand)
         }
 
-        var *pe? = dyn_cast<ParenExpr>(unwrap!(e))
+        var *pe? = dyn_cast_if_present<ParenExpr>(e)
         if pe != &null {
             return self._duck_rooted_expr(pe->inner)
         }
 
-        var *uo? = dyn_cast<UnaryOperatorExpr>(unwrap!(e))
+        var *uo? = dyn_cast_if_present<UnaryOperatorExpr>(e)
         if uo != &null {
             return self._duck_rooted_expr(uo->operand)
         }
 
         // `m.flag != Kind::None` with a duck operand: C++ types the result.
-        var *be? = dyn_cast<BinaryOperatorExpr>(unwrap!(e))
+        var *be? = dyn_cast_if_present<BinaryOperatorExpr>(e)
         if be != &null {
             return self._duck_rooted_expr(be->lhs) || self._duck_rooted_expr(be->rhs)
         }
 
-        var *se? = dyn_cast<SubscriptExpr>(unwrap!(e))
+        var *se? = dyn_cast_if_present<SubscriptExpr>(e)
         // `self.ops[j].kind`: an element of a C++ vector whose argument
         // is a record nested in a generic class is the instance's, since
         // `vector<Op>` is instantiation-dependent and so is its operator[].
@@ -760,7 +760,7 @@ extend EmitIR {
         // `if (x != &null) => (cast<T>(x)) else => &null` (O26b): an arm that
         // is the instance's makes the whole conditional the instance's; the
         // `&null` arm has no type of its own to contradict that.
-        var *ie? = dyn_cast<IfExpr>(unwrap!(e))
+        var *ie? = dyn_cast_if_present<IfExpr>(e)
         if ie != &null {
             if self._duck_rooted_expr(ie->then_expr) || self._duck_rooted_expr(ie->else_expr) {
                 return true
@@ -780,12 +780,12 @@ extend EmitIR {
         // emitted `auto`, so a step through it is the instance's to look up
         // like any later step of the chain it came from. Without this the
         // step would be an "unbound member step" ICE (Redeclarable::set_prev).
-        var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(e))
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(e)
         if ni != &null {
             return self._duck_local(ni->resolved_decl)
         }
 
-        var *ch? = dyn_cast<ChainExpr>(unwrap!(e))
+        var *ch? = dyn_cast_if_present<ChainExpr>(e)
         if ch == &null {
             return false
         }

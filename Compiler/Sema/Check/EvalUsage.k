@@ -95,7 +95,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions
@@ -1552,11 +1554,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // call in a mixin body): its bounds are still checked, and such a
         // bound is no compile-time value.
         var *e? = self.tu.strip_parens(it)
-        if it->type_ == &null && !isa<Expressions::RangeExpr>(unwrap!(e)) {
+        if it->type_ == &null && !isa_and_present<Expressions::RangeExpr>(e) {
             return
         }
 
-        if isa<Expressions::RangeExpr>(unwrap!(e)) {
+        if isa_and_present<Expressions::RangeExpr>(e) {
             var *r = cast<Expressions::RangeExpr>(unwrap!(e))
             if r->begin == &null || r->end == &null {
                 self._err(
@@ -1573,7 +1575,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         // An eval generator: a call of an `eval fn ... -> yield T`.
-        var *call? = dyn_cast<Expressions::CallExpr>(unwrap!(e))
+        var *call? = dyn_cast_if_present<Expressions::CallExpr>(e)
         if call != &null {
             var unsafe *f = self._callee_fn(call)
             if f != &null && f->is_generator {
@@ -1617,7 +1619,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // An array: an eval constant, or a list literal of eval-able elements.
         var unsafe *at = canon_unqual(it->type_)
         if at != &null && isa<FixedArrayType>(at) && !cast<FixedArrayType>(at)->is_incomplete {
-            if isa<Expressions::ListLiteralExpr>(unwrap!(e)) {
+            if isa_and_present<Expressions::ListLiteralExpr>(e) {
                 var *ll = cast<Expressions::ListLiteralExpr>(unwrap!(e))
                 for var i: usize = 0; i < ll->elements.size(); ++i {
                     self._need_eval(

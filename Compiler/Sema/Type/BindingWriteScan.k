@@ -66,7 +66,7 @@ pub class BindingWriteScan derives RecursiveASTVisitor<BindingWriteScan> {
             x = strip_parens(u->operand)
         }
 
-        var *ni? = dyn_cast<NamedIdentExpr>(unwrap!(x))
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
         return ni != &null && ni->resolved_decl == self.target
     }
 

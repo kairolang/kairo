@@ -2196,7 +2196,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             self._narrowed.pop()
         }
 
-        var sup_else = dep && n->else_ != &null && !isa<ConditionalStmt>(unwrap!(n->else_))
+        var sup_else = dep && n->else_ != &null && !isa_and_present<ConditionalStmt>(n->else_)
         if sup_else {
             self.sc->diag->push_suppress()
         }
@@ -2224,7 +2224,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         if t != &null {
             var *o? = strip_parens(t->operand)
 
-            var *id? = dyn_cast<NamedIdentExpr>(unwrap!(o))
+            var *id? = dyn_cast_if_present<NamedIdentExpr>(o)
             return id != &null
                 && id->resolved_decl != &null
                 && isa<Declarations::GenericParamDecl>(id->resolved_decl)

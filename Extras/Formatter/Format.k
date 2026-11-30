@@ -2968,7 +2968,7 @@ pub class Formatter {
             var prev = cur->then_->range.end.raw()
             var *el? = cur->else_
 
-            if isa<ConditionalStmt>(unwrap!(el)) {
+            if isa_and_present<ConditionalStmt>(el) {
                 var *ec = cast<ConditionalStmt>(unwrap!(el))
                 if ec->then_ == &null {
                     return self._v(st, en)
@@ -2988,7 +2988,7 @@ pub class Formatter {
                 continue
             }
 
-            if isa<CompoundStmt>(unwrap!(el)) {
+            if isa_and_present<CompoundStmt>(el) {
                 self._ungroup_next = chain
                 d = Doc::concat3(
                     d,

@@ -252,7 +252,7 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
                 self.dispatch_expr(c->cond)
             }
 
-            if c->else_ == &null || !isa<Statements::ConditionalStmt>(unwrap!(c->else_)) {
+            if c->else_ == &null || !isa_and_present<Statements::ConditionalStmt>(c->else_) {
                 break
             }
 
@@ -2980,7 +2980,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return out
         }
 
-        var *b? = dyn_cast<BinaryOperatorExpr>(unwrap!(x))
+        var *b? = dyn_cast_if_present<BinaryOperatorExpr>(x)
         if b != &null
             && (b->op_token.kind == TokenKind::OpPipePipe || b->op_token.kind == TokenKind::KwOr) {
             var l = self._pred_false(b->lhs, d, depth + 1)
@@ -2996,7 +2996,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return r
         }
 
-        var *u? = dyn_cast<UnaryOperatorExpr>(unwrap!(x))
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
         if u != &null
             && (u->op_token.kind == TokenKind::OpExclaim || u->op_token.kind == TokenKind::KwNot)
             && self._complete_pred_true(u->operand, d) {
@@ -4385,7 +4385,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         conjuncts(req, unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *e? = self.tu.strip_parens(cs[i])
-            var v = if (isa<ConstraintExpr>(unwrap!(e))) => (self._constraint_vp_at(
+            var v = if (isa_and_present<ConstraintExpr>(e)) => (self._constraint_vp_at(
                         cast<ConstraintExpr>(unwrap!(e)),
                         d,
                         depth,
@@ -4809,7 +4809,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// Conjunct `c` under `d`.
     priv fn _conjunct_vp(self, c: *Expr, d: unsafe *Deduction) -> PartialPredValue {
         var *e? = self.tu.strip_parens(c)
-        if isa<ConstraintExpr>(unwrap!(e)) {
+        if isa_and_present<ConstraintExpr>(e) {
             return self._constraint_vp(cast<ConstraintExpr>(unwrap!(e)), d)
         }
 
@@ -4859,14 +4859,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                               hidden: unsafe *bool) -> string {
         var *e? = self.tu.strip_parens(c)
         var neg = false
-        var *u? = dyn_cast<UnaryOperatorExpr>(unwrap!(e))
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(e)
         if u != &null
             && (u->op_token.kind == TokenKind::OpExclaim || u->op_token.kind == TokenKind::KwNot) {
             neg = true
             e   = self.tu.strip_parens(u->operand)
         }
 
-        var *ce? = dyn_cast<ConstraintExpr>(unwrap!(e))
+        var *ce? = dyn_cast_if_present<ConstraintExpr>(e)
         if ce == &null || ce->rhs == &null {
             return ""
         }
@@ -5077,7 +5077,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        var *u? = dyn_cast<UnaryOperatorExpr>(unwrap!(e))
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(e)
         if u != &null
             && depth < 16
             && (u->op_token.kind == TokenKind::OpExclaim || u->op_token.kind == TokenKind::KwNot) {
@@ -5087,7 +5087,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        var *b? = dyn_cast<BinaryOperatorExpr>(unwrap!(e))
+        var *b? = dyn_cast_if_present<BinaryOperatorExpr>(e)
         if b != &null
             && depth < 16
             && (b->op_token.kind == TokenKind::OpPipePipe || b->op_token.kind == TokenKind::KwOr) {

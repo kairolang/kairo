@@ -855,7 +855,7 @@ pub class TypeUtil {
 
     priv fn _clause_names(self, k: *ConstraintExpr, c: unsafe *Type) -> bool {
         var *e?  = self.strip_parens(k->lhs)
-        var *id? = dyn_cast<NamedIdentExpr>(unwrap!(e))
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(e)
         if id != &null {
             var unsafe *gp = dyn_cast<Declarations::GenericParamDecl>(
                 id->resolved_decl,
@@ -876,7 +876,7 @@ pub class TypeUtil {
             return false
         }
 
-        var *ch? = dyn_cast<ChainExpr>(unwrap!(e))
+        var *ch? = dyn_cast_if_present<ChainExpr>(e)
         if ch == &null || ch->steps.size() == 0 {
             return false
         }

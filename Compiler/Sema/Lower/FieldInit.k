@@ -131,6 +131,7 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -279,11 +280,11 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
             f->init_fold = FieldFold::Int
             f->init_neg  = c.neg
             f->init_mag  = c.mag
-        } else if self.tu.is_bool(t) && isa<BooleanLiteralExpr>(unwrap!(e)) {
+        } else if self.tu.is_bool(t) && isa_and_present<BooleanLiteralExpr>(e) {
             f->init_fold = if (cast<BooleanLiteralExpr>(unwrap!(e))->value) => (FieldFold::True)
                            else => FieldFold::False
         } else if self.tu.is_unsafe_ptr(t)
-            && isa<NullLiteralExpr>(unwrap!(e))
+            && isa_and_present<NullLiteralExpr>(e)
             && cast<NullLiteralExpr>(unwrap!(e))->is_ref {
             f->init_fold = FieldFold::Null
         } else {

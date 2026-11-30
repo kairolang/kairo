@@ -59,6 +59,7 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
 }
 import AST::Node::Declarations::{
     FnBodyKind,
@@ -244,7 +245,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
             }
 
             var *e? = self._tu.strip_parens(cast<ExpressionStmt>(s)->expr)
-            return dyn_cast<CallExpr>(unwrap!(e))
+            return dyn_cast_if_present<CallExpr>(e)
         }
 
         return &null

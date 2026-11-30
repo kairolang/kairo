@@ -74,6 +74,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -496,7 +497,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// are lowered first.
     fn transform_call_expr(self, n: *CallExpr) -> *Expr {
         var *callee? = self.tu.strip_parens(n->callee)
-        var *ce?     = dyn_cast<ChainExpr>(unwrap!(callee))
+        var *ce?     = dyn_cast_if_present<ChainExpr>(callee)
         if ce == &null
             || !ce->has_optional_chaining()
             || n->is_poisoned()
@@ -815,7 +816,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         var unsafe *nt    = self.tu.as_value(e->type_)
         var unsafe *inner = self.tu.nullable_inner(nt)
         var        *x?    = self.tu.strip_parens(e)
-        if LowerSynth::pure(x) && (isa<NamedIdentExpr>(unwrap!(x)) || isa<ChainExpr>(unwrap!(x))) {
+        if LowerSynth::pure(x)
+            && (isa_and_present<NamedIdentExpr>(x) || isa_and_present<ChainExpr>(x)) {
             out.#test = x
             out.value = self._marked_copy(unwrap!(x), nt, inner)
             return out

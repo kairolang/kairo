@@ -79,7 +79,9 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions
@@ -2286,7 +2288,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// form the parser warns about unparenthesized), or sits on the right of
     /// its own operator class (both are left-associative).
     priv fn _derives_src(self, e: *Expr?, parent: u8, rhs: bool) {
-        var *b? = dyn_cast<Expressions::BinaryOperatorExpr>(unwrap!(e))
+        var *b? = dyn_cast_if_present<Expressions::BinaryOperatorExpr>(e)
         if b == &null {
             self.src_expr(e)
             return
@@ -2863,13 +2865,13 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// The interfaces of an `N impl X && N impl Y` conjunction, comma-separated.
     priv fn _assoc_bounds(self, e: *Expr?, first: bool) -> bool {
-        var *b? = dyn_cast<Expressions::BinaryOperatorExpr>(unwrap!(e))
+        var *b? = dyn_cast_if_present<Expressions::BinaryOperatorExpr>(e)
         if b != &null {
             var f = self._assoc_bounds(b->lhs, first)
             return self._assoc_bounds(b->rhs, f)
         }
 
-        var *c? = dyn_cast<Expressions::ConstraintExpr>(unwrap!(e))
+        var *c? = dyn_cast_if_present<Expressions::ConstraintExpr>(e)
         if c == &null {
             return first
         }
@@ -3032,7 +3034,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         // member-position `eval if` / `eval for`. A for loop prints its own
         // `eval`; ConditionalStmt does not carry it yet (StmtParse FIXME).
         if eb->stmt != &null {
-            if isa<Statements::ConditionalStmt>(unwrap!(eb->stmt)) {
+            if isa_and_present<Statements::ConditionalStmt>(eb->stmt) {
                 self.p.paint(Color::Keyword, "eval ")
             }
 

@@ -1957,7 +1957,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                      body:         *Stmt?,
                      @inout cxx_v: [PanicArm],
                      res:          unsafe *VariableDecl) -> *Stmt {
-        var *blk? = dyn_cast<CompoundStmt>(unwrap!(body))
+        var *blk? = dyn_cast_if_present<CompoundStmt>(body)
         if blk == &null {
             var one: [*Stmt]
             one.push(unwrap!(body))

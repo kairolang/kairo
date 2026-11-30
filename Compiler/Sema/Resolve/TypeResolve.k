@@ -1744,7 +1744,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        if isa<CallExpr>(unwrap!(bad)) {
+        if isa_and_present<CallExpr>(bad) {
             self.sc->diag->report(
                 DiagID::SC116E,
                 unwrap!(bad)->range.start,
