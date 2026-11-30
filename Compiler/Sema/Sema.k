@@ -66,6 +66,7 @@ import Sema::Check::CtorInit::CtorInitCheck
 import Sema::Check::EvalUsage::EvalUsageChecking
 import Sema::Check::FeatureGate::FeatureGateCheck
 import Sema::Check::FfiRefReturn::FfiRefReturnCheck
+import Sema::Check::FieldOrderLint::FieldOrderLint
 import Sema::Check::FlagGates::FlagGates
 import Sema::Check::ForCopyLint::ForCopyLint
 import Sema::Check::Init::InitCheck
@@ -1265,6 +1266,11 @@ pub class Sema {
             EnumLayoutQuery(&self.sc).sweep()
             self._arena_note("L:EnumLayoutSweep", _ma)
         }
+
+        // A record whose declared field order wastes padding (OPT003W).
+        // After the sweep: every ADT it may hold is laid out, so a payload
+        // and a field of ADT type both have a size.
+        self._pass<FieldOrderLint>("FieldOrderLint")
 
         // `using Base::name;` for merged base overloads C++ would hide is
         // InterfaceEmitter::_base_usings: a property of the class

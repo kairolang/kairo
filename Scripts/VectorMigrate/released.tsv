@@ -28,3 +28,12 @@ ImportResolver::_dir_pins	contains() asks the map; the two other uses read and w
 # Moves read to the end of their function: the source is assigned again, or dropped, before anything reads it.
 move	Compiler/Sema/Type/Stmt.k	fr->outer_clauses	1	pop_frame(): the frame is popped on the next statement
 move	Compiler/Sema/Type/Stmt.k	fr->outer_same	1	pop_frame(): the frame is popped two statements later, nothing reads it in between
+move	Compiler/Resolution/ImportProbe.k	self._late_collisions	1	take_late_collisions(): assigned an empty vector on the next line
+move	Compiler/Resolution/ImportProbe.k	self._collisions	1	take_collisions(): assigned an empty vector on the next line
+move	Compiler/Resolution/ImportProbe.k	self._root_collisions	1	take_root_collisions(): assigned an empty vector on the next line
+move	Compiler/Interop/Clang/HeaderSet.k	self.files	1	parked across a parse: assigned empty on the next line, restored after
+move	Compiler/Interop/Clang/HeaderSet.k	self.includes	1	parked across a parse: assigned empty on the next line, restored after
+move	Compiler/Tooling/ParseAPI.k	collector->diags	5	each is the last use of the collector before the finally destroys it
+move	Compiler/Tooling/ParseAPI.k	sink->diags	1	the sink is destroyed four lines later
+move	Extras/Formatter/Driver/kfmt.k	collector->diags	1	the next line returns; the finally destroys the collector
+move	Compiler/Support/FileIO/VirtualFileManager.k	other._segments	1	move constructor: assigned an empty vector at its end

@@ -43,3 +43,27 @@ group = "optimization"
 
     keep every payload at most 8 bytes.
     """
+
+[OPT003]
+brief = "field order wastes padding"
+group = "optimization"
+
+    [OPT003.W]
+    explain = """
+    # field order wastes padding
+
+    a struct, class or enum variant payload is laid out in declaration order, each field at its alignment, so a narrow field before a wider one leaves a gap. the same fields ordered by alignment, widest first, would make the record smaller.
+
+    not reported for a union, an `@packed` or `@align` record, a record with an `@align` field, an `ffi` or imported record, a generic record, a class with a base or a virtual method, or a record with a field whose size is not known.
+
+    ## how to fix
+
+    declare the fields in the order the note lists.
+    """
+
+    [OPT003.N]
+    explain = """
+    # suggested field order
+
+    the record's fields ordered by alignment, then size, both widest first; fields that tie keep their declared order. for an enum payload that starts after its tag, the narrowest-first order is suggested when it is smaller, since it fills the gap behind the tag.
+    """

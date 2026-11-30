@@ -1033,23 +1033,21 @@ pub class EnumLayoutQuery {
         return true
     }
 
-    /// A plain Kairo struct or class laid out as C++ lays out its fields:
-    /// in declaration order, each at its alignment, the whole rounded to
-    /// the widest; empty is one byte. Only the shape that rule covers (no
-    /// generic parameters, no base, no virtual method, not from C++):
-    /// anything else is not answered. What reads this pins it: an ADT
-    /// instance's predicted size is a static_assert beside it.
-    priv fn _plain_record_size(self,
-                               d_in:  unsafe *Decl,
-                               size:  unsafe *u64,
-                               align: unsafe *u64) -> bool {
+    /// The fields of `d_in` when it is a plain Kairo struct or class: one
+    /// C++ lays out field by field in declaration order -- no generic
+    /// parameters, no base, no virtual method, not from C++, not a record
+    /// the compiler minted for an ADT or a tuple. Null for anything else.
+    /// _plain_record_size and record_fields share it, so the size a lint
+    /// reports is the size the static_asserts pin.
+    priv fn _plain_fields(self,
+                          d_in: unsafe *Decl) -> unsafe *FrozenList<unsafe *Declarations::FieldDecl> {
         var unsafe *d = NameLookup::representative(d_in)
         if d == &null || decl_is_imported(d) || decl_is_instance(d) {
-            return false
+            return &null
         }
 
         if decl_generic_params(d).size() > 0 {
-            return false
+            return &null
         }
 
         var fields:  unsafe *FrozenList<unsafe *Declarations::FieldDecl>    = &null
@@ -1058,20 +1056,20 @@ pub class EnumLayoutQuery {
         var unsafe *cd = dyn_cast<Declarations::ClassDecl>(d)
         if sd != &null {
             if sd->adt_of != &null || sd->tuple_arity > 0 {
-                return false
+                return &null
             }
 
             fields  = unsafe &sd->fields
             methods = unsafe &sd->methods
         } else if cd != &null {
             if cd->derives_list.size() > 0 {
-                return false
+                return &null
             }
 
             fields  = unsafe &cd->fields
             methods = unsafe &cd->methods
         } else {
-            return false
+            return &null
         }
 
         for var i: usize = 0; i < methods->size(); ++i {
@@ -1080,9 +1078,84 @@ pub class EnumLayoutQuery {
                 && (m->abi == Declarations::AbiKind::Virtual
                     || m->abi == Declarations::AbiKind::Override
                     || m->body_kind == Declarations::FnBodyKind::Virtual) {
-                return false
+                return &null
             }
         }
+
+        return fields
+    }
+
+    /// The per-object fields of the plain record `d` (_plain_fields), in
+    /// declaration order, each with its size and alignment as size_of
+    /// answers for its type. False when `d` is not plain or any field's
+    /// size is unknown. Layout attributes are not applied: a caller that
+    /// cares refuses an `@packed` / `@align` record itself.
+    pub fn record_fields(self,
+                         d:      unsafe *Decl,
+                         out:    unsafe *[unsafe *Declarations::FieldDecl],
+                         sizes:  unsafe *[u64],
+                         aligns: unsafe *[u64]) -> bool {
+        var unsafe *fields = self._plain_fields(d)
+        if fields == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < fields->size(); ++i {
+            var unsafe *f = (*fields)[i]
+            if f == &null || f->is_static() {
+                continue
+            }
+
+            var fs: u64 = 0
+            var fa: u64 = 0
+            if !self.size_of(f->type_, unsafe &fs, unsafe &fa) {
+                return false
+            }
+
+            out->push(f)
+            sizes->push(fs)
+            aligns->push(fa)
+        }
+
+        return true
+    }
+
+    /// Where variant payloads of the laid-out ADT `en` start inside their
+    /// payload struct, and the alignment that start imposes: after the tag
+    /// when the tag sits in the payloads' common prefix, else 0 and 1.
+    /// False when `en` has no layout yet.
+    pub fn payload_start(self,
+                         en:    unsafe *Declarations::EnumDecl,
+                         off:   unsafe *u64,
+                         align: unsafe *u64) -> bool {
+        if !self.has_layout(en) {
+            return false
+        }
+
+        if en->adt_tag_member == &null {
+            *off   = 0
+            *align = 1
+            return true
+        }
+
+        return self.size_of(self.sc->builtin(adt_tag_kind(en)), off, align)
+    }
+
+    /// A plain Kairo struct or class laid out as C++ lays out its fields:
+    /// in declaration order, each at its alignment, the whole rounded to
+    /// the widest; empty is one byte. Only the shape _plain_fields admits;
+    /// anything else is not answered. What reads this pins it: an ADT
+    /// instance's predicted size is a static_assert beside it.
+    priv fn _plain_record_size(self,
+                               d_in:  unsafe *Decl,
+                               size:  unsafe *u64,
+                               align: unsafe *u64) -> bool {
+        var unsafe *fields = self._plain_fields(d_in)
+        if fields == &null {
+            return false
+        }
+
+        var unsafe *d = NameLookup::representative(d_in)
 
         // `@packed` / `@align(N)` (AttrFacts), as clang lays out the
         // `__attribute__((packed, aligned(N)))` Speller writes: a packed
