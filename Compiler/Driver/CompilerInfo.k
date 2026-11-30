@@ -120,8 +120,8 @@ extend CompilerInstance {
     /// kcc's --version (stdout) and -v (stderr): clang's four-line banner,
     /// which build systems read to identify a clang. CMake's ASM compiler id
     /// matches "clang version" in it and meson looks for "clang", so line one
-    /// keeps clang's text behind a "kcc" vendor prefix (the "Apple clang
-    /// version" shape). Its number is clang's, the one -dumpversion and the
+    /// is clang's text with "kcc-" joined to it ("kcc-clang version"), which
+    /// both still match. Its number is clang's, the one -dumpversion and the
     /// __clang_*__ macros report; kcc's own version follows in parentheses.
     /// Target is the triple a compile would use, as -dumpmachine prints it.
     fn print_kcc_banner(self, to_stderr: bool) {
@@ -130,7 +130,7 @@ extend CompilerInstance {
         )
 
         var lines: [string]
-        lines.push(f"kcc {objcache_clang_version()} ({ver})")
+        lines.push(f"kcc-{objcache_clang_version()} ({ver})")
         lines.push(f"Target: {self._effective_triple()}")
         lines.push(
             f"Thread model: {string(unsafe ((thread_model_cstr() as unsafe *const u8) as *const u8))}",

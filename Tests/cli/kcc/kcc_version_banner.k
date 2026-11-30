@@ -22,7 +22,7 @@ fn main() -> i32 { return 0 }
 // RUN: %FileCheck %s --check-prefix=BANNER -DNUM=$(%kcc -dumpversion) -DTRIPLE=$(%kcc -dumpmachine) < %t.d/v.err
 // RUN: %kcc --verbose 2>&1 >/dev/null | %FileCheck %s --check-prefix=BANNER -DNUM=$(%kcc -dumpversion) -DTRIPLE=$(%kcc -dumpmachine)
 
-// BANNER:      {{^}}kcc clang version [[NUM]] {{.*}}(kcc-{{[0-9]+\.[0-9]+\.[0-9]+}}
+// BANNER:      {{^}}kcc-clang version [[NUM]] {{.*}}(kcc-{{[0-9]+\.[0-9]+\.[0-9]+}}
 // BANNER-NEXT: {{^}}Target: [[TRIPLE]]{{$}}
 // BANNER-NEXT: {{^}}Thread model: {{[a-z0-9]+$}}
 // BANNER-NEXT: {{^}}InstalledDir: {{.+}}
@@ -38,6 +38,6 @@ fn main() -> i32 { return 0 }
 // RUN: %kcc -v %t.d/a.cc -o %t.d/a.exe 2> %t.d/vin.err
 // RUN: %t.d/a.exe
 // RUN: %FileCheck %s --check-prefix=VIN < %t.d/vin.err
-// VIN:      {{^}}kcc clang version
+// VIN:      {{^}}kcc-clang version
 // VIN-NEXT: {{^}}Target:
 // VIN-NOT:  [INFO
