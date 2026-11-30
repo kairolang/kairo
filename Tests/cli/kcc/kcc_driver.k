@@ -11,7 +11,7 @@ fn main() -> i32 { return 0 }
 
 // kcc answers --version itself.
 // RUN: %kcc --version | %FileCheck %s --check-prefix=VERSION
-// VERSION: installed version: kcc-
+// VERSION: kcc clang version
 
 // C++ defaults to C++23; -std= reaches clang as given.
 // RUN: %kcc -O2 -Wall %S/inputs/std23.cc -o %t.d/std23
