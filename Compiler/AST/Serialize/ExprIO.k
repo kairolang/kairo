@@ -254,7 +254,7 @@ fn io_integer_literal_expr(ar: *ASTArchive, n: *IntegerLiteralExpr) {
         ar->sema_is(n->pinned_kind == 255, "IntegerLiteralExpr::pinned_kind")
         if has && !ar->reading() {
             ar->sema_is(
-                n->imm == ar->ctx->get_payload_table(n->token)->get<Immediate::IntData>(
+                n->imm == unwrap!(ar->ctx->get_payload_table(n->token))->get<Immediate::IntData>(
                     ar->ctx->unwrap_token(n->token).imm,
                 ),
                 "IntegerLiteralExpr::imm is not its token's slot",
@@ -281,7 +281,7 @@ fn io_floating_literal_expr(ar: *ASTArchive, n: *FloatingLiteralExpr) {
         ar->sema_zero(n->limit as u64, "FloatingLiteralExpr::limit")
         if has && !ar->reading() {
             ar->sema_is(
-                n->imm == ar->ctx->get_payload_table(n->token)->get<Immediate::FloatData>(
+                n->imm == unwrap!(ar->ctx->get_payload_table(n->token))->get<Immediate::FloatData>(
                     ar->ctx->unwrap_token(n->token).imm,
                 ),
                 "FloatingLiteralExpr::imm is not its token's slot",
@@ -326,7 +326,7 @@ fn io_string_literal_expr(ar: *ASTArchive, n: *StringLiteralExpr) {
         ar->sema_null<Decl>(n->udl_op, "StringLiteralExpr::udl_op")
         if has && !ar->reading() {
             ar->sema_is(
-                n->imm == ar->ctx->get_payload_table(n->token)->get<Immediate::StringData>(
+                n->imm == unwrap!(ar->ctx->get_payload_table(n->token))->get<Immediate::StringData>(
                     ar->ctx->unwrap_token(n->token).imm,
                 ),
                 "StringLiteralExpr::imm is not its token's slot",

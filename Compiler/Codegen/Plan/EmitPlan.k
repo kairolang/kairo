@@ -665,7 +665,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// cxx_escaping beside other workers reading it (Speller::is_anon).
     pub fn require_shared(self) {
         eval if defined!(DEBUG) {
-            var unsafe *tu = self._cg->tu
+            var *tu? = self._cg->tu
             if tu != &null
                 && tu->program != &null
                 && Speller::is_entry_tu(tu)

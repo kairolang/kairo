@@ -265,8 +265,8 @@ fn io_ranged_for_stmt(ar: *ASTArchive, n: *Statements::RangedForStmt) {
     ar->stmt<Statements::CompoundStmt>(&n->body)
     eval if defined!(DEBUG) {
         // The iteration protocol X selects and IterLowering places.
-        ar->sema_null<Expr>(n->ev_lo, "RangedForStmt::ev_lo")
-        ar->sema_null<Expr>(n->ev_hi, "RangedForStmt::ev_hi")
+        ar->sema_none<Expr>(n->ev_lo, "RangedForStmt::ev_lo")
+        ar->sema_none<Expr>(n->ev_hi, "RangedForStmt::ev_hi")
         ar->sema_false(n->ev_incl, "RangedForStmt::ev_incl")
         ar->sema_is(
             n->iter_kind == Statements::IterKind::None,
@@ -293,9 +293,9 @@ fn io_ranged_for_stmt(ar: *ASTArchive, n: *Statements::RangedForStmt) {
         ar->sema_is(n->cxx_end_inst == &null, "RangedForStmt::cxx_end_inst")
         ar->sema_null<VariableDecl>(n->cxx_it, "RangedForStmt::cxx_it")
         ar->sema_null<VariableDecl>(n->cxx_end, "RangedForStmt::cxx_end")
-        ar->sema_null<Expr>(n->cxx_cond, "RangedForStmt::cxx_cond")
-        ar->sema_null<Expr>(n->cxx_deref, "RangedForStmt::cxx_deref")
-        ar->sema_null<Expr>(n->cxx_next, "RangedForStmt::cxx_next")
+        ar->sema_none<Expr>(n->cxx_cond, "RangedForStmt::cxx_cond")
+        ar->sema_none<Expr>(n->cxx_deref, "RangedForStmt::cxx_deref")
+        ar->sema_none<Expr>(n->cxx_next, "RangedForStmt::cxx_next")
     }
 }
 

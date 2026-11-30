@@ -1908,6 +1908,19 @@ pub class ASTArchive {
         }
     }
 
+    /// sema_null for a nullable slot.
+    pub fn <T: type> sema_none(self, p: *T?, const what: string) {
+        if self.reading() {
+            return
+        }
+
+        if p != null {
+            self.fail(
+                f"slot the serializer skips is set on a parsed tree: {what}",
+            )
+        }
+    }
+
     pub fn sema_zero(self, v: u64, const what: string) {
         if self.reading() {
             return
