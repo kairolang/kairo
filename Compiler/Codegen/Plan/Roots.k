@@ -288,7 +288,7 @@ extend EmitPlan {
         }
 
         fresh.reachable = reach
-        self._scopes.push_back(fresh)
+        self._scopes.push(fresh)
         var k = self._scopes.size() - 1
 
         // Every block of this (N, X) lives in x's file: N is that file's

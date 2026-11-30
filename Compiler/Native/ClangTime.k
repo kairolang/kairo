@@ -368,8 +368,9 @@ struct Span {
     var dur: u64
 }
 
-fn span_before(const a: Span, const b: Span) -> bool {
-    return a.ts < b.ts
+/// Orders by start.
+fn span_order(a: *const Span, b: *const Span) -> Ordering {
+    return a->ts <=> b->ts
 }
 
 /// TimeReport's clock at `us` on the profiler's clock.
@@ -383,12 +384,12 @@ fn bill(const c: KClangTimeCapture, rec: unsafe *TimeReport::Record, const s: Sp
 
 /// The outermost "CodeGen Function" spans inside [lo, hi) (us), each billed
 /// to `r`, created under `parent` on first use.
-fn bill_irgen(const c:   KClangTimeCapture,
-              const fns: cxx::std::vector<Span>,
-              parent:    unsafe *TimeReport::Record,
-              @inout r:  unsafe *TimeReport::Record,
-              lo:        u64,
-              hi:        u64) {
+fn bill_irgen(const c:  KClangTimeCapture,
+              fns:      [const Span;],
+              parent:   unsafe *TimeReport::Record,
+              @inout r: unsafe *TimeReport::Record,
+              lo:       u64,
+              hi:       u64) {
     var last: u64 = 0 // end of the last billed function: skip nested ones
     for f in fns {
         if f.ts < lo || (f.ts + f.dur) > hi {
@@ -413,7 +414,7 @@ fn bill_irgen(const c:   KClangTimeCapture,
 fn bill_all(const c:  KClangTimeCapture,
             at:       unsafe *TimeReport::Record,
             row:      llvm::StringRef,
-            const v:  cxx::std::vector<Span>,
+            v:        [const Span;],
             total:    u64,
             last_end: u64) {
     var kept: u64                        = 0
@@ -474,14 +475,14 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
         }
     }
 
-    var fe            = cxx::std::vector<Span>()
-    var fns           = cxx::std::vector<Span>()
-    var opt           = cxx::std::vector<Span>()
-    var mc            = cxx::std::vector<Span>()
-    var rd            = cxx::std::vector<Span>()
-    var last_end: u64 = 0                        // us: end of the last span clang kept
-    var tot_opt:  u64 = 0                        // us: "Total <name>", every scope of the name
-    var tot_mc:   u64 = 0
+    var fe:       [Span]
+    var fns:      [Span]
+    var opt:      [Span]
+    var mc:       [Span]
+    var rd:       [Span]
+    var last_end: u64    = 0 // us: end of the last span clang kept
+    var tot_opt:  u64    = 0 // us: "Total <name>", every scope of the name
+    var tot_mc:   u64    = 0
 
     // Exact names only: the profiler also writes a "Total <name>" summary per
     // name at ts 0, read here for what the granularity dropped.
@@ -509,27 +510,27 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
             }
 
             if name == kairo::sref("Frontend") {
-                fe->push_back(s)
+                fe->push(s)
             } else if name == kairo::sref("CodeGen Function") {
-                fns->push_back(s)
+                fns->push(s)
             } else if name == kairo::sref("Optimizer") {
-                opt->push_back(s)
+                opt->push(s)
             } else if name == kairo::sref("CodeGenPasses") {
-                mc->push_back(s)
+                mc->push(s)
             } else if name == kairo::sref("ReadAST") {
-                rd->push_back(s)
+                rd->push(s)
             }
         },
     )
 
-    cxx::std::sort(fe.begin(), fe.end(), span_before)
-    cxx::std::sort(fns.begin(), fns.end(), span_before)
+    fe.sort_by(span_order)
+    fns.sort_by(span_order)
 
     // The progress display's stages: IR generation is the outermost
     // "CodeGen Function" spans plus the finishing "Frontend" span, as billed
     // below; the optimizer and the code generator are their "Total".
     if ProgressMeter::wants_stages() {
-        var irgen_us: u64 = if fe.empty() => 0 else => fe.back().dur
+        var irgen_us: u64 = if fe.is_empty() => 0 else => fe[fe.size() - 1].dur
         var last:     u64 = 0
         for f in fns {
             if f.ts < last {
@@ -564,14 +565,14 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
     }
 
     // From the fill's end to ParseAST: the PCH and everything built on it.
-    if marks.end_ns != 0 && !fe.empty() && at_ns(c, fe.front().ts) > marks.end_ns {
+    if marks.end_ns != 0 && !fe.is_empty() && at_ns(c, fe[0].ts) > marks.end_ns {
         const      lo_ns: u64 = marks.end_ns
-        const      hi_ns: u64 = at_ns(c, fe.front().ts)
+        const      hi_ns: u64 = at_ns(c, fe[0].ts)
         var unsafe *r_pch     = TimeReport::region_under(at, "PCHLoad")
 
         TimeReport::record_span(r_pch, lo_ns, hi_ns - lo_ns)
         const lo_us: u64                        = (lo_ns - c.anchor_ns) / 1000
-        const hi_us: u64                        = fe.front().ts
+        const hi_us: u64                        = fe[0].ts
         var   r_rd:  unsafe *TimeReport::Record = &null
         for s in rd {
             if s.ts < lo_us || (s.ts + s.dur) > hi_us {
@@ -603,8 +604,8 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
         }
     }
 
-    if !fe.empty() {
-        bill(c, TimeReport::region_under(at, "SSALowering"), fe.back())
+    if !fe.is_empty() {
+        bill(c, TimeReport::region_under(at, "SSALowering"), fe[fe.size() - 1])
     }
 
     bill_all(c, at, kairo::sref("Optimize"), opt, tot_opt, last_end)

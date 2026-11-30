@@ -206,19 +206,19 @@ pub class HeaderIndex {
         // in every header imports as opaque. init() is first-caller-wins, so
         // the width comes from exactly where SemaContext takes it; a second
         // source would give usize two sizes depending on who ran first.
-        var pbits:   usize = 64
-        var i64_long       = true
-        var ldb:     usize = 0
-        var lda:     usize = 0
-        var wcb:     usize = 0
-        var aligns         = cxx::std::vector<usize>()
+        var pbits:   usize   = 64
+        var i64_long         = true
+        var ldb:     usize   = 0
+        var lda:     usize   = 0
+        var wcb:     usize   = 0
+        var aligns:  [usize]
         if self._inv != &null {
             pbits    = self._inv->target.pointer_width
             i64_long = self._inv->target.int64_is_long
             ldb      = self._inv->target.long_double_bits
             lda      = self._inv->target.long_double_align
             wcb      = self._inv->target.wchar_bits
-            aligns   = self._inv->target.builtin_align
+            aligns   = self._inv->target.builtin_align.copy()
         }
 
         if pbits == 0 {

@@ -257,7 +257,7 @@ pub class TargetOptions {
     /// The type store aligns each builtin by its row, so Sema's predicted
     /// layouts (a `T?`, an ADT, a tuple) are clang's. Empty, or a 0 row,
     /// means never filled, and the store aligns that builtin to its width.
-    pub var builtin_align: cxx::std::vector<usize>
+    pub var builtin_align: [usize]
 
     /// # C++ `size_t` / `ptrdiff_t` against the fixed-width pair
     ///

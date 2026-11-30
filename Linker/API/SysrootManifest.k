@@ -32,12 +32,13 @@ ffi "c++" import "vector"
 
 import API::FS::LinkFS
 import API::Text::LinkText
+import std
 
 pub struct TomlValue {
-    pub var kind: u8                       = 0 ///< 0 none, 1 string, 2 bool, 3 string array, 4 other scalar
+    pub var kind: u8       = 0     ///< 0 none, 1 string, 2 bool, 3 string array, 4 other scalar
     pub var text: string
-    pub var flag: bool                     = false
-    pub var list: cxx::std::vector<string>
+    pub var flag: bool     = false
+    pub var list: [string]
 }
 
 /// `v.list`, moved out and left empty: the caller's TomlValue is read again
@@ -52,9 +53,9 @@ extend TomlValue {
         }
     }
 
-    pub fn take_list(self) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
-        out.swap(&self.list)
+    pub fn take_list(self) -> [string] {
+        var out = std::move(self.list)
+        self.list = Vector<string>()
         return out
     }
 }
@@ -179,7 +180,7 @@ pub class TomlLite {
                     return false
                 }
 
-                val.list.push_back(item)
+                val.list.push(item)
                 self._skip(true)
                 if self._i < self._s.size() && self._s.data()[self._i] == (',' as u8) {
                     self._i += 1
@@ -318,14 +319,14 @@ pub class SysrootManifest {
     pub var has_libcxx:    bool   = false
     pub var is_static:     bool   = false ///< `static` in the file
 
-    pub var include_dirs: cxx::std::vector<string>
-    pub var lib_dirs:     cxx::std::vector<string>
+    pub var include_dirs: [string]
+    pub var lib_dirs:     [string]
     pub var crt_startup:  [string]
     pub var crt_end:      [string]
     pub var libc_link:    [string]
     pub var libcxx_link:  [string]
     pub var cc_isolation: [string]
-    pub var cc_defines:   cxx::std::vector<string> ///< -D names the prebuilt libc++ was built with
+    pub var cc_defines:   [string] ///< -D names the prebuilt libc++ was built with
     /// clang driver words every C/C++ input compiled for this root needs
     /// (-fwasm-exceptions for a root whose libc++ throws as Wasm EH). The
     /// compiler places them before the user's own flags, so a later
@@ -486,19 +487,6 @@ pub class SysrootManifest {
         }
 
         dst = v.flag
-        return true
-    }
-
-    priv fn _list(self,
-                  const key:  string,
-                  @inout v:   TomlValue,
-                  @inout dst: cxx::std::vector<string>) -> bool {
-        if v.kind != 3 {
-            self.error = f"{key} must be an array of strings"
-            return false
-        }
-
-        dst = v.take_list()
         return true
     }
 

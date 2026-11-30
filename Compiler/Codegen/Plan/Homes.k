@@ -43,25 +43,22 @@ extend EmitPlan {
     /// between kairo and kcc in order alone. Ties (two files, one
     /// key) go by fid; the caller makes keys unique where it can.
     /// Driver thread, before any plan of the codegen runs.
-    pub static fn set_file_ranks(const keys: cxx::std::vector<string>,
-                                 const fids: cxx::std::vector<u32>) {
+    pub static fn set_file_ranks(keys: [const string;], fids: [const u32;]) {
         EmitPlan::_graph_step(GraphPhase::Unset, GraphPhase::Ranked)
-        var ix = cxx::std::vector<usize>()
+        var ix: [usize]
         for var i: usize = 0; i < keys.size(); ++i {
-            ix.push_back(i)
+            ix.push(i)
         }
 
         var *kp = &keys
         var *fp = &fids
-        llvm::sort(
-            ix.begin(),
-            ix.end(),
-            fn (a: usize, b: usize) |kp, fp| -> bool {
-                if (*kp)[a] != (*kp)[b] {
-                    return (*kp)[a] < (*kp)[b]
+        ix.sort_by(
+            fn (a: *const usize, b: *const usize) |kp, fp| -> Ordering {
+                if (*kp)[*a] != (*kp)[*b] {
+                    return (*kp)[*a] <=> (*kp)[*b]
                 }
 
-                return (*fp)[a] < (*fp)[b]
+                return (*fp)[*a] <=> (*fp)[*b]
             },
         )
 
@@ -283,8 +280,7 @@ extend EmitPlan {
     /// codegen (a library built separately), or that no plan
     /// admitted, keeps home_fid. Driver thread, plans finished,
     /// set_graph called.
-    pub static fn assign_homes(plans:      [const unsafe *EmitPlan;],
-                               const keys: cxx::std::vector<string>) {
+    pub static fn assign_homes(plans: [const unsafe *EmitPlan;], keys: [const string;]) {
         EmitPlan::_graph_step(GraphPhase::Graphed, GraphPhase::Homed)
         _HOMES.clear()
         // fid -> index into plans.
@@ -324,8 +320,8 @@ extend EmitPlan {
         // declaration, never its place in its file: every declaration one
         // macro invocation makes is at that invocation, and two generics
         // homed as one leave the second defined by a TU that does not hold it.
-        var gname: [string]
-        var gcand = cxx::std::vector<cxx::std::vector<usize>>()
+        var gname:    [string]
+        var gcand:    [[usize]]
         var gmembers: [[*InstanceEntry]]
         var prims                        = llvm::DenseMap<u64, u32>()
         var by_name                      = llvm::StringMap<u32>()
@@ -378,7 +374,7 @@ extend EmitPlan {
                 g = gname.size()
                 by_name.try_emplace(kairo::sref(name), g as u32)
                 gname.push(name)
-                gcand.push_back(cxx::std::vector<usize>())
+                gcand.push(Vector<usize>())
                 gmembers.push(Vector<*InstanceEntry>())
             } else {
                 g = (git->second as usize)
@@ -394,7 +390,7 @@ extend EmitPlan {
                 }
 
                 if !dup {
-                    gcand[g].push_back(u)
+                    gcand[g].push(u)
                 }
             }
 
@@ -407,15 +403,13 @@ extend EmitPlan {
             var unsafe *cand = unsafe &gcand[g]
             // In module-path order: the first user no other user lies below.
             var *kp = &keys
-            llvm::sort(
-                cand->begin(),
-                cand->end(),
-                fn (a: usize, b: usize) |kp| -> bool {
-                    if (*kp)[a] != (*kp)[b] {
-                        return (*kp)[a] < (*kp)[b]
+            cand->sort_by(
+                fn (a: *const usize, b: *const usize) |kp| -> Ordering {
+                    if (*kp)[*a] != (*kp)[*b] {
+                        return (*kp)[*a] <=> (*kp)[*b]
                     }
 
-                    return a < b
+                    return *a <=> *b
                 },
             )
 

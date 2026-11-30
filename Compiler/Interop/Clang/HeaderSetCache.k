@@ -298,19 +298,17 @@ pub class HeaderSetCache {
         self._pool->wait_group(HEADER_BUILD_GROUP)
     }
 
-    pub fn all(self, @inout out: cxx::std::vector<unsafe *HeaderSet>) {
+    pub fn all(self, @inout out: [unsafe *HeaderSet]) {
         var lock  = kairo::std::LockGuard(self._mu)
         var first = out.size()
         for var it = self._sets.begin(); it != self._sets.end(); ++it {
-            out.push_back(it->second)
+            out.push(it->second)
         }
 
         // By canonical key: the one order independent of which wave thread
         // minted a set first.
-        llvm::sort(
-            out.begin() + (first as isize),
-            out.end(),
-            fn (a: unsafe *const HeaderSet, b: unsafe *const HeaderSet) || -> bool = a->key < b->key,
+        out[first..].sort_by(
+            fn (a: *const (unsafe *HeaderSet), b: *const (unsafe *HeaderSet)) || -> Ordering = (*a)->key <=> (*b)->key,
         )
     }
 
@@ -319,7 +317,7 @@ pub class HeaderSetCache {
     /// does, and an undrained BufferedDiagSink ICEs when the set dies.
     pub fn drain_all(self, engine: *DiagEngine, sm: *SourceManager) {
         self.wait_all()
-        var sets: cxx::std::vector<unsafe *HeaderSet>
+        var sets: [unsafe *HeaderSet]
         self.all(&sets)
         for var i: usize = 0; i < sets.size(); ++i {
             sets[i]->drain_diags(engine, sm)

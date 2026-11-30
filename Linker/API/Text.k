@@ -15,11 +15,11 @@ ffi "c++" import "vector"
 
 pub class LinkText {
     /// An owned copy of every string in `v`.
-    pub static fn copy_list(const v: cxx::std::vector<string>) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    pub static fn copy_list(v: [const string;]) -> [string] {
+        var out: [string]
         out.reserve(v.size())
         for *s in v {
-            out.push_back(s->copy())
+            out.push(s->copy())
         }
 
         return out

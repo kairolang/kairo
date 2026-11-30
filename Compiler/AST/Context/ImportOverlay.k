@@ -82,8 +82,8 @@ pub class OverlayTarget {
 /// keeping every lookup cell-shaped. It is a VIEW built at fold time;
 /// the source cells it references are never mutated.
 pub class OverlayEntry {
-    pub var targets: cxx::std::vector<OverlayTarget>
-    pub var merged:  OverloadCell ///< unioned candidate view; what lookup returns.
+    pub var targets: [OverlayTarget]
+    pub var merged:  OverloadCell    ///< unioned candidate view; what lookup returns.
     /// Ambiguous, and every entity in the collision came from a header: C++
     /// reports such a collision only where the name is USED, so I records it
     /// here and N / T emit R016E at the use (Compiler/Spec/Interop.md#ffi-imports). A collision
@@ -94,7 +94,7 @@ pub class OverlayEntry {
     fn OverlayEntry(self) { }
 
     pub fn add_target(self, t: OverlayTarget) {
-        self.targets.push_back(t)
+        self.targets.push(t)
     }
 
     /// Number of DISTINCT non-function entities held. Two or more is the

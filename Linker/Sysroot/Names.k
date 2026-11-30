@@ -337,7 +337,7 @@ pub class SysNames {
     pub static fn parse(const input:         string,
                         const glibc_default: string,
                         @inout out:          SysTarget,
-                        @inout cands:        cxx::std::vector<string>,
+                        @inout cands:        [string],
                         @inout why:          string) -> bool {
         cands.clear()
         var ver     = ""
@@ -400,7 +400,7 @@ pub class SysNames {
         }
 
         for *t in hits {
-            cands.push_back(t->name.copy())
+            cands.push(t->name.copy())
         }
 
         var names = SysUtil::strings(cands)

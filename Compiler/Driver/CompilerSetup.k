@@ -392,11 +392,11 @@ extend CompilerInstance {
             return true
         }
 
-        var tgt   = SysTarget{}
-        var cands = cxx::std::vector<string>()
-        var why   = ""
-        var name  = want.copy()
-        var sdk   = false
+        var tgt             = SysTarget{}
+        var cands: [string]
+        var why             = ""
+        var name            = want.copy()
+        var sdk             = false
         if SysNames::parse(want, glibc_default_version(), &tgt, &cands, &why) {
             name = tgt.name.copy()
             sdk  = SysSdk::handles(&tgt)
@@ -541,10 +541,10 @@ extend CompilerInstance {
         // _bundled_sysroot_dir matches exactly: the plain triple would find
         // the bundled 2.31 root by spelling and silently build against it.
         if !tg->glibc.is_empty() {
-            var spelled = want.copy() + "-glibc" + tg->glibc
-            var tgt     = SysTarget{}
-            var cands   = cxx::std::vector<string>()
-            var why     = ""
+            var spelled          = want.copy() + "-glibc" + tg->glibc
+            var tgt              = SysTarget{}
+            var cands:  [string]
+            var why              = ""
             want = spelled.copy()
             if SysNames::parse(
                 spelled,
@@ -2233,8 +2233,9 @@ extend CompilerInstance {
 /// long_double_align covers, and the builtins lowered to Kairo classes) keep
 /// the width rule.
 priv fn _fill_builtin_align(t: *TargetOptions, ti: unsafe *clang::TargetInfo) {
-    var n  = (BuiltinKind::COUNT as u8 as usize)
-    var a  = cxx::std::vector<usize>(n, 0)
+    var n: usize   = (BuiltinKind::COUNT as u8 as usize)
+    var a: [usize]
+    a.resize(n, 0 as usize)
     var ch = (ti->getCharAlign() as usize)
     var i64_a = if (t->int64_is_long) => ((ti->getLongAlign() as usize))
                 else => (ti->getLongLongAlign() as usize)

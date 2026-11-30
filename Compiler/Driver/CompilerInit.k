@@ -148,12 +148,12 @@ extend CompilerInstance {
             )
         }
 
-        var srcs  = llvm::SmallVector<string, 8>()
-        var dests = llvm::SmallVector<string, 8>()
-        var next  = cxx::std::vector<string>()
-        var toml  = TomlLite(text)
-        var key   = ""
-        var val   = TomlValue{}
+        var srcs           = llvm::SmallVector<string, 8>()
+        var dests          = llvm::SmallVector<string, 8>()
+        var next: [string]
+        var toml           = TomlLite(text)
+        var key            = ""
+        var val            = TomlValue{}
         while toml.next(&key, &val) {
             if toml.table == "files" && val.kind == 1 {
                 srcs.push_back(key.copy())

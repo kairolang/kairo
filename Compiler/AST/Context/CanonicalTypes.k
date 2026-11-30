@@ -238,7 +238,7 @@ pub class CanonicalTypeStore {
                 ld_bits:       usize,
                 ld_align:      usize,
                 wchar_bits:    usize,
-                const aligns:  cxx::std::vector<usize>) {
+                aligns:        [const usize;]) {
         var lock = kairo::std::LockGuard(self._mu)
         if self._ready {
             return

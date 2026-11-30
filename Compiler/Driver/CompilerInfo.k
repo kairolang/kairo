@@ -166,10 +166,10 @@ extend CompilerInstance {
             // Then the generator's cache, as the --target hook looks: never
             // a build, --version only reports.
             if self.invocation()->target.sysroot.is_empty() {
-                var tgt   = SysTarget{}
-                var cands = cxx::std::vector<string>()
-                var why   = ""
-                var name  = want.copy()
+                var tgt             = SysTarget{}
+                var cands: [string]
+                var why             = ""
+                var name            = want.copy()
                 if SysNames::parse(
                     want,
                     glibc_default_version(),

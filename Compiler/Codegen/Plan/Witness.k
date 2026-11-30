@@ -81,7 +81,7 @@ extend EmitPlan {
         var fresh = WitnessPiece()
         fresh.iface = iface
         fresh.key   = self._spell.witness_name(iface)
-        self._witnesses.push_back(fresh)
+        self._witnesses.push(fresh)
         var k = self._witnesses.size() - 1
 
         // Every requirement it derives is its own member (InterfaceComposition),
@@ -187,7 +187,7 @@ extend EmitPlan {
         fresh.row   = row
         fresh.key   = key.copy()
         fresh.after.push(iface)
-        self._witnesses.push_back(fresh)
+        self._witnesses.push(fresh)
         var k = self._witnesses.size() - 1
 
         self._witness_dep(k, row->conformer)
@@ -364,7 +364,7 @@ extend EmitPlan {
         fresh.key      = key.copy()
         fresh.std_hash = true
         fresh.after.push(iface)
-        self._witnesses.push_back(fresh)
+        self._witnesses.push(fresh)
         self._witness_dep(self._witnesses.size() - 1, row->conformer)
     }
 

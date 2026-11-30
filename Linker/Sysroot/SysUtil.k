@@ -228,7 +228,7 @@ pub class SysUtil {
     }
 
     /// A Kairo list of copies of `v`'s strings.
-    pub static fn strings(const v: cxx::std::vector<string>) -> [string] {
+    pub static fn strings(v: [const string;]) -> [string] {
         var out: [string]
         for *s in v {
             out.push(s->copy())
@@ -238,7 +238,7 @@ pub class SysUtil {
     }
 
     /// `strings(v)`, leaving `v` empty.
-    pub static fn taken(@inout v: cxx::std::vector<string>) -> [string] {
+    pub static fn taken(@inout v: [string]) -> [string] {
         var out = SysUtil::strings(v)
         v.clear()
         return out

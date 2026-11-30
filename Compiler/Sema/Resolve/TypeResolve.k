@@ -6796,7 +6796,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 m.sc    = self.sc
                 m.entry = e
                 m.at    = at
-                self.sc->once_log->push_back(m)
+                self.sc->once_log->push(m)
             }
 
             return

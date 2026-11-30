@@ -389,7 +389,7 @@ pub class ExprTyper
     /// The slots the values being typed right now go into, innermost last
     /// (push_null_target). Only `&null` reads it: when it lands in a safe
     /// pointer, the error names the slot and offers its fix-it there.
-    pub var null_targets: cxx::std::vector<NullTarget>
+    pub var null_targets: [NullTarget]
     /// The `&null` operand of the `==` / `<` being typed, or null. It takes
     /// the other operand's pointer type without storing anything in it, so a
     /// comparison is never the "`&null` into a `*T`" error (LiteralTyping).
@@ -449,12 +449,12 @@ pub class ExprTyper
         t.root    = root
         t.written = written
         t.owner   = owner
-        self.null_targets.push_back(t)
+        self.null_targets.push(t)
     }
 
     fn pop_null_target(self) {
-        if !self.null_targets.empty() {
-            self.null_targets.pop_back()
+        if !self.null_targets.is_empty() {
+            self.null_targets.pop()
         }
     }
 

@@ -349,7 +349,7 @@ pub class SemaContext {
     /// a list the group's TUs share, instead of claimed where T meets them
     /// (TypeResolution::report_selection). Null on the driver, which
     /// claims in order.
-    pub var once_log: unsafe *cxx::std::vector<OnceMention> = &null
+    pub var once_log: unsafe *[OnceMention] = &null
     /// Fills instances of IMPORTED class templates from clang (MemberLookup's
     /// trigger). Build-wide, owned by CompilerInstance and wired by the driver
     /// after construction; null when nothing imports C++; every reader
@@ -679,19 +679,19 @@ pub class SemaContext {
             self.instances  = g->instances()
             self.types      = g->types()
             self.well_known = g->well_known()
-            var pbits:   usize = 64
-            var i64_long       = true
-            var ldb:     usize = 0
-            var lda:     usize = 0
-            var wcb:     usize = 0
-            var aligns         = cxx::std::vector<usize>()
+            var pbits:   usize   = 64
+            var i64_long         = true
+            var ldb:     usize   = 0
+            var lda:     usize   = 0
+            var wcb:     usize   = 0
+            var aligns:  [usize]
             if ctx->ci != &null {
                 pbits    = ctx->ci->target.pointer_width
                 i64_long = ctx->ci->target.int64_is_long
                 ldb      = ctx->ci->target.long_double_bits
                 lda      = ctx->ci->target.long_double_align
                 wcb      = ctx->ci->target.wchar_bits
-                aligns   = ctx->ci->target.builtin_align
+                aligns   = ctx->ci->target.builtin_align.copy()
             }
 
             if pbits == 0 {

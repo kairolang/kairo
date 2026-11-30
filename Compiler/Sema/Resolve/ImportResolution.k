@@ -97,6 +97,7 @@ import Sema::SemaContext::{
 }
 import Token::Token::Token
 import Token::TokenKind::TokenKind
+import std
 import std::c_char
 
 pub class ImportResolution {
@@ -1541,14 +1542,14 @@ pub class ImportResolution {
             return
         }
 
-        var keep = cxx::std::vector<OverlayTarget>()
+        var keep: [OverlayTarget]
         for var i: usize = 0; i < entry->targets.size(); ++i {
             if !self._yields_to_imports(entry->targets[i]) {
-                keep.push_back(entry->targets[i])
+                keep.push(entry->targets[i])
             }
         }
 
-        entry->targets = keep
+        entry->targets = std::move(keep)
     }
 
     priv fn _drop_prelude_handles(self, entry: unsafe *OverlayEntry) {
@@ -1567,16 +1568,16 @@ pub class ImportResolution {
             return
         }
 
-        var keep = cxx::std::vector<OverlayTarget>()
+        var keep: [OverlayTarget]
         for var i: usize = 0; i < entry->targets.size(); ++i {
             if self._is_prelude_handle(entry->targets[i]) {
                 continue
             }
 
-            keep.push_back(entry->targets[i])
+            keep.push(entry->targets[i])
         }
 
-        entry->targets = keep
+        entry->targets = std::move(keep)
     }
 
     priv fn _mark_merged(self, entry: unsafe *OverlayEntry) {

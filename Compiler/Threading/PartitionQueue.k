@@ -88,9 +88,9 @@ pub class PartitionQueue {
     /// its move has to relax through the atomic counter.
     type Cell = kairo::SeqCell<Task, CACHE_LINE>
 
-    priv var _buf:  cxx::std::vector<Self::Cell>
-    priv var _mask: u64                          = 0
-    priv var _cap:  u64                          = 0
+    priv var _buf:  [Self::Cell]
+    priv var _mask: u64          = 0
+    priv var _cap:  u64          = 0
 
     priv var _enqueue_pos: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
     priv var _dequeue_pos: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
@@ -118,7 +118,10 @@ pub class PartitionQueue {
 
         self._cap  = (c as u64)
         self._mask = ((c - 1) as u64)
-        self._buf.resize(c)
+        self._buf.reserve(c)
+        for _ in (0 as usize)..c {
+            self._buf.push(Self::Cell())
+        }
 
         for i in (0 as usize)..c {
             self._buf[i].seq.store(i as u64, kairo::std::MemoryOrder::relaxed)
@@ -134,7 +137,10 @@ pub class PartitionQueue {
 
         self._cap  = (c as u64)
         self._mask = ((c - 1) as u64)
-        self._buf.resize(c)
+        self._buf.reserve(c)
+        for _ in (0 as usize)..c {
+            self._buf.push(Self::Cell())
+        }
 
         for i in (0 as usize)..c {
             self._buf[i].seq.store(i as u64, kairo::std::MemoryOrder::relaxed)

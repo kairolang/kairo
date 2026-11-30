@@ -1267,9 +1267,9 @@ pub class <T: type> LiteralTyping {
 
         b.first(n->range, "the null address")
         var why = f"a pointer that may be absent is '{ts}?', and a raw pointer that may hold '&null' is 'unsafe {ts}'"
-        var slot:    unsafe *NullTarget            = &null
-        var targets: *cxx::std::vector<NullTarget> = &self.dyn()->null_targets
-        var i                                      = targets->size()
+        var slot:    unsafe *NullTarget = &null
+        var targets: *[NullTarget]      = &self.dyn()->null_targets
+        var i                           = targets->size()
         while i > 0 {
             i -= 1
             if self._value_of((*targets)[i].root, e) {

@@ -263,7 +263,7 @@ pub class FrontendAction {
     /// Each Kairo TU's interface facts, taken at Checked under
     /// --dump-interface / --dump-deps and written at the end of _sema. Only
     /// the driver thread appends (_sema_finish runs there).
-    priv var _incr: cxx::std::vector<FileFacts>
+    priv var _incr: [FileFacts]
     /// Registry entries the last retract() re-armed (refresh() checks that
     /// its Sema made each live again).
     priv var _rearmed:     [*InstanceEntry]
@@ -1806,7 +1806,7 @@ pub class FrontendAction {
             }
         }
 
-        var kept = cxx::std::vector<FileFacts>()
+        var kept: [FileFacts]
         for var i: usize = 0; i < self._incr.size(); ++i {
             var drop = false
             for var fid: u32 in fids {
@@ -1816,7 +1816,7 @@ pub class FrontendAction {
             }
 
             if !drop {
-                kept.push_back(self._incr[i].copy())
+                kept.push(self._incr[i].copy())
             }
         }
 
@@ -2908,7 +2908,7 @@ pub class FrontendAction {
                     unsafe &facts,
                 )
 
-                self._incr.push_back(facts)
+                self._incr.push(facts)
                 has_facts = true
             }
 
@@ -3816,7 +3816,7 @@ pub class FrontendAction {
         // a TU's stream, and so its object, must be the same in every graph
         // that holds it, or kairo, kcc and kfmt could not share one cache.
         // Always, cache or not: a reused object is what a clean compile writes.
-        var jkeys           = cxx::std::vector<string>()
+        var jkeys:  [string]
         var gmods:  [u32]
         var gedges: [[u32]]
         finally {
@@ -3824,9 +3824,9 @@ pub class FrontendAction {
         }
 
         {
-            var _tg   = TimeRegion("GraphFacts")
-            var rkeys = cxx::std::vector<string>()
-            var rfids = cxx::std::vector<u32>()
+            var _tg             = TimeRegion("GraphFacts")
+            var rkeys: [string]
+            var rfids: [u32]
             for var gf: u32 in self._graph {
                 var *gctx? = self._global_scope->get_context(gf)
                 if gctx == &null || gctx->tu == &null {
@@ -3835,7 +3835,7 @@ pub class FrontendAction {
 
                 var gcg = CodegenContext(gctx, &null, psym, insts)
                 var gsp = Speller(unsafe &gcg)
-                rkeys.push_back(
+                rkeys.push(
                     "0" + self._module_key(
                         &gsp,
                         gctx->tu,
@@ -3843,7 +3843,7 @@ pub class FrontendAction {
                     ),
                 )
 
-                rfids.push_back(gf)
+                rfids.push(gf)
             }
 
             // Headers (a foreign declaration's file) after every module, by path.
@@ -3853,8 +3853,8 @@ pub class FrontendAction {
                         continue
                     }
 
-                    rkeys.push_back("1" + hs->files[i].path)
-                    rfids.push_back(hs->files[i].kfid)
+                    rkeys.push("1" + hs->files[i].path)
+                    rfids.push(hs->files[i].kfid)
                 }
             }
 
@@ -3893,7 +3893,7 @@ pub class FrontendAction {
             for var j: unsafe *CodegenJob in jobs {
                 var kcg = CodegenContext(j->ctx, &null, psym, insts)
                 var ksp = Speller(unsafe &kcg)
-                jkeys.push_back(
+                jkeys.push(
                     self._module_key(&ksp, j->ctx->tu, Path(j->path).filename()),
                 )
             }
@@ -5686,7 +5686,7 @@ pub class FrontendAction {
         }
 
         if self._ci->headers() != &null {
-            var hsets: cxx::std::vector<unsafe *HeaderSet>
+            var hsets: [unsafe *HeaderSet]
             self._ci->headers()->all(&hsets)
             var live:   usize = 0
             var hbytes: usize = 0
@@ -5974,7 +5974,7 @@ pub class SemaSlot {
     /// (SemaContext::once_log; one thread runs a front, so this is the
     /// one-thread order within the group). The driver claims them at the
     /// group's turn (FrontendAction::_settle_once).
-    pub var once: cxx::std::vector<OnceMention>
+    pub var once: [OnceMention]
 
     fn SemaSlot(self) { }
 

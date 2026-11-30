@@ -98,9 +98,9 @@ pub class LinkFS {
     }
 
     /// Entry NAMES directly in `dir`, unsorted. Empty if unreadable.
-    pub static fn list_dir(const dir: string) -> cxx::std::vector<string> {
-        var out                      = cxx::std::vector<string>()
-        var ec: cxx::std::error_code
+    pub static fn list_dir(const dir: string) -> [string] {
+        var out: [string]
+        var ec:  cxx::std::error_code
         var it = llvm::sys::fs::directory_iterator(
             llvm::Twine(kairo::sref(dir)),
             &ec,
@@ -110,7 +110,7 @@ pub class LinkFS {
         var end = llvm::sys::fs::directory_iterator()
         while ec.value() == 0 && it != end {
             var p = it->path()
-            out.push_back(
+            out.push(
                 LinkFS::filename(
                     string::from_bytes_unchecked(
                         unsafe ((p.data() as unsafe *const u8) as *const u8),

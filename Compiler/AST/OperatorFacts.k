@@ -84,10 +84,10 @@ pub class OperatorRow {
 /// A keyword form (`bitand`, `and_eq`) has its own row: it is its own
 /// token kind, with its symbol's facts and no `ext` name (an extension's
 /// operator is named from the symbol it is spelled with).
-fn make_operator_table() -> cxx::std::vector<OperatorRow> {
-    var rows: cxx::std::vector<OperatorRow>
+fn make_operator_table() -> [OperatorRow] {
+    var rows: [OperatorRow]
     rows.reserve(51)
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpPlus,
             "+",
@@ -99,7 +99,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpMinus,
             "-",
@@ -111,7 +111,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpStar,
             "*",
@@ -123,7 +123,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpSlash,
             "/",
@@ -135,7 +135,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpPercent,
             "%",
@@ -147,7 +147,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpEqualEqual,
             "==",
@@ -159,7 +159,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpExclaimEqual,
             "!=",
@@ -171,7 +171,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpLess,
             "<",
@@ -183,7 +183,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpLessEqual,
             "<=",
@@ -195,7 +195,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpGreater,
             ">",
@@ -207,7 +207,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpGreaterEqual,
             ">=",
@@ -219,7 +219,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpLessEqualGreater,
             "<=>",
@@ -231,7 +231,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpAmp,
             "&",
@@ -243,7 +243,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpPipe,
             "|",
@@ -255,7 +255,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpCaret,
             "^",
@@ -267,7 +267,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpTilde,
             "~",
@@ -279,7 +279,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpLessLess,
             "<<",
@@ -291,7 +291,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpGreaterGreater,
             ">>",
@@ -303,7 +303,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpPlusEqual,
             "+=",
@@ -315,7 +315,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpMinusEqual,
             "-=",
@@ -327,7 +327,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpStarEqual,
             "*=",
@@ -339,7 +339,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpSlashEqual,
             "/=",
@@ -351,7 +351,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpPercentEqual,
             "%=",
@@ -363,7 +363,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpAmpEqual,
             "&=",
@@ -375,7 +375,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpPipeEqual,
             "|=",
@@ -387,7 +387,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpCaretEqual,
             "^=",
@@ -399,7 +399,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpLessLessEqual,
             "<<=",
@@ -411,7 +411,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpGreaterGreaterEqual,
             ">>=",
@@ -423,7 +423,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpExclaim,
             "!",
@@ -435,7 +435,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpAmpAmp,
             "&&",
@@ -447,7 +447,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpPipePipe,
             "||",
@@ -459,7 +459,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpPlusPlus,
             "++",
@@ -471,7 +471,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpMinusMinus,
             "--",
@@ -483,7 +483,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::OpArrow,
             "->",
@@ -495,7 +495,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwAnd,
             "&&",
@@ -507,7 +507,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwOr,
             "||",
@@ -519,7 +519,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwNot,
             "!",
@@ -531,7 +531,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwXor,
             "^",
@@ -543,7 +543,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwBitand,
             "&",
@@ -555,7 +555,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwBitor,
             "|",
@@ -567,7 +567,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwCompl,
             "~",
@@ -579,7 +579,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwNotEq,
             "!=",
@@ -591,7 +591,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwAndEq,
             "&=",
@@ -603,7 +603,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwOrEq,
             "|=",
@@ -615,7 +615,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwXorEq,
             "^=",
@@ -627,7 +627,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwAs,
             "",
@@ -639,7 +639,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwFinally,
             "",
@@ -651,7 +651,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwAwait,
             "",
@@ -663,7 +663,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwSpawn,
             "",
@@ -675,7 +675,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwThread,
             "",
@@ -687,7 +687,7 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
         ),
     )
 
-    rows.push_back(
+    rows.push(
         OperatorRow(
             TokenKind::KwPanic,
             "",
@@ -704,8 +704,8 @@ fn make_operator_table() -> cxx::std::vector<OperatorRow> {
 
 /// The operator table: one row per operator token kind that has a C++
 /// spelling, a compound twin, or one of the flags.
-pub fn operator_table() -> *cxx::std::vector<OperatorRow> {
-    static OperatorTable: cxx::std::vector<OperatorRow> = make_operator_table()
+pub fn operator_table() -> *[OperatorRow] {
+    static OperatorTable: [OperatorRow] = make_operator_table()
     return &OperatorTable
 }
 

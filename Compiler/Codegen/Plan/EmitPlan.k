@@ -410,10 +410,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _members: [*InstanceEntry]
     /// Every extension scope the plan touches. Indexed while the closure
     /// runs (it grows); PlanEntry::scope points in only once it is done.
-    prot var _scopes: cxx::std::vector<ExtScope>
+    prot var _scopes: [ExtScope]
     /// Every witness piece the plan holds: interface primaries and row
     /// specializations. Index-based while the closure runs, as _scopes.
-    prot var _witnesses: cxx::std::vector<WitnessPiece>
+    prot var _witnesses: [WitnessPiece]
     /// Rows whose ConformanceRow::assoc_rows _witness_row has followed.
     prot var _assoc_seen: [unsafe *ConformanceRow]
 

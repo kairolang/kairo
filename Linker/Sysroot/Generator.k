@@ -181,9 +181,9 @@ pub class SysGen {
     pub fn ensure(self, const target: string, @inout path: string, @inout out: SysOutcome) -> bool {
         // macOS and MSVC roots are the user's SDK plus the shipped overlay,
         // not the share tree's stages (Sdk.k).
-        var st    = SysTarget{}
-        var cands = cxx::std::vector<string>()
-        var why   = ""
+        var st              = SysTarget{}
+        var cands: [string]
+        var why             = ""
         if SysNames::parse(target, glibc_default_version(), &st, &cands, &why)
             && SysSdk::handles(&st) {
             var sc = self.cache()
@@ -323,7 +323,7 @@ pub class SysGen {
             return false
         }
 
-        if LinkFS::exists(out_dir) && !LinkFS::list_dir(out_dir).empty() {
+        if LinkFS::exists(out_dir) && !LinkFS::list_dir(out_dir).is_empty() {
             return out.refuse(f"--out {out_dir} exists and is not empty", "")
         }
 
@@ -356,9 +356,9 @@ pub class SysGen {
             )
         }
 
-        var t     = SysTarget{}
-        var cands = cxx::std::vector<string>()
-        var why   = ""
+        var t               = SysTarget{}
+        var cands: [string]
+        var why             = ""
         if !SysNames::parse(m.triple, glibc_default_version(), &t, &cands, &why) {
             return out.fail(f"validation failed at manifest: triple: {why}", "")
         }
@@ -734,8 +734,8 @@ pub class SysGen {
             gdef = gv.default_.copy()
         }
 
-        var cands = cxx::std::vector<string>()
-        var why   = ""
+        var cands: [string]
+        var why             = ""
         if !SysNames::parse(target, gdef, &p.target, &cands, &why) {
             return out.refuse(why, "")
         }
