@@ -389,9 +389,13 @@ pub class <D: type> ASTWriter {
                 continue
             }
 
-            var results = self.dyn()->transform_decl(orig)
+            var results: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
+                orig,
+            )
+
             if !changed {
-                if results.size() == 1 && results[0] == orig {
+                var was: unsafe *Decl = unsafe &*orig
+                if results.size() == 1 && results[0] == was {
                     continue
                 }
 
@@ -402,7 +406,7 @@ pub class <D: type> ASTWriter {
             }
 
             for var j: usize = 0; j < results.size(); j++ {
-                buf.push(results[j])
+                buf.push(unsafe (results[j] as *Decl))
             }
         }
 
@@ -2802,7 +2806,7 @@ pub class <D: type> ASTWriter {
 
     /// Transform a single subtree of any family. Useful for targeted rewrites
     /// (e.g. one function body) without walking the whole TU.
-    fn run_on_decl(self, d: *Decl) -> cxx::std::vector<*Decl> {
+    fn run_on_decl(self, d: *Decl) -> cxx::std::vector<unsafe *Decl> {
         return self.dyn()->transform_decl(d)
     }
 
