@@ -356,7 +356,7 @@ pub class IncludeEmitter {
                 ksize:     u32,
                 psym:      *PreprocessorSymbolTable?,
                 instances: unsafe *InstantiationRegistry,
-                out:       unsafe *cxx::std::vector<clang::Token>,
+                out:       unsafe *[clang::Token],
                 keep:      unsafe *[unsafe *TokenSink],
                 lines:     unsafe *[string],
                 seen:      unsafe *IncludedDecls,
@@ -539,9 +539,9 @@ pub class IncludeEmitter {
         sink->finish()
 
         for var i: usize = 0; i < sink->token_count(); ++i {
-            out->push_back(*sink->get_token(i))
+            out->push(*sink->get_token(i))
             if printing {
-                out->back().setFlag(clang::Token::LeadingSpace)
+                (*out)[out->size() - 1].setFlag(clang::Token::LeadingSpace)
             }
         }
 

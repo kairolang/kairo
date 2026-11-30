@@ -92,7 +92,7 @@ extend CompilerInstance {
     }
 
     /// The host's angled search path (-I): _quote_dirs without -iquote.
-    priv fn _angle_dirs(self) -> cxx::std::vector<string> {
+    priv fn _angle_dirs(self) -> [string] {
         var out = self.invocation()->clang_include_dirs()
         var *fl = &self.invocation()->codegen.cxx_flags
         for var i: usize = 0; i < fl->size(); ++i {
@@ -104,7 +104,7 @@ extend CompilerInstance {
 
             if w == "-I" {
                 if i + 1 < fl->size() {
-                    out.push_back((*fl)[i + 1].copy())
+                    out.push((*fl)[i + 1].copy())
                 }
 
                 i += 1
@@ -112,7 +112,7 @@ extend CompilerInstance {
             }
 
             if LinkText::starts_with(w.copy(), "-I") {
-                out.push_back(
+                out.push(
                     string(
                         unsafe (((w.data() as unsafe *const u8) + 2) as *const u8),
                         w.size() - 2,
@@ -129,27 +129,27 @@ extend CompilerInstance {
     /// FlagTranslator::to_driver writes them for a C/C++ input:
     /// clang_include_dirs (-I, --ffi-include, --cxx-include), then the words
     /// in --cxx-flags.
-    priv fn _quote_dirs(self) -> cxx::std::vector<string> {
-        var quote = cxx::std::vector<string>()
-        var angle = self.invocation()->clang_include_dirs()
-        var *fl   = &self.invocation()->codegen.cxx_flags
+    priv fn _quote_dirs(self) -> [string] {
+        var quote: [string]
+        var angle           = self.invocation()->clang_include_dirs()
+        var *fl             = &self.invocation()->codegen.cxx_flags
         for var i: usize = 0; i < fl->size(); ++i {
             var w = (*fl)[i].copy()
             var next = if (i + 1 < fl->size()) => ((*fl)[i + 1].copy()) else => ""
             if w == "-iquote" {
-                quote.push_back(next)
+                quote.push(next)
                 i += 1
                 continue
             }
 
             if w == "-I" {
-                angle.push_back(next)
+                angle.push(next)
                 i += 1
                 continue
             }
 
             if LinkText::starts_with(w.copy(), "-iquote") {
-                quote.push_back(
+                quote.push(
                     string(
                         unsafe (((w.data() as unsafe *const u8) + 7) as *const u8),
                         w.size() - 7,
@@ -160,7 +160,7 @@ extend CompilerInstance {
             }
 
             if LinkText::starts_with(w.copy(), "-I") {
-                angle.push_back(
+                angle.push(
                     string(
                         unsafe (((w.data() as unsafe *const u8) + 2) as *const u8),
                         w.size() - 2,
@@ -172,7 +172,7 @@ extend CompilerInstance {
         }
 
         for *d in angle {
-            quote.push_back(d->copy())
+            quote.push(d->copy())
         }
 
         return quote

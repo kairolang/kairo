@@ -618,6 +618,30 @@ fn is_null_literal(e: *Expr?) -> bool {
     return x != &null && isa<NullLiteralExpr>(x)
 }
 
+/// `Base::m(self, a)`: a method called with its receiver written as the
+/// first argument (an explicit base call), so argument i is parameter i,
+/// and `self` goes by reference, not by value.
+fn explicit_self(c: *CallExpr, fd: unsafe *FunctionDecl) -> bool {
+    if c->args.size() == 0
+        || c->args.size() != fd->params.size()
+        || !(*fd->params.get(0))->is_self {
+        return false
+    }
+
+    var *x? = strip_wrap(*c->args.get(0))
+    if x == &null {
+        return false
+    }
+
+    var *ni? = dyn_cast<NamedIdentExpr>(x)
+    if ni == &null || ni->resolved_decl == &null {
+        return false
+    }
+
+    var unsafe *pd = dyn_cast<ParamDecl>(ni->resolved_decl)
+    return pd != &null && pd->is_self
+}
+
 /// The members of `std::vector` that give a reference to an element.
 fn is_element_read(const n: string) -> bool {
     return n == "back" || n == "front" || n == "at"
@@ -859,9 +883,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             var *ni? = dyn_cast<NamedIdentExpr>(x)
             if ni != &null {
                 return ni->resolved_decl != &null
-                    && self.const_refs.contains(
-                        ni->resolved_decl as usize as u64,
-                    )
+                    && (ni->resolved_decl as usize as u64) in self.const_refs
             }
 
             var *sub? = dyn_cast<SubscriptExpr>(x)
@@ -949,7 +971,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         var row = f"Q\tname\t{name}\t{loc_row(self.wctx, at)}\t{why}"
-        if self.asked.contains(row) {
+        if row in self.asked {
             return
         }
 
@@ -1078,7 +1100,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         // Every place a record is built in an arena is a row; the places it
         // is built by value are many, and one of them says it all.
         if family == "value" {
-            if self.made.contains(rk) {
+            if rk in self.made {
                 return
             }
 
@@ -1119,7 +1141,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             x = dc->owner_decl()
             if x != &null
                 && (isa<ClassDecl>(x) || isa<StructDecl>(x))
-                && around.contains(x as usize as u64) {
+                && (x as usize as u64) in around {
                 return true
             }
         }
@@ -1314,7 +1336,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         // that made it.
         var captured: {string}
         for *r in self.refs {
-            if r->key.size() == 0 || captured.contains(r->key) {
+            if r->key.size() == 0 || r->key in captured {
                 continue
             }
 
@@ -2466,7 +2488,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     fn visit_expr(self, n: *Expr) -> bool {
         if n->type_ == &null
             || !mentions(n->type_, 0)
-            || self.seen.contains(id_of(n))
+            || id_of(n) in self.seen
             || isa<NullLiteralExpr>(n) {
             return true
         }
@@ -2528,7 +2550,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
         }
 
-        if n->steps.size() > 0 && !self.callees.contains(id_of(n)) {
+        if n->steps.size() > 0 && !(id_of(n) in self.callees) {
             var unsafe *d = n->steps.get(n->steps.size() - 1)->resolved_decl
             if d != &null && isa<FunctionDecl>(d) {
                 self.ask_fn(
@@ -2545,13 +2567,13 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if n->resolved_decl != &null
             && (isa<VariableDecl>(n->resolved_decl) || isa<ParamDecl>(n->resolved_decl))
-            && !self.based.contains(id_of(n)) {
+            && !(id_of(n) in self.based) {
             self.note_read(n->resolved_decl, n->range.start, "")
         }
 
         if n->resolved_decl != &null
             && isa<FunctionDecl>(n->resolved_decl)
-            && !self.callees.contains(id_of(n)) {
+            && !(id_of(n) in self.callees) {
             self.ask_fn(
                 n->resolved_decl,
                 n->range.start,
@@ -3321,7 +3343,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         var skip: usize = 0
-        if fd->params.size() > 0 && (*fd->params.get(0))->is_self {
+        if fd->params.size() > 0 && (*fd->params.get(0))->is_self && !explicit_self(c, fd) {
             skip = 1
         }
 
@@ -3387,7 +3409,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         var is_stmt = 0
-        if self.stmts.contains(id_of(c)) {
+        if id_of(c) in self.stmts {
             is_stmt = 1
         }
 
@@ -3630,6 +3652,11 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 pd = self.param_of(n, fd, i)
             }
 
+            // The receiver of an explicit base call is passed by reference.
+            if pd != &null && pd->is_self {
+                continue
+            }
+
             // A parameter that is a node takes its argument as a flow even
             // when the argument's type is one the walk cannot read.
             var takes = pd == &null || (pd->mode == ParamMode::Value && !pd->is_const)
@@ -3772,7 +3799,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// argument of a call.
     fn visit_chain_type(self, n: *ChainType) -> bool {
         var unsafe *t = unsafe (n as unsafe *Type)
-        if !t->range.is_valid() || self.claimed.contains(t as usize as u64) {
+        if !t->range.is_valid() || (t as usize as u64) in self.claimed {
             return true
         }
 

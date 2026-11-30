@@ -338,7 +338,7 @@ pub class InterfacePCH {
             return false
         }
 
-        var toks = cxx::std::vector<clang::Token>()
+        var toks: [clang::Token]
         for var i: usize = 0; i < self._ctxs.size(); ++i {
             var em = IncludeEmitter()
             em.agree = self.agree != &null
@@ -418,7 +418,7 @@ pub class InterfacePCH {
         // The stream's end, on the last TU's last byte as a TU's own is.
         var unsafe *last = self._keep[self._keep.size() - 1]
         last->eof()
-        toks.push_back(*last->get_token(last->token_count() - 1))
+        toks.push(*last->get_token(last->token_count() - 1))
         self.tokens = toks.size()
 
         var n   = toks.size()

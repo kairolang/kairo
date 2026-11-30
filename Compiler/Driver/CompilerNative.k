@@ -297,11 +297,11 @@ extend CompilerInstance {
             }
 
             if hit {
-                self._rt_invs.push_back(none)
+                self._rt_invs.push(none)
                 self._rt_ents.push("")
                 self._rt_oks.push(1 as u8)
             } else {
-                self._rt_invs.push_back(inv)
+                self._rt_invs.push(inv)
                 self._rt_ents.push(entry)
                 self._rt_oks.push(0 as u8)
             }
@@ -310,8 +310,8 @@ extend CompilerInstance {
             self._rt_logs.push("")
         }
 
-        var unsafe *be    = self._backend
-        var unsafe *inv_p = self._rt_invs.data()
+        var unsafe *be = self._backend
+        var unsafe *inv_p = unsafe (unwrap!(self._rt_invs.data_mut()) as unsafe *cxx::std::shared_ptr<clang::CompilerInvocation>)
         var unsafe *log_p = unsafe (unwrap!(self._rt_logs.data_mut()) as unsafe *string)
         var unsafe *ok_p  = unsafe (unwrap!(self._rt_oks.data_mut()) as unsafe *u8)
         var unsafe *rec   = TimeReport::current()

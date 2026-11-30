@@ -1634,8 +1634,8 @@ pub class <T: type> LiteralTyping {
             return false
         }
 
-        var ok  = true
-        var out = cxx::std::vector<FormatHole>()
+        var ok                = true
+        var out: [FormatHole]
         for var i: usize = 0; i < n->parts.size(); ++i {
             var *e = n->parts[i]
             var t  = self.dyn()->type_of(e, &null)
@@ -1734,7 +1734,7 @@ pub class <T: type> LiteralTyping {
                     continue
                 }
 
-                out.push_back(h)
+                out.push(h)
                 continue
             }
 
@@ -1763,14 +1763,19 @@ pub class <T: type> LiteralTyping {
                 continue
             }
 
-            out.push_back(h)
+            out.push(h)
         }
 
         if !ok {
             return false
         }
 
-        n->fmt_holes.from_buf(out.data(), out.size(), self.dyn()->sc->ctx)
+        var holes: unsafe *FormatHole = &null
+        if out.size() > 0 {
+            holes = unsafe (unwrap!(out.data_mut()) as unsafe *FormatHole)
+        }
+
+        n->fmt_holes.from_buf(holes, out.size(), self.dyn()->sc->ctx)
         return true
     }
 
@@ -1785,7 +1790,7 @@ pub class <T: type> LiteralTyping {
                         e:          *Expr,
                         spec:       SourceRange,
                         doc:        SourceRange,
-                        @inout out: cxx::std::vector<FormatHole>) -> bool {
+                        @inout out: [FormatHole]) -> bool {
         if spec.is_valid() {
             self.dyn()->fail(
                 e,
@@ -1805,7 +1810,7 @@ pub class <T: type> LiteralTyping {
         h.by_addr  = false
         h.doc      = doc
         h.deferred = true
-        out.push_back(h)
+        out.push(h)
         return true
     }
 

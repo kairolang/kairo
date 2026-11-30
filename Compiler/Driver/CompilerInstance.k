@@ -333,16 +333,16 @@ pub class CompilerInstance {
     prot var _native_objs: [string] ///< objects from _compile_sources / _compile_runtime, in order
     // _start_runtime's work list, read by _finish_runtime (the runtime
     // compiles on the pool during Sema). Parallel vectors, one row per source.
-    prot var _rt_invs:  cxx::std::vector<cxx::std::shared_ptr<clang::CompilerInvocation>>
-    prot var _rt_objs:  [string]
-    prot var _rt_logs:  [string]
-    prot var _rt_oks:   [u8] // not vec<bool>: its bits share bytes across threads
-    prot var _rt_ents:  [string] // the cache entry a compiled object is stored to; "" for none
-    prot var _rt_used:  [string] // the cache entries this run fetched or stored: _rt_cache_gc keeps them
-    prot var _rt_cache: string
-    prot var _rt_started:        bool     = false
-    prot var _rt_prestart_tried: bool     = false
-    prot var _link_inputs:       [string]         ///< .o/.a/.so given on the command line, in order
+    prot var _rt_invs:           [cxx::std::shared_ptr<clang::CompilerInvocation>]
+    prot var _rt_objs:           [string]
+    prot var _rt_logs:           [string]
+    prot var _rt_oks:            [u8] // not vec<bool>: its bits share bytes across threads
+    prot var _rt_ents:           [string] // the cache entry a compiled object is stored to; "" for none
+    prot var _rt_used:           [string] // the cache entries this run fetched or stored: _rt_cache_gc keeps them
+    prot var _rt_cache:          string
+    prot var _rt_started:        bool                                              = false
+    prot var _rt_prestart_tried: bool                                              = false
+    prot var _link_inputs:       [string] ///< .o/.a/.so given on the command line, in order
     /// Every command-line input, classified once by _plan_outputs (in
     /// command-line order, with the -x each was given under). execute() and
     /// the output rules read this; nothing re-derives a kind from a path.

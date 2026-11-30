@@ -332,8 +332,7 @@ pub class HeaderSetCache {
     /// the driver joins CODEGEN_PCH_GROUP before asking, so a hit is always
     /// a finished build. The cache owns it because each codegen TU's VFS
     /// mounts its bytes without a copy, so they must outlive every TU.
-    pub fn codegen_pch(self,
-                       const sets: cxx::std::vector<unsafe *HeaderSet>) -> unsafe *CodegenPCH {
+    pub fn codegen_pch(self, sets: [const unsafe *HeaderSet;]) -> unsafe *CodegenPCH {
         var key = ""
         for var i: usize = 0; i < sets.size(); ++i {
             key += f"{sets[i]->id}-"
@@ -365,12 +364,9 @@ pub class HeaderSetCache {
     /// Driver thread, after wait_all(). `rec` is the region the
     /// build is billed under. The caller joins CODEGEN_PCH_GROUP
     /// before its own codegen_pch() call, which then hits.
-    pub fn prebuild_codegen_pch(self,
-                                sets: cxx::std::vector<unsafe *HeaderSet>,
-                                rec:  unsafe *KTimeRecord) {
-        var unsafe *job = @cxx::new cxx::std::vector<unsafe *HeaderSet>(
-            sets,
-        )
+    pub fn prebuild_codegen_pch(self, sets: [const unsafe *HeaderSet;], rec: unsafe *KTimeRecord) {
+        var unsafe *job = unsafe (@create Vector<unsafe *HeaderSet>() as unsafe *[unsafe *HeaderSet])
+        job->extend_from(sets)
 
         var unsafe *me = unsafe &self
         self._pool->enqueue(
@@ -378,7 +374,7 @@ pub class HeaderSetCache {
                 fn () |me, job, rec| {
                     var _kt = TimeReport::Worker(rec)
                     me->codegen_pch(*job)
-                    @cxx::delete job
+                    @destroy unsafe (job as *[unsafe *HeaderSet])
                 },
             ),
             CODEGEN_PCH_GROUP,

@@ -257,10 +257,10 @@ pub class ObjectCache {
     /// By content and spelling, never by mtime: a copied checkout
     /// hashes the same, a touched header does not invalidate.
     pub fn begin_run(self,
-                     const sets: cxx::std::vector<unsafe *HeaderSet>,
-                     merged_ok:  bool,
-                     mods:       [const u32;],
-                     edges:      [const [u32];]) {
+                     sets:      [const unsafe *HeaderSet;],
+                     merged_ok: bool,
+                     mods:      [const u32;],
+                     edges:     [const [u32];]) {
         // Each header file once, by path, in path order: the key's lines
         // must not follow which set or which graph listed a file first.
         var paths: [string]

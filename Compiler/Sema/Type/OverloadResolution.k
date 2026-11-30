@@ -5195,12 +5195,12 @@ pub class OverloadResolution {
                              winners:    *[usize],
                              at:         SourceRange,
                              const name: string) -> bool {
-        var cc                               = ConformanceChecking(self.sc)
-        var opens: [cxx::std::vector<*Expr>]
-        var any                              = false
+        var cc               = ConformanceChecking(self.sc)
+        var opens: [[*Expr]]
+        var any              = false
         for var i: usize = 0; i < winners->size(); ++i {
-            var *c = &(*cs)[(*winners)[i]]
-            var os = cxx::std::vector<*Expr>()
+            var *c          = &(*cs)[(*winners)[i]]
+            var os: [*Expr]
             if c->generic && c->f != &null && !c->f->is_imported() {
                 cc.open_conjuncts(c->f, unsafe &c->ded, unsafe &os)
             }

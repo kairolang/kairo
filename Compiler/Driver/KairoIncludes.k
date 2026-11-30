@@ -105,7 +105,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
                            ci:         unsafe *clang::CompilerInstance,
                            cfid:       clang::FileID,
                            const path: string,
-                           out:        unsafe *cxx::std::vector<clang::Token>) -> bool {
+                           out:        unsafe *[clang::Token]) -> bool {
         self.include_lines.clear()
         var kfid = self._ksm->find_fid(Path(path))
         if kfid == (u32::MAX as FileID) {

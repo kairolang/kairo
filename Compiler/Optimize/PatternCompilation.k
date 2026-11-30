@@ -227,9 +227,7 @@ pub class DecisionTree {
 
 /// A string head's bytes: a literal's decoded text, or a constant's literal
 /// initializer's. False when the head is neither.
-pub fn pattern_string_bytes(sc:  *SemaContext,
-                            p:   unsafe *AstPattern,
-                            out: unsafe *cxx::std::vector<u8>) -> bool {
+pub fn pattern_string_bytes(sc: *SemaContext, p: unsafe *AstPattern, out: unsafe *[u8]) -> bool {
     if p == &null {
         return false
     }
@@ -1542,7 +1540,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 continue
             }
 
-            var bytes = cxx::std::vector<u8>()
+            var bytes: [u8]
             if !pattern_string_bytes(self.sc, h, unsafe &bytes) {
                 self._unsupported(
                     h,
@@ -1570,9 +1568,9 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 continue
             }
 
-            var b = cxx::std::vector<u8>()
+            var b: [u8]
             pattern_string_bytes(self.sc, h, unsafe &b)
-            var ks = string(unsafe (b.data() as *const u8), b.size())
+            var ks = string(b)
 
             var it        = at.find(kairo::sref(ks))
             var slot: u32 = 0
@@ -1851,7 +1849,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         if c.kind == CtorKind::Opaque {
             var unsafe *t = self._occs[occ as usize].type_
             if t != &null && self._tu.is_string(t) {
-                var b = cxx::std::vector<u8>()
+                var b: [u8]
                 if !pattern_string_bytes(self.sc, p, unsafe &b) {
                     self._unsupported(
                         p,

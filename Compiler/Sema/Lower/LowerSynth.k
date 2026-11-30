@@ -192,10 +192,7 @@ pub class LowerSynth {
     /// `ty` (a pointer type; EmitIR spells it as a C++ literal from the
     /// bytes). The token carries a fresh StringData slot whose owned text is
     /// the bytes.
-    fn bytes_literal(self,
-                     range: SourceRange,
-                     bytes: unsafe *cxx::std::vector<u8>,
-                     ty:    unsafe *Type) -> *Expr {
+    fn bytes_literal(self, range: SourceRange, bytes: unsafe *[u8], ty: unsafe *Type) -> *Expr {
         var *tbl = self.sc->imm_table()
         var idx = tbl->intern_bytes_copy(self._bytes_ptr(*bytes), bytes->size())
 
@@ -736,7 +733,7 @@ pub class LowerSynth {
             )
         }
 
-        var bytes = cxx::std::vector<u8>()
+        var bytes: [u8]
         LowerSynth::push_string(text, &bytes)
         var unsafe *u8t = self.sc->types->qualified(
             self.sc->builtin(BuiltinKind::U8),
@@ -797,7 +794,7 @@ pub class LowerSynth {
             tbl = unwrap!(sl->ctx->get_payload_table(sl->token))
         }
 
-        var out = cxx::std::vector<u8>()
+        var out: [u8]
         if !string_chain_bytes(tbl, self.sc->ctx->sm, sl->imm, unsafe &out) {
             return 0
         }
@@ -809,7 +806,7 @@ pub class LowerSynth {
     /// UTF-8 (Immediate::decode_escapes). `raw` copies verbatim. False for
     /// an escape that is not whole, which the lexer has already rejected; the
     /// caller ICEs.
-    fn decode_text(self, range: SourceRange, raw: bool, out: unsafe *cxx::std::vector<u8>) -> bool {
+    fn decode_text(self, range: SourceRange, raw: bool, out: unsafe *[u8]) -> bool {
         if !range.is_valid() {
             return true
         }
@@ -825,7 +822,7 @@ pub class LowerSynth {
     }
 
     /// The raw bytes of `range`, no decoding.
-    fn copy_text(self, range: SourceRange, @inout out: cxx::std::vector<u8>) {
+    fn copy_text(self, range: SourceRange, @inout out: [u8]) {
         if !range.is_valid() {
             return
         }
@@ -833,15 +830,15 @@ pub class LowerSynth {
         var        view = self.sc->ctx->sm->get_view(range)
         var unsafe *p   = view.data()
         for var i: usize = 0; i < view.size(); ++i {
-            out.push_back(p[i])
+            out.push(p[i])
         }
     }
 
     /// A compiler string (wide) as UTF-8 bytes.
-    static fn push_string(const s: string, @inout out: cxx::std::vector<u8>) {
+    static fn push_string(const s: string, @inout out: [u8]) {
         var unsafe *r = unsafe (s.data() as kairo::std::ConstPtr<u8>) // raw is const: no working copy
         for var i: usize = 0; i < s.size(); ++i {
-            out.push_back(r[i])
+            out.push(r[i])
         }
     }
 
@@ -852,19 +849,21 @@ pub class LowerSynth {
     /// UTF-8 sequence) guarantee; on anything else the count is wrong, not an
     /// error. Debug builds re-decode `bytes` to catch a path that bypassed
     /// validation.
-    static fn cp_count(const bytes: cxx::std::vector<u8>) -> usize {
+    static fn cp_count(bytes: [const u8;]) -> usize {
         eval if defined!(DEBUG) {
-            const base: kairo::std::ConstPtr<u8> = unsafe (bytes.data() as kairo::std::ConstPtr<u8>)
-            var off: usize = 0
-            while off < bytes.size() {
-                var d = decode_utf8_lut(base + off, bytes.size() - off)
-                if !d.ok {
-                    kairo::std::ice_fail(
-                        "cp_count: invalid UTF-8 reached lowering; SourceManager validation bypassed",
-                    )
-                }
+            if bytes.size() > 0 {
+                const base: kairo::std::ConstPtr<u8> = unsafe (unwrap!(bytes.data()) as kairo::std::ConstPtr<u8>)
+                var off: usize = 0
+                while off < bytes.size() {
+                    var d = decode_utf8_lut(base + off, bytes.size() - off)
+                    if !d.ok {
+                        kairo::std::ice_fail(
+                            "cp_count: invalid UTF-8 reached lowering; SourceManager validation bypassed",
+                        )
+                    }
 
-                off += (d.len as usize)
+                    off += (d.len as usize)
+                }
             }
         }
 
@@ -879,13 +878,13 @@ pub class LowerSynth {
     }
 
     /// An empty vec may have no buffer; the interner still wants a pointer.
-    priv fn _bytes_ptr(self, const bytes: cxx::std::vector<u8>) -> kairo::std::ConstPtr<u8> {
+    priv fn _bytes_ptr(self, bytes: [const u8;]) -> kairo::std::ConstPtr<u8> {
         static _empty: u8 = 0
         if bytes.size() == 0 {
             return unsafe &_empty
         }
 
-        return unsafe (bytes.data() as kairo::std::ConstPtr<u8>)
+        return unsafe (unwrap!(bytes.data()) as kairo::std::ConstPtr<u8>)
     }
 
     /// No side effect and no dependence on one: reading `e` before or after

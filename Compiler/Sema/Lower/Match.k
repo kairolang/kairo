@@ -1831,16 +1831,16 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// `memcmp`s; whatever no bucket takes goes to the default.
     priv fn _switch_strings(self, n: DNode, out: unsafe *[*Stmt]) {
         // Each edge's text, decoded once: edge k's is texts[k].
-        var texts = cxx::std::vector<cxx::std::vector<u8>>()
+        var texts: [[u8]]
         for var k: u32 = 0; k < n.nedge; ++k {
-            var b = cxx::std::vector<u8>()
+            var b: [u8]
             pattern_string_bytes(
                 self.sc,
                 self._t->edges[(n.edge0 + k) as usize].pat,
                 unsafe &b,
             )
 
-            texts.push_back(b)
+            texts.push(b)
         }
 
         var lens:   [usize]
@@ -2010,7 +2010,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     priv fn _opaque_cond(self, occ: u32, p: unsafe *AstPattern) -> *Expr {
         var unsafe *t = self._occ_type(occ)
         if t != &null && self.tu.is_string(t) {
-            var b = cxx::std::vector<u8>()
+            var b: [u8]
             if !pattern_string_bytes(self.sc, p, unsafe &b) {
                 kairo::std::ice_fail(
                     "MatchLowering: a string head with no bytes; PatternCompilation gate failure",
@@ -2136,7 +2136,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// `__builtin_memcmp(s.as_ptr(), "<bytes>", n) == 0`.
-    priv fn _memcmp_eq(self, occ: u32, bytes: unsafe *cxx::std::vector<u8>) -> *Expr {
+    priv fn _memcmp_eq(self, occ: u32, bytes: unsafe *[u8]) -> *Expr {
         var unsafe *f = self._builtin(LowerTargets::clang_memcmp())
         var unsafe *pu8 = self.sc->types->pointer(
             self.sc->types->qualified(

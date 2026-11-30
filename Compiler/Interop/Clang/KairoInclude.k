@@ -105,7 +105,7 @@ pub class KairoIncludeSource {
                           ci:         unsafe *clang::CompilerInstance,
                           cfid:       clang::FileID,
                           const path: string,
-                          out:        unsafe *cxx::std::vector<clang::Token>) -> bool {
+                          out:        unsafe *[clang::Token]) -> bool {
         self.error = "no Kairo build to take it from"
         return false
     }
@@ -136,14 +136,14 @@ pub class KairoIncludeHook {
     pub var refuse: bool = false
     /// Records the includes a host dir supplied in place of a named root
     /// (HostInclude.k), when set and active; the caller reports them.
-    pub var  host:     unsafe *HostIncludeCheck                 = &null
-    priv var _ci:      unsafe *clang::CompilerInstance          = &null
-    priv var _streams: [unsafe *cxx::std::vector<clang::Token>]         ///< owned
+    pub var  host:     unsafe *HostIncludeCheck        = &null
+    priv var _ci:      unsafe *clang::CompilerInstance = &null
+    priv var _streams: [unsafe *[clang::Token]]                ///< owned
     /// Streams made on a file's first entry and held for its second, from
     /// the header buffer (_enter_headers); by FileEntry UID, parallel. A
     /// taken slot's stream goes null.
     priv var _held_uids: [u32]
-    priv var _held:      [unsafe *cxx::std::vector<clang::Token>]
+    priv var _held:      [unsafe *[clang::Token]]
 
     fn install(self, @inout ci: clang::CompilerInstance) {
         // An LLVM IR input (.ll/.bc) runs the same codegen actions with no
@@ -197,12 +197,10 @@ pub class KairoIncludeHook {
                 *fe,
             )
 
-            var unsafe *skip = @cxx::new cxx::std::vector<clang::Token>()
+            var unsafe *skip = unsafe (@create Vector<clang::Token>() as unsafe *[clang::Token])
             self._streams.push(skip)
             self._sentinel(skip, fid)
-            return cxx::std::optional<llvm::ArrayRef<clang::Token>>(
-                llvm::ArrayRef<clang::Token>(skip->data(), skip->size()),
-            )
+            return KairoIncludeHook::_stream(skip)
         }
 
         var path = string(
@@ -223,12 +221,10 @@ pub class KairoIncludeHook {
                 *fe,
             )
 
-            return cxx::std::optional<llvm::ArrayRef<clang::Token>>(
-                llvm::ArrayRef<clang::Token>(held->data(), held->size()),
-            )
+            return KairoIncludeHook::_stream(held)
         }
 
-        var unsafe *toks = @cxx::new cxx::std::vector<clang::Token>()
+        var unsafe *toks = unsafe (@create Vector<clang::Token>() as unsafe *[clang::Token])
         self._streams.push(toks)
 
         var why = ""
@@ -266,12 +262,10 @@ pub class KairoIncludeHook {
                         ))
                         else => path
             self._enter_headers(fid, again, self.source->include_lines)
-            var unsafe *stand_in = @cxx::new cxx::std::vector<clang::Token>()
+            var unsafe *stand_in = unsafe (@create Vector<clang::Token>() as unsafe *[clang::Token])
             self._streams.push(stand_in)
             self._sentinel(stand_in, fid)
-            return cxx::std::optional<llvm::ArrayRef<clang::Token>>(
-                llvm::ArrayRef<clang::Token>(stand_in->data(), stand_in->size()),
-            )
+            return KairoIncludeHook::_stream(stand_in)
         }
 
         // Entered once per TU however often it is included: the stream is
@@ -280,12 +274,27 @@ pub class KairoIncludeHook {
             *fe,
         )
 
-        if toks->empty() {
+        if toks->is_empty() {
             self._sentinel(toks, fid)
         }
 
+        return KairoIncludeHook::_stream(toks)
+    }
+
+    /// `toks` as clang reads it: an empty stream is still ours, so an empty
+    /// ArrayRef, never no value.
+    priv static fn _stream(toks: unsafe *[clang::Token]) -> cxx::std::optional<llvm::ArrayRef<clang::Token>> {
+        if toks->is_empty() {
+            return cxx::std::optional<llvm::ArrayRef<clang::Token>>(
+                llvm::ArrayRef<clang::Token>(),
+            )
+        }
+
         return cxx::std::optional<llvm::ArrayRef<clang::Token>>(
-            llvm::ArrayRef<clang::Token>(toks->data(), toks->size()),
+            llvm::ArrayRef<clang::Token>(
+                unsafe (unwrap!(toks->data()) as unsafe *const clang::Token),
+                toks->size(),
+            ),
         )
     }
 
@@ -330,7 +339,7 @@ pub class KairoIncludeHook {
     /// its own text, included where `fid` was, so each token has the bytes
     /// it spells: `-E` prints a token's bytes, and a zero-length one printed
     /// as nothing (`static_asserttrue`).
-    priv fn _sentinel(self, toks: unsafe *cxx::std::vector<clang::Token>, fid: clang::FileID) {
+    priv fn _sentinel(self, toks: unsafe *[clang::Token], fid: clang::FileID) {
         // A C or ObjC host only gets here with the include already an
         // error, and before C23 `static_assert(true)` parses there as an
         // implicit-int declaration, burying that error under two bogus
@@ -384,7 +393,7 @@ pub class KairoIncludeHook {
     }
 
     priv fn _push_kw(self,
-                     @inout toks:    cxx::std::vector<clang::Token>,
+                     @inout toks:    [clang::Token],
                      pp:             unsafe *clang::Preprocessor,
                      const spelling: string,
                      at:             clang::SourceLocation,
@@ -397,11 +406,11 @@ pub class KairoIncludeHook {
         t.setLocation(at)
         t.setLength(len)
         t.setFlag(clang::Token::LeadingSpace)
-        toks.push_back(t)
+        toks.push(t)
     }
 
     priv fn _push_punct(self,
-                        @inout toks: cxx::std::vector<clang::Token>,
+                        @inout toks: [clang::Token],
                         k:           clang::tok::TokenKind,
                         at:          clang::SourceLocation,
                         len:         u32) {
@@ -410,7 +419,7 @@ pub class KairoIncludeHook {
         t.setKind(k)
         t.setLocation(at)
         t.setLength(len)
-        toks.push_back(t)
+        toks.push(t)
     }
 
     /// An error in the HOST's engine, so the cc1 fails by its own count.
@@ -432,7 +441,7 @@ pub class KairoIncludeHook {
 
     fn op finally (self) {
         for var i: usize = 0; i < self._streams.size(); ++i {
-            @cxx::delete self._streams[i]
+            @destroy unsafe (self._streams[i] as *[clang::Token])
         }
 
         self._streams.clear()

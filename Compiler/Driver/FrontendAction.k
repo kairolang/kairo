@@ -3471,8 +3471,8 @@ pub class FrontendAction {
         var any_kairo       = false
         // --emit-scope=inputs: this action's own file only, and nothing for a
         // discovered one (a header to this run). The rest is analysed for it.
-        var inputs_only = self._ci->invocation()->linker.inputs_only()
-        var cand        = cxx::std::vector<u32>()
+        var inputs_only       = self._ci->invocation()->linker.inputs_only()
+        var cand:       [u32]
         for var i: usize = 0; i < n; ++i {
             var f = self._fids[n - 1 - i] // reverse tree order: imports before importers.
             if self._ci->is_foreign_fid(f) {
@@ -3484,7 +3484,7 @@ pub class FrontendAction {
                 continue
             }
 
-            cand.push_back(f)
+            cand.push(f)
         }
 
         // An empty TU (zero bytes, comments, only `pub import`s) has done
@@ -3512,15 +3512,20 @@ pub class FrontendAction {
             }
         }
 
-        var empty = cxx::std::vector<u8>()
+        var empty: [u8]
         for var i: usize = 0; i < cand.size(); ++i {
-            empty.push_back(0 as u8)
+            empty.push(0 as u8)
         }
 
         {
-            var unsafe *e_p = empty.data()
-            var unsafe *c_p = cand.data()
-            var        *me  = &self
+            var e_p: unsafe *u8        = &null
+            var c_p: unsafe *const u32 = &null
+            if cand.size() > 0 {
+                e_p = unsafe (unwrap!(empty.data_mut()) as unsafe *u8)
+                c_p = unsafe (unwrap!(cand.data()) as unsafe *const u32)
+            }
+
+            var *me = &self
             for var i: usize = 0; i < cand.size(); ++i {
                 self._ci->pool()->enqueue(
                     kairo::SmallFunction<64>(
@@ -4638,8 +4643,8 @@ pub class FrontendAction {
         return out
     }
 
-    priv fn _graph_header_sets(self) -> cxx::std::vector<unsafe *HeaderSet> {
-        var out = cxx::std::vector<unsafe *HeaderSet>()
+    priv fn _graph_header_sets(self) -> [unsafe *HeaderSet] {
+        var out: [unsafe *HeaderSet]
         for var other: u32 in self._graph {
             var *sctx? = self._global_scope->get_context(other)
             if sctx == &null {
@@ -4661,7 +4666,7 @@ pub class FrontendAction {
             }
 
             if !dup {
-                out.push_back(hs)
+                out.push(hs)
             }
         }
 

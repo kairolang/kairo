@@ -306,7 +306,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         }
 
         // 2. The buffer, sized once: the static bound plus every string's len.
-        var text = cxx::std::vector<u8>()
+        var text: [u8]
         self._collect_text(n, unsafe &text, unsafe &bound) // adds every literal byte to the bound too.
         var cap: *Expr = self.synth.int_literal(
             n->range,
@@ -414,7 +414,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             var pargs = self.list_builder<*Expr>()
             pargs.push(args[i])
             if h->kind == FormatKind::Ptr {
-                var name = cxx::std::vector<u8>()
+                var name: [u8]
                 LowerSynth::push_string(self._ptr_name(h, e), &name)
                 pargs.push(self._bytes_arg(e->range, unsafe &name))
                 pargs.push(
@@ -467,8 +467,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                           arg: *Expr,
                           h:   unsafe *FormatHole,
                           e:   *Expr) -> *Expr {
-        var at   = e->range
-        var name = cxx::std::vector<u8>()
+        var at         = e->range
+        var name: [u8]
         var spelled = if (e->type_ == &null) => ("value")
                       else => self.tu.str(self.tu.as_value(e->type_))
         LowerSynth::push_string(spelled, &name)
@@ -510,7 +510,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     priv fn _flush_text(self,
                         n:     *StringLiteralExpr,
                         buf:   unsafe *VariableDecl,
-                        text:  unsafe *cxx::std::vector<u8>,
+                        text:  unsafe *[u8],
                         stmts: *ListBuilder<*Stmt>) {
         if text->size() == 0 {
             return
@@ -548,7 +548,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// A byte literal as a `*const u8` argument: the C++ literal is
     /// `const char*`, the parameter is `const unsigned char*`.
-    priv fn _bytes_arg(self, at: SourceRange, bytes: unsafe *cxx::std::vector<u8>) -> *Expr {
+    priv fn _bytes_arg(self, at: SourceRange, bytes: unsafe *[u8]) -> *Expr {
         var unsafe *pu8 = self.sc->types->pointer(
             self.sc->types->qualified(
                 self.sc->builtin(BuiltinKind::U8),
@@ -623,7 +623,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// `{x=}` text, verbatim. When the hole opens a segment, the bytes before
     /// it are the rest of the previous hole's segment and every segment
     /// between, whole.
-    priv fn _text_before(self, n: *StringLiteralExpr, i: usize, out: unsafe *cxx::std::vector<u8>) {
+    priv fn _text_before(self, n: *StringLiteralExpr, i: usize, out: unsafe *[u8]) {
         var        k:   usize = 0
         var unsafe *seg       = self._seg(n, i, &k)
         var        from       = seg->body.start.raw()
@@ -656,10 +656,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// The bytes after the last hole, then every segment after its own. With
     /// `consume` the chain is spent (one FmtBuf now holds it all).
-    priv fn _text_after(self,
-                        n:       *StringLiteralExpr,
-                        out:     unsafe *cxx::std::vector<u8>,
-                        consume: bool) {
+    priv fn _text_after(self, n: *StringLiteralExpr, out: unsafe *[u8], consume: bool) {
         var        k:   usize = 0
         var unsafe *seg       = self._seg(n, n->parts.size() - 1, &k)
         self._decode(
@@ -694,7 +691,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     n:   *StringLiteralExpr,
                     seg: unsafe *Immediate::StringData,
                     r:   SourceRange,
-                    out: unsafe *cxx::std::vector<u8>) {
+                    out: unsafe *[u8]) {
         if !self.synth.decode_text(r, self._raw(n, seg), out) {
             kairo::std::ice_fail(
                 "FStringLowering: escape the lexer accepted but the decoder does not know; keep Lexer::is_valid_escape and LowerSynth::decode_text in step",
@@ -706,10 +703,10 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     priv fn _decode_whole(self,
                           n:   *StringLiteralExpr,
                           seg: unsafe *Immediate::StringData,
-                          out: unsafe *cxx::std::vector<u8>) {
+                          out: unsafe *[u8]) {
         if seg->has_owned_text() {
             for var i: usize = 0; i < (seg->owned_len as usize); ++i {
-                out->push_back(seg->owned_ptr[i])
+                out->push(seg->owned_ptr[i])
             }
 
             return
@@ -721,10 +718,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// Every literal byte of the f-string, for the bound: exactly the text
     /// step 3 emits. The text itself is re-derived there; the bytes here are
     /// counted only, and the chain is not spent.
-    priv fn _collect_text(self,
-                          n:       *StringLiteralExpr,
-                          scratch: unsafe *cxx::std::vector<u8>,
-                          bound:   unsafe *u64) {
+    priv fn _collect_text(self, n: *StringLiteralExpr, scratch: unsafe *[u8], bound: unsafe *u64) {
         for var i: usize = 0; i < n->parts.size(); ++i {
             self._text_before(n, i, scratch)
         }

@@ -1160,29 +1160,29 @@ pub module Immediate {
     }
 
     /// appends code point `cp` to `out` as UTF-8.
-    pub fn push_utf8(cp: u32, out: unsafe *cxx::std::vector<u8>) {
+    pub fn push_utf8(cp: u32, out: unsafe *[u8]) {
         if cp < 0x80 {
-            out->push_back(cp as u8)
+            out->push(cp as u8)
             return
         }
 
         if cp < 0x800 {
-            out->push_back((0xC0 | cp >> 6) as u8)
-            out->push_back((0x80 | cp & 0x3F) as u8)
+            out->push((0xC0 | cp >> 6) as u8)
+            out->push((0x80 | cp & 0x3F) as u8)
             return
         }
 
         if cp < 0x10000 {
-            out->push_back((0xE0 | cp >> 12) as u8)
-            out->push_back((0x80 | cp >> 6 & 0x3F) as u8)
-            out->push_back((0x80 | cp & 0x3F) as u8)
+            out->push((0xE0 | cp >> 12) as u8)
+            out->push((0x80 | cp >> 6 & 0x3F) as u8)
+            out->push((0x80 | cp & 0x3F) as u8)
             return
         }
 
-        out->push_back((0xF0 | cp >> 18) as u8)
-        out->push_back((0x80 | cp >> 12 & 0x3F) as u8)
-        out->push_back((0x80 | cp >> 6 & 0x3F) as u8)
-        out->push_back((0x80 | cp & 0x3F) as u8)
+        out->push((0xF0 | cp >> 18) as u8)
+        out->push((0x80 | cp >> 12 & 0x3F) as u8)
+        out->push((0x80 | cp >> 6 & 0x3F) as u8)
+        out->push((0x80 | cp & 0x3F) as u8)
     }
 
     /// appends literal text `p` (`n` bytes, between the quotes) to
@@ -1199,13 +1199,13 @@ pub module Immediate {
                           n:     usize,
                           raw:   bool,
                           bytes: bool,
-                          out:   unsafe *cxx::std::vector<u8>) -> bool {
+                          out:   unsafe *[u8]) -> bool {
         var i: usize = 0
         while i < n {
             var b = p[i]
             i += 1
             if raw || b != 0x5c {
-                out->push_back(b)
+                out->push(b)
                 continue
             }
 
@@ -1216,7 +1216,7 @@ pub module Immediate {
 
             i += e.len
             if bytes {
-                out->push_back(e.value as u8)
+                out->push(e.value as u8)
             } else {
                 push_utf8(e.value, out)
             }
@@ -1927,12 +1927,12 @@ pub fn next_string_segment(tbl: *ImmediateTable?,
 pub fn string_chain_bytes(tbl:  *ImmediateTable,
                           sm:   *SourceManager,
                           head: unsafe *Immediate::StringData,
-                          out:  unsafe *cxx::std::vector<u8>) -> bool {
+                          out:  unsafe *[u8]) -> bool {
     var unsafe *seg = head
     while seg != &null {
         if seg->has_owned_text() {
             for var i: usize = 0; i < (seg->owned_len as usize); ++i {
-                out->push_back(seg->owned_ptr[i])
+                out->push(seg->owned_ptr[i])
             }
         } else if seg->body.is_valid() {
             var view = sm->get_view(seg->body)

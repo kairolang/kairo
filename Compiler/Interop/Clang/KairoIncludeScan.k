@@ -53,9 +53,9 @@ pub class KairoIncludeScan {
     priv var _dirs:  [string]
     priv var _angle: [string]
 
-    pub fn KairoIncludeScan(self, dirs: cxx::std::vector<string>, angle: cxx::std::vector<string>) {
-        self._dirs  = Vector<string>(dirs)
-        self._angle = Vector<string>(angle)
+    pub fn KairoIncludeScan(self, dirs: [string], angle: [string]) {
+        self._dirs  = dirs.copy()
+        self._angle = angle.copy()
     }
 
     /// scans `path` and every quoted header it reaches.

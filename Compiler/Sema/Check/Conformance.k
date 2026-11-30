@@ -4659,13 +4659,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     pub fn open_conjuncts(self,
                           f:   unsafe *Declarations::FunctionDecl,
                           d:   unsafe *Deduction,
-                          out: unsafe *cxx::std::vector<*Expr>) {
+                          out: unsafe *[*Expr]) {
         var cs: [*Expr]
         conjuncts(self._clause_of(f), unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var v = self._conjunct_vp(cs[i], d)
             if !v.known && self._tests_open(f, cs[i], d, 0) {
-                out->push_back(cs[i])
+                out->push(cs[i])
             }
         }
     }

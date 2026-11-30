@@ -821,7 +821,7 @@ pub class CanonicalTypeStore {
     /// A string literal in a computed value (ValueOp::Str, Compiler/Spec/Eval.md#eval-classes):
     /// keyed on its decoded bytes, so two literals with the same bytes are
     /// one node wherever they are written; `ty` is the string record.
-    pub fn value_str(self, const bytes: cxx::std::vector<u8>, ty: unsafe *Type) -> unsafe *Type {
+    pub fn value_str(self, bytes: [const u8;], ty: unsafe *Type) -> unsafe *Type {
         var n = bytes.size()
         var h = canon_hash_u64(0, (TypeKind::TypeExpr as u8))
         h = canon_hash_u64(h, 0x5354)   // apart from value_arg's and value_expr's keys.

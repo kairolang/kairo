@@ -1055,7 +1055,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return self._vx_fail(e, "the string lang item is not declared")
             }
 
-            var bytes = cxx::std::vector<u8>()
+            var bytes: [u8]
             if !self._vx_string_bytes(sl, unsafe &bytes) {
                 return self._vx_fail(e, "this literal does not decode")
             }
@@ -1463,9 +1463,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// The decoded bytes of string literal `sl`, every chained part, as
     /// StringLowering would build them (a part with owned text is already
     /// decoded). False when an escape does not decode.
-    priv fn _vx_string_bytes(self,
-                             sl:  *StringLiteralExpr,
-                             out: unsafe *cxx::std::vector<u8>) -> bool {
+    priv fn _vx_string_bytes(self, sl: *StringLiteralExpr, out: unsafe *[u8]) -> bool {
         // The writing file's table: sl->range is the invocation for a
         // literal from a macro body, which may be another file's.
         var *tbl = self.sc->imm_table()
@@ -1515,9 +1513,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var bytes = cxx::std::vector<u8>()
+        var bytes: [u8]
         for var i: usize = 0; i < (sl->imm->owned_len as usize); ++i {
-            bytes.push_back(sl->imm->owned_ptr[i])
+            bytes.push(sl->imm->owned_ptr[i])
         }
 
         return self.sc->types->value_str(bytes, st)

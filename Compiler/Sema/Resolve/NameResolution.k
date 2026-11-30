@@ -212,8 +212,8 @@ import Token::TokenKind::{
 ///        Storage is parallel vecs with a linear scan. Frames are small;
 ///        do NOT build a hash map until a profile says so.
 pub class LocalScope {
-    pub var names: cxx::std::vector<u32>
-    pub var decls: cxx::std::vector<unsafe *Decl>
+    pub var names: [u32]
+    pub var decls: [unsafe *Decl]
 
     fn LocalScope(self) { }
     @move fn LocalScope(self, other: Self) = default
@@ -221,14 +221,14 @@ pub class LocalScope {
     /// A duplicate: every field copied.
     pub fn copy(const self) -> Self {
         var out = LocalScope()
-        out.names = self.names
-        out.decls = self.decls
+        out.names = self.names.copy()
+        out.decls = self.decls.copy()
         return out
     }
 
     fn declare(self, imm: u32, d: unsafe *Decl) {
-        self.names.push_back(imm)
-        self.decls.push_back(d)
+        self.names.push(imm)
+        self.decls.push(d)
     }
 
     /// Index of `imm` in this frame, latest-first, or usize(-1) on miss.

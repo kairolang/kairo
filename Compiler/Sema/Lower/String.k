@@ -121,7 +121,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
         if n->udl_op != &null && n->type_ != &null {
             // Typed as the operator's result, not `string`: the early return
             // below would leave a literal in codegen.
-            var bytes = cxx::std::vector<u8>()
+            var bytes: [u8]
             self._collect(n, unsafe &bytes)
             return self._udl_call(n, unsafe &bytes)
         }
@@ -136,7 +136,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
             )
         }
 
-        var bytes = cxx::std::vector<u8>()
+        var bytes: [u8]
         self._collect(n, unsafe &bytes)
         var cp = LowerSynth::cp_count(bytes)
 
@@ -220,7 +220,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
             )
         }
 
-        var bytes = cxx::std::vector<u8>()
+        var bytes: [u8]
         self._collect(n, unsafe &bytes)
 
         var unsafe *u8t = self.sc->types->qualified(
@@ -259,7 +259,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
     /// `operator""_x(<bytes>, <len>)`: C++'s own explicit spelling of what
     /// `"..."_x` means, so the emitter needs nothing new. The first parameter
     /// is the C string (`const char *`), cast as a C string argument is.
-    priv fn _udl_call(self, n: *StringLiteralExpr, bytes: unsafe *cxx::std::vector<u8>) -> *Expr {
+    priv fn _udl_call(self, n: *StringLiteralExpr, bytes: unsafe *[u8]) -> *Expr {
         var unsafe *f = cast<FunctionDecl>(n->udl_op)
         var unsafe *u8t = self.sc->types->qualified(
             self.sc->builtin(BuiltinKind::U8),
@@ -298,7 +298,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
     /// The literal's decoded bytes: its own body, then every chained part.
     /// Reads only: the chain is the lexer's, and the same literal reaches
     /// lowering again from every expansion of a macro that writes it.
-    priv fn _collect(self, n: *StringLiteralExpr, out: unsafe *cxx::std::vector<u8>) {
+    priv fn _collect(self, n: *StringLiteralExpr, out: unsafe *[u8]) {
         // The chain lives in the table that holds n->imm: the file that
         // wrote the literal, which for an imported macro's body is not this
         // one (the parser found it through get_payload_table). Following

@@ -104,18 +104,18 @@ pub class CompilerInvocation {
     /// (CompilerInstance::_backend_config, _native_words_for), and the scan
     /// leaves it out: the .k files under it are builtin's and std's, which
     /// are libraries the resolver already knows, never inputs to discover.
-    pub fn clang_include_dirs(self) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    pub fn clang_include_dirs(self) -> [string] {
+        var out: [string]
         for *d in self.include_dirs {
-            out.push_back(d->copy())
+            out.push(d->copy())
         }
 
         for *d in self.ffi_includes {
-            out.push_back(d->copy())
+            out.push(d->copy())
         }
 
         for *d in self.cxx_includes {
-            out.push_back(d->copy())
+            out.push(d->copy())
         }
 
         return out
