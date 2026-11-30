@@ -1549,6 +1549,7 @@ pub class ImportResolution {
             }
         }
 
+        keep.shrink_to_fit() // the entry keeps a block the size of what it keeps
         entry->targets = std::move(keep)
     }
 
@@ -1577,6 +1578,7 @@ pub class ImportResolution {
             keep.push(entry->targets[i])
         }
 
+        keep.shrink_to_fit() // the entry keeps a block the size of what it keeps
         entry->targets = std::move(keep)
     }
 

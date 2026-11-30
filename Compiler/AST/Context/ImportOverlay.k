@@ -58,13 +58,16 @@ pub enum OverlayTargetKind derives u8 {
 /// One reference an overlay entry holds. Points into a SOURCE TU's
 /// frozen arena (cell) or at a decl; carries the originating import for
 /// diagnostics + edge visibility, and the visibility fact N reads.
+///
+/// The pointers come first and the byte-sized fields last, so a target is
+/// 32 bytes, not 48: an entry holds one in a block of its own.
 pub class OverlayTarget {
-    pub var kind:    OverlayTargetKind    = OverlayTargetKind::Type
     pub var cell:    unsafe *OverloadCell = &null ///< set iff kind == FunctionSet.
     pub var decl:    unsafe *Decl         = &null ///< set for Type/ModuleHandle.
     pub var origin:  unsafe *ImportDecl   = &null ///< the source import.
-    pub var vis:     OverlayVisibility    = OverlayVisibility::Public
     pub var src_fid: u32                  = 0 ///< source module fid (for dumps/diagnostics).
+    pub var kind:    OverlayTargetKind    = OverlayTargetKind::Type
+    pub var vis:     OverlayVisibility    = OverlayVisibility::Public
     /// A C/C++ tag hidden by an imported ordinary name under the same key
     /// (`struct timezone` beside `extern long timezone`). Kept for dumps,
     /// left out of `merged` and of the ambiguity count. One writer: I.
@@ -94,6 +97,13 @@ pub class OverlayEntry {
     fn OverlayEntry(self) { }
 
     pub fn add_target(self, t: OverlayTarget) {
+        // Most entries keep one target, and a vector's first block holds
+        // four: the first target gets a block of its own size.
+        if self.targets.is_empty() {
+            self.targets = Vector<OverlayTarget>::filled(1, t)
+            return
+        }
+
         self.targets.push(t)
     }
 
