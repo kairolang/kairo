@@ -152,8 +152,8 @@ extend Speller {
     }
 
     /// The module path of a TU as strings: root name + directories + file.
-    pub fn module_segments(self, tu: *TranslationUnit?) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    pub fn module_segments(self, tu: *TranslationUnit?) -> [string] {
+        var out: [string]
         if tu == &null || tu->ctx == &null {
             return out
         }
@@ -184,7 +184,7 @@ extend Speller {
             // A segment is a FILE or directory name, not a Kairo identifier:
             // every input is a module, and `operator.k` or
             // `01_basic.k` in the cwd is module `operator` / `01_basic`.
-            out.push_back(Speller::cxx_segment(*p))
+            out.push(Speller::cxx_segment(*p))
         }
 
         return out
@@ -504,14 +504,14 @@ extend Speller {
     }
 
     /// Namespace segments (modules only) enclosing `d`, outermost first.
-    pub fn ns_segments(self, d: unsafe *Decl) -> cxx::std::vector<string> {
+    pub fn ns_segments(self, d: unsafe *Decl) -> [string] {
         return self._ns_from(self._home_dc(d))
     }
 
     /// The namespace N of `x`'s scope struct: the scope its members are
     /// qualified from (_home_dc), read off the extension itself, so a scope
     /// has a namespace even before a member is picked.
-    fn scope_ns(self, x: unsafe *Declarations::ExtensionDecl) -> cxx::std::vector<string> {
+    fn scope_ns(self, x: unsafe *Declarations::ExtensionDecl) -> [string] {
         var *dc?                = Speller::dc_of(unsafe (x as unsafe *Decl))
         var home: *DeclContext? = null
         if dc != &null {
@@ -521,7 +521,7 @@ extend Speller {
         return self._ns_from(home)
     }
 
-    priv fn _ns_from(self, home: *DeclContext?) -> cxx::std::vector<string> {
+    priv fn _ns_from(self, home: *DeclContext?) -> [string] {
         var mods = llvm::SmallVector<string, 2>()
         var *dc? = home
         while dc != &null {
@@ -544,7 +544,7 @@ extend Speller {
         // An entry TU declares no module, so module_segments gives nothing;
         // its file stem is the namespace instead.
         if out.size() == 0 {
-            out.push_back(Speller::entry_stem(tu))
+            out.push(Speller::entry_stem(tu))
         }
 
         // Only the first segment is at global scope, so only it can meet a
@@ -554,7 +554,7 @@ extend Speller {
         }
 
         for var i: usize = 0; i < mods.size(); ++i {
-            out.push_back(mods[mods.size() - 1 - i].copy())
+            out.push(mods[mods.size() - 1 - i].copy())
         }
 
         return out
@@ -802,7 +802,7 @@ extend Speller {
     }
 
     /// `ns::a::b {` as `namespace a::b`, or "" for the entry TU.
-    fn ns_join(self, const segs: cxx::std::vector<string>) -> string {
+    fn ns_join(self, const segs: [string]) -> string {
         var s = ""
         for var i: usize = 0; i < segs.size(); ++i {
             if i > 0 {

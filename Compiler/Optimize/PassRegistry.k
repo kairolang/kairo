@@ -95,8 +95,8 @@ pub fn kairo_pass_names() -> string {
 pub fn kairo_pass_runs(const p:    KairoPassInfo,
                        opt_level:  i32,
                        size_level: i32,
-                       const off:  cxx::std::vector<string>) -> bool {
-    for *s in off {
+                       const off:  [string]) -> bool {
+    for const *s in off {
         if *s == p.name {
             return false
         }

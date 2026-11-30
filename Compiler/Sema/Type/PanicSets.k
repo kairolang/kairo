@@ -438,7 +438,7 @@ pub class PanicTypeIds derives PackSetOrder {
     /// canonical order (Compiler/Spec/Panic.md#canonical-sets). Unchanged when an element has no id
     /// (a dependent instance keeps the order it was written in: its set is
     /// not formed yet) or `d` is anything else.
-    fn order(self, d: unsafe *Decl, args: unsafe *cxx::std::vector<unsafe *Type>) {
+    fn order(self, d: unsafe *Decl, args: unsafe *[unsafe *Type]) {
         if !self.is_panic(d) {
             return
         }
@@ -542,7 +542,7 @@ pub class PanicSets {
     /// `args` (the Panic lang item's) in the canonical order: what every
     /// formation already gets (PanicTypeIds::order); for a caller holding a
     /// list it has not formed into a type yet. Dedup is the type store's.
-    fn canonicalize(self, args: unsafe *cxx::std::vector<unsafe *Type>) -> bool {
+    fn canonicalize(self, args: unsafe *[unsafe *Type]) -> bool {
         var unsafe *pe = self.panic_enum()
         if pe == &null {
             return false
@@ -555,7 +555,7 @@ pub class PanicSets {
     /// The per-set collision error (Compiler/Spec/Panic.md#canonical-sets): two elements of the
     /// canonical `args` with one id. Reported at `at`, naming both types;
     /// true when the set is clean.
-    fn check_collisions(self, at: SourceRange, const args: cxx::std::vector<unsafe *Type>) -> bool {
+    fn check_collisions(self, at: SourceRange, const args: [unsafe *Type]) -> bool {
         var unsafe *pe = self.panic_enum()
         if pe == &null {
             return true
@@ -627,22 +627,19 @@ pub class PanicSets {
     /// forms a panic result type. Canonical (canonicalize) and checked
     /// (check_collisions, at `at`); null when there is no Panic lang item,
     /// an element is unresolved, or the set collides.
-    fn form(self,
-            at:    SourceRange,
-            t:     unsafe *Type,
-            elems: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Type {
+    fn form(self, at: SourceRange, t: unsafe *Type, elems: unsafe *[unsafe *Type]) -> unsafe *Type {
         if t == &null || self.panic_enum() == &null {
             return &null
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
-        args.push_back(t)
+        var args: [unsafe *Type]
+        args.push(t)
         for var i: usize = 0; i < elems->size(); ++i {
             if (*elems)[i] == &null {
                 return &null
             }
 
-            args.push_back((*elems)[i])
+            args.push((*elems)[i])
         }
 
         self.canonicalize(unsafe &args)

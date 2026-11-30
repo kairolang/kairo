@@ -615,7 +615,7 @@ extend EmitPlan {
                    dc:   *DeclContext,
                    d:    unsafe *Decl,
                    mine: unsafe *Decl,
-                   ns:   unsafe *cxx::std::vector<string>,
+                   ns:   unsafe *[string],
                    out:  unsafe *FileFriends) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var unsafe *x = *dc->dc_decls.get(i)
@@ -629,7 +629,7 @@ extend EmitPlan {
                      x:    unsafe *Decl,
                      d:    unsafe *Decl,
                      mine: unsafe *Decl,
-                     ns:   unsafe *cxx::std::vector<string>,
+                     ns:   unsafe *[string],
                      out:  unsafe *FileFriends) {
         if x->is_poisoned() {
             return
@@ -743,7 +743,7 @@ extend EmitPlan {
 
     priv fn _ff_add_fn(self,
                        f:   unsafe *Declarations::FunctionDecl,
-                       ns:  unsafe *cxx::std::vector<string>,
+                       ns:  unsafe *[string],
                        out: unsafe *FileFriends) {
         var k = self._ff_fn_kind(f, ns)
         if k == 0 {
@@ -776,9 +776,7 @@ extend EmitPlan {
     /// another namespace of the file, or one whose first declaration must
     /// carry its `ffi "c"` linkage or `[[noreturn]]`, which a friend
     /// declaration may not.
-    priv fn _ff_fn_kind(self,
-                        f:  unsafe *Declarations::FunctionDecl,
-                        ns: unsafe *cxx::std::vector<string>) -> u8 {
+    priv fn _ff_fn_kind(self, f: unsafe *Declarations::FunctionDecl, ns: unsafe *[string]) -> u8 {
         // A specialization is befriended with its primary: a friend
         // template declaration names every specialization of it.
         if f->is_poisoned()

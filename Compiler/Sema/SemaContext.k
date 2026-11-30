@@ -954,9 +954,7 @@ pub class SemaContext {
     /// use keeps the primary (a pattern, deferred to M2). TypeResolve and
     /// TypeUtil both build through here, so `[i32;]` written, `[i32;]` taken
     /// by a literal, and `Slice<i32>` spelled out are one identity.
-    fn lang_record(self,
-                   k:    WellKnownType,
-                   args: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Type {
+    fn lang_record(self, k: WellKnownType, args: unsafe *[unsafe *Type]) -> unsafe *Type {
         if self.well_known == &null || self.types == &null {
             return &null
         }
@@ -966,10 +964,10 @@ pub class SemaContext {
             return &null
         }
 
-        var unsafe *rep    = NameLookup::representative(d)
-        var        gps     = decl_generic_params(rep)
-        var        trimmed = cxx::std::vector<unsafe *Type>()
-        var        dep     = false
+        var unsafe *rep                    = NameLookup::representative(d)
+        var        gps                     = decl_generic_params(rep)
+        var        trimmed: [unsafe *Type]
+        var        dep                     = false
         // A trailing type pack takes every argument from its position on
         // (an instance carries its pack flat, InstanceEntry::args): trimming
         // to the parameter count would drop all but the pack's first.
@@ -988,7 +986,7 @@ pub class SemaContext {
                 dep = true
             }
 
-            trimmed.push_back(a)
+            trimmed.push(a)
         }
 
         var unsafe *inst = rep
@@ -1098,8 +1096,8 @@ pub class SemaContext {
             return &null
         }
 
-        var trimmed = cxx::std::vector<unsafe *Type>()
-        var dep     = false
+        var trimmed: [unsafe *Type]
+        var dep                     = false
         for var i: usize = 0; i < args->size(); ++i {
             var unsafe *a = (*args)[i]
             if a == &null {
@@ -1110,7 +1108,7 @@ pub class SemaContext {
                 dep = true
             }
 
-            trimmed.push_back(a)
+            trimmed.push(a)
         }
 
         var unsafe *inst = rep
@@ -1222,9 +1220,9 @@ pub class SemaContext {
             return &null
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
+        var args: [unsafe *Type]
         for var i: usize = 0; i < r->args.size(); ++i {
-            args.push_back(r->args[i])
+            args.push(r->args[i])
         }
 
         return self.instances->select_partial(

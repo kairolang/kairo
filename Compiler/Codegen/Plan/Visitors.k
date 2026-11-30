@@ -144,9 +144,9 @@ pub class HoistedLocals derives RecursiveASTVisitor<HoistedLocals> {
 /// these on the lowered tree; EvalUsageChecking::EvalNeeds is the Sema
 /// side, which reports what no order satisfies.
 pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
-    pub var items:       cxx::std::vector<unsafe *Decl>
-    pub var const_items: cxx::std::vector<unsafe *Decl>
-    pub var recs:        cxx::std::vector<unsafe *Decl>
+    pub var items:       [unsafe *Decl]
+    pub var const_items: [unsafe *Decl]
+    pub var recs:        [unsafe *Decl]
     /// > 0 inside an eval local's initializer: what it reads is a const item.
     priv var _const: u32 = 0
 
@@ -222,14 +222,14 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
         }
     }
 
-    static fn _once(@inout v: cxx::std::vector<unsafe *Decl>, d: unsafe *Decl) {
+    static fn _once(@inout v: [unsafe *Decl], d: unsafe *Decl) {
         for var i: usize = 0; i < v.size(); ++i {
             if (v)[i] == d {
                 return
             }
         }
 
-        v.push_back(d)
+        v.push(d)
     }
 
     priv fn _rec(self, d: unsafe *Decl) {

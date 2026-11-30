@@ -716,15 +716,20 @@ extend EmitPlan {
         // initializer never names it.
         var unsafe *me = unsafe ((*pick)[i] as unsafe *Decl)
         self._early_needs(me)
-        var seeds = cxx::std::vector<unsafe *Decl>()
+        var seeds = llvm::SmallVector<unsafe *Decl, 2>()
         for var r: usize = 0; r < self._en.size(); ++r {
             if self._en[r].item == me && self._en[r].kind == (0 as u8) {
                 seeds.push_back(self._en[r].val)
             }
         }
 
-        var refs = cxx::std::vector<unsafe *Decl>()
-        self._early_close(seeds, 0, unsafe &refs)
+        var refs: [unsafe *Decl]
+        self._early_close(
+            Slice<const unsafe *Decl>(seeds.data(), seeds.size()),
+            0,
+            unsafe &refs,
+        )
+
         for var r: usize = 0; r < refs.size(); ++r {
             for var k: usize = 0; k < pick->size(); ++k {
                 if ((*pick)[k]) == refs[r] {

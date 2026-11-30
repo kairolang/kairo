@@ -82,14 +82,14 @@ pub enum ModuleOrigin derives u8 {
 ///          import site (R017E). The winner is still returned so resolution
 ///          does not cascade into a second "not found" for the same import.
 pub class ModuleResolution {
-    pub var found:      bool                     = false
+    pub var found:      bool         = false
     pub var path:       Path ///< the resolved file.
-    pub var canonical:  cxx::std::vector<string> ///< identity segments from the search root.
-    pub var origin:     ModuleOrigin             = ModuleOrigin::Root
-    pub var ambiguous:  bool                     = false ///< two unnamed search dirs both matched.
+    pub var canonical:  [string] ///< identity segments from the search root.
+    pub var origin:     ModuleOrigin = ModuleOrigin::Root
+    pub var ambiguous:  bool         = false ///< two unnamed search dirs both matched.
     pub var other_path: Path ///< the losing candidate, iff ambiguous.
-    pub var cross_root: bool                     = false ///< ambiguous between two unnamed search dirs.
-    pub var file_dir:   bool                     = false ///< `foo.k` AND `foo/module.k` matched the last segment in one place.
+    pub var cross_root: bool         = false ///< ambiguous between two unnamed search dirs.
+    pub var file_dir:   bool         = false ///< `foo.k` AND `foo/module.k` matched the last segment in one place.
     pub var dir_path:   Path ///< that `foo/module.k`, iff file_dir.
 }
 
@@ -201,7 +201,7 @@ pub class ImportResolver {
     /// name?", keyed by absolute dir; an empty vec is a cached NO. Written by
     /// index-time discovery and by canonical_module_path's walk up, so each
     /// module.k is read at most once per build.
-    priv var _dir_pins: llvm::StringMap<cxx::std::vector<string>>
+    priv var _dir_pins: llvm::StringMap<[string]>
 
     /// The source manager that holds a language server's unsaved buffers, or
     /// null: a module.k's pin is read from its buffer there, not from the
@@ -255,8 +255,8 @@ pub class ImportResolver {
     /// One `-I`-style search directory as the Builder recorded it.
     struct IncludeDir {
         var path:     Path
-        var name:     cxx::std::vector<string> ///< explicit root name; empty = the dir's pin, else unnamed.
-        var spelling: cxx::std::vector<string> ///< what an import writes; empty = the name.
+        var name:     [string] ///< explicit root name; empty = the dir's pin, else unnamed.
+        var spelling: [string] ///< what an import writes; empty = the name.
     }
 
     /// fluent builder for constructing an `ImportResolver`
@@ -547,8 +547,8 @@ pub class ImportResolver {
     priv fn _add_root(self,
                       const p:  Path,
                       priority: u32,
-                      const nm: cxx::std::vector<string>,
-                      const sp: cxx::std::vector<string>,
+                      const nm: [string],
+                      const sp: [string],
                       pinned:   bool) -> unsafe *SearchRoot {
         self._check_root_name(p, nm, sp, pinned, &null)
         var unsafe *root = unsafe (@create SearchRoot(
@@ -567,8 +567,8 @@ pub class ImportResolver {
     /// renames an existing root in place. `skip` is that root itself.
     priv fn _check_root_name(self,
                              const p:  Path,
-                             const nm: cxx::std::vector<string>,
-                             const sp: cxx::std::vector<string>,
+                             const nm: [string],
+                             const sp: [string],
                              pinned:   bool,
                              skip:     unsafe *SearchRoot) {
         var real = self._real(p.full_path())
@@ -622,13 +622,13 @@ pub class ImportResolver {
 
     /// The library name `dir`'s module.k pins, or empty. Cached per
     /// directory, hits and misses alike.
-    priv fn _pin_of_dir(self, const dir: string) -> cxx::std::vector<string> {
+    priv fn _pin_of_dir(self, const dir: string) -> [string] {
         if self._dir_pins.contains(kairo::sref(dir)) {
             return copy_strings(self._dir_pins[kairo::sref(dir)])
         }
 
-        var pin   = cxx::std::vector<string>()
-        var mod_k = Path::join_str(dir, "module.k")
+        var pin:  [string]
+        var mod_k          = Path::join_str(dir, "module.k")
         if Path::exists_at(mod_k) {
             pin = read_module_pin_in(self._sm, mod_k.copy())
             self._pin_files.push(mod_k.copy())
@@ -699,7 +699,7 @@ pub class ImportResolver {
     /// looks; the callers' migration fallback probes it separately
     /// (resolve_module_in), after every root has missed every prefix.
     pub fn resolve_module_rel(self,
-                              const segments: cxx::std::vector<string>,
+                              const segments: [string],
                               const from_dir: Path,
                               has_from:       bool) -> ModuleResolution {
         var lock = kairo::std::LockGuard(self._mu)
@@ -811,9 +811,9 @@ pub class ImportResolver {
                 var unsafe *r = cands[ci]
                 ci += 1
 
-                var tail = cxx::std::vector<string>()
+                var tail: [string]
                 for var ti: usize = r->spelling.size(); ti < segments.size(); ++ti {
-                    tail.push_back(segments[ti].copy())
+                    tail.push(segments[ti].copy())
                 }
 
                 if tail.size() == 0 {
@@ -928,9 +928,7 @@ pub class ImportResolver {
     /// ### Parameters
     /// - `segments`: the path as written after the anchor
     /// - `dir`: the anchor directory
-    pub fn resolve_module_in(self,
-                             const segments: cxx::std::vector<string>,
-                             const dir:      Path) -> ModuleResolution {
+    pub fn resolve_module_in(self, const segments: [string], const dir: Path) -> ModuleResolution {
         var lock = kairo::std::LockGuard(self._mu)
         var out  = ModuleResolution{}
         if segments.size() == 0 {
@@ -959,9 +957,7 @@ pub class ImportResolver {
 
     /// Identity for a found resolution; shared by both entry points so a
     /// file reached through `self::` and through a root is one module.
-    priv fn _finish(self,
-                    out:            ModuleResolution,
-                    const segments: cxx::std::vector<string>) -> ModuleResolution {
+    priv fn _finish(self, out: ModuleResolution, const segments: [string]) -> ModuleResolution {
         var res = out
         res.canonical = self.canonical_module_path(res.path)
         self.claim_identity(res.canonical, res.path)
@@ -998,13 +994,13 @@ pub class ImportResolver {
     /// ### Returns
     /// the segments, or empty if no library and no search root
     /// holds the file.
-    fn canonical_module_path(self, const file: Path) -> cxx::std::vector<string> {
-        var lock = kairo::std::LockGuard(self._mu)
-        var out  = cxx::std::vector<string>()
+    fn canonical_module_path(self, const file: Path) -> [string] {
+        var lock          = kairo::std::LockGuard(self._mu)
+        var out: [string]
 
-        var best_rel  = ""
-        var best_name = cxx::std::vector<string>()
-        var lib       = self._library_of(Path::parent_of(file.full_path()))
+        var best_rel            = ""
+        var best_name: [string]
+        var lib = self._library_of(Path::parent_of(file.full_path()))
         if lib.found {
             best_name = lib.name
             best_rel = file.relative_to(
@@ -1042,7 +1038,7 @@ pub class ImportResolver {
         // therefore its C++ namespace, independent of who imported it. An
         // unnamed search dir (the cwd, an unpinned -I) contributes no prefix.
         for var bi: usize = 0; bi < best_name.size(); ++bi {
-            out.push_back(self.module_ident(best_name[bi]))
+            out.push(self.module_ident(best_name[bi]))
         }
 
         var parts = self.split_path(best_rel)
@@ -1080,17 +1076,17 @@ pub class ImportResolver {
         }
 
         for var i: usize = 0; i < parts.size(); ++i {
-            out.push_back(self.module_ident(parts[i]))
+            out.push(self.module_ident(parts[i]))
         }
 
         return out
     }
 
     struct LibraryHit {
-        var found: bool                     = false
-        var dir:   string                           ///< the library's directory, as walked.
-        var name:  cxx::std::vector<string>         ///< its name: the root's, or the pin's.
-        var root:  unsafe *SearchRoot       = &null ///< the registered root, when it is one.
+        var found: bool               = false
+        var dir:   string                     ///< the library's directory, as walked.
+        var name:  [string]                   ///< its name: the root's, or the pin's.
+        var root:  unsafe *SearchRoot = &null ///< the registered root, when it is one.
     }
 
     /// the library holding directory `start`: the nearest directory
@@ -1156,7 +1152,7 @@ pub class ImportResolver {
     /// files in one module path and one C++ namespace, with no diagnostic
     /// but a link error. Same R018E as two registered roots; each directory
     /// reported once.
-    priv fn _check_pin_dir(self, const dir: string, const pin: cxx::std::vector<string>) {
+    priv fn _check_pin_dir(self, const dir: string, const pin: [string]) {
         var real = self._real(dir)
         // A registered library reached through another spelling (a symlink)
         // is that library, already checked when it was registered. An
@@ -1222,7 +1218,7 @@ pub class ImportResolver {
     /// before either writes the object path they share. Files are
     /// compared by real path: one file through a symlink is still
     /// one module.
-    pub fn claim_identity(self, const ident: cxx::std::vector<string>, const file: Path) {
+    pub fn claim_identity(self, const ident: [string], const file: Path) {
         var lock = kairo::std::LockGuard(self._mu)
         if ident.size() == 0 {
             return
@@ -1305,7 +1301,7 @@ pub class ImportResolver {
     /// namespace (and the driver reads a leading `builtin` as the
     /// prelude). Such a file stays pathless, as one outside every
     /// root does (Speller::is_entry_tu).
-    pub fn input_module_path(self, const file: Path) -> cxx::std::vector<string> {
+    pub fn input_module_path(self, const file: Path) -> [string] {
         var lock = kairo::std::LockGuard(self._mu)
         var segs = self.canonical_module_path(file)
         if segs.size() == 0 {
@@ -1323,7 +1319,7 @@ pub class ImportResolver {
             }
 
             if self._segs_start_with(segs, r->name) || self._segs_start_with(segs, r->spelling) {
-                return cxx::std::vector<string>()
+                return Vector<string>()
             }
         }
 
@@ -1348,9 +1344,7 @@ pub class ImportResolver {
         return false
     }
 
-    priv fn _segs_start_with(self,
-                             const segs: cxx::std::vector<string>,
-                             const head: cxx::std::vector<string>) -> bool {
+    priv fn _segs_start_with(self, segs: [const string;], const head: [string]) -> bool {
         if head.size() == 0 || head.size() > segs.size() {
             return false
         }
@@ -1489,9 +1483,7 @@ pub class ImportResolver {
     /// the file still answering so the import does not cascade into "not
     /// found".
     /// Sweeps the containing directory for name collisions on the way.
-    priv fn _probe_root(self,
-                        root:           unsafe *SearchRoot,
-                        const segments: cxx::std::vector<string>) -> Self::RootHit {
+    priv fn _probe_root(self, root: unsafe *SearchRoot, const segments: [string]) -> Self::RootHit {
         var out = Self::RootHit{}
         if root == &null {
             return out
@@ -1683,7 +1675,7 @@ pub class ImportResolver {
 
     /// A root name spelled back for a diagnostic, `<entry>` for an unnamed
     /// search dir.
-    priv fn _name_str(self, const segs: cxx::std::vector<string>) -> string {
+    priv fn _name_str(self, const segs: [string]) -> string {
         if segs.size() == 0 {
             return "<entry>"
         }

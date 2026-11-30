@@ -77,7 +77,7 @@ pub class ParsedArgs {
         return self._map[kairo::sref(key)].as_f64()
     }
 
-    pub fn get_list(self, const key: string) -> unsafe *cxx::std::vector<string> {
+    pub fn get_list(self, const key: string) -> unsafe *[string] {
         return self._map[kairo::sref(key)].as_list()
     }
 

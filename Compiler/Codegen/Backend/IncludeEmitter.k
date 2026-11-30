@@ -264,9 +264,7 @@ priv fn _add_set(tu: *TranslationUnit?, @inout sets: [unsafe *HeaderSet]) {
 /// `hs`'s direct includes as lines, as a Kairo TU gets a set it cannot
 /// take as its PCH (CodegenBackend::run): by resolved path, the `ffi "c"`
 /// ones inside extern "C".
-priv fn _set_lines(hs:           unsafe *HeaderSet,
-                   seen:         unsafe *IncludedDecls,
-                   @inout lines: cxx::std::vector<string>) {
+priv fn _set_lines(hs: unsafe *HeaderSet, seen: unsafe *IncludedDecls, @inout lines: [string]) {
     for var e: usize = 0; e < hs->includes.size(); ++e {
         if hs->includes[e].from_path.size() != 0 { // direct includes; the rest follow.
             continue
@@ -285,7 +283,7 @@ priv fn _set_lines(hs:           unsafe *HeaderSet,
         }
 
         if seen->admit_line(l) {
-            lines.push_back(l)
+            lines.push(l)
         }
     }
 }
@@ -359,8 +357,8 @@ pub class IncludeEmitter {
                 psym:      *PreprocessorSymbolTable?,
                 instances: unsafe *InstantiationRegistry,
                 out:       unsafe *cxx::std::vector<clang::Token>,
-                keep:      unsafe *cxx::std::vector<unsafe *TokenSink>,
-                lines:     unsafe *cxx::std::vector<string>,
+                keep:      unsafe *[unsafe *TokenSink],
+                lines:     unsafe *[string],
                 seen:      unsafe *IncludedDecls,
                 program:   bool = false,
                 pre:       unsafe *EmitPlan = &null) -> bool {
@@ -382,7 +380,7 @@ pub class IncludeEmitter {
             unsafe &ctx->codegen_alloc,
         ) as unsafe *TokenSink)
 
-        keep->push_back(sink)
+        keep->push(sink)
         sink->agree_on = self.agree
         // -E prints each token's bytes, which a borrowed punctuator does not
         // have (TokenSink::arena_puncts), and decides on spaces by reading
@@ -512,7 +510,7 @@ pub class IncludeEmitter {
         for var i: usize = 0; i < sink->system_headers.size(); ++i {
             var l = "#include <" + sink->system_headers[i] + ">"
             if seen->admit_line(l) {
-                lines->push_back(l)
+                lines->push(l)
             }
         }
 

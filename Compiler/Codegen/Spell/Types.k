@@ -1153,7 +1153,7 @@ extend Speller {
     }
 
     fn args_str(self,
-                const args: cxx::std::vector<unsafe *Type>,
+                const args: [unsafe *Type],
                 subst:      *InstanceEntry? = null,
                 scope:      unsafe *Decl = &null) -> string {
         var s = "<"
@@ -1189,7 +1189,7 @@ extend Speller {
     fn dependent_member_type(self,
                              record:     unsafe *Type,
                              const leaf: string,
-                             args:       unsafe *cxx::std::vector<unsafe *Type> = &null,
+                             args:       unsafe *[unsafe *Type] = &null,
                              subst:      *InstanceEntry? = null,
                              scope:      unsafe *Decl = &null) -> string {
         if record == &null || record->canonical == &null {

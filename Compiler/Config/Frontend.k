@@ -58,7 +58,7 @@ pub class EmitKinds {
     pub var emit_llvm_bc: bool = false
     /// Items that are no kind at all, in the order given; the driver reports
     /// them (CompilerLink's _plan_outputs).
-    pub var unknown: cxx::std::vector<string>
+    pub var unknown: [string]
 
     /// Splits `raw` (the --emit value) on commas. `dash_s` is -S: alone
     /// (`emit_given` false) it replaces the default obj, beside an explicit
@@ -93,7 +93,7 @@ pub class EmitKinds {
             } else if *it == "llvm-bc" {
                 k.emit_llvm_bc = true
             } else {
-                k.unknown.push_back(it->copy())
+                k.unknown.push(it->copy())
             }
         }
 

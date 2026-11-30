@@ -1050,9 +1050,9 @@ pub class TryFrame {
     /// C++ type), or only one of its filter's type (`arm_ty`, a set of one,
     /// as PanicWalk keeps an arm's type).
     pub var arm_any: [u8]
-    pub var arm_ty:  cxx::std::vector<cxx::std::vector<unsafe *Type>>
+    pub var arm_ty:  [[unsafe *Type]]
     /// The typed arms' types: a panic of one of them stops here.
-    pub var types: cxx::std::vector<unsafe *Type>
+    pub var types: [unsafe *Type]
     /// A C++ exception arm: a C++ call in the body can leave every block
     /// inside it at a point the walk does not see.
     pub var cxx_arm: bool = false
@@ -1065,8 +1065,8 @@ pub class TryFrame {
         r.block_depth = self.block_depth
         r.catch_all   = self.catch_all
         r.arm_any     = self.arm_any.copy()
-        r.arm_ty      = self.arm_ty
-        r.types       = self.types
+        r.arm_ty      = self.arm_ty.copy()
+        r.types       = self.types.copy()
         r.cxx_arm     = self.cxx_arm
         return r
     }
@@ -1081,7 +1081,7 @@ pub struct CallMarks {
     pub var when:  [u8]
     /// Parallel: the panic types on which a part with MOVE_ON_PANIC is
     /// moved-from (MoveOut::pcount); empty for a panic of any type.
-    pub var ptys: cxx::std::vector<cxx::std::vector<unsafe *Type>>
+    pub var ptys: [[unsafe *Type]]
 }
 
 extend CallMarks {
@@ -1089,7 +1089,7 @@ extend CallMarks {
         var r = CallMarks{}
         r.parts = copy_parts(self.parts)
         r.when  = self.when.copy()
-        r.ptys  = self.ptys
+        r.ptys  = self.ptys.copy()
         return r
     }
 }
@@ -1258,7 +1258,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     priv var _out_when: [u8]
     /// Parallel to `_out`: the types of the panics it was moved-from at,
     /// and whether one of them was not known statically (MoveOut::pcount).
-    priv var _out_pty:  cxx::std::vector<cxx::std::vector<unsafe *Type>>
+    priv var _out_pty:  [[unsafe *Type]]
     priv var _out_pany: [u8]
     /// The bindings of bare catch arms met: `panic e` of one rethrows a
     /// panic whose type is not known statically.
@@ -1296,8 +1296,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// the function (FunctionDecl::move_reuse_site) when its walk ends, for
     /// each instance to judge: the pattern does not know whether the value
     /// can be copied, an instance does.
-    priv var _reuse_site: cxx::std::vector<*Expr>
-    priv var _reuse_read: cxx::std::vector<*Expr>
+    priv var _reuse_site: [*Expr]
+    priv var _reuse_read: [*Expr]
     priv var _reuse_decl: [unsafe *Decl]
     /// The current body's plain binders whose mode each instance decides
     /// (VariableDecl::borrow_inst): their writes are recorded on the
@@ -1457,7 +1457,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var saved_out   = move(self._out)
         var saved_hits  = move(self._out_hits)
         var saved_when  = move(self._out_when)
-        var saved_pty   = self._out_pty
+        var saved_pty   = self._out_pty.copy()
         var saved_pany  = move(self._out_pany)
         var saved_exits = self._exits
         var saved_asg   = self._assigning
@@ -1492,8 +1492,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         var saved    = self._enter_body()
-        var saved_rs = self._reuse_site
-        var saved_rr = self._reuse_read
+        var saved_rs = self._reuse_site.copy()
+        var saved_rr = self._reuse_read.copy()
         var saved_rd = move(self._reuse_decl)
         var saved_ib = self._inst_binders.copy()
         self._reuse_site.clear()
@@ -1648,7 +1648,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var saved_out   = move(self._out)
         var saved_hits  = move(self._out_hits)
         var saved_when  = move(self._out_when)
-        var saved_pty   = self._out_pty
+        var saved_pty   = self._out_pty.copy()
         var saved_pany  = move(self._out_pany)
         var saved_exits = self._exits
         var saved_bp    = self._body_panics
@@ -1779,7 +1779,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._out.push(self._st.moved[i].copy())
                 self._out_hits.push(1)
                 self._out_when.push(kind)
-                self._out_pty.push_back(cxx::std::vector<unsafe *Type>())
+                self._out_pty.push(Vector<unsafe *Type>())
                 self._out_pany.push(0)
             } else {
                 self._out_hits[at] += 1
@@ -2158,9 +2158,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Files `_out` on `n` (FunctionDecl::move_out), replacing what an
     /// earlier walk of the same node left.
     priv fn _record_out(self, n: unsafe *FunctionDecl) {
-        var outs = cxx::std::vector<MoveOut>()
-        var path = cxx::std::vector<unsafe *Decl>()
-        var ptys = cxx::std::vector<unsafe *Type>()
+        var outs: [MoveOut]
+        var path: [unsafe *Decl]
+        var ptys: [unsafe *Type]
         for var i: usize = 0; i < self._out.size(); ++i {
             var idx = usize::MAX
             for var q: usize = 0; q < n->params.size(); ++q {
@@ -2185,17 +2185,17 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             mo.cxx_at = self._out[i].cxx_at
             if (mo.when & MOVE_ON_PANIC) != 0 && self._out_pany[i] == 0 {
                 for var k: usize = 0; k < self._out_pty[i].size(); ++k {
-                    ptys.push_back(self._out_pty[i][k])
+                    ptys.push(self._out_pty[i][k])
                 }
 
                 mo.pcount = self._out_pty[i].size() as u32
             }
 
             for var k: usize = 0; k < self._out[i].segs.size(); ++k {
-                path.push_back(self._out[i].segs[k])
+                path.push(self._out[i].segs[k])
             }
 
-            outs.push_back(mo)
+            outs.push(mo)
         }
 
         n->move_out.from_vec(unsafe &outs, self.sc->ctx)
@@ -2727,15 +2727,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                     }
                 }
 
-                var tys = cxx::std::vector<unsafe *Type>()
-                var pe  = (mo.pfirst as usize) + (mo.pcount as usize)
+                var tys: [unsafe *Type]
+                var pe                  = (mo.pfirst as usize) + (mo.pcount as usize)
                 for var s = mo.pfirst as usize; s < pe && s < def->move_out_panic.size(); ++s {
-                    tys.push_back(def->move_out_panic[s])
+                    tys.push(def->move_out_panic[s])
                 }
 
                 cm.parts.push(mp)
                 cm.when.push(mo.when)
-                cm.ptys.push_back(tys)
+                cm.ptys.push(tys)
             }
         }
 
@@ -2780,7 +2780,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// past them out of the body when the body may panic. The current path
     /// itself goes on unchanged.
     priv fn _panic_path(self, const cm: CallMarks) {
-        self._panic_path_of(cm, false, cxx::std::vector<unsafe *Type>())
+        self._panic_path_of(cm, false, Vector<unsafe *Type>())
     }
 
     /// _panic_path for a call that panics only with the types of `set`
@@ -2790,10 +2790,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// typed catch arm receives only those; with the set not known, once
     /// more for a panic of any other type, marked with the parts moved on a
     /// panic of any type.
-    priv fn _panic_path_of(self,
-                           const cm:  CallMarks,
-                           known:     bool,
-                           const set: cxx::std::vector<unsafe *Type>) {
+    priv fn _panic_path_of(self, const cm: CallMarks, known: bool, const set: [unsafe *Type]) {
         if self._st.dead {
             return
         }
@@ -2802,7 +2799,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return
         }
 
-        var tys = cxx::std::vector<unsafe *Type>()
+        var tys: [unsafe *Type]
         if known {
             for var i: usize = 0; i < set.size(); ++i {
                 pset_add(unsafe &self._tu, unsafe &tys, set[i])
@@ -2831,7 +2828,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             self._leave_by_panic(ty)
         }
 
-        if !known || tys.empty() {
+        if !known || tys.is_empty() {
             self._st = saved.copy()
             self._apply(self._panic_marks(cm, &null), MOVE_ON_PANIC)
             self._leave_by_panic(&null)
@@ -2850,15 +2847,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 continue
             }
 
-            var tys = if (i < cm.ptys.size()) => (cm.ptys[i])
-                      else => cxx::std::vector<unsafe *Type>()
-            if !tys.empty() && (ty == &null || !pset_has(unsafe &tys, ty)) {
+            var tys = if (i < cm.ptys.size()) => (cm.ptys[i].copy()) else => Vector<unsafe *Type>()
+            if !tys.is_empty() && (ty == &null || !pset_has(unsafe &tys, ty)) {
                 continue
             }
 
             out.parts.push(cm.parts[i].copy())
             out.when.push(cm.when[i])
-            out.ptys.push_back(tys)
+            out.ptys.push(tys)
         }
 
         return out
@@ -2890,8 +2886,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// One arm of a `try`, by its filter (null for a bare arm) and its
     /// binding, onto `fr` (TryFrame::arm_any, arm_ty, types).
     priv fn _arm_of(self, @inout fr: TryFrame, filter: unsafe *Type, bind: unsafe *Decl) {
-        var one              = cxx::std::vector<unsafe *Type>()
-        var c:  unsafe *Type = &null
+        var one: [unsafe *Type]
+        var c:   unsafe *Type   = &null
         if filter != &null {
             c = filter->canonical
         }
@@ -2912,7 +2908,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         fr.arm_any.push(any as u8)
-        fr.arm_ty.push_back(one)
+        fr.arm_ty.push(one)
     }
 
     /// A panic of type `ty` (null: not known statically) leaves the
@@ -4450,8 +4446,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         var any = arm >= met.arm_any.size() || met.arm_any[arm] != 0
-        var tys = if (arm < met.arm_ty.size()) => (met.arm_ty[arm])
-                  else => cxx::std::vector<unsafe *Type>()
+        var tys = if (arm < met.arm_ty.size()) => (met.arm_ty[arm].copy())
+                  else => Vector<unsafe *Type>()
         for var i: usize = 0; i < met.panics.size(); ++i {
             var ty: unsafe *Type = &null
             if i < met.panic_ty.size() {
@@ -4784,8 +4780,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         if panics {
             // Only a declared set is read: an inferred one is solved after
             // this pass, at the panic-set barrier.
-            var set   = cxx::std::vector<unsafe *Type>()
-            var known = false
+            var set:  [unsafe *Type]
+            var known                = false
             if f != &null {
                 var unsafe *h = panic_home(f)
                 if f->where_lead == &null && h != &null && h->has_panic_set() {
@@ -7397,8 +7393,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
         }
 
-        self._reuse_site.push_back(unwrap!(site))
-        self._reuse_read.push_back(read)
+        self._reuse_site.push(unwrap!(site))
+        self._reuse_read.push(read)
         self._reuse_decl.push(&null)
     }
 
@@ -7427,8 +7423,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                     self._derived_read[pm.site as usize as u64] = at as usize as u64
                 }
             } else if !seen && at != &null {
-                self._reuse_site.push_back(pm.site)
-                self._reuse_read.push_back(at)
+                self._reuse_site.push(pm.site)
+                self._reuse_read.push(at)
                 self._reuse_decl.push(d)
             }
 
@@ -8537,8 +8533,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 /// (ConformanceChecking::_check_reuse).
 pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
     pub var binders: [unsafe *Decl]
-    pub var sites:   cxx::std::vector<*Expr>
-    pub var of:      cxx::std::vector<unsafe *Decl>
+    pub var sites:   [*Expr]
+    pub var of:      [unsafe *Decl]
 
     fn BinderWriteScan(self) { }
 
@@ -8575,8 +8571,8 @@ pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
     priv fn _note(self, site: *Expr, place: *Expr?) {
         var unsafe *d = self._root(place)
         if d != &null {
-            self.sites.push_back(site)
-            self.of.push_back(d)
+            self.sites.push(site)
+            self.of.push(d)
         }
     }
 

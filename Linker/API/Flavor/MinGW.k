@@ -195,7 +195,7 @@ pub class MinGWArgs {
         }
 
         /// # search path, user's first
-        for *d in o->lib_dirs {
+        for const *d in o->lib_dirs {
             argv.push(f"-L{*d}")
         }
 

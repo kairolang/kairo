@@ -144,8 +144,8 @@ pub class InterfacePCH {
     priv var _locmap: unsafe *ClangLocMap           = &null
     /// The sinks own what their tokens' locations and literals point into:
     /// alive until the parse is over.
-    priv var _keep:  cxx::std::vector<unsafe *TokenSink>
-    priv var _lines: cxx::std::vector<string>
+    priv var _keep:  [unsafe *TokenSink]
+    priv var _lines: [string]
 
     fn InterfacePCH(self) {
         self.pch = cxx::std::make_shared<clang::PCHBuffer>()
@@ -416,7 +416,7 @@ pub class InterfacePCH {
         }
 
         // The stream's end, on the last TU's last byte as a TU's own is.
-        var unsafe *last = self._keep.back()
+        var unsafe *last = self._keep[self._keep.size() - 1]
         last->eof()
         toks.push_back(*last->get_token(last->token_count() - 1))
         self.tokens = toks.size()

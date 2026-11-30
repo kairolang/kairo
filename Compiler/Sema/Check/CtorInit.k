@@ -1205,8 +1205,8 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
         // The facts. Fields in declaration order (the mem-initializers'
         // order), then the locals in source order.
-        var slots = cxx::std::vector<unsafe *Decl>()
-        var dense = llvm::SmallVector<u8, 8>()
+        var slots: [unsafe *Decl]
+        var dense                 = llvm::SmallVector<u8, 8>()
         for var i: usize = 0; i < fields.size(); ++i {
             var unsafe *fd = fields[i]
             // A base's field is written in place: the base exists.
@@ -1214,14 +1214,14 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                 continue
             }
 
-            slots.push_back(fd)
+            slots.push(fd)
             dense.push_back(
                 (self._st.dead || self._st.fields[i] == FieldInit::Yes) as u8,
             )
         }
 
         for var i: usize = 0; i < crossing.size(); ++i {
-            slots.push_back(crossing[i])
+            slots.push(crossing[i])
             dense.push_back(1)
         }
 

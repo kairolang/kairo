@@ -92,7 +92,7 @@ pub class KairoIncludeSource {
     pub var agree: unsafe *kairo::SemaAgreeTable = &null
     /// The `#include` lines the last tokens_for's stream needs (`<new>`,
     /// the modules' ffi headers), which the hook enters ahead of it.
-    pub var include_lines: cxx::std::vector<string>
+    pub var include_lines: [string]
 
     /// appends to `out` the interface of the Kairo file at `path`,
     /// which clang entered as `cfid` in `ci`, located in that file.
@@ -254,7 +254,7 @@ pub class KairoIncludeHook {
         // no line for an #include), so this entry stands down to the
         // sentinel and the headers come from a buffer entered beneath it,
         // which includes them and then this file again.
-        if why.is_empty() && !self.source->include_lines.empty() {
+        if why.is_empty() && !self.source->include_lines.is_empty() {
             self._held_uids.push(uid)
             self._held.push(toks)
             // Absolute: a quoted include from a buffer has no directory of
@@ -296,10 +296,7 @@ pub class KairoIncludeHook {
     /// pushed, so a buffer entered here sits UNDER it: the sentinel this
     /// entry returns is lexed first, then the buffer, whose last include is
     /// this file's second entry. The include-once mark waits for that one.
-    priv fn _enter_headers(self,
-                           fid:         clang::FileID,
-                           const path:  string,
-                           const lines: cxx::std::vector<string>) {
+    priv fn _enter_headers(self, fid: clang::FileID, const path: string, const lines: [string]) {
         var *csm = &self._ci->getSourceManager()
         var text = ""
         for var i: usize = 0; i < lines.size(); ++i {

@@ -889,7 +889,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     }
 
     var inputs = copy_strings(ci->invocation()->input_files)
-    if inputs.empty() {
+    if inputs.is_empty() {
         io::eprintln("kfmt: no input path")
         return 1
     }

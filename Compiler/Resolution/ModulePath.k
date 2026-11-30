@@ -71,7 +71,7 @@ pub fn cxx_segment_of(const s: string) -> string {
 /// C++ identifier (cxx_segment_of). The one statement of that layout, for
 /// the emitter (Speller::header_path) and for kals, which tells the clangd
 /// bridge where the header is (Analyzer/Index/Worker.k).
-pub fn header_path_of(const segs: cxx::std::vector<string>) -> string {
+pub fn header_path_of(segs: [const string;]) -> string {
     var s = ""
     for var i: usize = 0; i < segs.size(); ++i {
         if i > 0 {

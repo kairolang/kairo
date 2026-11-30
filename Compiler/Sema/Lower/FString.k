@@ -173,8 +173,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             )
         }
 
-        var unsafe *str_t  = self.tu.string_type()
-        var        no_args = cxx::std::vector<unsafe *Type>()
+        var unsafe *str_t                  = self.tu.string_type()
+        var        no_args: [unsafe *Type]
         var unsafe *buf_t = self.tu.lang_record(
             WellKnownType::FmtBuf,
             unsafe &no_args,

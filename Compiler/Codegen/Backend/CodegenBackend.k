@@ -152,13 +152,13 @@ pub class CodegenBackend derives TokenFiller {
     priv var _ctx:       *ASTContext
     priv var _kfid:      FileID
     priv var _arena:     *ArenaAllocator
-    priv var _ksize:     u32                                 = 0
-    priv var _print:     u8                                  = 0 ///< bit 0: print-cg, bit 1: print-ir
+    priv var _ksize:     u32                           = 0
+    priv var _print:     u8                            = 0 ///< bit 0: print-cg, bit 1: print-ir
     priv var _path:      string ///< for the printer header
-    priv var _sets:      cxx::std::vector<unsafe *HeaderSet> ///< header sets this TU's graph requested, the implicit PCH's first
-    priv var _merged:    unsafe *CodegenPCH                  = &null ///< all of _sets in one PCH; null or !ok -> per-set path
-    priv var _iface:     unsafe *InterfacePCH                = &null ///< every TU's interface, chained on _merged; null or !ok -> the whole stream
-    priv var _pre:       unsafe *EmitPlan                    = &null ///< this TU's Preamble plan, run ahead (InterfacePCH::plan_all), or null
+    priv var _sets:      [unsafe *HeaderSet] ///< header sets this TU's graph requested, the implicit PCH's first
+    priv var _merged:    unsafe *CodegenPCH            = &null ///< all of _sets in one PCH; null or !ok -> per-set path
+    priv var _iface:     unsafe *InterfacePCH          = &null ///< every TU's interface, chained on _merged; null or !ok -> the whole stream
+    priv var _pre:       unsafe *EmitPlan              = &null ///< this TU's Preamble plan, run ahead (InterfacePCH::plan_all), or null
     priv var _psym:      *PreprocessorSymbolTable ///< module_base segments -> namespace names
     priv var _instances: unsafe *InstantiationRegistry ///< tier 3 of the plan
     // The TU's own clang plumbing (set_clang): never shared with another TU.
@@ -200,7 +200,7 @@ pub class CodegenBackend derives TokenFiller {
     /// Header sets whose PCHs this TU's emission loads. Without a merged
     /// PCH the first becomes the implicit PCH and the rest are re-parsed as
     /// text, so the driver puts the biggest first.
-    fn set_header_sets(self, sets: cxx::std::vector<unsafe *HeaderSet>) {
+    fn set_header_sets(self, sets: [unsafe *HeaderSet]) {
         self._sets = sets
     }
 
@@ -736,10 +736,10 @@ pub class CodegenRun {
 pub class CodegenJob {
     pub var fid:   FileID
     pub var ctx:   *ASTContext
-    pub var ksize: u32                                 = 0
-    pub var print: u8                                  = 0 ///< CodegenBackend::set_print_cg
-    pub var path:  string ///< the TU's file name, for the printer
-    pub var sets:  cxx::std::vector<unsafe *HeaderSet> ///< the implicit PCH's first (per-set fallback)
+    pub var ksize: u32                 = 0
+    pub var print: u8                  = 0 ///< CodegenBackend::set_print_cg
+    pub var path:  string                  ///< the TU's file name, for the printer
+    pub var sets:  [unsafe *HeaderSet]     ///< the implicit PCH's first (per-set fallback)
     /// The interface PCH of this TU's flavour (Speller::interface_flavour),
     /// or null: the whole stream, as before it.
     pub var iface: unsafe *InterfacePCH = &null
@@ -830,7 +830,7 @@ pub class CodegenJob {
 
         cg.set_print_cg(self.print, self.path.copy())
         cg.set_record(self.record)
-        cg.set_header_sets(self.sets)
+        cg.set_header_sets(self.sets.copy())
         cg.set_codegen_pch(r->merged)
         cg.set_interface_pch(self.iface)
         cg.set_plan(self.plan)

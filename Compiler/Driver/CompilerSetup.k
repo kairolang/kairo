@@ -229,7 +229,7 @@ extend CompilerInstance {
             }
 
             for *d in m.cc_defines {
-                bcfg.defines.push_back(d->copy())
+                bcfg.defines.push(d->copy())
             }
 
             // A -D joins cc_defines: the macro then reaches kairo's own cc1
@@ -237,9 +237,9 @@ extend CompilerInstance {
             // would drop.
             for *w in m.extra_cflags {
                 if w->starts_with("-D") && w->size() > 2 {
-                    bcfg.defines.push_back(w->subslice(2, w->size() - 2))
+                    bcfg.defines.push(w->subslice(2, w->size() - 2))
                 } else {
-                    bcfg.sysroot_cflags.push_back(w->copy())
+                    bcfg.sysroot_cflags.push(w->copy())
                 }
             }
 
@@ -254,16 +254,16 @@ extend CompilerInstance {
         bcfg.sysroot = root.copy()
         for *d in dirs {
             if LinkText::contains(*d, "/c++/") {
-                bcfg.cxx_include_dirs.push_back(d->copy())
+                bcfg.cxx_include_dirs.push(d->copy())
             } else {
-                bcfg.include_dirs.push_back(d->copy())
+                bcfg.include_dirs.push(d->copy())
             }
         }
 
         if darwin {
             var fw = LinkText::join(root.copy(), "System/Library/Frameworks")
             if LinkFS::is_dir(fw) {
-                bcfg.framework_dirs.push_back(fw)
+                bcfg.framework_dirs.push(fw)
             }
         }
     }
@@ -725,7 +725,7 @@ extend CompilerInstance {
         // --march is a DRIVER spelling (cc1 has none): the probe turns it
         // into -target-cpu and the -target-feature pairs its extensions imply.
         for *a in FlagTranslator::march_driver((*tgt)) {
-            bcfg.driver_words.push_back(a->copy())
+            bcfg.driver_words.push(a->copy())
         }
 
         // The AVR driver warns "no target microcontroller specified" for a
@@ -735,7 +735,7 @@ extend CompilerInstance {
         var mmcu_next = false
         for s in *self.invocation()->args.get_list("cxx-flags") {
             if mmcu_next || s.starts_with("-mmcu=") || s == "-mmcu" {
-                bcfg.driver_words.push_back(s.copy())
+                bcfg.driver_words.push(s.copy())
             }
 
             mmcu_next = s == "-mmcu"
@@ -746,12 +746,12 @@ extend CompilerInstance {
         // Every flag word below is spelled by FlagTranslator, the one home
         // of the kairo <-> clang mapping; this function only places them.
         for *a in FlagTranslator::target((*tgt), ClangSpelling::CC1) {
-            bcfg.extra_cc1.push_back(a->copy())
+            bcfg.extra_cc1.push(a->copy())
         }
 
         var missing_plugins: [string]
         for *a in FlagTranslator::codegen(&*self.invocation(), bcfg.triple, ClangSpelling::CC1, unsafe &missing_plugins) {
-            bcfg.extra_cc1.push_back(a->copy())
+            bcfg.extra_cc1.push(a->copy())
         }
 
         for *pl in missing_plugins {
@@ -765,7 +765,7 @@ extend CompilerInstance {
         // roots: -I / --ffi-include / --cxx-include (-I), --cxx-define (-D),
         // --cxx-undefine (-U).
         for *a in FlagTranslator::preprocessor(&*self.invocation()) {
-            bcfg.extra_cc1.push_back(a->copy())
+            bcfg.extra_cc1.push(a->copy())
         }
 
         // The triple's environment as a macro (`__kairo_env_musl__`):
@@ -785,7 +785,7 @@ extend CompilerInstance {
             env_nm = "unknown"
         }
 
-        bcfg.extra_cc1.push_back(
+        bcfg.extra_cc1.push(
             f"-D{LowerTargets::reserved_prefix()}env_{env_nm}__=1",
         )
 
@@ -795,8 +795,8 @@ extend CompilerInstance {
         // arguments).
         var rt_root = self._runtime_root()
         if !rt_root.is_empty() {
-            bcfg.extra_cc1.push_back("-I")
-            bcfg.extra_cc1.push_back(rt_root)
+            bcfg.extra_cc1.push("-I")
+            bcfg.extra_cc1.push(rt_root)
         }
 
         // The env search paths, where clang's driver puts them (Kairo's line
@@ -810,18 +810,18 @@ extend CompilerInstance {
         bcfg.strip_env = tgt->host_mode.is_empty()
         if !tgt->host_mode.is_empty() {
             for *d in HostSystem::env_list(EnvNames::cpath()) {
-                bcfg.extra_cc1.push_back("-I")
-                bcfg.extra_cc1.push_back(d->copy())
+                bcfg.extra_cc1.push("-I")
+                bcfg.extra_cc1.push(d->copy())
             }
 
             for *d in HostSystem::env_list(EnvNames::c_include_path()) {
-                bcfg.extra_cc1.push_back("-c-isystem")
-                bcfg.extra_cc1.push_back(d->copy())
+                bcfg.extra_cc1.push("-c-isystem")
+                bcfg.extra_cc1.push(d->copy())
             }
 
             for *d in HostSystem::env_list(EnvNames::cplus_include_path()) {
-                bcfg.extra_cc1.push_back("-cxx-isystem")
-                bcfg.extra_cc1.push_back(d->copy())
+                bcfg.extra_cc1.push("-cxx-isystem")
+                bcfg.extra_cc1.push(d->copy())
             }
         }
 
@@ -838,7 +838,7 @@ extend CompilerInstance {
         // host's dirs as the C library's, with no sysroot at all.
         if tgt->host_mode == "floor" {
             for *d in tgt->host_include_dirs {
-                bcfg.after_dirs.push_back(d->copy())
+                bcfg.after_dirs.push(d->copy())
             }
 
             var all = self.invocation()->clang_include_dirs()
@@ -851,7 +851,7 @@ extend CompilerInstance {
                 }
 
                 if !from_pkg {
-                    bcfg.named_roots.push_back(d->copy())
+                    bcfg.named_roots.push(d->copy())
                 }
             }
         } else if tgt->host_mode == "native" {
@@ -865,18 +865,18 @@ extend CompilerInstance {
                 nb.sysroot = tgt->native_bundle.copy()
                 self._sysroot_header_roots(&nb)
                 for *d in nb.cxx_include_dirs {
-                    bcfg.cxx_include_dirs.push_back(d->copy())
+                    bcfg.cxx_include_dirs.push(d->copy())
                 }
 
                 for *d in nb.defines {
-                    bcfg.defines.push_back(d->copy())
+                    bcfg.defines.push(d->copy())
                 }
             } else if LinkFS::is_dir("/usr/include/c++/v1") {
-                bcfg.cxx_include_dirs.push_back("/usr/include/c++/v1")
+                bcfg.cxx_include_dirs.push("/usr/include/c++/v1")
             }
 
             for *d in tgt->host_include_dirs {
-                bcfg.include_dirs.push_back(d->copy())
+                bcfg.include_dirs.push(d->copy())
             }
         }
 
@@ -1214,8 +1214,8 @@ extend CompilerInstance {
 
             var walk = Path::parent_of(*f)
             while !walk.is_empty() {
-                var mod_k = Path::join_str(walk, "module.k")
-                var pin   = cxx::std::vector<string>()
+                var mod_k          = Path::join_str(walk, "module.k")
+                var pin:  [string]
                 if Path::exists_at(mod_k) {
                     pin = read_module_pin_in(self.sm(), mod_k.copy())
                 }
@@ -1620,7 +1620,7 @@ extend CompilerInstance {
 
                 if !sys {
                     tg->pkg_config_includes.push(val.copy())
-                    inv->ffi_includes.push_back(val)
+                    inv->ffi_includes.push(val)
                 }
             } else if kind == "L" {
                 var sys = false
@@ -1632,7 +1632,7 @@ extend CompilerInstance {
                 }
 
                 if !sys {
-                    inv->linker.lib_dirs.push_back(val)
+                    inv->linker.lib_dirs.push(val)
                 }
             } else if kind == "D" {
                 inv->cxx_defines.push(val)
@@ -1673,7 +1673,7 @@ extend CompilerInstance {
         self._root_warnings.clear()
     }
 
-    priv static fn _absolutize_all(@inout list: cxx::std::vector<string>, const base: string) {
+    priv static fn _absolutize_all(@inout list: [string], const base: string) {
         for var i: usize = 0; i < list.size(); ++i {
             (list)[i] = Path::absolute_if_exists((list)[i].copy(), base)
         }

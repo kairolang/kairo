@@ -1511,7 +1511,7 @@ pub class EmitWitness {
         __builtin_construct_at<InstanceEntry>(unsafe (e as unsafe *u8))
         e->primary = sd
         for var i: usize = 0; i < src->args.size(); ++i {
-            e->args.push_back(src->args[i])
+            e->args.push(src->args[i])
         }
 
         self._dep_src.push(key)

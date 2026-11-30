@@ -448,7 +448,7 @@ pub class BuiltinImport {
         fd->semantic_dc = dc // NameLookup::ctx_of finds the names through it.
         fd->set_visibility(VisibilityKind::Public, at)
 
-        var params = cxx::std::vector<unsafe *ParamDecl>()
+        var params: [unsafe *ParamDecl]
         for var i: usize = 0; i < ptys.size(); ++i {
             var pt = self._arg_tok[i]
             var unsafe *kp = ParamDecl::create(
@@ -470,7 +470,7 @@ pub class BuiltinImport {
                 ti->spelling(fpt->getParamType(i as u32)),
             )
 
-            params.push_back(kp)
+            params.push(kp)
         }
 
         fd->params.from_vec(unsafe &params, ctx)

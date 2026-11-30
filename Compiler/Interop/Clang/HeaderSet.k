@@ -247,8 +247,8 @@ pub class HeaderSetAction derives clang::ASTFrontendAction {
 
 /// One distinct ordered header list -> one clang parse.
 pub class HeaderSet {
-    pub var key:     string                   ///< headers joined by '\n', in source order, deduped.
-    pub var headers: cxx::std::vector<string> ///< as spelled in the .k files.
+    pub var key:     string   ///< headers joined by '\n', in source order, deduped.
+    pub var headers: [string] ///< as spelled in the .k files.
     /// Parallel to `headers`: imported as `ffi "c"`. The set is parsed as C++,
     /// so a C header is included inside `extern "C" { }`; one that guards
     /// itself with `#ifdef __cplusplus` is unaffected, one that does not

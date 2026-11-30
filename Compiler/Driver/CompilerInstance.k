@@ -396,7 +396,7 @@ pub class CompilerInstance {
     /// FlagTranslator::from_driver). The same parser as the argv
     /// path, reporting into this instance's engine, so args_ok() and
     /// flush_errors() behave as they do for `kairo`.
-    fn CompilerInstance(self, words: cxx::std::vector<string>) {
+    fn CompilerInstance(self, words: [string]) {
         self._boot_diagnostics()
         self._cmd = unsafe (@create Command(0, &null, self._diag) as unsafe *Command)
         register_kairo_flags(self._cmd)
@@ -828,9 +828,9 @@ pub class CompilerInstance {
 
     /// Whether every name in `off` (--disable-kairo-pass) names a Kairo
     /// pass; each that does not is reported, with the names there are.
-    fn kairo_pass_names_ok(self, const off: cxx::std::vector<string>) -> bool {
+    fn kairo_pass_names_ok(self, const off: [string]) -> bool {
         var ok = true
-        for *name in off {
+        for const *name in off {
             if !kairo_pass_known(*name) {
                 self._diag->report(
                     DiagID::U001E,
@@ -1646,7 +1646,7 @@ pub class CompilerInstance {
             ).count() as f64) / 1000.0
         }
 
-        if self.invocation()->input_files.empty() {
+        if self.invocation()->input_files.is_empty() {
             self._diag->report(DiagID::I004F, "no input files").emit()
             result.aborted = true
             return result

@@ -293,7 +293,7 @@ pub class FrontendAction {
     priv var _tt_first_prim:  [u64]
     priv var _tt_first_fid:   [u32]
     priv var _tt_first_entry: [*InstanceEntry?]
-    priv var _graph:          cxx::std::vector<u32> ///< every fid of the graph, an earlier input's too
+    priv var _graph:          [u32]             ///< every fid of the graph, an earlier input's too
     pub var  result:          TUResult
     priv var _stage:          TUStage
     /// The shared engine's counts this input is judged against (see run()):
@@ -614,7 +614,7 @@ pub class FrontendAction {
         // Only what no earlier input took: the rest is done (claim_fid). An
         // input another one imports is left with nothing, except under
         // --syntax-only, where the importer parsed only itself.
-        self._graph = pp_res.fids
+        self._graph = pp_res.fids.copy()
         self._fids.clear()
         for var f: u32 in pp_res.fids {
             var mine = self._ci->claim_fid(f)
@@ -2980,17 +2980,11 @@ pub class FrontendAction {
                 var *ff = &self._incr[self._incr.size() - 1]
                 for var ni: usize = 0; ni < named.size(); ++ni {
                     if named[ni] != ctx->fid {
-                        ff->diag_files.push_back(
-                            ctx->sm->get_filename(named[ni]),
-                        )
+                        ff->diag_files.push(ctx->sm->get_filename(named[ni]))
                     }
                 }
 
-                llvm::sort(
-                    ff->diag_files.begin(),
-                    ff->diag_files.end(),
-                    string_less,
-                )
+                ff->diag_files.sort()
 
                 d0 = self._ci->incr_diag_count()
             }
@@ -3742,10 +3736,10 @@ pub class FrontendAction {
             // Phase B loads phase A's PCHs instead of re-parsing the headers:
             // the merged one when it built, else one per set (CodegenBackend::
             // run), where only the first loads as a PCH and the rest are text.
-            var sets     = cxx::std::vector<unsafe *HeaderSet>()
-            var *own_tu? = ctx->tu
+            var sets:    [unsafe *HeaderSet]
+            var *own_tu?                     = ctx->tu
             if own_tu != &null && own_tu->header_set != &null {
-                sets.push_back(unsafe (own_tu->header_set as unsafe *HeaderSet))
+                sets.push(unsafe (own_tu->header_set as unsafe *HeaderSet))
             }
 
             // The whole graph's: an inline body this TU emits may name a header
@@ -3760,7 +3754,7 @@ pub class FrontendAction {
                 }
 
                 if !dup {
-                    sets.push_back(hs)
+                    sets.push(hs)
                 }
             }
 
@@ -3782,8 +3776,8 @@ pub class FrontendAction {
 
             if big > 0 {
                 var unsafe *b = sets[big]
-                sets.erase(sets.cbegin() + (big as isize))
-                sets.insert(sets.cbegin(), b)
+                sets.remove(big as usize)
+                sets.insert(0, b)
             }
 
             for var hs: unsafe *HeaderSet in sets {
@@ -5345,10 +5339,10 @@ pub class FrontendAction {
             // Declaration rows: the checked tree's, then the hooks'.
             var rows = copy_strings(f->rows)
             for var k: usize = 0; k < deps.rows.size(); ++k {
-                rows.push_back(deps.rows[k].copy())
+                rows.push(deps.rows[k].copy())
             }
 
-            llvm::sort(rows.begin(), rows.end(), string_less)
+            rows.sort()
             do_ += "], \"decls\": ["
             var prev:  string = ""
             var first_        = true

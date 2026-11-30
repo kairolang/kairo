@@ -195,9 +195,9 @@ extend CompilerInstance {
         // declares the mi_* entry points it calls itself, so neither Kairo
         // TUs nor the user's C/C++ see mimalloc's include/ (its mimalloc.h
         // would shadow a user's own copy).
-        var extra = cxx::std::vector<string>()
-        extra.push_back("-I")
-        extra.push_back(
+        var extra: [string]
+        extra.push("-I")
+        extra.push(
             Path::join_str(
                 self._runtime_root(),
                 ResourceLayout::mimalloc_include_subdir(),
@@ -209,15 +209,15 @@ extend CompilerInstance {
         // -Wattribute-alias. The runtime compiles on a cold cache inside the
         // user's compile, so the warning would reach their output. Clang 22
         // has no such group, hence the unknown-option silencer before it.
-        extra.push_back("-Wno-unknown-warning-option")
-        extra.push_back("-Wno-attribute-alias")
+        extra.push("-Wno-unknown-warning-option")
+        extra.push("-Wno-attribute-alias")
 
         // --heaplib=libc: Kairo allocations still go to mimalloc (System
         // calls its mi_* entry points), but malloc and operator new stay the
         // C and C++ libraries'. On every runtime source's line, not only the
         // heap's: one line keeps the cache slots of a run in step.
         if self.invocation()->linker.heaplib == "libc" {
-            extra.push_back("-D" + ResourceLayout::rt_libc_heap_macro())
+            extra.push("-D" + ResourceLayout::rt_libc_heap_macro())
         }
 
         // Side by side on the pool: each file is its own CompilerInstance

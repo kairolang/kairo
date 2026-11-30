@@ -391,9 +391,7 @@ extend EmitPlan {
         )
     }
 
-    fn _same_ns_vec(self,
-                    const a: cxx::std::vector<string>,
-                    const b: cxx::std::vector<string>) -> bool {
+    fn _same_ns_vec(self, const a: [string], const b: [string]) -> bool {
         if a.size() != b.size() {
             return false
         }

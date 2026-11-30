@@ -308,7 +308,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
             }
         }
 
-        var held = cxx::std::vector<ClosureExpr::Held>()
+        var held: [ClosureExpr::Held]
         for var i: usize = 0; i < scan.free.size(); ++i {
             var unsafe *d      = scan.free[i]
             var        *at_use = scan.free_at[i]
@@ -371,7 +371,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
             h.mode      = mode
             h.via_ptr   = vp
             h.first_use = at_use
-            held.push_back(h)
+            held.push(h)
         }
 
         n->held.from_vec(unsafe &held, self.sc->ctx)

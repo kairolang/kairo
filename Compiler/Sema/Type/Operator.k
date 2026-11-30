@@ -2007,7 +2007,7 @@ pub class <T: type> OperatorTyping {
                 return &null
             }
 
-            var a   = cxx::std::vector<*Type>()
+            var a: [*Type]
             var ord = self.dyn()->tu.lang_record(WellKnownType::Ordering, &a)
             if ord == &null {
                 self.dyn()->missing_lang_item(

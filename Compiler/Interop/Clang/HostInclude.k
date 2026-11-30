@@ -69,15 +69,15 @@ pub struct HostHeaderHit {
 /// against them. Written on the thread clang parses on, read by `report`
 /// once that parse is done.
 pub class HostIncludeCheck {
-    pub var host_dirs:   cxx::std::vector<string>
-    pub var named_roots: cxx::std::vector<string>
+    pub var host_dirs:   [string]
+    pub var named_roots: [string]
     pub var hits:        [HostHeaderHit]
 
     fn HostIncludeCheck(self) = default
 
     /// Both lists are set: the default Linux build, with a root named.
     pub fn active(self) -> bool {
-        return !self.host_dirs.empty() && !self.named_roots.empty()
+        return !self.host_dirs.is_empty() && !self.named_roots.is_empty()
     }
 
     /// `root` names one of the host's system dirs.

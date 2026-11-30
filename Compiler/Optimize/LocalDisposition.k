@@ -998,7 +998,7 @@ priv fn _settle_param(sc: *SemaContext, const r: LocalEndRow, may_unwind: bool) 
 /// The fields of each path in `r.pset`, every path's ended by a null
 /// (VariableDecl::moved_parts).
 priv fn _moved_parts(sc: *SemaContext, const r: LocalEndRow) -> FrozenList<unsafe *FieldDecl> {
-    var v = cxx::std::vector<unsafe *FieldDecl>()
+    var v: [unsafe *FieldDecl]
     for var k: usize = 0; k < r.pset.size(); ++k {
         var at: usize = 0
         for var p: usize = 0; p < r.ppaths.size(); ++p {
@@ -1014,11 +1014,11 @@ priv fn _moved_parts(sc: *SemaContext, const r: LocalEndRow) -> FrozenList<unsaf
         }
 
         while r.psegs[at] != &null {
-            v.push_back(cast<FieldDecl>(r.psegs[at]))
+            v.push(cast<FieldDecl>(r.psegs[at]))
             at += 1
         }
 
-        v.push_back(&null)
+        v.push(&null)
     }
 
     var out = FrozenList<unsafe *FieldDecl>::empty()

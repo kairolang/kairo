@@ -229,7 +229,7 @@ pub class GenericArgs {
                gps:      FrozenList<unsafe *GenericParamDecl>,
                gargs:    FrozenList<ChainType::GenericArg>,
                stand_in: bool,
-               out:      unsafe *cxx::std::vector<unsafe *Type>) -> bool {
+               out:      unsafe *[unsafe *Type]) -> bool {
         var total                      = gps.size()
         var slots:      [unsafe *Type]
         var filled:     [u8]
@@ -350,7 +350,7 @@ pub class GenericArgs {
                         return false
                     }
 
-                    out->push_back(pack_args[k])
+                    out->push(pack_args[k])
                 }
 
                 continue
@@ -398,14 +398,14 @@ pub class GenericArgs {
                     // later param, or has no canonical): stand in with the
                     // param itself, instantiation-dependent.
                     self.inst_dependent = true
-                    out->push_back(
+                    out->push(
                         self.sc->types->generic_param(primary, gp->index, false),
                     )
 
                     continue
                 }
 
-                out->push_back(dc)
+                out->push(dc)
                 continue
             }
 
@@ -413,7 +413,7 @@ pub class GenericArgs {
                 return false
             }
 
-            out->push_back(slots[i])
+            out->push(slots[i])
         }
 
         return true
@@ -427,7 +427,7 @@ pub class GenericArgs {
     /// Null when the registry refuses the instance.
     static fn instance(sc:      *SemaContext,
                        primary: unsafe *Decl,
-                       args:    unsafe *cxx::std::vector<unsafe *Type>) -> *InstanceEntry? {
+                       args:    unsafe *[unsafe *Type]) -> *InstanceEntry? {
         return sc->instances->instance_for(
             primary,
             args,

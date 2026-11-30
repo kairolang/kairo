@@ -304,19 +304,6 @@ pub fn string_less(const a: string, const b: string) -> bool {
     return a < b
 }
 
-/// A copy of `v`, string by string.
-///
-/// A C++ vector of strings has no copy of its own.
-pub fn copy_strings(const v: cxx::std::vector<string>) -> cxx::std::vector<string> {
-    var out = cxx::std::vector<string>()
-    out.reserve(v.size())
-    for *s in v {
-        out.push_back(s->copy())
-    }
-
-    return out
-}
-
 /// A copy of `v`. Same name as the C++ form so that a caller whose list
 /// becomes a `[string]` keeps its call unchanged.
 pub fn copy_strings(const v: [string]) -> [string] {

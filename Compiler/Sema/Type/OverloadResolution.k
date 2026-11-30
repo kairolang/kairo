@@ -4383,8 +4383,8 @@ pub class OverloadResolution {
             e = self.tu.builtin(BuiltinKind::USize)
         }
 
-        var ra = cxx::std::vector<unsafe *Type>()
-        ra.push_back(e)
+        var ra: [unsafe *Type]
+        ra.push(e)
         return self.tu.lang_record(self._range_record(a->lit_bits), unsafe &ra)
     }
 

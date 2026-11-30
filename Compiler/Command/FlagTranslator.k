@@ -475,14 +475,14 @@ pub class FlagTranslator {
     pub static fn header_fp_pragmas(const cxx_contract:  string,
                                     cxx_math_errno:      bool,
                                     const kairo_default: string,
-                                    const user_cc1:      cxx::std::vector<string>,
+                                    const user_cc1:      [string],
                                     float_control:       bool,
                                     @inout open:         [string],
                                     @inout close:        [string]) {
         var contract       = cxx_contract.copy()
         var kairo_contract = kairo_default.copy()
         var fast           = false
-        for *w in user_cc1 {
+        for const *w in user_cc1 {
             if w->starts_with("-ffp-contract=") {
                 contract = string(
                     unsafe (((w->data() as unsafe *const u8) + 14) as *const u8),
@@ -1449,15 +1449,13 @@ pub class FlagTranslator {
     /// ends a /Tc or /Tp input's language before the next input, back to
     /// /TC's or /TP's (`lang`) or the extension's; nothing when no input
     /// follows it, so no -x is left trailing.
-    static fn _cl_end_tc(@inout out:     cxx::std::vector<string>,
-                         @inout pending: bool,
-                         const lang:     string) {
+    static fn _cl_end_tc(@inout out: [string], @inout pending: bool, const lang: string) {
         if !pending {
             return
         }
 
-        out.push_back("-x")
-        out.push_back(if (lang.is_empty()) => ("none") else => lang.copy())
+        out.push("-x")
+        out.push(if (lang.is_empty()) => ("none") else => lang.copy())
         pending = false
     }
 
@@ -1518,44 +1516,43 @@ pub class FlagTranslator {
     ///   allow  -> -Wno-<grp>   deny/forbid -> -Werror=<grp>
     ///   warn   -> -W<grp>
     /// Native (non-C) codes are skipped; the emit layer governs them.
-    pub static fn warnings(const d: DiagnosticOptions,
-                           sp:      ClangSpelling) -> cxx::std::vector<string> {
-        var out = cxx::std::vector<string>()
+    pub static fn warnings(const d: DiagnosticOptions, sp: ClangSpelling) -> [string] {
+        var out: [string]
         if d.suppress_warnings {
-            out.push_back("-w")
+            out.push("-w")
         }
 
         if d.Wall {
-            out.push_back("-Wall")
+            out.push("-Wall")
         }
 
         if d.Wextra {
-            out.push_back("-Wextra")
+            out.push("-Wextra")
         }
 
         if d.Wpedantic {
-            out.push_back("-Wpedantic")
+            out.push("-Wpedantic")
         }
 
         // --Werror makes a C/C++ input's warnings errors, as clang's -Werror
         // would. Not on kairo's own line: clang's warnings about Kairo's
         // lowered C++ are not the user's to fix, and that line never had it.
         if sp == ClangSpelling::Driver && d.warnings_as_errors {
-            out.push_back("-Werror")
+            out.push("-Werror")
         }
 
         // Kairo's own lowered C++ needs _BitInt wider than clang's default
         // cap; a C/C++ input gets it only where that default is lower
         // (to_driver).
         if sp == ClangSpelling::CC1 {
-            out.push_back("-fexperimental-max-bitint-width=512")
+            out.push("-fexperimental-max-bitint-width=512")
         }
 
         for const *c in d.allow_list {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
-                    out.push_back(f"-Wno-{g}")
+                    out.push(f"-Wno-{g}")
                 }
             }
         }
@@ -1564,7 +1561,7 @@ pub class FlagTranslator {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
-                    out.push_back(f"-W{g}")
+                    out.push(f"-W{g}")
                 }
             }
         }
@@ -1573,7 +1570,7 @@ pub class FlagTranslator {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
-                    out.push_back(f"-Werror={g}")
+                    out.push(f"-Werror={g}")
                 }
             }
         }
@@ -1582,7 +1579,7 @@ pub class FlagTranslator {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
-                    out.push_back(f"-Werror={g}")
+                    out.push(f"-Werror={g}")
                 }
             }
         }
@@ -1700,8 +1697,8 @@ pub class FlagTranslator {
     /// ### Returns
     /// false when clang's table reports a missing value, or a clang-cl
     /// form kcc cannot honour; `error` says which.
-    pub static fn from_driver(@inout argv:       cxx::std::vector<string>,
-                              @inout kairo_out:  cxx::std::vector<string>,
+    pub static fn from_driver(@inout argv:       [string],
+                              @inout kairo_out:  [string],
                               @inout clang_only: [string],
                               @inout error:      string,
                               cl:                bool = false) -> bool {
@@ -1759,8 +1756,8 @@ pub class FlagTranslator {
             }
 
             if !cl_lang.is_empty() {
-                kairo_out.push_back("-x")
-                kairo_out.push_back(cl_lang.copy())
+                kairo_out.push("-x")
+                kairo_out.push(cl_lang.copy())
             }
         }
 
@@ -1779,7 +1776,7 @@ pub class FlagTranslator {
 
             if opt.getKind() == llvm::opt::Option::InputClass {
                 FlagTranslator::_cl_end_tc(&kairo_out, &cl_reset, cl_lang)
-                kairo_out.push_back(
+                kairo_out.push(
                     string(
                         unsafe ((a->getValue(0) as unsafe *const u8) as *const u8),
                     ),
@@ -1810,8 +1807,8 @@ pub class FlagTranslator {
                         return false
                     }
 
-                    kairo_out.push_back("-o")
-                    kairo_out.push_back(v)
+                    kairo_out.push("-o")
+                    kairo_out.push(v)
                     ++it
                     continue
                 }
@@ -1819,12 +1816,10 @@ pub class FlagTranslator {
                 // One input in a named language; the inputs after it keep
                 // /TC's or /TP's, or their extension's.
                 if pname == "/Tc" || pname == "/Tp" {
-                    kairo_out.push_back("-x")
-                    kairo_out.push_back(
-                        if (pname == "/Tc") => ("c") else => "c++",
-                    )
+                    kairo_out.push("-x")
+                    kairo_out.push(if (pname == "/Tc") => ("c") else => "c++")
 
-                    kairo_out.push_back(v)
+                    kairo_out.push(v)
                     cl_reset = true
                     ++it
                     continue
@@ -1843,9 +1838,9 @@ pub class FlagTranslator {
 
                 var is_cxx = "++" in v
                 if is_cxx && _fx_known_cxx_std(v) {
-                    kairo_out.push_back(f"--cxx-std={v}")
+                    kairo_out.push(f"--cxx-std={v}")
                 } else if !is_cxx && _fx_known_c_std(v) {
-                    kairo_out.push_back(f"--c-std={v}")
+                    kairo_out.push(f"--c-std={v}")
                 } else {
                     clang_only.push(f"-std={v}")
                 }
@@ -1863,7 +1858,7 @@ pub class FlagTranslator {
                 )
 
                 if w == "all" || w == "extra" || w == "pedantic" || w == "error" {
-                    kairo_out.push_back(f"--W{w}")
+                    kairo_out.push(f"--W{w}")
                     ++it
                     continue
                 }
@@ -1883,7 +1878,7 @@ pub class FlagTranslator {
                     for var k: usize = 0; k < row->kairo.size(); ++k {
                         if row->kairo.data()[k] == (' ' as u8) {
                             cur += row->kairo[run..k]
-                            kairo_out.push_back(cur)
+                            kairo_out.push(cur)
                             cur = ""
                             run = k + 1
                         }
@@ -1891,12 +1886,12 @@ pub class FlagTranslator {
 
                     cur += row->kairo[run..]
                     if !cur.is_empty() {
-                        kairo_out.push_back(cur)
+                        kairo_out.push(cur)
                     }
                 } else if row->shape == RevShape::LdPair {
-                    kairo_out.push_back(row->kairo.copy() + pname)
+                    kairo_out.push(row->kairo.copy() + pname)
                     if nval > 0 {
-                        kairo_out.push_back(
+                        kairo_out.push(
                             row->kairo.copy() + string(
                                 unsafe ((a->getValue(0) as unsafe *const u8) as *const u8),
                             ),
@@ -1904,7 +1899,7 @@ pub class FlagTranslator {
                     }
                 } else if row->shape == RevShape::Commas {
                     for var k: u32 = 0; k < nval; ++k {
-                        kairo_out.push_back(
+                        kairo_out.push(
                             row->kairo.copy() + string(
                                 unsafe ((a->getValue(k) as unsafe *const u8) as *const u8),
                             ),
@@ -1919,10 +1914,10 @@ pub class FlagTranslator {
                     }
 
                     if row->shape == RevShape::ValueSep {
-                        kairo_out.push_back(row->kairo.copy())
-                        kairo_out.push_back(v)
+                        kairo_out.push(row->kairo.copy())
+                        kairo_out.push(v)
                     } else {
-                        kairo_out.push_back(row->kairo.copy() + v)
+                        kairo_out.push(row->kairo.copy() + v)
                     }
                 }
 

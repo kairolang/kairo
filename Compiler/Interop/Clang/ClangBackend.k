@@ -129,18 +129,18 @@ pub struct ClangBackendConfig {
     /// absolute. libc++ dirs are split out because they go BEFORE the clang
     /// builtin headers and are skipped for C. Both empty = the prefix model:
     /// <sysroot>/include/c++/v1 and <sysroot>/include.
-    pub var cxx_include_dirs: cxx::std::vector<string>
-    pub var include_dirs:     cxx::std::vector<string>
-    pub var framework_dirs:   cxx::std::vector<string> ///< -iframework (Apple: System/Library/Frameworks)
+    pub var cxx_include_dirs: [string]
+    pub var include_dirs:     [string]
+    pub var framework_dirs:   [string] ///< -iframework (Apple: System/Library/Frameworks)
     /// The host's system include dirs in the default build (TargetOptions::
     /// host_mode "floor"): -idirafter, so they are searched after every
     /// sysroot root and only supply headers the sysroot lacks.
-    pub var after_dirs: cxx::std::vector<string>
+    pub var after_dirs: [string]
     /// The include roots the user named for clang (-I, --ffi-include,
     /// --cxx-include; not --pkg-config's), when `after_dirs` is set. Not a
     /// clang word: HeaderSet::record_host_include reads them to tell a
     /// header the host alone provides from one a named root lacks.
-    pub var named_roots: cxx::std::vector<string>
+    pub var named_roots: [string]
     /// Hermetic (--target): the C/C++ input driver line drops the dirs
     /// clang's driver takes from CPATH, C_INCLUDE_PATH and
     /// CPLUS_INCLUDE_PATH itself (ClangJobs), as Kairo's own line never
@@ -148,24 +148,24 @@ pub struct ClangBackendConfig {
     pub var strip_env: bool = false
     /// Macros a SYSROOT.toml's cc_defines requires (-D<name>): the ones its
     /// prebuilt libc++ was compiled with, which the TU must match to link.
-    pub var defines: cxx::std::vector<string>
+    pub var defines: [string]
     /// A SYSROOT.toml's extra_cflags other than -D, as clang driver words,
     /// ahead of the user's words on each C/C++ input's driver line. They
     /// stay out of the target probe: wasm32-wasi's -fwasm-exceptions there
     /// would put legacy Wasm EH into every Kairo object, which wasmtime
     /// refuses to load.
-    pub var sysroot_cflags: cxx::std::vector<string>
-    pub var cxx_std:        string                   = "c++26"
-    var     c_std:          string                   = "c17" ///< -std for C inputs (--c-std)
-    var     includes:       cxx::std::vector<string> ///< -include names (predefines buffer)
-    pub var extra_cc1:      cxx::std::vector<string> ///< platform extras (exception model, PIC, CPU, ...)
-    pub var wargs:          cxx::std::vector<string> ///< diagnostic -W/-Wno-/-Werror= args from user policy, injected pre-CreateFromArgs
-    pub var opt_level:      i32                      = 0 ///< -O level, 0-3 (s and z are 2)
-    pub var opt_size:       i32                      = 0 ///< 0 none, 1 -Os, 2 -Oz
-    pub var vectorize:      bool                     = true ///< loop + SLP vectorizers above -O0 (-f[no-]vectorize)
+    pub var sysroot_cflags: [string]
+    pub var cxx_std:        string   = "c++26"
+    var     c_std:          string   = "c17" ///< -std for C inputs (--c-std)
+    var     includes:       [string] ///< -include names (predefines buffer)
+    pub var extra_cc1:      [string] ///< platform extras (exception model, PIC, CPU, ...)
+    pub var wargs:          [string] ///< diagnostic -W/-Wno-/-Werror= args from user policy, injected pre-CreateFromArgs
+    pub var opt_level:      i32      = 0 ///< -O level, 0-3 (s and z are 2)
+    pub var opt_size:       i32      = 0 ///< 0 none, 1 -Os, 2 -Oz
+    pub var vectorize:      bool     = true ///< loop + SLP vectorizers above -O0 (-f[no-]vectorize)
     /// Kairo's own LLVM passes turned off (--disable-kairo-pass), by name.
     /// Not a cc1 word: CodegenBackend reads it when it registers the passes.
-    pub var kairo_pass_off: cxx::std::vector<string>
+    pub var kairo_pass_off: [string]
     /// -g and its modifiers. Handed to the driver probe, never spelled as
     /// cc1 flags here: the driver picks CodeView or DWARF, the debugger
     /// tuning and the info kind per target (see _driver_target_args).
@@ -177,7 +177,7 @@ pub struct ClangBackendConfig {
     /// go to the clang DRIVER, never to cc1: cc1 has no -march, and what the
     /// driver makes of one (-target-cpu plus a -target-feature per implied
     /// extension) is only right per architecture.
-    pub var driver_words: cxx::std::vector<string>
+    pub var driver_words: [string]
 }
 
 /// A copy of every field of `src`; the strings and string vectors are not
@@ -387,8 +387,8 @@ pub class ClangBackend {
     /// StringSaver NUL-terminates, which argv needs.
     priv var _owned: llvm::BumpPtrAllocator
 
-    priv var _target_args:  cxx::std::vector<string>         ///< see _driver_target_args
-    priv var _target_known: bool                     = false
+    priv var _target_args:  [string]         ///< see _driver_target_args
+    priv var _target_known: bool     = false
     /// The driver's C++ FP defaults for this target, which probe_filter
     /// drops (Kairo's line has its own): what an ffi header region is
     /// restored to (header_fp_pragmas).
@@ -469,17 +469,17 @@ pub class ClangBackend {
     /// The host's system include dirs, searched after every sysroot root
     /// (ClangBackendConfig::after_dirs); empty outside the default Linux
     /// build.
-    pub fn host_after_dirs(self) -> cxx::std::vector<string> {
+    pub fn host_after_dirs(self) -> [string] {
         return copy_strings(self._cfg.after_dirs)
     }
 
     /// The include roots the user named (ClangBackendConfig::named_roots).
-    pub fn named_include_roots(self) -> cxx::std::vector<string> {
+    pub fn named_include_roots(self) -> [string] {
         return copy_strings(self._cfg.named_roots)
     }
 
     /// The Kairo passes --disable-kairo-pass turned off, by name.
-    pub fn kairo_pass_off(self) -> cxx::std::vector<string> {
+    pub fn kairo_pass_off(self) -> [string] {
         return copy_strings(self._cfg.kairo_pass_off)
     }
 
@@ -555,7 +555,7 @@ pub class ClangBackend {
     ///          per-build temp directory and does not reach the object; so
     ///          is the working directory, unless debug info or coverage
     ///          mapping records it.
-    pub fn native_invocation(self, const src: string, const out: string, const xlang: string, is_c: bool, extra: cxx::std::vector<string>, key: unsafe *string)
+    pub fn native_invocation(self, const src: string, const out: string, const xlang: string, is_c: bool, extra: [string], key: unsafe *string)
             -> cxx::std::shared_ptr<clang::CompilerInvocation> {
         var none = cxx::std::shared_ptr<clang::CompilerInvocation>()
         self.startup()
@@ -903,7 +903,7 @@ pub class ClangBackend {
         return out
     }
 
-    priv fn _driver_target_args(self) -> cxx::std::vector<string> {
+    priv fn _driver_target_args(self) -> [string] {
         if self._target_known {
             return copy_strings(self._target_args)
         }
@@ -940,7 +940,7 @@ pub class ClangBackend {
         // Which of the driver's cc1 words decide the target is the
         // translator's call (FlagTranslator::probe_filter).
         for var a in FlagTranslator::probe_filter(cc1) {
-            self._target_args.push_back(a.copy())
+            self._target_args.push(a.copy())
         }
 
         self._contract = self._decide_contract()
@@ -989,7 +989,7 @@ pub class ClangBackend {
         var feats = ""
         var words = copy_strings(self._target_args)
         for *a in self._cfg.extra_cc1 {
-            words.push_back(a->copy())
+            words.push(a->copy())
         }
 
         for var i: usize = 0; i < words.size(); ++i {
@@ -1123,7 +1123,7 @@ pub class ClangBackend {
         // Those dirs sit beside a sysroot on purpose; clang reads any
         // /usr/include next to a --sysroot as a cross-compile accident and
         // says so under -Weverything (-Wpoison-system-directories).
-        if !self._cfg.after_dirs.empty() {
+        if !self._cfg.after_dirs.is_empty() {
             o.push("-Wno-poison-system-directories")
         }
 
@@ -1165,7 +1165,7 @@ pub class ClangBackend {
         var sr          = self._cfg.sysroot.copy()
         var rd          = self._cfg.resource_dir.copy()
         kinds.clear()
-        var declared = !self._cfg.include_dirs.empty() || !self._cfg.cxx_include_dirs.empty()
+        var declared = !self._cfg.include_dirs.is_empty() || !self._cfg.cxx_include_dirs.is_empty()
         if !is_c {
             if declared {
                 for *d in self._cfg.cxx_include_dirs {
@@ -1237,7 +1237,7 @@ pub class ClangBackend {
 
     /// The sysroot's extra_cflags (sysroot_cflags) for a C/C++ input's
     /// driver line.
-    pub fn sysroot_cflags(self) -> cxx::std::vector<string> {
+    pub fn sysroot_cflags(self) -> [string] {
         return copy_strings(self._cfg.sysroot_cflags)
     }
 

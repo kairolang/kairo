@@ -1341,7 +1341,7 @@ pub class TypeExport {
     /// or is nested in a type (the owner would need a stand-in of its own).
     priv fn _spell_for(self,
                        d:           unsafe *Decl,
-                       @inout segs: cxx::std::vector<string>,
+                       @inout segs: [string],
                        @inout leaf: string,
                        fid:         unsafe *u32) -> bool {
         var *tu? = Speller::tu_of(d)
@@ -1363,8 +1363,7 @@ pub class TypeExport {
 
     /// The namespace `segs` names in this AST, declared as needed; null
     /// when a header's non-namespace already owns a segment's name.
-    priv fn _namespace_for(self,
-                           const segs: cxx::std::vector<string>) -> unsafe *clang::DeclContext {
+    priv fn _namespace_for(self, segs: [const string;]) -> unsafe *clang::DeclContext {
         var        loc = clang::SourceLocation()
         var unsafe *dc = unsafe (self.cctx->getTranslationUnitDecl() as unsafe *clang::DeclContext)
         for var i: usize = 0; i < segs.size(); ++i {
@@ -1938,8 +1937,8 @@ pub class TypeExport {
             return unsafe (ord as unsafe *clang::DeclContext)
         }
 
-        var segs     = cxx::std::vector<string>()
-        var fid: u32 = 0
+        var segs: [string]
+        var fid:  u32      = 0
         if !self._spell_for(d, &segs, &*leaf, unsafe &fid) {
             return &null
         }
@@ -2262,9 +2261,9 @@ pub class TypeExport {
             return &null
         }
 
-        var segs     = cxx::std::vector<string>()
-        var leaf     = ""
-        var fid: u32 = 0
+        var segs: [string]
+        var leaf           = ""
+        var fid:  u32      = 0
         if !self._spell_for(prim, &segs, &leaf, unsafe &fid) {
             return &null
         }
@@ -2521,9 +2520,9 @@ pub class TypeExport {
         }
 
         if concrete {
-            var kargs = cxx::std::vector<unsafe *Type>()
+            var kargs: [unsafe *Type]
             for var i: usize = 0; i < args.size(); ++i {
-                kargs.push_back((args)[i])
+                kargs.push((args)[i])
             }
 
             var hf = if (self.home_fid >= 0) => (self.home_fid as u32) else => Speller::fid_of(prim)

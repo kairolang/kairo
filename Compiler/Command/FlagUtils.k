@@ -31,11 +31,11 @@ pub class FlagValue {
     pub var is_set:      bool     = false          ///< true when supplied on CLI
     pub var is_required: bool     = false          ///< true when no default (must appear)
 
-    priv var _b:  bool                     = false
-    priv var _s:  string                   = ""
-    priv var _i:  i32                      = 0
-    priv var _f:  f64                      = 0.0
-    priv var _sv: cxx::std::vector<string>
+    priv var _b:  bool     = false
+    priv var _s:  string   = ""
+    priv var _i:  i32      = 0
+    priv var _f:  f64      = 0.0
+    priv var _sv: [string]
 
     /// A copy of every field; the string and the string vector are not
     /// copyable by assignment.
@@ -131,7 +131,7 @@ pub class FlagValue {
         return self._f
     }
 
-    fn as_list(self) -> unsafe *cxx::std::vector<string> {
+    fn as_list(self) -> unsafe *[string] {
         return unsafe &self._sv
     }
 
@@ -157,7 +157,7 @@ pub class FlagValue {
     }
 
     fn push(self, const s: string) {
-        self._sv.push_back(s.copy())
+        self._sv.push(s.copy())
         self.is_set = true
     }
 }

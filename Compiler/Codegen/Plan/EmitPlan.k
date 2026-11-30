@@ -197,8 +197,8 @@ pub enum PlanMode derives u8 {
 /// all its blocks, priv members included, so its text is the same in every
 /// TU and header that carries it (invariant 11).
 pub class ExtScope {
-    pub var ns:   cxx::std::vector<string>
-    pub var name: string                   ///< `__kairo_ext_X`.
+    pub var ns:   [string]
+    pub var name: string   ///< `__kairo_ext_X`.
     /// The target's layout decl for a record (a generic one's primary), or
     /// null for a builtin, which is keyed by `target_ty` instead.
     pub var target: unsafe *Decl = &null
@@ -512,7 +512,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// written, in the interface, so each item is defined in tier 1 ahead of
     /// the records needing it (an entry with eval_item), and declared ahead
     /// of all of tier 1 (InterfaceEmitter); EmitIR then skips them.
-    pub var early: cxx::std::vector<unsafe *Decl>
+    pub var early: [unsafe *Decl]
     /// Order edges among tier-1 entries that involve an early item:
     /// _eo_who[i] is written after _eo_dep[i].
     prot var _eo_who: [unsafe *Decl]

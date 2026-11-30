@@ -440,7 +440,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         var ga = GenericArgs(self.sc)
         ga.report = false
-        var args = cxx::std::vector<unsafe *Type>()
+        var args: [unsafe *Type]
         if !ga.check_arity(canon, "", gps, gargs->size(), range)
             || !ga.collect(canon, gps, *gargs, true, unsafe &args) {
             a.kind = AnchorKind::NeedsInference
@@ -629,7 +629,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     return a
                 }
 
-                var args = cxx::std::vector<unsafe *Type>()
+                var args: [unsafe *Type]
                 a.kind = AnchorKind::Value
                 a.decl = d
                 a.ty = self.sc->types->record(
@@ -733,15 +733,15 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         a.decl = canon
         // The record with its own params as args (Self-shaped). For member
         // lookup only the decl matters; the args make Self/dependence right.
-        var args = cxx::std::vector<unsafe *Type>()
-        var gps  = decl_generic_params(canon)
+        var args: [unsafe *Type]
+        var gps                  = decl_generic_params(canon)
         for var i: usize = 0; i < gps.size(); ++i {
             var unsafe *gp = gps[i]
             if gp == &null {
                 continue
             }
 
-            args.push_back(
+            args.push(
                 self.sc->types->generic_param(canon, gp->index, gp->is_pack),
             )
         }
@@ -1634,7 +1634,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return false
         }
 
-        var empty = cxx::std::vector<unsafe *Type>()
+        var empty: [unsafe *Type]
         return self.ml.lookup(
             self.sc->types->record(
                 NameLookup::representative(cd),
@@ -2548,10 +2548,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return r
         }
 
-        var name    = DeclName::ident(imm)
-        var spelled = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
-        var cands   = cxx::std::vector<unsafe *Decl>()
-        var empty   = cxx::std::vector<unsafe *Type>()
+        var name                   = DeclName::ident(imm)
+        var spelled                = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
+        var cands                  = cxx::std::vector<unsafe *Decl>()
+        var empty:  [unsafe *Type]
         for var i: usize = 0; i < b->interfaces.size(); ++i {
             self.ml.lookup(
                 self.sc->types->record(b->interfaces[i], unsafe &empty),

@@ -260,11 +260,11 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         }
 
         // Dispatch order: the guarded members as declared, then the fallback.
-        var order = cxx::std::vector<unsafe *FunctionDecl>()
-        var fallback: unsafe *FunctionDecl = &null
+        var order:    [unsafe *FunctionDecl]
+        var fallback: unsafe *FunctionDecl   = &null
         for var i: usize = 0; i < members.size(); ++i {
             if members[i]->has_where() {
-                order.push_back(members[i])
+                order.push(members[i])
                 continue
             }
 
@@ -320,7 +320,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                 return
             }
         } else {
-            order.push_back(fallback)
+            order.push(fallback)
         }
 
         for var i: usize = 0; i < order.size(); ++i {
@@ -670,7 +670,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     /// Each parameter's range, then each guard's box over it.
-    priv fn _build_boxes(self, const order: cxx::std::vector<unsafe *FunctionDecl>) {
+    priv fn _build_boxes(self, const order: [unsafe *FunctionDecl]) {
         var unsafe *f0 = (order)[0]
         self._np = f0->params.size()
         self._dlo.clear()
@@ -1054,7 +1054,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     /// Every value of the parameters satisfies some guard (header).
-    priv fn _covers(self, const order: cxx::std::vector<unsafe *FunctionDecl>) -> bool {
+    priv fn _covers(self, const order: [unsafe *FunctionDecl]) -> bool {
         var n = order.size()
         for var m: usize = 0; m < n; ++m {
             if self._simple[m] != 0
@@ -1081,7 +1081,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return false
     }
 
-    priv fn _warn(self, const order: cxx::std::vector<unsafe *FunctionDecl>, const name: string) {
+    priv fn _warn(self, const order: [unsafe *FunctionDecl], const name: string) {
         for var k: usize = 0; k < order.size(); ++k {
             if self._simple[k] == 0 {
                 continue

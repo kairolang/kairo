@@ -58,19 +58,19 @@ pub class CompilerInvocation {
     pub var linker:   LinkerOptions
     /// # input files & search paths
 
-    pub var working_dir:    string                   = ""
-    pub var input_encoding: string                   = "utf-8"
-    pub var input_files:    cxx::std::vector<string>
+    pub var working_dir:    string   = ""
+    pub var input_encoding: string   = "utf-8"
+    pub var input_files:    [string]
     /// Parallel to input_files: the -x language each was given under ("" =
     /// classify by extension). May be SHORTER than input_files on the
     /// programmatic path; input_lang() treats a missing entry as "".
     pub var input_langs:   [string]
-    pub var include_dirs:  cxx::std::vector<string>
-    pub var ffi_includes:  cxx::std::vector<string>
-    pub var cxx_includes:  cxx::std::vector<string>
-    pub var cxx_defines:   [string]                 ///< --cxx-define: clang -D
-    pub var cxx_undefines: [string]                 ///< --cxx-undefine: clang -U
-    pub var macro_paths:   cxx::std::vector<string>
+    pub var include_dirs:  [string]
+    pub var ffi_includes:  [string]
+    pub var cxx_includes:  [string]
+    pub var cxx_defines:   [string] ///< --cxx-define: clang -D
+    pub var cxx_undefines: [string] ///< --cxx-undefine: clang -U
+    pub var macro_paths:   [string]
 
     /// # provenance
 
@@ -154,7 +154,7 @@ pub class CompilerInvocation {
         )
 
         for *a in args.inputs {
-            inv.input_files.push_back(a->path.copy())
+            inv.input_files.push(a->path.copy())
             inv.input_langs.push(a->lang.copy())
         }
 
@@ -162,15 +162,15 @@ pub class CompilerInvocation {
         inv.input_encoding = args.get_string("input-encoding")
 
         for s in *args.get_list("include-dirs") {
-            inv.include_dirs.push_back(s.copy())
+            inv.include_dirs.push(s.copy())
         }
 
         for s in *args.get_list("ffi-include") {
-            inv.ffi_includes.push_back(s.copy())
+            inv.ffi_includes.push(s.copy())
         }
 
         for s in *args.get_list("cxx-include") {
-            inv.cxx_includes.push_back(s.copy())
+            inv.cxx_includes.push(s.copy())
         }
 
         for s in *args.get_list("cxx-define") {
@@ -182,7 +182,7 @@ pub class CompilerInvocation {
         }
 
         for s in *args.get_list("macro-search-path") {
-            inv.macro_paths.push_back(s.copy())
+            inv.macro_paths.push(s.copy())
         }
 
         // Last: the arguments move into the invocation, so every read above

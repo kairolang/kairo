@@ -315,7 +315,7 @@ struct ImplBlocker {
     pub var iface: unsafe *Type     = &null
     /// The rows of the conjuncts that hold, for the instance the member
     /// is emitted with.
-    pub var rows: cxx::std::vector<unsafe *ConformanceRow>
+    pub var rows: [unsafe *ConformanceRow]
 }
 
 /// Whether a member `f` of a bounded `extend` block does not exist for a
@@ -891,10 +891,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return &null
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
-        var ra   = self.tu.record_args(rec)
+        var args: [unsafe *Type]
+        var ra                   = self.tu.record_args(rec)
         for var i: usize = 0; i < ra.size(); ++i {
-            args.push_back(ra[i])
+            args.push(ra[i])
         }
 
         return self.sc->instances->find(
@@ -1905,14 +1905,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             o = if (dc != &null) => (dc->owner_decl()) else => &null
         }
 
-        var gps  = decl_generic_params(rep)
-        var args = cxx::std::vector<unsafe *Type>()
+        var gps                  = decl_generic_params(rep)
+        var args: [unsafe *Type]
         for var i: usize = 0; i < gps.size(); ++i {
             if gps[i] == &null {
                 continue
             }
 
-            args.push_back(
+            args.push(
                 self.sc->types->generic_param(
                     rep,
                     gps[i]->index,
@@ -2492,7 +2492,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         if iface == &null {
-            var empty = cxx::std::vector<unsafe *Type>()
+            var empty: [unsafe *Type]
             iface = self.sc->types->record(idecl, unsafe &empty)
         }
 
@@ -2520,7 +2520,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         self._copy_callees.push(unwrap!(ch))
-        var empty = cxx::std::vector<unsafe *Type>()
+        var empty: [unsafe *Type]
         var unsafe *iface = self.sc->types->record(
             NameLookup::representative(
                 self.sc->well_known->get(WellKnownType::Copyable),
@@ -2732,7 +2732,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return
         }
 
-        var args = cxx::std::vector<unsafe *Type>()
+        var args: [unsafe *Type]
         for var i: usize = 0; i < gl->size(); ++i {
             var unsafe *ga = gl->get(i)
             if ga->ty == &null || ga->ty->canonical == &null {
@@ -2744,7 +2744,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return // a generic body's `pick<T>`: its own instances bind T.
             }
 
-            args.push_back(t)
+            args.push(t)
         }
 
         var unsafe *rep = NameLookup::representative(unsafe (f as unsafe *Decl))
@@ -2800,8 +2800,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _check_bounds(self, e: *InstanceEntry) -> bool {
         self._check_selection(e)
         self._check_dynamic_layout(e)
-        var rows = cxx::std::vector<unsafe *ConformanceRow>()
-        var ok   = self._bound_rows(e, e->use_at, e, unsafe &rows)
+        var rows: [unsafe *ConformanceRow]
+        var ok = self._bound_rows(e, e->use_at, e, unsafe &rows)
         if !ok {
             rows.clear()
             self.sc->instances->set_checked(e)
@@ -3455,7 +3455,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         self._rechecked.push(e)
-        var rows = cxx::std::vector<unsafe *ConformanceRow>()
+        var rows: [unsafe *ConformanceRow]
         if self._bound_rows(e, at, &null, unsafe &rows) {
             self.sc->instances->add_rows(e, unsafe &rows)
         }
@@ -3468,7 +3468,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                         e:     *InstanceEntry,
                         at:    SourceRange,
                         chain: *InstanceEntry?,
-                        rows:  unsafe *cxx::std::vector<unsafe *ConformanceRow>) -> bool {
+                        rows:  unsafe *[unsafe *ConformanceRow]) -> bool {
         var unsafe *prim = e->primary
         var        ok    = true
         if prim != &null {
@@ -3609,7 +3609,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return true
         }
 
-        var empty = cxx::std::vector<unsafe *Type>()
+        var empty: [unsafe *Type]
         var unsafe *iface = self.sc->types->record(
             NameLookup::representative(hd),
             unsafe &empty,
@@ -3636,7 +3636,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                             prim:  unsafe *Decl,
                             at:    SourceRange,
                             chain: *InstanceEntry?,
-                            rows:  unsafe *cxx::std::vector<unsafe *ConformanceRow>) -> bool {
+                            rows:  unsafe *[unsafe *ConformanceRow]) -> bool {
         var unsafe *xd = decl_extension_of(prim)
         if xd == &null {
             return true
@@ -5517,8 +5517,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            var args  = cxx::std::vector<unsafe *Type>()
-            var whole = true
+            var args: [unsafe *Type]
+            var whole                = true
             for var k: usize = 0; k < c->dep_args.size(); ++k {
                 var unsafe *s = d.substitute(c->dep_args[k])
                 if s == &null || s->is_dependent() || s->is_instantiation_dependent() {
@@ -5526,7 +5526,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     break
                 }
 
-                args.push_back(canon_unqual(s))
+                args.push(canon_unqual(s))
             }
 
             if !whole { // a parameter of an inner generic: that one's instances reach it.
@@ -5821,9 +5821,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return self._spell(e->primary, unsafe &e->args)
     }
 
-    priv fn _spell(self,
-                   prim: unsafe *Decl,
-                   args: unsafe *cxx::std::vector<unsafe *Type>) -> string {
+    priv fn _spell(self, prim: unsafe *Decl, args: unsafe *[unsafe *Type]) -> string {
         var s = self.tu.decl_name(prim)
         s += "<"
         for var i: usize = 0; i < args->size(); ++i {
@@ -5906,7 +5904,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _push_closure(self,
                           row:        unsafe *ConformanceRow,
                           x:          unsafe *Type,
-                          @inout out: cxx::std::vector<unsafe *ConformanceRow>,
+                          @inout out: [unsafe *ConformanceRow],
                           at:         SourceRange,
                           b:          *ConstraintExpr) -> bool {
         for var i: usize = 0; i < out.size(); ++i {
@@ -5919,7 +5917,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // inherited requirements included (InterfaceComposition): a call
         // through the bound goes through the bound's witness, so there are no
         // base rows to add.
-        out.push_back(row)
+        out.push(row)
         return true
     }
 
@@ -6920,7 +6918,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return &null
             }
 
-            var a = cxx::std::vector<unsafe *Type>()
+            var a: [unsafe *Type]
             return self.tu.lang_record(WellKnownType::Ordering, unsafe &a)
         }
 

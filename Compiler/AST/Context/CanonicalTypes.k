@@ -327,9 +327,7 @@ pub class CanonicalTypeStore {
     /// The canonical nominal type for `decl` instantiated at `args`.
     /// `decl` MUST be the canonical redecl link (the definition where one
     /// exists). Passing a forward declaration forks the entity in two.
-    pub fn record(self,
-                  decl:    unsafe *Decl,
-                  args_in: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Type {
+    pub fn record(self, decl: unsafe *Decl, args_in: unsafe *[unsafe *Type]) -> unsafe *Type {
         return self.record_in(decl, args_in, &null)
     }
 
@@ -340,7 +338,7 @@ pub class CanonicalTypeStore {
     /// instantiation).
     pub fn record_in(self,
                      decl:    unsafe *Decl,
-                     args_in: unsafe *cxx::std::vector<unsafe *Type>,
+                     args_in: unsafe *[unsafe *Type],
                      outer:   unsafe *Type) -> unsafe *Type {
         if decl == &null {
             return &null
@@ -348,11 +346,11 @@ pub class CanonicalTypeStore {
 
         // An enum's expanded pack is a set (decl_dedup_pack_args), so its
         // duplicates are gone before the type has an identity.
-        var unsafe *args   = args_in
-        var        deduped = cxx::std::vector<unsafe *Type>()
+        var unsafe *args                   = args_in
+        var        deduped: [unsafe *Type]
         if args_in != &null && args_in->size() > 1 && decl_pack_set_at(decl) != usize::MAX {
             for var i: usize = 0; i < args_in->size(); ++i {
-                deduped.push_back((*args_in)[i])
+                deduped.push((*args_in)[i])
             }
 
             decl_dedup_pack_args(decl, unsafe &deduped, self.pack_order)
@@ -920,7 +918,7 @@ pub class CanonicalTypeStore {
                 modes:  unsafe *[ParamMode],
                 ret:    unsafe *Type,
                 panics: bool = false,
-                pset:   unsafe *cxx::std::vector<unsafe *Type> = &null,
+                pset:   unsafe *[unsafe *Type] = &null,
                 raw:    bool = false,
                 cc:     u8 = 0) -> unsafe *Type {
         var n: usize = 0
@@ -1086,7 +1084,7 @@ pub class CanonicalTypeStore {
                  base:  unsafe *Type,
                  iface: unsafe *Type,
                  assoc: unsafe *Decl,
-                 args:  unsafe *cxx::std::vector<unsafe *Type> = &null) -> unsafe *Type {
+                 args:  unsafe *[unsafe *Type] = &null) -> unsafe *Type {
         if base == &null || iface == &null || assoc == &null {
             return &null
         }
@@ -1486,7 +1484,7 @@ pub class CanonicalTypeStore {
     priv fn _probe_record(self,
                           h:     u64,
                           decl:  unsafe *Decl,
-                          args:  unsafe *cxx::std::vector<unsafe *Type>,
+                          args:  unsafe *[unsafe *Type],
                           n:     usize,
                           outer: unsafe *Type) -> unsafe *Type {
         var unsafe *b = self._bucket(h)
@@ -1600,9 +1598,9 @@ pub class CanonicalTypeStore {
             ms.push(f->modes[i])
         }
 
-        var pset = cxx::std::vector<unsafe *Type>()
+        var pset: [unsafe *Type]
         for var i: usize = 0; i < f->panic_set.size(); ++i {
-            pset.push_back(f->panic_set[i])
+            pset.push(f->panic_set[i])
         }
 
         return self.func(
@@ -1623,7 +1621,7 @@ pub class CanonicalTypeStore {
                         n:      usize,
                         ret:    unsafe *Type,
                         panics: bool,
-                        pset:   unsafe *cxx::std::vector<unsafe *Type>,
+                        pset:   unsafe *[unsafe *Type],
                         ns:     usize,
                         raw:    bool,
                         cc:     u8) -> unsafe *Type {
