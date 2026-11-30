@@ -191,6 +191,7 @@ import Sema::Type::OverloadResolution::{
     LitKind,
     OvlOutcome,
 }
+import Sema::Type::Stmt::TyperFrame
 import Sema::Type::Substitution::Substitution
 import Token::Token::Token
 import Token::TokenKind::{
@@ -575,12 +576,14 @@ pub class <T: type> OperatorTyping {
     /// The scope an unqualified `op +` would be looked up from here: the
     /// enclosing function (an out-of-line body's is its owner's), else the TU.
     priv fn _use_site_scope(self) -> *DeclContext {
-        var n = self.dyn()->frames.size()
+        // typed: a generic base's body resolves members by name
+        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
+        var n                                     = frames->size()
         for var i: usize = 0; i < n; ++i {
-            var fr = &self.dyn()->frames[n - 1 - i]
-            // Typed local: `fr` is per instance (dyn()), so a cast straight off
-            // fr->fn_decl is dependent once migrated and emits as a reinterpret,
-            // which misses DeclContext's offset in FunctionDecl (its second base).
+            var *fr = &(*frames)[n - 1 - i]
+            // A typed local: the cast below must see a FunctionDecl. A cast
+            // that emits as a reinterpret misses DeclContext's offset in
+            // FunctionDecl (its second base).
             var fdecl: unsafe *FunctionDecl = fr->fn_decl
             if fdecl != &null {
                 return unsafe (fdecl as *FunctionDecl)

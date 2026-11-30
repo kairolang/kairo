@@ -1348,7 +1348,8 @@ pub class <T: type> CastTyping {
         }
 
         var unsafe *src = canon_unqual(sp)
-        var        bs   = self.dyn()->tu.bound_bases(tp)
+        // typed: a generic base's body resolves members by name
+        var bs: cxx::std::vector<unsafe *Type> = self.dyn()->tu.bound_bases(tp)
         for var i: usize = 0; i < bs.size(); ++i {
             if Substitution(self.dyn()->sc).derives_from(bs[i], src) {
                 return true

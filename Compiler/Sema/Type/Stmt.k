@@ -234,12 +234,19 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
         }
 
-        fr.outer_same = self.dyn()->sc->same_types
+        // typed: a generic base's body resolves members by name
+        var same: *cxx::std::vector<unsafe *Type> = &self.dyn()->sc->same_types
+        fr.outer_same = *same
         var facts = fr.outer_same
         self.dyn()->conv.same_type_facts(f, unsafe &facts)
-        self.dyn()->sc->same_types = facts
-        fr.outer_clauses           = self.dyn()->tu.enter_body(f)
-        self.dyn()->frames.push_back(fr)
+        *same = facts
+        var clauses: cxx::std::vector<*ConstraintExpr> = self.dyn()->tu.enter_body(
+            f,
+        )
+
+        fr.outer_clauses = clauses
+        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
+        frames->push_back(fr)
         self.dyn()->flow.enter() // a body starts knowing nothing about any nullable.
     }
 
@@ -252,7 +259,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             fr.declared = self._effect_inner(c->return_type, declared)
         }
 
-        self.dyn()->frames.push_back(fr)
+        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
+        frames->push_back(fr)
         // A closure may run anywhere: what it captures is Maybe inside it
         // (Compiler/Spec/Nullables.md#aliases-and-closures), which a fresh state says.
         self.dyn()->flow.enter(c)
@@ -280,25 +288,28 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn pop_frame(self) {
-        if !self.dyn()->frames.empty() {
-            var unsafe *fr = &self.dyn()->frames[self.dyn()->frames.size() - 1]
+        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
+        if !frames->empty() {
+            var unsafe *fr = unsafe &(*frames)[frames->size() - 1]
             // A closure's frame took no copy: it reads its function's.
             if fr->closure == &null {
-                self.dyn()->sc->same_types = fr->outer_same
+                var same: *cxx::std::vector<unsafe *Type> = &self.dyn()->sc->same_types
+                *same = fr->outer_same
                 self.dyn()->tu.leave_body(fr->outer_clauses)
             }
 
-            self.dyn()->frames.pop_back()
+            frames->pop_back()
             self.dyn()->flow.leave()
         }
     }
 
     fn cur_frame(self) -> unsafe *TyperFrame {
-        if self.dyn()->frames.empty() {
+        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
+        if frames->empty() {
             return &null
         }
 
-        return &self.dyn()->frames[self.dyn()->frames.size() - 1]
+        return unsafe &(*frames)[frames->size() - 1]
     }
 
     fn frame_inferred_return(self) -> unsafe *Type {
@@ -1106,7 +1117,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         if n->requires_clause != &null {
             // With the clause in force: `J impl It && J::Item impl Eq` on a
             // member names J::Item through the first conjunct.
-            var outer = self.dyn()->tu.enter_body(n)
+            var outer: cxx::std::vector<*ConstraintExpr> = self.dyn()->tu.enter_body(
+                n,
+            )
+
             self.dyn()->type_of(
                 n->requires_clause,
                 self.dyn()->tu.builtin(BuiltinKind::Bool),
@@ -3352,7 +3366,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                                  elem:     unsafe *Type,
                                  by_const: bool) {
         var elems = self.dyn()->tu.tuple_elems(canon_unqual(elem))
-        var forms = self.dyn()->tu.fn_iter_yield_elems(hf)
+        var forms: cxx::std::vector<Statements::IterYield> = self.dyn()->tu.fn_iter_yield_elems(
+            hf,
+        )
+
         if n->bindings.size() == 1 {
             var unsafe *b = n->bindings.get(0)
             if b == &null || b->is_discard {
@@ -3627,7 +3644,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                               by_const: bool) {
         var unsafe *tt   = canon_unqual(elem)
         var        elems = self.dyn()->tu.tuple_elems(tt)
-        var forms = self.dyn()->tu.fn_iter_yield_elems(
+        var forms: cxx::std::vector<Statements::IterYield> = self.dyn()->tu.fn_iter_yield_elems(
             dyn_cast<FunctionDecl>(self.dyn()->tu.pattern_of(n->iter_op)),
         )
 
