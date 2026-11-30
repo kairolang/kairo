@@ -1,0 +1,4 @@
+# Moves read to the end of their function: the source is assigned again before anything reads it.
+move	main.k	self.found	1	take(): assigned an empty vector on the next line
+move	main.k	q->parked	2	drain(): both arms return at once and the queue is dropped by the caller
+move	main.k	self.seen	1	take_seen(): assigned an empty vector on the next line
