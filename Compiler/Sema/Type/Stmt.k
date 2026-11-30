@@ -148,6 +148,7 @@ import Sema::Type::OverloadResolution::{
     OvlOutcome,
 }
 import Token::TokenKind::TokenKind
+import std
 
 /// The first name in a default argument that binds to a parameter of `fn`,
 /// `self` included. A default is evaluated by a nullary thunk (CallLowering),
@@ -294,8 +295,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             // A closure's frame took no copy: it reads its function's.
             if fr->closure == &null {
                 var same: *cxx::std::vector<unsafe *Type> = &self.dyn()->sc->same_types
-                *same = fr->outer_same
-                self.dyn()->tu.leave_body(fr->outer_clauses)
+                // The frame is popped below: what it saved is handed back, not copied.
+                *same = std::move(fr->outer_same)
+                self.dyn()->tu.leave_body(std::move(fr->outer_clauses))
             }
 
             frames->pop_back()
