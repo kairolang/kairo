@@ -2908,6 +2908,8 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         self.synth = LowerSynth(sc)
     }
 
+    @move fn EnumLayoutLowering(self, other: Self) = default
+
     fn run(self) {
         self.sc->require_phase(SemaPhase::Checked)
         self.sc->begin_lower(LowerStep::EnumLayout)

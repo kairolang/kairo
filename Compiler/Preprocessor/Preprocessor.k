@@ -749,7 +749,7 @@ pub class PreProcessor {
     /// does this), otherwise the walked-set check refuses and this is a
     /// no-op returning false.
     pub fn preprocess_one(self, fid: u32, const mod_path: ModulePath) -> bool {
-        return self._walk_one(fid, mod_path)
+        return self._walk_one(fid, mod_path.copy())
     }
 
     /// The `import` in `from` that names `to`, as the walk recorded it,
@@ -943,7 +943,7 @@ pub class PreProcessor {
                 if p_fid != u32::MAX {
                     out.builtin_fid     = p_fid
                     self._prelude_fid   = p_fid
-                    self._prelude_scope = graph.mod_paths[p_fid]
+                    self._prelude_scope = graph.mod_paths[p_fid].copy()
                 }
             }
 

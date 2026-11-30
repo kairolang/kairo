@@ -150,6 +150,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
     fn OperatorLowering(self) { }
 
+    @move fn OperatorLowering(self, other: Self) = default
+
     fn OperatorLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx

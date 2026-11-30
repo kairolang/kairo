@@ -229,6 +229,8 @@ pub class MemberLookup {
         self.sc = sc
     }
 
+    @move fn MemberLookup(self, other: Self) = default
+
     /// # Extension index
 
     /// Build the extension index over every TU the build knows. Cheap: one
@@ -1175,7 +1177,7 @@ pub class MemberLookup {
                 // forward-declares __wrap_iter in <__iterator/iterator_traits.h>
                 // but declares its operators in <__iterator/wrap_iter.h>, so
                 // the record's own block never held a `==` to find.
-                var scopes = cxx::std::vector<*DeclContext>()
+                var scopes: [*DeclContext]
                 NameLookup::module_scopes(dc->owner_decl(), &scopes)
                 for var i: usize = 0; i < scopes.size(); ++i {
                     if seen->insert(scopes[i] as usize as u64).second {

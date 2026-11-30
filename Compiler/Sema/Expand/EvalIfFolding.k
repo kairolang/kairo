@@ -2102,14 +2102,14 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 return &null
             }
 
-            var nm     = self.ctx->get_spelling(unwrap!(st->name)->name)
-            var scopes = cxx::std::vector<*DeclContext>()
+            var nm                     = self.ctx->get_spelling(unwrap!(st->name)->name)
+            var scopes: [*DeclContext]
             if isa<Declarations::ModuleDecl>(d) {
                 NameLookup::module_scopes(d, &scopes)
             } else {
                 var *sdc? = NameLookup::context_of(d)
                 if sdc != &null {
-                    scopes.push_back(sdc)
+                    scopes.push(sdc)
                 }
             }
 

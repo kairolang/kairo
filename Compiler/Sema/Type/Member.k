@@ -101,6 +101,7 @@ import AST::OperatorFacts::OperatorFacts
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Resolve::ChainBinding::Anchor
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::NullnessFlow::{
@@ -116,6 +117,7 @@ import Sema::Type::OverloadResolution::{
 }
 import Sema::Type::Substitution::Substitution
 import Token::TokenKind::TokenKind
+import std
 
 /// SubscriptExpr::place_ctx: what the consumer of `x[i]` does with
 /// the element, set by mark_subscript_use before the subscript is typed. A
@@ -458,8 +460,10 @@ pub class <T: type> MemberTyping {
                 // binds through the associated type's own bounds: the
                 // anchor is Dependent on it, and ChainBinding reads them.
                 if cur_kind == ChainKind::Value && cur != &null {
-                    var a = self.dyn()->cb.anchor_for_value(&null, cur)
-                    self.dyn()->cb.bind_step(n, st, a)
+                    // Typed and moved by hand: a call through dyn() copies a
+                    // by-value argument, and std::move needs to see an Anchor.
+                    var a: Anchor = self.dyn()->cb.anchor_for_value(&null, cur)
+                    self.dyn()->cb.bind_step(n, st, std::move(a))
                 } else if cur_kind == ChainKind::Type {
                     // `X::Node` on a dependent head (a bounded parameter or
                     // an associated type, at any depth, as `T::Item::Inner`)
@@ -539,8 +543,8 @@ pub class <T: type> MemberTyping {
 
                     // An associated type's statics (`T::Item::make()`) bind
                     // through its own bounds, as a value's members do.
-                    var a = self.dyn()->cb.anchor_for_type(cur_type)
-                    self.dyn()->cb.bind_step(n, st, a)
+                    var a: Anchor = self.dyn()->cb.anchor_for_type(cur_type)
+                    self.dyn()->cb.bind_step(n, st, std::move(a))
                 }
             }
 

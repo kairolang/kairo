@@ -973,15 +973,15 @@ pub class ConstEval {
                 return &null
             }
 
-            var name    = DeclName::ident(imm)
-            var spelled = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
-            var scopes  = cxx::std::vector<*DeclContext>()
+            var name                   = DeclName::ident(imm)
+            var spelled                = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
+            var scopes: [*DeclContext]
             if isa<ModuleDecl>(d) {
                 NameLookup::module_scopes(d, &scopes)
             } else {
                 var *dc? = NameLookup::context_of(d)
                 if dc != &null {
-                    scopes.push_back(dc)
+                    scopes.push(dc)
                 }
             }
 

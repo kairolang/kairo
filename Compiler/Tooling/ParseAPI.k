@@ -151,7 +151,7 @@ pub class ParsedUnit {
     /// Diagnostics raised by THIS parse, parents and notes flattened in
     /// emission order. Populated only when ParseOptions::capture_diags is set;
     /// otherwise they went to the engine's normal consumers and printed.
-    pub var diags: cxx::std::vector<ToolDiag>
+    pub var diags: [ToolDiag]
 
     /// True if there is an AST to look at. Does NOT mean it is trustworthy
     /// the parser is error-resilient and produces recovery nodes.
@@ -687,7 +687,7 @@ pub fn reparse(ci: unsafe *CompilerInstance, fid: u32, opts: ParseOptions) -> Pa
     var mod_path  = ModulePath()
     var *old_ctx? = ci->global_scope()->get_context(fid)
     if old_ctx != &null {
-        mod_path = old_ctx->module_base
+        mod_path = old_ctx->module_base.copy()
     }
 
     var err0 = ci->diag()->error_count()

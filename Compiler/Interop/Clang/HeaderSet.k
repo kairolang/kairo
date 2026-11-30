@@ -260,8 +260,8 @@ pub class HeaderSet {
     pub var id:          u32           = 0 ///< cache-assigned, dense; names the PCH mount.
 
     // Filled by build() on the pool thread.
-    pub var files:    cxx::std::vector<HeaderFile> ///< every header entered, first-touch order.
-    pub var includes: cxx::std::vector<IncludeEdge>
+    pub var files:    [HeaderFile] ///< every header entered, first-touch order.
+    pub var includes: [IncludeEdge]
     pub var pch:      cxx::std::shared_ptr<clang::PCHBuffer>
     /// The first build's verdict: clang parsed every header with no error.
     /// Written once, by build() before its Building -> Built store; read
@@ -617,8 +617,8 @@ pub class HeaderSet {
         self._transition(HeaderSetState::Unused, HeaderSetState::Reviving)
         var keep_files = std::move(self.files)
         var keep_inc   = std::move(self.includes)
-        self.files    = cxx::std::vector<HeaderFile>()
-        self.includes = cxx::std::vector<IncludeEdge>()
+        self.files    = Vector<HeaderFile>()
+        self.includes = Vector<IncludeEdge>()
         self.diag_buf.push_suppress()
         self._parse(self._be_saved) // its verdict is the first build's (`ok`), not this one's.
         self.diag_buf.pop_suppress()
@@ -940,7 +940,7 @@ pub class HeaderSet {
             return 0
         }
 
-        return self.files[it->second].kfid
+        return self.files[it->second as usize].kfid
     }
 
     priv fn _spelling_matches(self, const spelled: string, const path: string) -> bool {
@@ -1521,7 +1521,7 @@ override fn HeaderSetPPCallbacks::FileChanged(self,
     hf.cfid_hash = fid.getHashValue()
     hf.is_system = clang::SrcMgr::isSystem(kind)
     var hash = hf.cfid_hash
-    self._set->files.push_back(hf)
+    self._set->files.push(hf)
     for *h in self._set->headers {
         if p == *h || p.ends_with("/" + *h) {
             self._set->body_files.insert(hash as u64)
@@ -1598,7 +1598,7 @@ override fn HeaderSetPPCallbacks::InclusionDirective(
         )
     }
 
-    self._set->includes.push_back(e)
+    self._set->includes.push(e)
 }
 
 

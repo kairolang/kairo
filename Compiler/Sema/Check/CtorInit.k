@@ -161,6 +161,7 @@ import Sema::SemaContext::{
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
+import std
 
 /// `self` as a ParamDecl, the one place the question is answered.
 pub fn ctor_init_is_self(e: *Expr?) -> bool {
@@ -434,11 +435,25 @@ fn field_init_meet(a: FieldInit, b: FieldInit) -> FieldInit {
 /// field list). `dead`: no path reaches here, so the state is every field
 /// assigned (the identity of the meet).
 pub struct CtorFlow {
-    pub var fields: cxx::std::vector<FieldInit>
-    pub var dead:   bool                        = false
+    pub var fields: [FieldInit]
+    pub var dead:   bool        = false
     /// The same per element of each array field built element by element,
     /// field i's elements at CtorInitCheck::_ebase[i].
-    pub var elems: cxx::std::vector<FieldInit>
+    pub var elems: [FieldInit]
+
+    pub fn CtorFlow(self) = default
+    @move fn CtorFlow(self, other: Self) = default
+}
+
+extend CtorFlow {
+    /// A duplicate: every field copied.
+    pub fn copy(const self) -> Self {
+        var out = CtorFlow()
+        out.fields = self.fields.copy()
+        out.dead   = self.dead
+        out.elems  = self.elems.copy()
+        return out
+    }
 }
 
 /// One thing the expression scan saw `self` do, in evaluation order.
@@ -1312,9 +1327,9 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             } case StmtKind::ConditionalStmt {
                 var *c = cast<Statements::ConditionalStmt>(s)
                 self._scan_expr(c->cond)
-                var before = self._st
+                var before = self._st.copy()
                 self._block(c->then_)
-                var then_st = self._st
+                var then_st = std::move(self._st) // assigned again on the next line.
                 self._st = before
                 if c->else_ != &null {
                     self._stmt(c->else_)
@@ -1324,12 +1339,12 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             } case StmtKind::MatchStmt {
                 var *m = cast<Statements::MatchStmt>(s)
                 self._scan_expr(m->scrutinee)
-                var before = self._st
-                var acc    = CtorFlow{}
+                var before = self._st.copy()
+                var acc    = CtorFlow()
                 var first  = true
                 for var i: usize = 0; i < m->cases.size(); ++i {
                     var unsafe *mc = m->cases.get(i)
-                    self._st = before
+                    self._st = before.copy()
                     self._scan_expr(mc->guard)
                     if mc->body != &null {
                         self._block(mc->body)
@@ -1338,18 +1353,18 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                     }
 
                     if first {
-                        acc   = self._st
+                        acc   = self._st.copy()
                         first = false
                     } else {
-                        var cur = self._st
+                        var cur = std::move(self._st) // assigned again on the next line.
                         self._st = acc
                         self._meet(cur)
-                        acc = self._st
+                        acc = self._st.copy()
                     }
                 }
 
                 if first {
-                    acc = before
+                    acc = before.copy()
                 }
 
                 self._st = acc
@@ -1424,12 +1439,12 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     }
 
     priv fn _loop_with_update(self, body: *Statements::CompoundStmt, update: *Expr?) {
-        var before = self._st
+        var before = self._st.copy()
         self._loops += 1
         self._block(body)
         self._scan_expr(update)
         self._loops -= 1
-        var after = self._st
+        var after = std::move(self._st) // assigned again on the next line.
         self._st = before
         // A body that may run assigns maybe: what it assigned is at least
         // Maybe after the loop, and nothing more.
@@ -1458,7 +1473,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         if self._st.dead {
-            self._st = other
+            self._st = other.copy()
             return
         }
 
@@ -2071,11 +2086,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     }
 
     priv fn _reset_flow(self, n: usize) {
-        self._st = CtorFlow{}
+        self._st = CtorFlow()
         self._assigned_at.clear()
         // A base's field exists before the constructor's own code runs.
         for var i: usize = 0; i < n; ++i {
-            self._st.fields.push_back(
+            self._st.fields.push(
                 if (i >= self._own) => (FieldInit::Yes) else => FieldInit::No,
             )
 
@@ -2089,7 +2104,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             }
 
             for var k: usize = 0; k < self._elen[i]; ++k {
-                self._st.elems.push_back(FieldInit::No)
+                self._st.elems.push(FieldInit::No)
                 self._eat.push(SourceRange::invalid())
             }
         }

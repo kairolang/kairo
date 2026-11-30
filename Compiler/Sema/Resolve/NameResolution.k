@@ -216,6 +216,15 @@ pub class LocalScope {
     pub var decls: cxx::std::vector<unsafe *Decl>
 
     fn LocalScope(self) { }
+    @move fn LocalScope(self, other: Self) = default
+
+    /// A duplicate: every field copied.
+    pub fn copy(const self) -> Self {
+        var out = LocalScope()
+        out.names = self.names
+        out.decls = self.decls
+        return out
+    }
 
     fn declare(self, imm: u32, d: unsafe *Decl) {
         self.names.push_back(imm)
@@ -673,7 +682,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         var *own? = NameLookup::context_of(d)
         if isa<Declarations::ModuleDecl>(d) {
-            var scopes = cxx::std::vector<*DeclContext>()
+            var scopes: [*DeclContext]
             NameLookup::module_scopes(d, &scopes)
             // Once per ring, from its first block. A nested module's blocks
             // link only here, at the enclosing ring, so the recursion below
@@ -686,7 +695,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._judge_reopenings(own)
     }
 
-    priv fn _judge_across(self, const scopes: cxx::std::vector<*DeclContext>) {
+    priv fn _judge_across(self, scopes: [const *DeclContext;]) {
         // Tables are keyed by their own TU's imms (hard invariant #2); a ring
         // reaching into a header's namespace is Foreign's, not this file's.
         for var k: usize = 0; k < scopes.size(); ++k {

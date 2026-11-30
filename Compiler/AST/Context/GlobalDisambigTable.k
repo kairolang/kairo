@@ -203,7 +203,7 @@ pub class GlobalDisambigTable {
             ci,
         )
 
-        ctx->module_base = mod_path
+        ctx->module_base = mod_path.copy()
 
         var lock = kairo::std::LockGuard(self._mu)
         var it2  = self._by_fid.find(fid as u64)
@@ -215,8 +215,8 @@ pub class GlobalDisambigTable {
         var entry: Self::GlobalScopeEntry
         entry.fid      = fid
         entry.ctx      = ctx
-        entry.hoisted  = &null    // set by finish_index
-        entry.mod_path = mod_path
+        entry.hoisted  = &null           // set by finish_index
+        entry.mod_path = mod_path.copy()
         self._by_fid.try_emplace(fid as u64, entry)
         self._publish(fid, ctx, &null)
         return ctx

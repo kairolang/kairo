@@ -191,11 +191,11 @@ pub class ImportResolver {
     /// DepScanner (no DiagEngine) before it runs in the PP walk (which has
     /// one) - see take_collisions().
     priv var _swept_dirs: llvm::StringSet<llvm::MallocAllocator>
-    priv var _collisions: cxx::std::vector<ModuleNameCollision>
+    priv var _collisions: [ModuleNameCollision]
 
     /// Duplicate root names found at build_index time. Same deferral reason as
     /// _collisions: the resolver has no DiagEngine.
-    priv var _root_collisions: cxx::std::vector<RootNameCollision>
+    priv var _root_collisions: [RootNameCollision]
 
     /// Per-directory answer to "does this directory's module.k pin a library
     /// name?", keyed by absolute dir; an empty vec is a cached NO. Written by
@@ -226,7 +226,7 @@ pub class ImportResolver {
     /// ONE queue, drained whole: the PP walks files on several threads, and
     /// two queues let two threads each drain one, so the same build printed
     /// the pair in either order.
-    priv var _late_collisions: cxx::std::vector<string>
+    priv var _late_collisions: [string]
 
     /// Every entry point that reads or writes the maps above (and the lazy
     /// caches beside them) holds this: the PP resolves imports from every
@@ -416,7 +416,7 @@ pub class ImportResolver {
                     c.name     = self._name_str(nm)
                     c.pin      = self._name_str(own_pin)
                     c.a        = p->full_path()
-                    self._root_collisions.push_back(c)
+                    self._root_collisions.push(c)
                 }
             }
 
@@ -593,7 +593,7 @@ pub class ImportResolver {
             c.a      = r->base_path.full_path()
             c.b      = p.full_path()
             c.pinned = pinned
-            self._root_collisions.push_back(c)
+            self._root_collisions.push(c)
         }
     }
 
@@ -1206,7 +1206,7 @@ pub class ImportResolver {
         c.a      = other.copy()
         c.b      = dir.copy()
         c.pinned = true
-        self._late_collisions.push_back(c.message())
+        self._late_collisions.push(c.message())
     }
 
     /// records that `file` holds module path `ident`; a different
@@ -1247,7 +1247,7 @@ pub class ImportResolver {
         c.ident = key.copy()
         c.a     = self._identity_files[kairo::sref(key)].copy()
         c.b     = file.full_path()
-        self._late_collisions.push_back(c.message())
+        self._late_collisions.push(c.message())
     }
 
     /// drains the R018E findings made after build_index (a pinned
@@ -1255,10 +1255,10 @@ pub class ImportResolver {
     /// messages in the order found, for whoever owns a DiagEngine: the
     /// PP walk after each resolution, the driver after claiming its
     /// inputs.
-    pub fn take_late_collisions(self) -> cxx::std::vector<string> {
+    pub fn take_late_collisions(self) -> [string] {
         var lock = kairo::std::LockGuard(self._mu)
         var out  = std::move(self._late_collisions)
-        self._late_collisions = cxx::std::vector<string>()
+        self._late_collisions = Vector<string>()
         return out
     }
 
@@ -1365,10 +1365,10 @@ pub class ImportResolver {
     /// walk (FileImportIndex), which does. Each directory is swept
     /// exactly once, so every collision is reported exactly once no
     /// matter how many imports pass through it.
-    pub fn take_collisions(self) -> cxx::std::vector<ModuleNameCollision> {
+    pub fn take_collisions(self) -> [ModuleNameCollision] {
         var lock = kairo::std::LockGuard(self._mu)
         var out  = std::move(self._collisions)
-        self._collisions = cxx::std::vector<ModuleNameCollision>()
+        self._collisions = Vector<ModuleNameCollision>()
         return out
     }
 
@@ -1398,10 +1398,10 @@ pub class ImportResolver {
     ///
     /// Fatal, and reported BEFORE anything is parsed: a module path
     /// under a duplicated root name means two different files.
-    pub fn take_root_collisions(self) -> cxx::std::vector<RootNameCollision> {
+    pub fn take_root_collisions(self) -> [RootNameCollision] {
         var lock = kairo::std::LockGuard(self._mu)
         var out  = std::move(self._root_collisions)
-        self._root_collisions = cxx::std::vector<RootNameCollision>()
+        self._root_collisions = Vector<RootNameCollision>()
         return out
     }
 
@@ -1652,7 +1652,7 @@ pub class ImportResolver {
             c.b         = raw.copy()
             c.ident     = self.module_ident(other)
             c.case_only = self._lower(other) == self._lower(raw)
-            self._collisions.push_back(c)
+            self._collisions.push(c)
         }
     }
 

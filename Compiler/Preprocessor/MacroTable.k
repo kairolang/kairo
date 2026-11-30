@@ -101,8 +101,8 @@ pub class MacroTable {
             }
         } else {
             var m = llvm::DenseMap<u64, *MacroEntry>()
-            m[entry->name_sym as u64]  = entry
-            self._global[entry->scope] = m
+            m[entry->name_sym as u64]         = entry
+            self._global[entry->scope.copy()] = m
         }
 
         self._by_fid[entry->source_fid as u64].push_back(entry)

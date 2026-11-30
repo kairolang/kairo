@@ -657,7 +657,7 @@ pub class ASTParse
     /// post-freeze), and its full module_path is carried for a future
     /// codegen uniqueness fix (see ModuleDecl::module_path).
     priv fn _synthesize_module_self(self) {
-        var base = self.ctx->module_base
+        var base = self.ctx->module_base.copy()
         if base.segments.size() == 0 { // anonymous root file.
             return
         }

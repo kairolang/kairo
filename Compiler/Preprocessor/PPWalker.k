@@ -383,7 +383,7 @@ pub class PPWalker {
             self._check_fresh("set_prelude_scope")
         }
 
-        self._prelude     = scope
+        self._prelude     = scope.copy()
         self._has_prelude = true
     }
 
@@ -2018,7 +2018,7 @@ pub class PPWalker {
             TokenText::spelling(hdr.name, self._tcm),
         )
 
-        entry->scope      = *self._tracker->current_scope() // the entry keeps its own copy
+        entry->scope      = self._tracker->current_scope()->copy() // the entry keeps its own copy
         entry->source_fid = self._fid
         entry->visibility = vis
 
@@ -4220,7 +4220,7 @@ pub class PPWalker {
                 var head = inv.qualified.segments[0].name
                 var ait  = self._imports->module_aliases.find(head as u64)
                 if ait != self._imports->module_aliases.end() {
-                    var scope = ait->second
+                    var scope = ait->second.copy()
                     for var k: usize = 1; k < inv.qualified.segments.size(); ++k {
                         scope.segments.push_back(inv.qualified.segments[k])
                     }

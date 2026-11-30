@@ -72,7 +72,7 @@ pub class ToolDiag {
 /// formatter meeting a syntax error should report its own failure,
 /// not emit compiler-shaped errors mid-run.
 pub class ToolDiagConsumer derives DiagConsumer {
-    pub var  diags: cxx::std::vector<ToolDiag>
+    pub var  diags: [ToolDiag]
     priv var _sm:   *SourceManager?
 
     fn ToolDiagConsumer(self, sm: *SourceManager?) {
@@ -107,7 +107,7 @@ pub class ToolDiagConsumer derives DiagConsumer {
             d.column = full.column
         }
 
-        self.diags.push_back(d)
+        self.diags.push(d)
 
         for var i: usize = 0; i < diag->children.size(); ++i {
             var *c = diag->children[i]

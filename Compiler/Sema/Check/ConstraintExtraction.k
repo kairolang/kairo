@@ -207,7 +207,7 @@ pub class ConstraintExtraction {
         self._collect(req, &_set, is_alias)
 
         if !_set.is_empty() {
-            self.sets.push(_set)
+            self.sets.push(_set.copy())
             // THE bound table. Keyed by the owner decl so a body resolving
             // `x.draw()` on an `x: T` can ask what T's declaration promised
             // without re-walking anyone's requires clause.
@@ -247,15 +247,15 @@ pub class ConstraintExtraction {
             }
 
             if c->is_derives() {
-                _set->derives_constraints.push_back(c)
+                _set->derives_constraints.push(c)
             } else {
-                _set->impl_constraints.push_back(c)
+                _set->impl_constraints.push(c)
             }
 
             return
         }
 
         // everything else is a compile-time value predicate
-        _set->value_predicates.push_back(e)
+        _set->value_predicates.push(e)
     }
 }

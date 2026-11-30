@@ -2455,7 +2455,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // namespace over N tables, and the `::` walk has to search all of
         // them: ChainBinding's Anchor.scopes rule, in type position
         // (Compiler/Spec/Imports.md#overlays-and-visibility). Empty whenever the segment is anything else.
-        var mods = cxx::std::vector<*DeclContext>()
+        var mods: [*DeclContext]
 
         var utk = self.sc->ctx->unwrap_token(tok).kind // `Self` from a macro argument is wrapped
         if utk == TokenKind::KwSelf || utk == TokenKind::BiSelf {
@@ -3037,7 +3037,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
             }
 
-            var next_mods = cxx::std::vector<*DeclContext>()
+            var next_mods: [*DeclContext]
             if mods.size() > 1 {
                 // Every reopening. The first that has the name answers: a
                 // type found in two is ONE entity, bound into each table by
@@ -4187,9 +4187,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// Append the scope of every decl in `r`'s cell when ALL of them are
     /// modules (`mods` in the qualified walk); append nothing otherwise.
-    priv fn _append_module_scopes(self,
-                                  r:          SemaLookupResult,
-                                  @inout out: cxx::std::vector<*DeclContext>) {
+    priv fn _append_module_scopes(self, r: SemaLookupResult, @inout out: [*DeclContext]) {
         if !r.found() {
             return
         }

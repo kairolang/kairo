@@ -63,7 +63,7 @@ import Sema::Type::Substitution::DeducedBinding
 import Token::TokenKind::TokenKind
 
 pub class GenericArrayCopyScan derives RecursiveASTVisitor<GenericArrayCopyScan> {
-    priv var _bindings: cxx::std::vector<DeducedBinding>
+    priv var _bindings: [DeducedBinding]
 
     /// The first copy found, or null; `copied` says what it is.
     pub var site:   *Expr? = null
@@ -72,8 +72,8 @@ pub class GenericArrayCopyScan derives RecursiveASTVisitor<GenericArrayCopyScan>
     pub var param: unsafe *GenericParamType = &null
     pub var array: unsafe *Type             = &null
 
-    fn GenericArrayCopyScan(self, const bindings: cxx::std::vector<DeducedBinding>) {
-        self._bindings = bindings
+    fn GenericArrayCopyScan(self, const bindings: [DeducedBinding]) {
+        self._bindings = bindings.copy()
     }
 
     /// `t` is exactly a type parameter bound to a fixed array: recorded.

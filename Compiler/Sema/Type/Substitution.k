@@ -111,13 +111,13 @@ pub class DeducedBinding {
 /// names that list itself. `t` when nothing applies.
 pub fn unified_through(sc:   *SemaContext?,
                        t:    unsafe *Type,
-                       same: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Type {
+                       same: unsafe *[unsafe *Type]) -> unsafe *Type {
     if t == &null || sc == &null || !t->is_dependent() {
         return t
     }
 
     var unsafe *facts = if (same != &null) => (same) else => unsafe &sc->same_types
-    if facts->empty() {
+    if facts->is_empty() {
         return t
     }
 
@@ -141,12 +141,12 @@ pub fn unified_through(sc:   *SemaContext?,
 pub class Substitution {
     pub var sc:       *SemaContext
     pub var tu:       TypeUtil
-    pub var bindings: cxx::std::vector<DeducedBinding>
+    pub var bindings: [DeducedBinding]
     /// Type packs: one `ty == null` row OPENS a pack (owner, index): it is
     /// bound, possibly to nothing, and each later row with a type is one
     /// element, in argument order. A pack is one parameter with many types,
     /// which `bindings` (one type per parameter) cannot hold.
-    pub var packs: cxx::std::vector<DeducedBinding>
+    pub var packs: [DeducedBinding]
     /// substitute() keeps a parameter it has no binding for instead of
     /// failing: for reading a declaration's type at SOME of its parameters
     /// (an associated type's bound at its interface's arguments, while the
@@ -156,9 +156,11 @@ pub class Substitution {
     /// Pairs (kept, replaced) of canonical unqualified types: substitute()
     /// answers `kept` for `replaced`, wherever it stands in a type. Null
     /// for every use but Conversion::unified.
-    pub var same: unsafe *cxx::std::vector<unsafe *Type> = &null
+    pub var same: unsafe *[unsafe *Type] = &null
 
     fn Substitution(self) { }
+
+    @move fn Substitution(self, other: Self) = default
 
     fn Substitution(self, sc: *SemaContext) {
         self.sc = sc
@@ -250,7 +252,7 @@ pub class Substitution {
         b.owner = owner
         b.index = index
         b.ty    = ty
-        self.bindings.push_back(b)
+        self.bindings.push(b)
         return true
     }
 
@@ -385,7 +387,7 @@ pub class Substitution {
         b.owner = owner
         b.index = index
         b.ty    = &null
-        self.packs.push_back(b)
+        self.packs.push(b)
     }
 
     fn pack_open(self, owner: unsafe *Decl, index: u32) -> bool {
@@ -410,7 +412,7 @@ pub class Substitution {
         b.owner = owner
         b.index = index
         b.ty    = ty
-        self.packs.push_back(b)
+        self.packs.push(b)
     }
 
     /// The elements of pack (owner, index), appended to `out` in order;

@@ -20,7 +20,17 @@ import Token::IdentifierToken::IdentifierToken
 pub class ModulePath { // 256-bit class (32 bytes - max)
     pub var segments: cxx::std::vector<IdentifierToken> ///< each segment is an identifier token this does not include the "::" tokens
 
-    fn op < (const self, other: ModulePath) -> bool {
+    pub fn ModulePath(self) = default
+    @move fn ModulePath(self, other: Self) = default
+
+    /// A duplicate: every field copied.
+    pub fn copy(const self) -> Self {
+        var out = ModulePath()
+        out.segments = self.segments
+        return out
+    }
+
+    fn op < (const self, const other: ModulePath) -> bool {
         var n = self.segments.size()
         if other.segments.size() < n {
             n = other.segments.size()

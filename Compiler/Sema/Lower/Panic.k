@@ -311,8 +311,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     priv var _ol:       OperatorLowering
     priv var _ol_ready: bool             = false
 
-    // Never transferred: the pass is built where it runs, and an ASTWriter
-    // base is copyable, which a class with a move-only field may not derive.
+    // Never transferred: the pass is built where it runs.
     @copy fn PanicLowering(self, const other: Self) = delete
     @move fn PanicLowering(self, other: Self) = delete
 

@@ -76,10 +76,10 @@ pub enum FmtMode derives u8 {
 
 /// One file through the preprocessor and parser alone.
 pub struct Parsed {
-    var fid:   u32                        = u32::MAX
-    var ctx:   *ASTContext?               = null
-    var tu:    *TranslationUnit?          = null
-    var diags: cxx::std::vector<ToolDiag>
+    var fid:   u32               = u32::MAX
+    var ctx:   *ASTContext?      = null
+    var tu:    *TranslationUnit? = null
+    var diags: [ToolDiag]
 }
 
 fn diag_line(const d: ToolDiag) -> string {

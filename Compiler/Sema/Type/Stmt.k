@@ -195,7 +195,7 @@ pub class TyperFrame {
     pub var yield_elem: unsafe *Type = &null
     /// SemaContext::same_types as the enclosing body had it, put back when
     /// this frame is popped.
-    pub var outer_same: cxx::std::vector<unsafe *Type>
+    pub var outer_same: [unsafe *Type]
     /// SemaContext::clause_bounds as the enclosing body had it, put back
     /// when this frame is popped.
     pub var outer_clauses: [*ConstraintExpr]
@@ -236,11 +236,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         // typed: a generic base's body resolves members by name
-        var same: *cxx::std::vector<unsafe *Type> = &self.dyn()->sc->same_types
-        fr.outer_same = *same
-        var facts = fr.outer_same
+        var same: *[unsafe *Type] = &self.dyn()->sc->same_types
+        fr.outer_same = (*same).copy()
+        var facts = fr.outer_same.copy()
         self.dyn()->conv.same_type_facts(f, unsafe &facts)
-        *same = facts
+        *same = facts.copy()
         var clauses: [*ConstraintExpr] = self.dyn()->tu.enter_body(f)
 
         fr.outer_clauses = clauses
@@ -292,7 +292,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             var unsafe *fr = unsafe &(*frames)[frames->size() - 1]
             // A closure's frame took no copy: it reads its function's.
             if fr->closure == &null {
-                var same: *cxx::std::vector<unsafe *Type> = &self.dyn()->sc->same_types
+                var same: *[unsafe *Type] = &self.dyn()->sc->same_types
                 // The frame is popped below: what it saved is handed back, not copied.
                 *same = std::move(fr->outer_same)
                 self.dyn()->tu.leave_body(std::move(fr->outer_clauses))

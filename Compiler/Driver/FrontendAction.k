@@ -315,7 +315,7 @@ pub class FrontendAction {
         ci:         unsafe *CompilerInstance
     ) {
         self.path          = path.copy()
-        self.module_base   = module_base
+        self.module_base   = module_base.copy()
         self._ci           = ci
         self._resolver     = resolver
         self._global_scope = g_scope

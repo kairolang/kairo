@@ -263,7 +263,7 @@ pub class DeclaredQuery {
                     out:        unsafe *[unsafe *Decl]) -> bool {
         var now = cur->copy()
         for var i = at; i < segs.size(); ++i {
-            var scopes = cxx::std::vector<*DeclContext>()
+            var scopes: [*DeclContext]
             // A step that names `std` holds every header's block of it:
             // one set for the whole step, so each ring is walked once.
             var have = llvm::DenseSet<u64>()
@@ -279,7 +279,7 @@ pub class DeclaredQuery {
                 }
 
                 if have.insert(sdc as usize as u64).second {
-                    scopes.push_back(sdc)
+                    scopes.push(sdc)
                 }
             }
 

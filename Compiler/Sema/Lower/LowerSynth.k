@@ -126,6 +126,8 @@ pub class LowerSynth {
         self.sc = sc
     }
 
+    @move fn LowerSynth(self, other: Self) = default
+
     /// An identifier token for a name this pass invented.
     pub fn ident(self, range: SourceRange, const spelling: string) -> Token {
         var t = Token()

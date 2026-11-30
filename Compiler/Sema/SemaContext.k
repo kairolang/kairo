@@ -535,7 +535,7 @@ pub class SemaContext {
     /// extension extends. Conversion reads both sides of a conversion with
     /// `replaced` rewritten to `kept`, so the two are one type in the body.
     /// One writer: the typer, around a function's body (TyperFrame).
-    pub var same_types: cxx::std::vector<unsafe *Type>
+    pub var same_types: [unsafe *Type]
 
     /// The `impl` conjuncts the body being walked may rely on that the
     /// bound table does not hold for it (TypeUtil::body_clauses): a

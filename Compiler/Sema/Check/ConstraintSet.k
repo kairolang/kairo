@@ -39,16 +39,27 @@ import AST::Node::Expressions::ConstraintExpr
 /// set is an index, not a copy. The owning decl is recorded so downstream
 /// passes can key back to it.
 pub class ConstraintSet {
-    pub var owner:               unsafe *Decl                      = &null
-    pub var impl_constraints:    cxx::std::vector<*ConstraintExpr>
-    pub var derives_constraints: cxx::std::vector<*ConstraintExpr>
-    pub var value_predicates:    cxx::std::vector<*Expr>
+    pub var owner:               unsafe *Decl      = &null
+    pub var impl_constraints:    [*ConstraintExpr]
+    pub var derives_constraints: [*ConstraintExpr]
+    pub var value_predicates:    [*Expr]
 
     /// Default ctor: the bound table's map needs one to materialize a slot.
     fn ConstraintSet(self) { }
 
     fn ConstraintSet(self, owner: unsafe *Decl) {
         self.owner = owner
+    }
+
+    @move fn ConstraintSet(self, other: Self) = default
+
+    /// A duplicate: every field copied.
+    pub fn copy(const self) -> Self {
+        var out = ConstraintSet(self.owner)
+        out.impl_constraints    = self.impl_constraints.copy()
+        out.derives_constraints = self.derives_constraints.copy()
+        out.value_predicates    = self.value_predicates.copy()
+        return out
     }
 
     fn is_empty(self) -> bool {

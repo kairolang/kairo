@@ -304,6 +304,9 @@ pub class <T> ListRewriter {
 
 // TODO(DUCK-GENERIC): D uses rebuild_dc_decls, rebuild_decl_list, rebuild_expr_list, rebuild_pattern_list, rebuild_stmt_list, rebuild_toplevel_items, rebuild_type_list, transform_align_of_expr, transform_alternation_pattern, transform_anon_initializer_expr, transform_assign_operator_expr, transform_attributed_expr, ... (143). Stage 0 was duck-typed; bound it or keep `: type`.
 pub class <D: type> ASTWriter {
+    @move
+    fn ASTWriter(self, other: Self) = default
+    fn ASTWriter(self) = default
     pub var ctx:  *ASTContext
     pub var stop: bool        = false
 

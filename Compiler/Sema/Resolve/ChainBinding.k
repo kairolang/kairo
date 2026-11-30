@@ -171,10 +171,11 @@ pub class Anchor {
     /// Module: every scope the base denotes. More than one when a name is
     /// bound to a module reopened across files: they are ONE namespace,
     /// so a `::` step searches all of them (Compiler/Spec/Imports.md#overlays-and-visibility).
-    pub var scopes: cxx::std::vector<*DeclContext>
-    pub var decl:   unsafe *Decl                   = &null ///< Type: the record decl. Value: the decl (for notes).
-    pub var ty:     unsafe *Type                   = &null ///< Type: its record. Value: the canonical.
+    pub var scopes: [*DeclContext]
+    pub var decl:   unsafe *Decl   = &null ///< Type: the record decl. Value: the decl (for notes).
+    pub var ty:     unsafe *Type   = &null ///< Type: its record. Value: the canonical.
     fn Anchor(self) { }
+    @move fn Anchor(self, other: Self) = default
 }
 
 pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
@@ -279,7 +280,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         if n->base == &null {
             // `::std::x`: global root.
             a.kind = AnchorKind::Module
-            a.scopes.push_back(unwrap!(self.sc->tu))
+            a.scopes.push(unwrap!(self.sc->tu))
             return a
         }
 
@@ -829,7 +830,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// Bind one `::`/`.` step against `a`, exactly as run() would.
     /// PRE: prepare() has been called on this instance.
-    fn bind_step(self, chain: *ChainExpr, st: unsafe *ChainExpr::Step, const a: Anchor) -> Anchor {
+    fn bind_step(self, chain: *ChainExpr, st: unsafe *ChainExpr::Step, a: Anchor) -> Anchor {
         self._from_typer = true
         var r = self._bind_step(chain, st, a)
         self._from_typer = false

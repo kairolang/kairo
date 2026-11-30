@@ -56,6 +56,7 @@ pub class ForeignLayout {
     /// answer on every target, the Microsoft ABI ones included.
     pub var trivial_for_calls: bool = false
     pub fn ForeignLayout(self) { }
+    @move fn ForeignLayout(self, other: Self) = default
 }
 
 /// CRTP mixin: Decl nodes derive FFILinkage::<SelfType>.

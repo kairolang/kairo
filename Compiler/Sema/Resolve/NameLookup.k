@@ -224,7 +224,7 @@ pub class NameLookup {
             // (single-block) case costs one extra isa.
             var unsafe *owner = dc->owner_decl()
             if owner != &null && isa<ModuleDecl>(owner) {
-                var scopes = cxx::std::vector<*DeclContext>()
+                var scopes: [*DeclContext]
                 NameLookup::module_scopes(owner, &scopes)
                 for var i: usize = 0; i < scopes.size(); ++i {
                     if scopes[i] == dc {
@@ -402,7 +402,7 @@ pub class NameLookup {
     /// unconditionally on any scope's owner. A scope already in `out` is
     /// not appended again: two candidates of one ring (a cell holding both
     /// reopenings) would otherwise push the ring twice.
-    static fn module_scopes(d: unsafe *Decl, @inout out: cxx::std::vector<*DeclContext>) {
+    static fn module_scopes(d: unsafe *Decl, @inout out: [*DeclContext]) {
         if d == &null {
             return
         }
@@ -420,7 +420,7 @@ pub class NameLookup {
             var cur  = head
             while true {
                 var dc: *DeclContext = unsafe (cur as *ModuleDecl)
-                out.push_back(dc)
+                out.push(dc)
                 cur = cur->next_in_chain()
                 if cur == head {
                     break
@@ -454,7 +454,7 @@ pub class NameLookup {
                 }
 
                 have.insert(k)
-                out.push_back(dc)
+                out.push(dc)
             }
 
             return
@@ -475,7 +475,7 @@ pub class NameLookup {
             }
 
             if !seen {
-                out.push_back(dc)
+                out.push(dc)
             }
         }
     }
@@ -493,7 +493,7 @@ pub class NameLookup {
     /// one probe per candidate and one per scope. Same scopes, same order.
     static fn module_scopes_once(d:           unsafe *Decl,
                                  @inout have: llvm::DenseSet<u64>,
-                                 @inout out:  cxx::std::vector<*DeclContext>) {
+                                 @inout out:  [*DeclContext]) {
         if d == &null {
             return
         }
@@ -512,7 +512,7 @@ pub class NameLookup {
         while true {
             var dc: *DeclContext = unsafe (cur as *ModuleDecl)
             if have.insert(dc as usize as u64).second {
-                out.push_back(dc)
+                out.push(dc)
             }
 
             cur = cur->next_in_chain()

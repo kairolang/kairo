@@ -94,6 +94,8 @@ pub class Deduction derives Substitution {
         self.conv = &null
     }
 
+    @move fn Deduction(self, other: Self) = default
+
     fn Deduction(self, sc: *SemaContext, conv: unsafe *Conversion) {
         self.sc   = sc
         self.conv = conv
@@ -654,7 +656,7 @@ pub class Deduction derives Substitution {
             }
 
             while self.bindings.size() > mark {
-                self.bindings.pop_back()
+                self.bindings.pop()
             }
 
             if self.unify(pc, bases[i], false) != ImplicitRank::None {
@@ -663,7 +665,7 @@ pub class Deduction derives Substitution {
         }
 
         while self.bindings.size() > mark {
-            self.bindings.pop_back()
+            self.bindings.pop()
         }
 
         return ImplicitRank::None

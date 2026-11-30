@@ -266,7 +266,7 @@ pub class ASTRoundTrip {
         )
 
         c->source_path     = octx->source_path.copy()
-        c->module_base     = octx->module_base
+        c->module_base     = octx->module_base.copy()
         c->module_leaf_imm = octx->module_leaf_imm
         c->hoisted         = octx->hoisted
         return c

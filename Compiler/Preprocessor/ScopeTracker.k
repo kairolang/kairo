@@ -59,8 +59,8 @@ pub class ScopeTracker {
                     const file_base: ModulePath) {
         self._stack       = []
         self._sym_table   = sym_table
-        self._file_base   = file_base
-        self._current     = file_base
+        self._file_base   = file_base.copy()
+        self._current     = file_base.copy()
         self._sm          = sm
         self._tcm         = tcm
         self._imm_table   = imm_table
@@ -68,7 +68,7 @@ pub class ScopeTracker {
 
         // push initial frame for file-level scope
         var initial = Self::Frame()
-        initial.path        = file_base
+        initial.path        = file_base.copy()
         initial.brace_depth = 0
         initial.visibility  = ModuleVisibility::Public
         initial.is_global   = false
@@ -237,7 +237,7 @@ pub class ScopeTracker {
         var frame = Self::Frame()
 
         // extend current scope with new path
-        frame.path = self._current
+        frame.path = self._current.copy()
         for seg in path.segments {
             frame.path.segments.push_back(seg)
         }
@@ -265,7 +265,7 @@ pub class ScopeTracker {
     /// pushes absolute scope (module ::Foo::Bar { })
     priv fn push_absolute_scope(self, const path: ModulePath, visibility: ModuleVisibility) {
         var frame = Self::Frame()
-        frame.path        = path                  // absolute path, replaces current
+        frame.path        = path.copy()           // absolute path, replaces current
         frame.brace_depth = self._brace_depth + 1
         frame.visibility  = visibility
         frame.is_global   = false
@@ -277,7 +277,7 @@ pub class ScopeTracker {
     /// pushes visibility-only scope (priv module { })
     priv fn push_visibility_scope(self, visibility: ModuleVisibility) {
         var frame = Self::Frame()
-        frame.path        = self._current
+        frame.path        = self._current.copy()
         frame.brace_depth = self._brace_depth + 1
         frame.visibility  = visibility
         frame.is_global   = false
@@ -304,7 +304,7 @@ pub class ScopeTracker {
     /// updates cached current scope from stack top
     priv fn update_current(self) {
         if self._stack.size() == 0 {
-            self._current = self._file_base
+            self._current = self._file_base.copy()
             return
         }
 
@@ -312,7 +312,7 @@ pub class ScopeTracker {
         if top->is_global {
             self._current = ModulePath() // empty = global
         } else {
-            self._current = top->path
+            self._current = top->path.copy()
         }
     }
 
@@ -320,10 +320,10 @@ pub class ScopeTracker {
     fn reset(self) {
         self._stack.clear()
         self._brace_depth = 0
-        self._current     = self._file_base
+        self._current     = self._file_base.copy()
 
         var initial = Self::Frame()
-        initial.path        = self._file_base
+        initial.path        = self._file_base.copy()
         initial.brace_depth = 0
         initial.visibility  = ModuleVisibility::Public
         initial.is_global   = false

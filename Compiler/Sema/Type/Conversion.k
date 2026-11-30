@@ -627,7 +627,7 @@ pub class Conversion {
     /// SemaContext::same_types holds them: from `f`'s own `requires`,
     /// its record's, its extension's, and the extended record's read at
     /// the extension's target.
-    fn same_type_facts(self, f: unsafe *FunctionDecl, out: unsafe *cxx::std::vector<unsafe *Type>) {
+    fn same_type_facts(self, f: unsafe *FunctionDecl, out: unsafe *[unsafe *Type]) {
         if f == &null {
             return
         }
@@ -669,10 +669,7 @@ pub class Conversion {
     /// through `s` when it is given. The side that is replaced is a type
     /// the body knows only by its bounds; an equality of two types that
     /// are neither is no fact a body can use and is left out.
-    priv fn _same_from(self,
-                       req: *Expr?,
-                       s:   unsafe *Substitution,
-                       out: unsafe *cxx::std::vector<unsafe *Type>) {
+    priv fn _same_from(self, req: *Expr?, s: unsafe *Substitution, out: unsafe *[unsafe *Type]) {
         var *e? = self.tu.strip_parens(req)
         if e == &null {
             return
@@ -710,7 +707,7 @@ pub class Conversion {
         // (`A` is `B`, `B` is `i32`) ends at one type.
         var unsafe *l = self._same_side(ni->generic_args.get(0)->ty, s)
         var unsafe *r = self._same_side(ni->generic_args.get(1)->ty, s)
-        if !out->empty() {
+        if !out->is_empty() {
             l = canon_unqual(unified_through(self.sc, l, out))
             r = canon_unqual(unified_through(self.sc, r, out))
         }
@@ -737,8 +734,8 @@ pub class Conversion {
             }
         }
 
-        out->push_back(kept)
-        out->push_back(gone)
+        out->push(kept)
+        out->push(gone)
     }
 
     priv fn _same_side(self, t: unsafe *Type, s: unsafe *Substitution) -> unsafe *Type {

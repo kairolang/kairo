@@ -169,6 +169,7 @@ import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::Tuning::DERIVES_WALK_DEPTH_MAX
 import Token::TokenKind::TokenKind
+import std
 
 /// An argument that is an untyped literal carries its shape so the
 /// resolver can rank it without a type.
@@ -1208,7 +1209,8 @@ pub class OverloadResolution {
         out.arg_to_param   = w->arg_to_param.copy()
         out.via_free       = w->free
         out.receiver_bound = has_receiver && !w->free
-        out.ded            = w->ded
+        // `cs` dies at the return below and nothing reads `w->ded` before it.
+        out.ded            = std::move(w->ded)
         out.inout_unmarked = w->inout_unmarked.copy()
         out.inout_params   = w->inout_params.copy()
         out.user_convs     = w->user_convs.copy()

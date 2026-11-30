@@ -164,7 +164,7 @@ pub class FileImportIndex {
             for var i: usize = 0; i < id->items.size(); ++i {
                 var it = id->items[i]
                 if it.is_wildcard {
-                    self.wildcards.push(rr.source_scope)
+                    self.wildcards.push(rr.source_scope.copy())
                     continue
                 }
 
@@ -174,7 +174,7 @@ pub class FileImportIndex {
                 }
 
                 // item scope = source_scope + all-but-last sub_path segment
-                var item_scope = rr.source_scope
+                var item_scope = rr.source_scope.copy()
                 for var s: usize = 0; it.sub_path.size() > 0 && s + 1 < it.sub_path.size(); ++s {
                     var seg_id = IdentifierToken()
                     seg_id.name = self._sym->intern(self._spell(it.sub_path[s]))
@@ -276,7 +276,7 @@ pub class FileImportIndex {
             return
         }
 
-        var scope = base
+        var scope = base.copy()
         for var s: usize = 0; s + 1 < sub.size(); ++s {
             var seg_id = IdentifierToken()
             seg_id.name  = self._sym->intern(self._spell(sub[s]))
