@@ -241,7 +241,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// # declarations: mint and splice
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         self._entered.push(n)
         // Params (their defaults), then the body: a call inside either is
         // lowered before this function's own thunks are minted from them.
@@ -279,7 +279,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             if n->is_out_of_line() {
                 self._append_member(n, s->thunk)
             } else {
-                out.push_back(unsafe (s->thunk as unsafe *Decl))
+                out.push(unsafe (s->thunk as unsafe *Decl))
             }
         }
 
@@ -300,7 +300,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             if n->is_out_of_line() {
                 self._append_member(n, th)
             } else {
-                out.push_back(unsafe (th as unsafe *Decl))
+                out.push(unsafe (th as unsafe *Decl))
             }
         }
 

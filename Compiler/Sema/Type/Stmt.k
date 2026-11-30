@@ -198,7 +198,7 @@ pub class TyperFrame {
     pub var outer_same: cxx::std::vector<unsafe *Type>
     /// SemaContext::clause_bounds as the enclosing body had it, put back
     /// when this frame is popped.
-    pub var outer_clauses: cxx::std::vector<*ConstraintExpr>
+    pub var outer_clauses: [*ConstraintExpr]
     fn TyperFrame(self) { }
 }
 
@@ -241,9 +241,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var facts = fr.outer_same
         self.dyn()->conv.same_type_facts(f, unsafe &facts)
         *same = facts
-        var clauses: cxx::std::vector<*ConstraintExpr> = self.dyn()->tu.enter_body(
-            f,
-        )
+        var clauses: [*ConstraintExpr] = self.dyn()->tu.enter_body(f)
 
         fr.outer_clauses = clauses
         var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
@@ -1119,9 +1117,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         if n->requires_clause != &null {
             // With the clause in force: `J impl It && J::Item impl Eq` on a
             // member names J::Item through the first conjunct.
-            var outer: cxx::std::vector<*ConstraintExpr> = self.dyn()->tu.enter_body(
-                n,
-            )
+            var outer: [*ConstraintExpr] = self.dyn()->tu.enter_body(n)
 
             self.dyn()->type_of(
                 n->requires_clause,
@@ -2248,7 +2244,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                          _op:  unsafe *(unsafe *Decl),
                          inst: *(*InstanceEntry?),
                          rf:   *Statements::RangedForStmt? = null) -> unsafe *Type {
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         self.dyn()->ml.lookup(
             self.dyn()->tu.strip_nullable(t),
             DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
@@ -2260,8 +2256,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // with only `op in (self)` the loop is SC063E here ("'op in' is not
         // const"). Dropping the const would let clang accept the loop in
         // the emitted code (`for x in m` with `const m: {K: V}`).
-        var forms = cxx::std::vector<unsafe *Decl>()
-        var yelem = llvm::SmallVector<unsafe *Type, 2>()
+        var forms: [unsafe *Decl]
+        var yelem                 = llvm::SmallVector<unsafe *Type, 2>()
         for var i: usize = 0; i < cands.size(); ++i {
             var unsafe *f = dyn_cast<FunctionDecl>(cands[i])
             if f == &null {
@@ -2294,7 +2290,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 continue
             }
 
-            forms.push_back(cands[i])
+            forms.push(cands[i])
             yelem.push_back(args[0])
         }
 
@@ -2366,7 +2362,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// which passes the parameter as `const T&`.
     priv fn _binders_take_const(self,
                                 rf:    *Statements::RangedForStmt?,
-                                forms: *cxx::std::vector<unsafe *Decl>) -> bool {
+                                forms: *[unsafe *Decl]) -> bool {
         if rf == &null {
             return false
         }
@@ -2588,19 +2584,19 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return &null
         }
 
-        var mb = cxx::std::vector<unsafe *Decl>()
-        var me = cxx::std::vector<unsafe *Decl>()
-        var kb = LowerTargets::cxx_range_begin()
-        var ke = LowerTargets::cxx_range_end()
-        var nb = self._cxx_name(kb)
-        var ne = self._cxx_name(ke)
+        var mb: [unsafe *Decl]
+        var me: [unsafe *Decl]
+        var kb                 = LowerTargets::cxx_range_begin()
+        var ke                 = LowerTargets::cxx_range_end()
+        var nb                 = self._cxx_name(kb)
+        var ne                 = self._cxx_name(ke)
         self.dyn()->ml.lookup(obj, nb, &mb)
         self.dyn()->ml.lookup(obj, ne, &me)
         // A hidden friend `friend It begin(R&)` sits in the class's table but
         // is no member ([stmt.ranged] asks for a MEMBER named begin): it is
         // one of the free candidates, which ADL alone would never reach.
-        var hb = cxx::std::vector<unsafe *Decl>()
-        var he = cxx::std::vector<unsafe *Decl>()
+        var hb: [unsafe *Decl]
+        var he: [unsafe *Decl]
         self._split_friends(&mb, &hb)
         self._split_friends(&me, &he)
 
@@ -2637,8 +2633,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         } else {
             var scopes: [*DeclContext]
             self.dyn()->ml.associated_scopes(obj, &scopes)
-            var fb = hb
-            var fe = he
+            var fb = hb.copy()
+            var fe = he.copy()
             self.dyn()->ml.adl_candidates(&scopes, nb, kb.copy(), &hb, &fb)
             self.dyn()->ml.adl_candidates(&scopes, ne, ke.copy(), &he, &fe)
             if fb.size() == 0 && fe.size() == 0 {
@@ -2650,7 +2646,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             // not a failed call.
             var probe: [ArgInfo]
             probe.push(self.dyn()->arg_info(at))
-            var nofree = cxx::std::vector<unsafe *Decl>()
+            var nofree: [unsafe *Decl]
             if !self.dyn()->ovl.any_viable(&nofree, &probe, false, &fb, &probe) {
                 return &null
             }
@@ -2797,18 +2793,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     /// Move the non-methods member lookup found (hidden friends) to `frees`.
-    priv fn _split_friends(self,
-                           @inout found: cxx::std::vector<unsafe *Decl>,
-                           @inout frees: cxx::std::vector<unsafe *Decl>) {
-        var keep = cxx::std::vector<unsafe *Decl>()
+    priv fn _split_friends(self, @inout found: [unsafe *Decl], @inout frees: [unsafe *Decl]) {
+        var keep: [unsafe *Decl]
         for var i: usize = 0; i < found.size(); ++i {
             var unsafe *f = dyn_cast<FunctionDecl>((found)[i])
             if f != &null && !f->is_method() {
-                frees.push_back((found)[i])
+                frees.push((found)[i])
                 continue
             }
 
-            keep.push_back((found)[i])
+            keep.push((found)[i])
         }
 
         (found) = keep
@@ -2826,7 +2820,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     priv fn _cxx_member(self,
                         at:         *Expr,
                         obj:        unsafe *Type,
-                        cands:      unsafe *cxx::std::vector<unsafe *Decl>,
+                        cands:      unsafe *[unsafe *Decl],
                         const name: string,
                         ty:         unsafe *(unsafe *Type),
                         inst:       *(*InstanceEntry?)) -> unsafe *FunctionDecl {
@@ -2859,7 +2853,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// argument.
     priv fn _cxx_free(self,
                       at:         *Expr,
-                      cands:      unsafe *cxx::std::vector<unsafe *Decl>,
+                      cands:      unsafe *[unsafe *Decl],
                       const name: string,
                       ty:         unsafe *(unsafe *Type),
                       inst:       *(*InstanceEntry?)) -> unsafe *FunctionDecl {
@@ -3368,7 +3362,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                                  elem:     unsafe *Type,
                                  by_const: bool) {
         var elems = self.dyn()->tu.tuple_elems(canon_unqual(elem))
-        var forms: cxx::std::vector<Statements::IterYield> = self.dyn()->tu.fn_iter_yield_elems(
+        var forms: [Statements::IterYield] = self.dyn()->tu.fn_iter_yield_elems(
             hf,
         )
 
@@ -3618,7 +3612,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// `t` (the iterable's type) declares `op in (const self)`.
     priv fn _has_const_iter_form(self, t: unsafe *Type) -> bool {
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         self.dyn()->ml.lookup(
             self.dyn()->tu.strip_nullable(self.dyn()->tu.as_value(t)),
             DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
@@ -3646,7 +3640,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                               by_const: bool) {
         var unsafe *tt   = canon_unqual(elem)
         var        elems = self.dyn()->tu.tuple_elems(tt)
-        var forms: cxx::std::vector<Statements::IterYield> = self.dyn()->tu.fn_iter_yield_elems(
+        var forms: [Statements::IterYield] = self.dyn()->tu.fn_iter_yield_elems(
             dyn_cast<FunctionDecl>(self.dyn()->tu.pattern_of(n->iter_op)),
         )
 

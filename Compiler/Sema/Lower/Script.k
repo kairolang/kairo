@@ -1012,7 +1012,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// `g = e` as a statement writes the storage whole: `T -> T?` converts,
     /// and no value is read, so it needs no guard and is no early read.
     /// The left side is retyped to the storage it now names.
-    fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> [*Stmt] {
         var *a? = dyn_cast<AssignOperatorExpr>(n->expr)
         if a != &null && a->op_token.kind == TokenKind::OpEqual && a->resolved_op == &null {
             var *l?      = self.tu.strip_parens(a->lhs)
@@ -1036,7 +1036,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
     /// A top-level `return` returns from main: bare, it is `return 0`; with
     /// a value, that value is the exit status and must be an integer.
-    fn transform_return_stmt(self, n: *Statements::ReturnStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_return_stmt(self, n: *Statements::ReturnStmt) -> [*Stmt] {
         var out = ASTWriter<ScriptLowering>::transform_return_stmt(self, n)
         if !self._in_main || self._closure > 0 {
             return out

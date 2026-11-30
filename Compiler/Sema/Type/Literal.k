@@ -405,11 +405,11 @@ pub class <T: type> LiteralTyping {
         }
 
         // typed: a generic base's body resolves members by name
-        var shapes: *cxx::std::vector<ListShape> = &self.dyn()->ovl.list_shapes
+        var shapes: *[ListShape] = &self.dyn()->ovl.list_shapes
         a->elems_lo = shapes->size()
         a->elems_n  = kids.size()
         for var i: usize = 0; i < kids.size(); ++i {
-            shapes->push_back(kids[i].copy())
+            shapes->push(kids[i].copy())
         }
 
         return true
@@ -466,11 +466,11 @@ pub class <T: type> LiteralTyping {
 
         a->lit      = LitKind::Range
         a->lit_bits = form
-        var shapes: *cxx::std::vector<ListShape> = &self.dyn()->ovl.list_shapes
+        var shapes: *[ListShape] = &self.dyn()->ovl.list_shapes
         a->elems_lo = shapes->size()
         a->elems_n  = kids.size()
         for var i: usize = 0; i < kids.size(); ++i {
-            shapes->push_back(kids[i].copy())
+            shapes->push(kids[i].copy())
         }
 
         return true
@@ -1551,8 +1551,8 @@ pub class <T: type> LiteralTyping {
                          args:       *[ArgInfo],
                          out:        unsafe *(unsafe *Decl),
                          inst:       *(*InstanceEntry?)) -> bool {
-        var cands = cxx::std::vector<unsafe *Decl>()
-        var imm   = self.dyn()->sc->imm_table()->intern_ident_copy(name.copy())
+        var cands: [unsafe *Decl]
+        var imm = self.dyn()->sc->imm_table()->intern_ident_copy(name.copy())
         self.dyn()->ml.lookup(recv, DeclName::ident(imm), &cands)
         if cands.size() == 0 {
             return false
@@ -1945,18 +1945,18 @@ pub class <T: type> LiteralTyping {
                          conv: unsafe *(unsafe *Decl)) {
         var s = self.dyn()->tu.string_type()
         // A bounds-checked parameter's members are its bounds' requirements.
-        var scopes = cxx::std::vector<unsafe *Type>()
+        var scopes: [unsafe *Type]
         if self.dyn()->tu.checked_head(v) != &null {
             scopes = Substitution(self.dyn()->sc).bound_ifaces(v)
         } else {
-            scopes.push_back(v)
+            scopes.push(v)
         }
 
         var imm = self.dyn()->sc->imm_table()->intern_ident_copy(
             LangMembers::repr(),
         )
 
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         for var k: usize = 0; k < scopes.size(); ++k {
             self.dyn()->ml.lookup(scopes[k], DeclName::ident(imm), &cands)
         }

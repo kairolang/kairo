@@ -635,7 +635,7 @@ pub class OvlResult {
     /// A generic winner's arguments when some are still DEPENDENT (a call
     /// from inside a generic body: `inner(Wrap<T>{...})` deduces
     /// [Wrap<T>]), in instance order; empty when `instance` is set.
-    pub var dep_args: cxx::std::vector<unsafe *Type>
+    pub var dep_args: [unsafe *Type]
     /// Copied off the winner (Candidate::cxx_ret): call_result_type's answer
     /// where the declared return type has no Kairo shape.
     pub var cxx_ret: unsafe *Type = &null
@@ -660,13 +660,13 @@ pub class OvlResult {
 pub class OvlCallScope {
     priv var _ovl:         unsafe *OverloadResolution
     priv var _call_syntax: bool
-    priv var _explicit:    cxx::std::vector<unsafe *Type>
+    priv var _explicit:    [unsafe *Type]
     priv var _recv_cat:    Expr::ValueCategory
 
     fn OvlCallScope(self, ovl: unsafe *OverloadResolution) {
         self._ovl         = ovl
         self._call_syntax = ovl->call_syntax
-        self._explicit    = ovl->explicit_args
+        self._explicit    = ovl->explicit_args.copy()
         self._recv_cat    = ovl->recv_cat
     }
 
@@ -674,7 +674,7 @@ pub class OvlCallScope {
 
     fn op finally (self) {
         self._ovl->call_syntax   = self._call_syntax
-        self._ovl->explicit_args = self._explicit
+        self._ovl->explicit_args = self._explicit.copy()
         self._ovl->recv_cat      = self._recv_cat
     }
 }
@@ -698,13 +698,13 @@ pub class OverloadResolution {
     /// Every list literal's element shapes, for this TU. Append-only, and
     /// indices into it are stable for exactly that reason: an ArgInfo names
     /// its elements by range, so nothing has to hold a container of itself.
-    pub var list_shapes: cxx::std::vector<ListShape>
+    pub var list_shapes: [ListShape]
     /// The call's explicit generic arguments (`f<3>()`, `f<i32>(x)`), as
     /// canonicals, in order; empty when none were written. Bound into each
     /// generic candidate's deduction before its arguments are judged, so a
     /// parameter no argument mentions (`fn <eval N: usize> width()`) has a
     /// value. CallTyping sets and clears it around one resolve.
-    pub var explicit_args: cxx::std::vector<unsafe *Type>
+    pub var explicit_args: [unsafe *Type]
     /// The receiver OBJECT's value category on a method call (ChainInfo::
     /// receiver_cat), which only an imported method with a ref-qualifier
     /// reads (_judge_receiver). LValue is what every other caller means,
@@ -741,7 +741,7 @@ pub class OverloadResolution {
     ///   before any argument is ranked, as an extension's are
     ///   by the receiver. Null on every other call.
     fn resolve(self,
-               cands:        unsafe *cxx::std::vector<unsafe *Decl>,
+               cands:        unsafe *[unsafe *Decl],
                args:         unsafe *[ArgInfo],
                has_receiver: bool,
                at:           SourceRange,
@@ -775,7 +775,7 @@ pub class OverloadResolution {
     /// constructor taking `Self`. A tie that exists only through an assumed
     /// candidate is OvlOutcome::Deferred, silently.
     fn resolve_deferred(self,
-                        cands:        unsafe *cxx::std::vector<unsafe *Decl>,
+                        cands:        unsafe *[unsafe *Decl],
                         args:         unsafe *[ArgInfo],
                         has_receiver: bool,
                         at:           SourceRange,
@@ -809,10 +809,10 @@ pub class OverloadResolution {
     /// even with `!=` overloads in scope. libc++ declares only `==` on its
     /// iterators, beside a std full of `!=` for optional, variant, pair.
     fn any_viable(self,
-                  members:      unsafe *cxx::std::vector<unsafe *Decl>,
+                  members:      unsafe *[unsafe *Decl],
                   margs:        unsafe *[ArgInfo],
                   has_receiver: bool,
-                  frees:        unsafe *cxx::std::vector<unsafe *Decl>,
+                  frees:        unsafe *[unsafe *Decl],
                   fargs:        unsafe *[ArgInfo],
                   receiver:     unsafe *Type = &null) -> bool {
         if self._any_dependent(margs) || self._any_dependent(fargs) {
@@ -858,7 +858,7 @@ pub class OverloadResolution {
     /// and `members` are its (imported) members.
     priv fn _dependent_foreign_receiver(self,
                                         receiver: unsafe *Type,
-                                        members:  unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
+                                        members:  unsafe *[unsafe *Decl]) -> bool {
         if receiver == &null || members == &null || members->size() == 0 {
             return false
         }
@@ -889,7 +889,7 @@ pub class OverloadResolution {
     /// when the object is not const or any candidate is const, static or
     /// not a function: C++ then decides the call per instance.
     priv fn _reject_const_dependent(self,
-                                    members:    unsafe *cxx::std::vector<unsafe *Decl>,
+                                    members:    unsafe *[unsafe *Decl],
                                     receiver:   unsafe *Type,
                                     at:         SourceRange,
                                     const name: string) -> bool {
@@ -945,10 +945,10 @@ pub class OverloadResolution {
     }
 
     fn resolve_mixed(self,
-                     members:      unsafe *cxx::std::vector<unsafe *Decl>,
+                     members:      unsafe *[unsafe *Decl],
                      margs:        unsafe *[ArgInfo],
                      has_receiver: bool,
-                     frees:        unsafe *cxx::std::vector<unsafe *Decl>,
+                     frees:        unsafe *[unsafe *Decl],
                      fargs:        unsafe *[ArgInfo],
                      at:           SourceRange,
                      const name:   string,
@@ -2488,7 +2488,7 @@ pub class OverloadResolution {
     /// RedeclMerge; and a decl reached as both member and ADL free is one).
     priv fn _collect(self,
                      cs:           unsafe *[Candidate],
-                     cands:        unsafe *cxx::std::vector<unsafe *Decl>,
+                     cands:        unsafe *[unsafe *Decl],
                      args:         unsafe *[ArgInfo],
                      has_receiver: bool,
                      receiver:     unsafe *Type,

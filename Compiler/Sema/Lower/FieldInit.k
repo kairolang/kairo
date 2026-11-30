@@ -195,19 +195,19 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
 
     /// # the records that carry defaults
 
-    fn transform_class_decl(self, n: unsafe *ClassDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_class_decl(self, n: unsafe *ClassDecl) -> [unsafe *Decl] {
         var out = ASTWriter<FieldInitLowering>::transform_class_decl(self, n)
         self._lower_fields(n, n->fields, unsafe &n->methods)
         return out
     }
 
-    fn transform_struct_decl(self, n: unsafe *StructDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_struct_decl(self, n: unsafe *StructDecl) -> [unsafe *Decl] {
         var out = ASTWriter<FieldInitLowering>::transform_struct_decl(self, n)
         self._lower_fields(n, n->fields, unsafe &n->methods)
         return out
     }
 
-    fn transform_union_decl(self, n: unsafe *UnionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_union_decl(self, n: unsafe *UnionDecl) -> [unsafe *Decl] {
         var out = ASTWriter<FieldInitLowering>::transform_union_decl(self, n)
         self._lower_fields(n, n->fields, unsafe &n->methods)
         return out

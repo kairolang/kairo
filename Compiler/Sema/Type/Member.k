@@ -166,11 +166,11 @@ pub enum ChainKind derives u8 {
 /// (`.` on a value) is orthogonal to what the last step names, and a
 /// chain that failed sets neither of the other two.
 pub class ChainInfo {
-    pub var receiver:       unsafe *Type                   = &null ///< value type before the last step, if any.
-    pub var has_receiver:   bool                           = false ///< last step was reached through `.`/`->`/`?.`/`?->` on a value.
-    pub var last_is_type:   bool                           = false ///< last step names a type.
-    pub var callable_cands: cxx::std::vector<unsafe *Decl> ///< last step is a method / set / operator.
-    pub var unknown:        bool                           = false ///< dependent or foreign; nothing to say.
+    pub var receiver:       unsafe *Type   = &null ///< value type before the last step, if any.
+    pub var has_receiver:   bool           = false ///< last step was reached through `.`/`->`/`?.`/`?->` on a value.
+    pub var last_is_type:   bool           = false ///< last step names a type.
+    pub var callable_cands: [unsafe *Decl] ///< last step is a method / set / operator.
+    pub var unknown:        bool           = false ///< dependent or foreign; nothing to say.
     /// The receiver OBJECT's value category: what a ref-qualified method's
     /// implicit object parameter binds (`q() &` an lvalue, `q() &&` an
     /// rvalue). `p->m()` and a field of an lvalue are lvalues, a field of
@@ -333,7 +333,7 @@ pub class <T: type> MemberTyping {
     fn type_chain(self, n: *ChainExpr, expected: unsafe *Type) -> unsafe *Type {
         var info = self.dyn()->new_chain_info(n)
         // typed: a generic base's body resolves members by name
-        var cands: *cxx::std::vector<unsafe *Decl> = &info->callable_cands
+        var cands: *[unsafe *Decl] = &info->callable_cands
 
         /// ## base
         var cur:          unsafe *Type            = &null // value type of the current position
@@ -521,7 +521,7 @@ pub class <T: type> MemberTyping {
                             unwrap!(st->name)->name,
                         )
 
-                        var probe = cxx::std::vector<*Decl>()
+                        var probe: [*Decl]
                         if imm0 != u32::MAX {
                             self.dyn()->ml.lookup(
                                 head0,
@@ -530,7 +530,7 @@ pub class <T: type> MemberTyping {
                             )
                         }
 
-                        if probe.empty() {
+                        if probe.is_empty() {
                             info->unknown = true
                             self.dyn()->mark_unknown(n)
                             return &null
@@ -754,7 +754,7 @@ pub class <T: type> MemberTyping {
                 st->through = self._instance_through(st, cur_kind, cur_type)
                 cands->clear()
                 for var j: usize = 0; j < st->candidate_cell->size(); ++j {
-                    cands->push_back(st->candidate_cell->get(j))
+                    cands->push(st->candidate_cell->get(j))
                 }
 
                 cur_kind = ChainKind::Callable
@@ -878,7 +878,7 @@ pub class <T: type> MemberTyping {
                     // arguments. A call has CallExpr::qualifier too.
                     st->through = self._instance_through(st, cur_kind, cur_type)
                     cands->clear()
-                    cands->push_back(d)
+                    cands->push(d)
                     cur_kind = ChainKind::Callable
                 } case DeclKind::ModuleDecl {
                     cur_kind = ChainKind::Module
@@ -1075,7 +1075,7 @@ pub class <T: type> MemberTyping {
                                bt:          *Type,
                                recv:        *Type,
                                obj:         *Type,
-                               cands:       unsafe *cxx::std::vector<*Decl>,
+                               cands:       unsafe *[*Decl],
                                const label: string = "op []") -> unsafe *Type {
         if cands->size() == 0 {
             self.dyn()->type_of(n->index, &null)
@@ -1295,24 +1295,24 @@ pub class <T: type> MemberTyping {
                                   bt:    *Type,
                                   recv:  *Type,
                                   obj:   *Type,
-                                  gets:  unsafe *cxx::std::vector<*Decl>,
-                                  sets:  unsafe *cxx::std::vector<*Decl>,
+                                  gets:  unsafe *[*Decl],
+                                  sets:  unsafe *[*Decl],
                                   value: *Expr?) -> unsafe *Type {
         var ctx        = n->place_ctx
         var recv_const = canon_has_const(unsafe (obj as unsafe *Type))
         // A setter that failed its own signature rules is left with the
         // place forms: it is no candidate for a store.
-        var places  = cxx::std::vector<*Decl>()
-        var setters = cxx::std::vector<*Decl>()
+        var places:  [*Decl]
+        var setters: [*Decl]
         for var i: usize = 0; i < sets->size(); ++i {
             var unsafe *sf = dyn_cast<FunctionDecl>(
                 unsafe ((*sets)[i] as unsafe *Decl),
             )
 
             if sf != &null && OperatorFacts::is_subscript_setter(sf) && !sf->is_poisoned() {
-                setters.push_back((*sets)[i])
+                setters.push((*sets)[i])
             } else {
-                places.push_back((*sets)[i])
+                places.push((*sets)[i])
             }
         }
 
@@ -1442,7 +1442,7 @@ pub class <T: type> MemberTyping {
                                   n:       *SubscriptExpr,
                                   recv:    *Type,
                                   obj:     *Type,
-                                  setters: unsafe *cxx::std::vector<*Decl>,
+                                  setters: unsafe *[*Decl],
                                   args:    unsafe *[ArgInfo]) -> unsafe *Type {
         if !self.dyn()->narrow_args(setters, args, true, obj) {
             self.dyn()->poison_only(n)
@@ -1501,10 +1501,7 @@ pub class <T: type> MemberTyping {
     /// member written through, an assignment whose result is read) on a
     /// type whose `op []=` is only the setter form. The setter stores a
     /// whole value; it hands out nothing to update in place.
-    priv fn _missing_place_form(self,
-                                n:       *SubscriptExpr,
-                                bt:      *Type,
-                                setters: unsafe *cxx::std::vector<*Decl>) {
+    priv fn _missing_place_form(self, n: *SubscriptExpr, bt: *Type, setters: unsafe *[*Decl]) {
         if !n->is_poisoned() {
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC355E,
@@ -1548,10 +1545,7 @@ pub class <T: type> MemberTyping {
     /// SC279E: a read of a split subscript whose type declares only the
     /// place form. No fallback: `op []=` may do what a read must
     /// not (insert a key, mark its owner changed).
-    priv fn _missing_read_form(self,
-                               n:    *SubscriptExpr,
-                               bt:   *Type,
-                               sets: unsafe *cxx::std::vector<*Decl>) {
+    priv fn _missing_read_form(self, n: *SubscriptExpr, bt: *Type, sets: unsafe *[*Decl]) {
         if !n->is_poisoned() {
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC279E,
@@ -1810,11 +1804,9 @@ pub class <T: type> MemberTyping {
             return
         }
 
-        var gets = cxx::std::vector<*Decl>()
-        var sets = cxx::std::vector<*Decl>()
-        var bound: cxx::std::vector<unsafe *Type> = self.dyn()->bound_scopes(
-            recv,
-        )
+        var gets:  [*Decl]
+        var sets:  [*Decl]
+        var bound: [unsafe *Type] = self.dyn()->bound_scopes(recv)
 
         if bound.size() > 0 {
             for var i: usize = 0; i < bound.size(); ++i {
@@ -1969,8 +1961,8 @@ pub class <T: type> MemberTyping {
                 || self.dyn()->tu.is_tuple(bt)
                 || self.dyn()->tu.pointee(bt) != &null
             if !no_members || array_range {
-                var cands = cxx::std::vector<*Decl>()
-                var sets  = cxx::std::vector<*Decl>()
+                var cands: [*Decl]
+                var sets:  [*Decl]
                 var sub_name = DeclName::op_name(
                     TokenKind::OpLSquare,
                     TokenKind::OpRSquare,
@@ -1983,9 +1975,7 @@ pub class <T: type> MemberTyping {
                 // interface's witness (Compiler/Spec/Witnesses.md#call-sites), or a `derives`
                 // bound's base's own `op []`, an ordinary member. `op []=`
                 // the same way.
-                var bound: cxx::std::vector<unsafe *Type> = self.dyn()->bound_scopes(
-                    recv,
-                )
+                var bound: [unsafe *Type] = self.dyn()->bound_scopes(recv)
 
                 if bound.size() > 0 {
                     for var i: usize = 0; i < bound.size(); ++i {

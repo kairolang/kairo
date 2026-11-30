@@ -276,7 +276,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// arm runs, so it is bound to storage that starts empty (_bind_arm).
     priv var _hdr_arm: u32 = 0
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         var saved = self._escaped.copy()
         var scan  = SeqAddrScan()
         scan.dyn()->dispatch_decl(n)
@@ -286,7 +286,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return out
     }
 
-    fn transform_expression_stmt(self, n: *ExpressionStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_expression_stmt(self, n: *ExpressionStmt) -> [*Stmt] {
         var *saved? = self._stmt_top
         self._stmt_top = n->expr
         var out = ASTWriter<SequenceLowering>::transform_expression_stmt(
@@ -305,30 +305,27 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// to a `const` or reference parameter, and every local this pass bound
     /// inside a block of its own, which would end at that block's `}`. A
     /// generator handed any of them by reference reads it on every step.
-    fn transform_decl_stmt(self, n: *DeclStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_decl_stmt(self, n: *DeclStmt) -> [*Stmt] {
         var out = ASTWriter<SequenceLowering>::transform_decl_stmt(self, n)
         var unsafe *vd = dyn_cast<VariableDecl>(n->decl)
         if out.size() != 1 || vd == &null || !vd->header_scope || vd->init == &null {
             return out
         }
 
-        var lifted = cxx::std::vector<*Stmt>()
+        var lifted: [*Stmt]
         vd->init = self._lift_header(vd->init, unsafe &lifted)
         if lifted.size() == 0 {
             return out
         }
 
-        lifted.push_back(n)
+        lifted.push(n)
         return lifted
     }
 
     /// `e`, an operand of a `for` header, bound to a local that `out`
     /// takes; returns what reads it. As _hoist binds it, marked as the
     /// header's own local is.
-    priv fn _bind_header(self,
-                         e:        *Expr?,
-                         consumed: bool,
-                         out:      unsafe *cxx::std::vector<*Stmt>) -> *Expr? {
+    priv fn _bind_header(self, e: *Expr?, consumed: bool, out: unsafe *[*Stmt]) -> *Expr? {
         if self._hdr_arm > 0 {
             return self._bind_arm(e, out)
         }
@@ -343,7 +340,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 cast<VariableDecl>(ds->decl)->header_scope = true
             }
 
-            out->push_back(frozen[i])
+            out->push(frozen[i])
         }
 
         return use
@@ -360,7 +357,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// parameter, a C++ `const T&` a generator keeps) has no destructor:
     /// its storage is a plain local the arm assigns. Only a record or
     /// scalar prvalue of a concrete type; anything else is left as it is.
-    priv fn _bind_arm(self, e: *Expr?, out: unsafe *cxx::std::vector<*Stmt>) -> *Expr? {
+    priv fn _bind_arm(self, e: *Expr?, out: unsafe *[*Stmt]) -> *Expr? {
         if e == &null || e->type_ == &null {
             return e
         }
@@ -382,7 +379,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         vd->header_scope = true
-        out->push_back(
+        out->push(
             DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)),
         )
 
@@ -415,7 +412,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
     /// `e` under an arm of an `if`, `&&` or `||`: _lift_header with its
     /// temporaries bound by _bind_arm.
-    priv fn _lift_arm(self, e: *Expr, out: unsafe *cxx::std::vector<*Stmt>) -> *Expr? {
+    priv fn _lift_arm(self, e: *Expr, out: unsafe *[*Stmt]) -> *Expr? {
         self._hdr_arm += 1
         var *r? = self._lift_header(e, out)
         self._hdr_arm -= 1
@@ -431,7 +428,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// nothing before it in its call has an effect (_plan bound whatever
     /// had one), or when it is pure itself. An operand of `&&`, `||` or an
     /// `if` is not reached: it may not run.
-    priv fn _lift_header(self, e: *Expr?, out: unsafe *cxx::std::vector<*Stmt>) -> *Expr? {
+    priv fn _lift_header(self, e: *Expr?, out: unsafe *[*Stmt]) -> *Expr? {
         if e == &null {
             return null
         }
@@ -499,7 +496,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
                     d->header_scope = true
                     d->init         = self._lift_header(d->init, out)
-                    out->push_back(se->body->body[i])
+                    out->push(se->body->body[i])
                 }
 
                 return self._lift_header(last->expr, out)

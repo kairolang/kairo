@@ -2850,8 +2850,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
 
     /// Wherever the walk finds one: at file scope, in a module, nested in a
     /// record.
-    fn transform_enum_decl(self,
-                           n: unsafe *Declarations::EnumDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_enum_decl(self, n: unsafe *Declarations::EnumDecl) -> [unsafe *Decl] {
         var out = ASTWriter<EnumLayoutLowering>::transform_enum_decl(self, n)
         if self._wants_layout(n) {
             self._build(n)

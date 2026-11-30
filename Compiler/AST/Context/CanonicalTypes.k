@@ -1172,7 +1172,7 @@ pub class CanonicalTypeStore {
 
     /// Fill `a`'s bound cache (AssocType::bounds) with `bs`. The store
     /// owns the storage; Substitution::bound_ifaces computes the list.
-    pub fn set_assoc_bounds(self, a: unsafe *AssocType, const bs: cxx::std::vector<unsafe *Type>) {
+    pub fn set_assoc_bounds(self, a: unsafe *AssocType, bs: [const unsafe *Type;]) {
         if a == &null {
             return
         }

@@ -195,7 +195,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
     /// # the rewrites
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         // Saved and restored, and reset for every decl: a local fn nested in a
         // place operator returns its own values, not a place.
         var unsafe *saved = self._place_fn
@@ -209,7 +209,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         return out
     }
 
-    fn transform_return_stmt(self, n: *ReturnStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_return_stmt(self, n: *ReturnStmt) -> [*Stmt] {
         var out = ASTWriter<OperatorLowering>::transform_return_stmt(self, n)
         if self._place_fn != &null && n->value != &null && !unwrap!(n->value)->is_poisoned() {
             n->value = self._place_value(unwrap!(n->value))

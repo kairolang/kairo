@@ -3612,7 +3612,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         // The bound table is ConstraintExtraction's, after T: read the
         // clause, resolving each bound on demand.
-        var btys = cxx::std::vector<unsafe *Type>()
+        var btys = llvm::SmallVector<unsafe *Type, 2>()
         for var k: usize = 0; k < bounds.size(); ++k {
             var *c = bounds[k]
             if c->rhs == &null {
@@ -3639,7 +3639,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             base,
             self.sc->ctx->get_spelling(gp->name),
             Slice<const *ConstraintExpr>(bounds.data(), bounds.size()),
-            btys,
+            Slice<const unsafe *Type>(btys.data(), btys.size()),
             gp->range,
             i,
         )
@@ -3659,7 +3659,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                            base_in:        unsafe *Type,
                            const hname_in: string,
                            bexprs_in:      [const *ConstraintExpr;],
-                           const btys_in:  cxx::std::vector<unsafe *Type>,
+                           btys_in:        [const unsafe *Type;],
                            decl_at_in:     SourceRange,
                            i0:             usize) -> bool {
         var unsafe *base                     = base_in
@@ -3669,9 +3669,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             bexprs.push((bexprs_in)[k])
         }
 
-        var btys = cxx::std::vector<unsafe *Type>()
+        var btys: [unsafe *Type]
         for var k: usize = 0; k < btys_in.size(); ++k {
-            btys.push_back((btys_in)[k])
+            btys.push((btys_in)[k])
         }
 
         var decl_at                                         = decl_at_in

@@ -939,7 +939,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
             if a.kind == AnchorKind::Module {
                 // Search every scope the anchor denotes and union the hits.
-                var cands = cxx::std::vector<unsafe *Decl>()
+                var cands:  [unsafe *Decl]
                 var nhit:   usize                = 0
                 var frozen: unsafe *OverloadCell = &null
                 for var si: usize = 0; si < a.scopes.size(); ++si {
@@ -974,12 +974,12 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                         }
 
                         if !dup {
-                            cands.push_back(d)
+                            cands.push(d)
                         }
                     }
                 }
 
-                if cands.empty() {
+                if cands.is_empty() {
                     // Nothing in the module's own table. Its pub/prot imports
                     // are part of its surface too, and they live in its
                     // OVERLAY rather than that table (Compiler/Spec/Imports.md#re-exports).
@@ -1008,13 +1008,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                             }
 
                             if !dup {
-                                cands.push_back(d)
+                                cands.push(d)
                             }
                         }
                     }
                 }
 
-                if cands.empty() {
+                if cands.is_empty() {
                     var mn = if (a.decl == &null) => ("the global scope")
                              else => f"module '{decl_name(a.decl, self.sc->ctx)}'"
                     self._err_contained(
@@ -1050,13 +1050,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             }
 
             // Type: statics, nested types, enum variants, ctors: member lookup.
-            var cands = cxx::std::vector<unsafe *Decl>()
+            var cands: [unsafe *Decl]
             self.ml.lookup(a.ty, name, unsafe &cands)
-            if cands.empty() {
+            if cands.is_empty() {
                 self._ctors_by_name(a, spelled, &cands)
             }
 
-            if cands.empty() {
+            if cands.is_empty() {
                 var dn = decl_name(a.decl, self.sc->ctx)
                 self._err_member_miss(
                     at,
@@ -1124,7 +1124,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 // here, on the nullable, before any narrowing could make it
                 // a lookup in T; MemberTyping leaves such a step alone
                 // (binds_nullable_member).
-                var ncands = cxx::std::vector<unsafe *Decl>()
+                var ncands: [unsafe *Decl]
                 if !vc->is_dependent() && self.ml.lookup(vc, name, unsafe &ncands) {
                     return self._commit(
                         st,
@@ -1163,7 +1163,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             var unsafe *pre = self._peel_maybe(self.ml.peel_ref(a.ty), st)
             // `p.copy()` copies the pointer itself: a pointer has no member
             // a `.` could otherwise name, and `p->copy()` is the pointee's.
-            var pcopy = cxx::std::vector<unsafe *Decl>()
+            var pcopy: [unsafe *Decl]
             if !arrow
                 && pre != &null
                 && isa<PointerType>(pre)
@@ -1213,13 +1213,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return self._bind_dependent_step(st, dep)
         }
 
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         self.ml.lookup(ty, name, unsafe &cands)
-        if cands.empty() {
+        if cands.is_empty() {
             self._copyable_member(st, ty, spelled, name, unsafe &cands)
         }
 
-        if cands.empty() && self._copy_of_dependent(ty, spelled) {
+        if cands.is_empty() && self._copy_of_dependent(ty, spelled) {
             self._err(DiagID::R025E, at, self._copy_of_dependent_text(ty))
             unwrap!(st->name)->poison()
             self._record(loc, MemberOutcome::Errored, &null, 0, a.decl)
@@ -1231,14 +1231,14 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         // A fixed array's member is its slice view's, for the separators a
         // conversion's is written for (_hop_separator): ImplicitConvLowering
         // views the receiver of a `.` or of a pointer's `->` only.
-        if cands.empty() && self._viewable_array(ty) && self._hop_separator(a, st) {
+        if cands.is_empty() && self._viewable_array(ty) && self._hop_separator(a, st) {
             var va = Anchor()
             if self._bind_array_view(st, loc, at, a, ty, name, spelled, &va) {
                 return va
             }
         }
 
-        if cands.empty() {
+        if cands.is_empty() {
             // The type has no such member; one of its `@implicit op as`
             // results may (ConversionHop).
             var hop = ConversionHop::find(
@@ -1441,7 +1441,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             view = tu.array_view(self.sc->types->qualified(arr, QUAL_CONST))
         }
 
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         if view != &null {
             self.ml.lookup(view, name, unsafe &cands)
         }
@@ -1449,14 +1449,14 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         // Declared by the mutable view only: the member mutates, and this
         // array is const.
         var mutates = false
-        if cands.empty() && open != &null && open != view {
-            var probe = cxx::std::vector<unsafe *Decl>()
+        if cands.is_empty() && open != &null && open != view {
+            var probe: [unsafe *Decl]
             mutates = self.ml.lookup(open, name, unsafe &probe)
         }
 
         // Neither view declares it: the caller's miss (a conversion's
         // member, the fixed-size error, or none).
-        if cands.empty() && !mutates {
+        if cands.is_empty() && !mutates {
             return false
         }
 
@@ -1468,7 +1468,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return true
         }
 
-        if !cands.empty() {
+        if !cands.is_empty() {
             st->hop_type = view
             var owner: unsafe *Decl = &null
             if isa<RecordType>(view) {
@@ -1533,11 +1533,11 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return false
         }
 
-        var        tu    = TypeUtil(self.sc)
-        var unsafe *arr  = canon_unqual(ty)
-        var unsafe *vec  = tu.vector_of(canon_unqual(tu.element_of(arr)))
-        var unsafe *view = tu.array_view(arr)
-        var        probe = cxx::std::vector<unsafe *Decl>()
+        var        tu   = TypeUtil(self.sc)
+        var unsafe *arr = canon_unqual(ty)
+        var unsafe *vec = tu.vector_of(canon_unqual(tu.element_of(arr)))
+        var unsafe *view                 = tu.array_view(arr)
+        var        probe: [unsafe *Decl]
         if vec == &null || view == &null || self.ml.lookup(view, name, unsafe &probe) {
             return false
         }
@@ -1609,7 +1609,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                              ty:            unsafe *Type,
                              const spelled: string,
                              name:          DeclName,
-                             out:           unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
+                             out:           unsafe *[unsafe *Decl]) -> bool {
         if spelled != "copy"
             || ty == &null
             || ty->is_dependent()
@@ -1735,7 +1735,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return false
         }
 
-        var probe = cxx::std::vector<unsafe *Decl>()
+        var probe: [unsafe *Decl]
         if !self.ml.lookup(vc, DeclName::ident(imm), unsafe &probe) {
             return false
         }
@@ -1783,7 +1783,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     priv fn _commit(self,
                     st:      unsafe *ChainExpr::Step,
                     loc:     u32,
-                    cands:   unsafe *cxx::std::vector<unsafe *Decl>,
+                    cands:   unsafe *[unsafe *Decl],
                     owner:   unsafe *Decl,
                     frozen:  unsafe *OverloadCell,
                     through: unsafe *Type = &null) -> Anchor {
@@ -2550,7 +2550,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         var name                   = DeclName::ident(imm)
         var spelled                = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
-        var cands                  = cxx::std::vector<unsafe *Decl>()
+        var cands:  [unsafe *Decl]
         var empty:  [unsafe *Type]
         for var i: usize = 0; i < b->interfaces.size(); ++i {
             self.ml.lookup(
@@ -2577,17 +2577,17 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         // instance member is named through it as through any base:
         // `A::begin(self)` in `class <A derives Base> Hooked derives A`.
         if st->access_kind == ChainExpr::AccessKind::ColonColon && !self._is_own_base(b->param) {
-            var inst: unsafe *Decl = &null
-            var keep               = cxx::std::vector<unsafe *Decl>()
+            var inst: unsafe *Decl   = &null
+            var keep: [unsafe *Decl]
             for var i: usize = 0; i < cands.size(); ++i {
                 if self._is_scope_member(cands[i]) {
-                    keep.push_back(cands[i])
+                    keep.push(cands[i])
                 } else if inst == &null {
                     inst = cands[i]
                 }
             }
 
-            if keep.empty() && inst != &null {
+            if keep.is_empty() && inst != &null {
                 self._err(
                     DiagID::R027E,
                     at,
@@ -2622,7 +2622,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return r
         }
 
-        if cands.empty() {
+        if cands.is_empty() {
             self._err_contained(
                 DiagID::R025E,
                 at,
@@ -3130,7 +3130,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     priv fn _ctors_by_name(self,
                            const a:       Anchor,
                            const spelled: string,
-                           @inout out:    cxx::std::vector<unsafe *Decl>) {
+                           @inout out:    [unsafe *Decl]) {
         if a.decl == &null || !isa<Declarations::ClassDecl>(a.decl) || a.ty == &null {
             return
         }
@@ -3157,7 +3157,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         for var i: usize = 0; i < cell.cell->size(); ++i {
             var unsafe *d = cell.cell->get(i)
             if d != &null && isa<Declarations::FunctionDecl>(d) {
-                out.push_back(d)
+                out.push(d)
             }
         }
     }
@@ -3187,9 +3187,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return &null
         }
 
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         self.ml.lookup(bt, DeclName::ident(imm), unsafe &cands)
-        return if (cands.empty()) => (&null) else => bt
+        return if (cands.is_empty()) => (&null) else => bt
     }
 
     /// Diagnostic spelling of a canonical. Kept minimal on purpose: the

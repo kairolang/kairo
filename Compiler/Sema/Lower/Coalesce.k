@@ -358,7 +358,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// bound once and its value moved into the match. A scrutinee proven
     /// non-null is already the marked read of the value: arm 0 is emptied
     /// and no test is made.
-    fn transform_match_stmt(self, n: *MatchStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_match_stmt(self, n: *MatchStmt) -> [*Stmt] {
         var out = ASTWriter<CoalesceLowering>::transform_match_stmt(self, n)
         if !n->null_arm
             || n->scrutinee == &null

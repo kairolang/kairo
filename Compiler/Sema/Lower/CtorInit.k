@@ -79,7 +79,7 @@ pub class CtorInitLowering derives ASTWriter<CtorInitLowering> {
         ASTWriter<CtorInitLowering>::run(self, run_tu)
     }
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         var out = ASTWriter<CtorInitLowering>::transform_function_decl(self, n)
         self._split(n)
         return out

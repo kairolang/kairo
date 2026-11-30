@@ -662,8 +662,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         ASTWriter<DeclaredQueryFolding>::run(self, run_tu)
     }
 
-    fn transform_module_decl(self,
-                             n: unsafe *Declarations::ModuleDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_module_decl(self, n: unsafe *Declarations::ModuleDecl) -> [unsafe *Decl] {
         self._dcs.push(unsafe (n as *Declarations::ModuleDecl))
         var out = ASTWriter<DeclaredQueryFolding>::transform_module_decl(
             self,
@@ -674,16 +673,14 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         return out
     }
 
-    fn transform_class_decl(self,
-                            n: unsafe *Declarations::ClassDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_class_decl(self, n: unsafe *Declarations::ClassDecl) -> [unsafe *Decl] {
         self._dcs.push(unsafe (n as *Declarations::ClassDecl))
         var out = ASTWriter<DeclaredQueryFolding>::transform_class_decl(self, n)
         self._dcs.pop()
         return out
     }
 
-    fn transform_struct_decl(self,
-                             n: unsafe *Declarations::StructDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_struct_decl(self, n: unsafe *Declarations::StructDecl) -> [unsafe *Decl] {
         self._dcs.push(unsafe (n as *Declarations::StructDecl))
         var out = ASTWriter<DeclaredQueryFolding>::transform_struct_decl(
             self,
@@ -694,8 +691,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         return out
     }
 
-    fn transform_function_decl(self,
-                               n: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *Declarations::FunctionDecl) -> [unsafe *Decl] {
         // The call is recognised by its spelling alone, so the spelling
         // cannot be a function of the program's.
         if !n->is_operator && self.ctx->get_spelling(n->name) == declared_query_name() {
@@ -738,8 +734,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     /// A member of a live block is `inline`: its body is compiled by the
     /// translation units that use it, which are files that declare the
     /// paths, and never by this file's own unit, which may not.
-    fn transform_extension_decl(self,
-                                n: unsafe *Declarations::ExtensionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_extension_decl(self, n: unsafe *Declarations::ExtensionDecl) -> [unsafe *Decl] {
         var leaves: [*Expr]
         self._conjuncts(n->requires_clause, unsafe &leaves)
         var gates: [*CallExpr]
@@ -774,7 +769,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             return out
         }
 
-        var none = cxx::std::vector<unsafe *Decl>()
+        var none: [unsafe *Decl]
         if bad {
             return none
         }

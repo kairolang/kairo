@@ -351,9 +351,7 @@ pub class <D: type> ASTWriter {
             }
 
             // typed: a generic base's body resolves members by name
-            var results: cxx::std::vector<*Stmt> = self.dyn()->transform_stmt(
-                orig,
-            )
+            var results: [*Stmt] = self.dyn()->transform_stmt(orig)
 
             if !changed {
                 if results.size() == 1 && results[0] == orig {
@@ -389,9 +387,7 @@ pub class <D: type> ASTWriter {
                 continue
             }
 
-            var results: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
-                orig,
-            )
+            var results: [unsafe *Decl] = self.dyn()->transform_decl(orig)
 
             if !changed {
                 var was: unsafe *Decl = unsafe &*orig
@@ -534,9 +530,7 @@ pub class <D: type> ASTWriter {
                 }
 
                 if d != &null {
-                    var results: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
-                        d,
-                    )
+                    var results: [unsafe *Decl] = self.dyn()->transform_decl(d)
 
                     if results.size() == 1 && results[0] == d {
                         continue
@@ -573,9 +567,7 @@ pub class <D: type> ASTWriter {
                 continue
             }
 
-            var results: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
-                d,
-            )
+            var results: [unsafe *Decl] = self.dyn()->transform_decl(d)
 
             for var j: usize = 0; j < results.size(); j++ {
                 buf.push(results[j])
@@ -598,7 +590,7 @@ pub class <D: type> ASTWriter {
             return &null
         }
 
-        var results: cxx::std::vector<*Stmt> = self.dyn()->transform_stmt(s)
+        var results: [*Stmt] = self.dyn()->transform_stmt(s)
         if results.size() == 0 {
             return &null
         }
@@ -623,9 +615,7 @@ pub class <D: type> ASTWriter {
             return &null
         }
 
-        var results: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
-            d,
-        )
+        var results: [unsafe *Decl] = self.dyn()->transform_decl(d)
 
         if results.size() == 0 {
             return &null
@@ -642,15 +632,15 @@ pub class <D: type> ASTWriter {
 
     /// # single-element vec helpers (kept terse; used pervasively below)
 
-    fn _one_stmt(self, s: *Stmt) -> cxx::std::vector<*Stmt> {
-        var v = cxx::std::vector<*Stmt>()
-        v.push_back(s)
+    fn _one_stmt(self, s: *Stmt) -> [*Stmt] {
+        var v: [*Stmt]
+        v.push(s)
         return v
     }
 
-    fn _one_decl(self, d: unsafe *Decl) -> cxx::std::vector<unsafe *Decl> {
-        var v = cxx::std::vector<unsafe *Decl>()
-        v.push_back(d)
+    fn _one_decl(self, d: unsafe *Decl) -> [unsafe *Decl] {
+        var v: [unsafe *Decl]
+        v.push(d)
         return v
     }
 
@@ -1688,9 +1678,9 @@ pub class <D: type> ASTWriter {
         return n
     }
 
-    fn transform_stmt(self, sn: *Stmt?) -> cxx::std::vector<*Stmt> {
+    fn transform_stmt(self, sn: *Stmt?) -> [*Stmt] {
         if sn == null {
-            return cxx::std::vector<*Stmt>()
+            return Vector<*Stmt>()
         }
 
         var s: *Stmt = sn
@@ -1816,12 +1806,12 @@ pub class <D: type> ASTWriter {
         }
     }
 
-    fn transform_compound_stmt(self, n: *Statements::CompoundStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_compound_stmt(self, n: *Statements::CompoundStmt) -> [*Stmt] {
         self.dyn()->rebuild_stmt_list(&n->body)
         return self._one_stmt(n)
     }
 
-    fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> [*Stmt] {
         if n->expr != &null {
             n->expr = self.transform_child(n->expr)
         }
@@ -1829,7 +1819,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_decl_stmt(self, n: *Statements::DeclStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_decl_stmt(self, n: *Statements::DeclStmt) -> [*Stmt] {
         // A single decl can splice into several decls. If that happens, the
         // surrounding stmt list must gain several DeclStmt wrappers so a
         // multi-decl result fans out into multiple DeclStmts here.
@@ -1837,16 +1827,14 @@ pub class <D: type> ASTWriter {
             return self._one_stmt(n)
         }
 
-        var decls: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
-            n->decl,
-        )
+        var decls: [unsafe *Decl] = self.dyn()->transform_decl(n->decl)
 
         if decls.size() == 1 {
             n->decl = decls[0]
             return self._one_stmt(n)
         }
 
-        var out = cxx::std::vector<*Stmt>()
+        var out: [*Stmt]
         for var i: usize = 0; i < decls.size(); i++ {
             var wrapper = Statements::DeclStmt::create(
                 self.ctx,
@@ -1854,13 +1842,13 @@ pub class <D: type> ASTWriter {
                 decls[i],
             )
 
-            out.push_back(wrapper)
+            out.push(wrapper)
         }
 
         return out
     }
 
-    fn transform_return_stmt(self, n: *Statements::ReturnStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_return_stmt(self, n: *Statements::ReturnStmt) -> [*Stmt] {
         if n->value != &null {
             n->value = self.transform_child(n->value)
         }
@@ -1868,15 +1856,15 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_break_stmt(self, n: *Statements::BreakStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_break_stmt(self, n: *Statements::BreakStmt) -> [*Stmt] {
         return self._one_stmt(n)
     }
 
-    fn transform_continue_stmt(self, n: *Statements::ContinueStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_continue_stmt(self, n: *Statements::ContinueStmt) -> [*Stmt] {
         return self._one_stmt(n)
     }
 
-    fn transform_panic_stmt(self, n: *Statements::PanicStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_panic_stmt(self, n: *Statements::PanicStmt) -> [*Stmt] {
         if n->payload != &null {
             n->payload = self.transform_child(n->payload)
         }
@@ -1884,7 +1872,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_yield_stmt(self, n: *Statements::YieldStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_yield_stmt(self, n: *Statements::YieldStmt) -> [*Stmt] {
         if n->value != &null {
             n->value = self.transform_child(n->value)
         }
@@ -1892,8 +1880,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_runtime_assert_stmt(self,
-                                     n: *Statements::RuntimeAssertStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_runtime_assert_stmt(self, n: *Statements::RuntimeAssertStmt) -> [*Stmt] {
         if n->condition != &null {
             n->condition = self.transform_child(n->condition)
         }
@@ -1905,8 +1892,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_static_assert_stmt(self,
-                                    n: *Statements::StaticAssertStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_static_assert_stmt(self, n: *Statements::StaticAssertStmt) -> [*Stmt] {
         if n->condition != &null {
             n->condition = self.transform_child(n->condition)
         }
@@ -1918,18 +1904,15 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_label_intrinsic_stmt(self,
-                                      n: *Statements::LabelIntrinsicStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_label_intrinsic_stmt(self, n: *Statements::LabelIntrinsicStmt) -> [*Stmt] {
         return self._one_stmt(n)
     }
 
-    fn transform_jump_intrinsic_stmt(self,
-                                     n: *Statements::JumpIntrinsicStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_jump_intrinsic_stmt(self, n: *Statements::JumpIntrinsicStmt) -> [*Stmt] {
         return self._one_stmt(n)
     }
 
-    fn transform_switch_dispatch_stmt(self,
-                                      n: *Statements::SwitchDispatchStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_switch_dispatch_stmt(self, n: *Statements::SwitchDispatchStmt) -> [*Stmt] {
         if n->value != &null {
             n->value = self.transform_child(n->value)
         }
@@ -1956,8 +1939,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_conditional_stmt(self,
-                                  n: *Statements::ConditionalStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_conditional_stmt(self, n: *Statements::ConditionalStmt) -> [*Stmt] {
         if n->cond != &null {
             n->cond = self.transform_child(n->cond)
         }
@@ -1971,7 +1953,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_while_loop_stmt(self, n: *Statements::WhileLoopStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_while_loop_stmt(self, n: *Statements::WhileLoopStmt) -> [*Stmt] {
         if n->cond != &null {
             n->cond = self.transform_child(n->cond)
         }
@@ -1981,13 +1963,13 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_loop_stmt(self, n: *Statements::LoopStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_loop_stmt(self, n: *Statements::LoopStmt) -> [*Stmt] {
         n->body = self.transform_block(n->body)
 
         return self._one_stmt(n)
     }
 
-    fn transform_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> [*Stmt] {
         if n->iterable != &null {
             n->iterable = self.dyn()->transform_expr(n->iterable)
         }
@@ -2007,7 +1989,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_indexed_for_stmt(self, n: *Statements::IndexedForStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_indexed_for_stmt(self, n: *Statements::IndexedForStmt) -> [*Stmt] {
         if n->init != &null {
             n->init = self.dyn()->transform_stmt_scalar(n->init)
         }
@@ -2025,7 +2007,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_match_stmt(self, n: *Statements::MatchStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_match_stmt(self, n: *Statements::MatchStmt) -> [*Stmt] {
         if n->scrutinee != &null {
             n->scrutinee = self.transform_child(n->scrutinee)
         }
@@ -2041,7 +2023,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_labeled_stmt(self, n: *Statements::LabeledStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_labeled_stmt(self, n: *Statements::LabeledStmt) -> [*Stmt] {
         if n->inner != &null {
             var inner: *Stmt? = self.dyn()->transform_stmt_scalar(n->inner)
             n->inner = unwrap!(inner)
@@ -2050,7 +2032,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_try_catch_stmt(self, n: *Statements::TryCatchStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_try_catch_stmt(self, n: *Statements::TryCatchStmt) -> [*Stmt] {
         n->try_body = self.transform_block(n->try_body)
 
         for var i: usize = 0; i < n->arms.size(); i++ {
@@ -2071,21 +2053,19 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_finally_stmt(self, n: *Statements::FinallyStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_finally_stmt(self, n: *Statements::FinallyStmt) -> [*Stmt] {
         n->body = self.transform_block(n->body)
 
         return self._one_stmt(n)
     }
 
-    fn transform_unsafe_block_stmt(self,
-                                   n: *Statements::UnsafeBlockStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_unsafe_block_stmt(self, n: *Statements::UnsafeBlockStmt) -> [*Stmt] {
         n->body = self.transform_block(n->body)
 
         return self._one_stmt(n)
     }
 
-    fn transform_context_binding_stmt(self,
-                                      n: *Statements::ContextBindingStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_context_binding_stmt(self, n: *Statements::ContextBindingStmt) -> [*Stmt] {
         if n->value != &null {
             n->value = self.transform_child(n->value)
         }
@@ -2095,8 +2075,7 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_destructuring_decl_stmt(self,
-                                         n: *Statements::DestructuringDeclStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_destructuring_decl_stmt(self, n: *Statements::DestructuringDeclStmt) -> [*Stmt] {
         if n->value != &null {
             n->value = self.transform_child(n->value)
         }
@@ -2104,19 +2083,18 @@ pub class <D: type> ASTWriter {
         return self._one_stmt(n)
     }
 
-    fn transform_inline_block_stmt(self,
-                                   n: *Statements::InlineBlockStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_inline_block_stmt(self, n: *Statements::InlineBlockStmt) -> [*Stmt] {
         return self._one_stmt(n) // opaque foreign body.
     }
 
-    fn transform_eval_block_stmt(self, n: *Statements::EvalBlockStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_eval_block_stmt(self, n: *Statements::EvalBlockStmt) -> [*Stmt] {
         self.dyn()->rebuild_decl_list(&n->body)
         return self._one_stmt(n)
     }
 
-    fn transform_decl(self, d: unsafe *Decl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_decl(self, d: unsafe *Decl) -> [unsafe *Decl] {
         if d == &null {
-            return cxx::std::vector<unsafe *Decl>()
+            return Vector<unsafe *Decl>()
         }
 
         if self.stop {
@@ -2216,8 +2194,7 @@ pub class <D: type> ASTWriter {
         }
     }
 
-    fn transform_function_decl(self,
-                               n: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *Declarations::FunctionDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(
             unsafe ((&n->generic_params) as unsafe *FrozenList<*Decl>),
         )
@@ -2255,8 +2232,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_variable_decl(self,
-                               n: unsafe *Declarations::VariableDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_variable_decl(self, n: unsafe *Declarations::VariableDecl) -> [unsafe *Decl] {
         if n->type_ != &null {
             n->type_ = self.dyn()->transform_type(n->type_)
         }
@@ -2268,8 +2244,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_field_decl(self,
-                            n: unsafe *Declarations::FieldDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_field_decl(self, n: unsafe *Declarations::FieldDecl) -> [unsafe *Decl] {
         if n->type_ != &null {
             n->type_ = self.dyn()->transform_type(n->type_)
         }
@@ -2281,8 +2256,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_param_decl(self,
-                            n: unsafe *Declarations::ParamDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_param_decl(self, n: unsafe *Declarations::ParamDecl) -> [unsafe *Decl] {
         if n->type_ != &null {
             n->type_ = self.dyn()->transform_type(n->type_)
         }
@@ -2295,7 +2269,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_generic_param_decl(self,
-                                    n: unsafe *Declarations::GenericParamDecl) -> cxx::std::vector<unsafe *Decl> {
+                                    n: unsafe *Declarations::GenericParamDecl) -> [unsafe *Decl] {
         for var i: usize = 0; i < n->impl_bounds.size(); i++ {
             if self.stop {
                 break
@@ -2323,8 +2297,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_struct_decl(self,
-                             n: unsafe *Declarations::StructDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_struct_decl(self, n: unsafe *Declarations::StructDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(
             unsafe ((&n->generic_params) as unsafe *FrozenList<*Decl>),
         )
@@ -2354,8 +2327,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_class_decl(self,
-                            n: unsafe *Declarations::ClassDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_class_decl(self, n: unsafe *Declarations::ClassDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(
             unsafe ((&n->generic_params) as unsafe *FrozenList<*Decl>),
         )
@@ -2393,8 +2365,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_interface_decl(self,
-                                n: unsafe *Declarations::InterfaceDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_interface_decl(self, n: unsafe *Declarations::InterfaceDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(
             unsafe ((&n->generic_params) as unsafe *FrozenList<*Decl>),
         )
@@ -2419,8 +2390,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_extension_decl(self,
-                                n: unsafe *Declarations::ExtensionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_extension_decl(self, n: unsafe *Declarations::ExtensionDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(
             unsafe ((&n->generic_params) as unsafe *FrozenList<*Decl>),
         )
@@ -2449,8 +2419,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_enum_decl(self,
-                           n: unsafe *Declarations::EnumDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_enum_decl(self, n: unsafe *Declarations::EnumDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(
             unsafe ((&n->generic_params) as unsafe *FrozenList<*Decl>),
         )
@@ -2471,7 +2440,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_enum_variant_decl(self,
-                                   n: unsafe *Declarations::EnumVariantDecl) -> cxx::std::vector<unsafe *Decl> {
+                                   n: unsafe *Declarations::EnumVariantDecl) -> [unsafe *Decl] {
         if n->discriminant != &null {
             n->discriminant = self.dyn()->transform_expr(n->discriminant)
         }
@@ -2483,8 +2452,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_union_decl(self,
-                            n: unsafe *Declarations::UnionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_union_decl(self, n: unsafe *Declarations::UnionDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(
             unsafe ((&n->generic_params) as unsafe *FrozenList<*Decl>),
         )
@@ -2514,8 +2482,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_type_alias_decl(self,
-                                 n: unsafe *Declarations::TypeAliasDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_type_alias_decl(self, n: unsafe *Declarations::TypeAliasDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(
             unsafe ((&n->generic_params) as unsafe *FrozenList<*Decl>),
         )
@@ -2531,31 +2498,27 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_module_decl(self,
-                             n: unsafe *Declarations::ModuleDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_module_decl(self, n: unsafe *Declarations::ModuleDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_dc_decls(n)
         return self._one_decl(n)
     }
 
-    fn transform_import_decl(self,
-                             n: unsafe *Declarations::ImportDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_import_decl(self, n: unsafe *Declarations::ImportDecl) -> [unsafe *Decl] {
         return self._one_decl(n) // token lists, no AST children.
     }
 
-    fn transform_ffi_block_decl(self,
-                                n: unsafe *Declarations::FFIBlockDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_ffi_block_decl(self, n: unsafe *Declarations::FFIBlockDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(&n->body)
         return self._one_decl(n)
     }
 
     fn transform_visibility_group_decl(self,
-                                       n: unsafe *Declarations::VisibilityGroupDecl) -> cxx::std::vector<unsafe *Decl> {
+                                       n: unsafe *Declarations::VisibilityGroupDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(&n->members)
         return self._one_decl(n)
     }
 
-    fn transform_eval_block_decl(self,
-                                 n: unsafe *Declarations::EvalBlockDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_eval_block_decl(self, n: unsafe *Declarations::EvalBlockDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(&n->body)
         if n->stmt != &null {
             n->stmt = self.dyn()->transform_stmt_scalar(n->stmt)
@@ -2564,8 +2527,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_test_decl(self,
-                           n: unsafe *Declarations::TestDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_test_decl(self, n: unsafe *Declarations::TestDecl) -> [unsafe *Decl] {
         if n->label != &null {
             n->label = self.dyn()->transform_expr(n->label)
         }
@@ -2577,13 +2539,12 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_macro_decl(self,
-                            n: unsafe *Declarations::MacroDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_macro_decl(self, n: unsafe *Declarations::MacroDecl) -> [unsafe *Decl] {
         return self._one_decl(n) // raw token body, no AST children.
     }
 
     fn transform_procedure_macro_decl(self,
-                                      n: unsafe *Declarations::ProcedureMacroDecl) -> cxx::std::vector<unsafe *Decl> {
+                                      n: unsafe *Declarations::ProcedureMacroDecl) -> [unsafe *Decl] {
         self.dyn()->rebuild_decl_list(
             unsafe ((&n->params) as unsafe *FrozenList<*Decl>),
         )
@@ -2777,7 +2738,7 @@ pub class <D: type> ASTWriter {
 
             match item.kind {
                 case TopLevelKind::Decl {
-                    var results: cxx::std::vector<unsafe *Decl> = self.dyn()->transform_decl(
+                    var results: [unsafe *Decl] = self.dyn()->transform_decl(
                         item.as_decl(),
                     )
 
@@ -2785,7 +2746,7 @@ pub class <D: type> ASTWriter {
                         buf.push(TopLevelItem::from_decl(results[j]))
                     }
                 } case TopLevelKind::Stmt {
-                    var results: cxx::std::vector<*Stmt> = self.dyn()->transform_stmt(
+                    var results: [*Stmt] = self.dyn()->transform_stmt(
                         item.as_stmt(),
                     )
 
@@ -2806,11 +2767,11 @@ pub class <D: type> ASTWriter {
 
     /// Transform a single subtree of any family. Useful for targeted rewrites
     /// (e.g. one function body) without walking the whole TU.
-    fn run_on_decl(self, d: *Decl) -> cxx::std::vector<unsafe *Decl> {
+    fn run_on_decl(self, d: *Decl) -> [unsafe *Decl] {
         return self.dyn()->transform_decl(d)
     }
 
-    fn run_on_stmt(self, s: *Stmt) -> cxx::std::vector<*Stmt> {
+    fn run_on_stmt(self, s: *Stmt) -> [*Stmt] {
         return self.dyn()->transform_stmt(s)
     }
 

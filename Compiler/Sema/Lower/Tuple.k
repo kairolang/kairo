@@ -257,8 +257,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
     /// # destructuring
 
-    fn transform_destructuring_decl_stmt(self,
-                                         n: *DestructuringDeclStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_destructuring_decl_stmt(self, n: *DestructuringDeclStmt) -> [*Stmt] {
         var out = ASTWriter<TupleLowering>::transform_destructuring_decl_stmt(
             self,
             n,
@@ -286,7 +285,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             )
         }
 
-        var stmts = cxx::std::vector<*Stmt>()
+        var stmts: [*Stmt]
 
         // The value, once. An lvalue is read in place through a reference
         // of its own constness (a `*x` binder takes a field's address, and
@@ -304,7 +303,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
         }
 
         var unsafe *tmp = self.synth.local(n->range, "tup", lt, n->value)
-        stmts.push_back(
+        stmts.push(
             DeclStmt::create(self.ctx, n->range, unsafe (tmp as unsafe *Decl)),
         )
 
@@ -352,7 +351,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
             bd->init = self.synth.binder_converted(bd, bd->init)
 
-            stmts.push_back(
+            stmts.push(
                 DeclStmt::create(
                     self.ctx,
                     b->range,
@@ -377,7 +376,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
     /// # match scrutinees
 
-    fn transform_match_stmt(self, n: *MatchStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_match_stmt(self, n: *MatchStmt) -> [*Stmt] {
         var *saved? = self._scrutinee
         self._scrutinee = self.tu.strip_parens(n->scrutinee)
         var out = ASTWriter<TupleLowering>::transform_match_stmt(self, n)

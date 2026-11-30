@@ -506,10 +506,7 @@ pub class MemberLookup {
     /// true if anything was found. A const vector has vector's
     /// members; which of them may be called on a const object is decided
     /// where the call is typed, by the receiver's conversion.
-    pub fn lookup(self,
-                  c_in: unsafe *Type,
-                  name: DeclName,
-                  out:  unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
+    pub fn lookup(self, c_in: unsafe *Type, name: DeclName, out: unsafe *[unsafe *Decl]) -> bool {
         var unsafe *c = canon_unqual(c_in)
         if c == &null {
             return false
@@ -675,7 +672,7 @@ pub class MemberLookup {
                          d:              unsafe *Decl,
                          name:           DeclName,
                          const spelling: string,
-                         out:            unsafe *cxx::std::vector<unsafe *Decl>,
+                         out:            unsafe *[unsafe *Decl],
                          seen:           unsafe *llvm::DenseSet<u64>,
                          of:             unsafe *Type = &null) {
         if d == &null {
@@ -723,7 +720,7 @@ pub class MemberLookup {
                 }
 
                 if !dup {
-                    out->push_back(rd)
+                    out->push(rd)
                 }
             }
 
@@ -1040,8 +1037,8 @@ pub class MemberLookup {
                       scopes:         unsafe *[*DeclContext],
                       name:           DeclName,
                       const spelling: string,
-                      skip:           unsafe *cxx::std::vector<unsafe *Decl>,
-                      out:            unsafe *cxx::std::vector<unsafe *Decl>) {
+                      skip:           unsafe *[unsafe *Decl],
+                      out:            unsafe *[unsafe *Decl]) {
         for var s: usize = 0; s < scopes->size(); ++s {
             var unsafe *cell = self.in_scope((*scopes)[s], name, spelling)
             if cell == &null {
@@ -1058,7 +1055,7 @@ pub class MemberLookup {
                     continue
                 }
 
-                out->push_back(d)
+                out->push(d)
             }
         }
     }
@@ -1191,7 +1188,7 @@ pub class MemberLookup {
         }
     }
 
-    priv fn _has(self, v: unsafe *cxx::std::vector<unsafe *Decl>, d: unsafe *Decl) -> bool {
+    priv fn _has(self, v: unsafe *[unsafe *Decl], d: unsafe *Decl) -> bool {
         if v == &null {
             return false
         }
@@ -1239,7 +1236,7 @@ pub class MemberLookup {
                        e:              unsafe *Declarations::InheritEdge,
                        name:           DeclName,
                        const spelling: string,
-                       out:            unsafe *cxx::std::vector<unsafe *Decl>,
+                       out:            unsafe *[unsafe *Decl],
                        seen:           unsafe *llvm::DenseSet<u64>,
                        of:             unsafe *Type = &null) {
         if e == &null || e->base == &null {
@@ -1294,7 +1291,7 @@ pub class MemberLookup {
         const exts:     cxx::std::vector<unsafe *Declarations::ExtensionDecl>,
         name:           DeclName,
         const spelling: string,
-        out:            unsafe *cxx::std::vector<unsafe *Decl>,
+        out:            unsafe *[unsafe *Decl],
     ) {
         for var i: usize = 0; i < exts.size(); ++i {
             var unsafe *e    = (exts)[i]
@@ -1335,9 +1332,7 @@ pub class MemberLookup {
         return ctx->get_spelling(decl_name_tok(d)) == spelling
     }
 
-    priv fn _append_cell(self,
-                         cell:       unsafe *OverloadCell,
-                         @inout out: cxx::std::vector<unsafe *Decl>) {
+    priv fn _append_cell(self, cell: unsafe *OverloadCell, @inout out: [unsafe *Decl]) {
         for var i: usize = 0; i < cell->size(); ++i {
             var unsafe *d = cell->get(i)
             if d == &null {
@@ -1353,7 +1348,7 @@ pub class MemberLookup {
             }
 
             if !dup {
-                out.push_back(d)
+                out.push(d)
             }
         }
     }

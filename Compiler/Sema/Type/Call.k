@@ -460,7 +460,7 @@ pub class <T: type> CallTyping {
     fn build_args(self,
                   list:       FrozenList<*Expr>,
                   @inout out: [ArgInfo],
-                  cands:      unsafe *cxx::std::vector<unsafe *Decl> = &null) -> bool {
+                  cands:      unsafe *[unsafe *Decl] = &null) -> bool {
         var ok = true
         for var i: usize = 0; i < list.size(); ++i {
             var *e = list[i]
@@ -490,7 +490,7 @@ pub class <T: type> CallTyping {
     /// Some function in `cands` takes its `i`th explicit argument `@move`,
     /// or is the C++ hand-off (decl_is_cxx_handoff), which moves its one
     /// argument as a `@move` parameter does.
-    priv fn _some_moves_at(self, cands: unsafe *cxx::std::vector<unsafe *Decl>, i: usize) -> bool {
+    priv fn _some_moves_at(self, cands: unsafe *[unsafe *Decl], i: usize) -> bool {
         for var k: usize = 0; k < cands->size(); ++k {
             var unsafe *f = dyn_cast<FunctionDecl>((*cands)[k])
             if f == &null {
@@ -1364,7 +1364,7 @@ pub class <T: type> CallTyping {
     priv fn _loose_args(self,
                         r:          *OvlResult,
                         owner:      unsafe *Decl,
-                        @inout out: cxx::std::vector<unsafe *Type>) -> bool {
+                        @inout out: [unsafe *Type]) -> bool {
         var gps = decl_generic_params(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var unsafe *gp = gps[i]
@@ -1377,7 +1377,7 @@ pub class <T: type> CallTyping {
                 return false
             }
 
-            out.push_back(b)
+            out.push(b)
         }
 
         return true
@@ -1673,14 +1673,14 @@ pub class <T: type> CallTyping {
             body = self.dyn()->tu.pattern_of(d)
         }
 
-        var dc:   *DeclContext? = NameLookup::context_of(body)
-        var cands               = cxx::std::vector<unsafe *Decl>()
+        var dc:    *DeclContext?  = NameLookup::context_of(body)
+        var cands: [unsafe *Decl]
         if dc != &null {
             var scope: *DeclContext = dc
             var cell = sc->lookup.in_context(scope, DeclName::ctor())
             if cell.found() {
                 for var i: usize = 0; i < cell.cell->size(); ++i {
-                    cands.push_back(cell.cell->get(i))
+                    cands.push(cell.cell->get(i))
                 }
             }
         }
@@ -1705,7 +1705,7 @@ pub class <T: type> CallTyping {
         {
             var _ctx = OvlCallScope(unsafe &self.dyn()->ovl)
             // typed: a generic base's body resolves members by name
-            var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+            var eargs: *[unsafe *Type] = &self.dyn()->ovl.explicit_args
             eargs->clear()
             self.dyn()->ovl.call_syntax = true
             cr = self.dyn()->ovl.resolve(
@@ -1736,7 +1736,7 @@ pub class <T: type> CallTyping {
     /// a C++ or non-generic function) leaves the call to the instance.
     priv fn _check_forwarded_pack(self,
                                   n:          *CallExpr,
-                                  const all:  cxx::std::vector<unsafe *Decl>,
+                                  all:        [const unsafe *Decl;],
                                   const args: [ArgInfo]) {
         if all.size() == 0 {
             return
@@ -1883,7 +1883,7 @@ pub class <T: type> CallTyping {
     /// mismatch is the instance's), or one deriving it. A `derives` bound is
     /// taken on trust: whether the base conforms is not read here.
     priv fn _param_meets(self, x: unsafe *Type, iface: unsafe *Type) -> bool {
-        var bbs: cxx::std::vector<unsafe *Type> = self.dyn()->tu.bound_bases(x)
+        var bbs: [unsafe *Type] = self.dyn()->tu.bound_bases(x)
         if bbs.size() > 0 {
             return true
         }
@@ -1896,8 +1896,8 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        var bis: cxx::std::vector<unsafe *Type> = self.dyn()->tu.bound_ifaces(x)
-        var subst = Substitution(self.dyn()->sc)
+        var bis:  [unsafe *Type] = self.dyn()->tu.bound_ifaces(x)
+        var subst                = Substitution(self.dyn()->sc)
         for var i: usize = 0; i < bis.size(); ++i {
             var bi = canon_unqual(bis[i])
             if bi == &null {
@@ -1937,13 +1937,11 @@ pub class <T: type> CallTyping {
                               iface: unsafe *Type,
                               more:  [const *ConstraintExpr;],
                               fixit: bool) {
-        var pname = self.dyn()->tu.decl_name(cgp)
-        var fname = self.dyn()->tu.decl_name(owner)
-        var is    = self.dyn()->tu.str(iface)
-        var x     = cgp->range
-        var bis: cxx::std::vector<unsafe *Type> = self.dyn()->tu.bound_ifaces(
-            xt,
-        )
+        var pname                = self.dyn()->tu.decl_name(cgp)
+        var fname                = self.dyn()->tu.decl_name(owner)
+        var is                   = self.dyn()->tu.str(iface)
+        var x                    = cgp->range
+        var bis:  [unsafe *Type] = self.dyn()->tu.bound_ifaces(xt)
 
         var bounded = bis.size() > 0
         var msg     = f"'{fname}' needs '{pname}' to implement '{is}'"
@@ -2013,12 +2011,10 @@ pub class <T: type> CallTyping {
                               part:  *Expr,
                               cgp:   unsafe *GenericParamDecl,
                               xt:    unsafe *Type) {
-        var pname = self.dyn()->tu.decl_name(cgp)
-        var name  = self.dyn()->tu.decl_name(owner)
-        var x     = cgp->range
-        var bis: cxx::std::vector<unsafe *Type> = self.dyn()->tu.bound_ifaces(
-            xt,
-        )
+        var pname                = self.dyn()->tu.decl_name(cgp)
+        var name                 = self.dyn()->tu.decl_name(owner)
+        var x                    = cgp->range
+        var bis:  [unsafe *Type] = self.dyn()->tu.bound_ifaces(xt)
 
         var bounded = bis.size() > 0
         var msg     = f"'{name}' needs '{pname}' to meet this part of its 'requires' clause"
@@ -2186,11 +2182,9 @@ pub class <T: type> CallTyping {
             }
 
             if id->is_deferred() {
-                var cands = cxx::std::vector<*Decl>()
+                var cands: [*Decl]
                 for var i: usize = 0; i < id->candidate_cell->size(); ++i {
-                    cands.push_back(
-                        unsafe (id->candidate_cell->get(i) as *Decl),
-                    )
+                    cands.push(unsafe (id->candidate_cell->get(i) as *Decl))
                 }
 
                 self._set_explicit(&id->generic_args)
@@ -2206,7 +2200,7 @@ pub class <T: type> CallTyping {
                     true,
                 )
 
-                var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+                var eargs: *[unsafe *Type] = &self.dyn()->ovl.explicit_args
                 eargs->clear()
                 return rt
             }
@@ -2234,8 +2228,8 @@ pub class <T: type> CallTyping {
 
             var unsafe *d = id->resolved_decl
             if isa<FunctionDecl>(d) {
-                var cands = cxx::std::vector<*Decl>()
-                cands.push_back(unsafe (d as *Decl))
+                var cands: [*Decl]
+                cands.push(unsafe (d as *Decl))
 
                 // An allocation attribute's callee is bound to the first
                 // overload of its alloc.k function (AllocSugarDesugar); the
@@ -2247,7 +2241,7 @@ pub class <T: type> CallTyping {
                         for var oi: usize = 1; oi < ALLOC_FN_OVERLOADS; ++oi {
                             var unsafe *od = wk->alloc_fn(ak, oi)
                             if od != &null {
-                                cands.push_back(od)
+                                cands.push(od)
                             }
                         }
                     }
@@ -2290,7 +2284,7 @@ pub class <T: type> CallTyping {
                     id->resolved_decl = d
                 }
 
-                var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+                var eargs: *[unsafe *Type] = &self.dyn()->ovl.explicit_args
                 eargs->clear()
                 return rt
             }
@@ -2387,7 +2381,7 @@ pub class <T: type> CallTyping {
                 return &null
             }
 
-            var ccands: *cxx::std::vector<unsafe *Decl> = &info->callable_cands
+            var ccands: *[unsafe *Decl] = &info->callable_cands
             if ccands->size() == 0 {
                 self.dyn()->settle_receiver_subscript(ce, &null)
             }
@@ -2421,7 +2415,7 @@ pub class <T: type> CallTyping {
                     last,
                 )
 
-                var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+                var eargs: *[unsafe *Type] = &self.dyn()->ovl.explicit_args
                 eargs->clear()
                 self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
                 if !n->is_poisoned() {
@@ -2551,7 +2545,7 @@ pub class <T: type> CallTyping {
 
     /// `d` is none of `cands` (as a `where` group's lead and as a
     /// redeclaration chain's representative): ADL added it.
-    priv fn _outside(self, const cands: cxx::std::vector<unsafe *Decl>, d: unsafe *Decl) -> bool {
+    priv fn _outside(self, const cands: [unsafe *Decl], d: unsafe *Decl) -> bool {
         var unsafe *want = NameLookup::representative(d)
         for var i: usize = 0; i < cands.size(); ++i {
             var unsafe *c = (cands)[i]
@@ -2568,7 +2562,7 @@ pub class <T: type> CallTyping {
         return true
     }
 
-    priv fn _any_method(self, const cands: cxx::std::vector<unsafe *Decl>) -> bool {
+    priv fn _any_method(self, const cands: [unsafe *Decl]) -> bool {
         for var i: usize = 0; i < cands.size(); ++i {
             var unsafe *f = dyn_cast<FunctionDecl>((cands)[i])
             if f != &null && f->is_method() {
@@ -2764,7 +2758,7 @@ pub class <T: type> CallTyping {
     /// "explicit generic arguments are ignored" ticket). One that did not
     /// resolve leaves the list empty: the call deduces as it did before.
     priv fn _set_explicit(self, gargs: *FrozenList<ChainType::GenericArg>) {
-        var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+        var eargs: *[unsafe *Type] = &self.dyn()->ovl.explicit_args
         eargs->clear()
         var tmp = llvm::SmallVector<unsafe *Type, 2>()
         for var i: usize = 0; i < gargs->size(); ++i {
@@ -2777,7 +2771,7 @@ pub class <T: type> CallTyping {
         }
 
         for var i: usize = 0; i < tmp.size(); ++i {
-            eargs->push_back(tmp[i])
+            eargs->push(tmp[i])
         }
     }
 
@@ -2932,7 +2926,7 @@ pub class <T: type> CallTyping {
     ///   argument-dependent lookup before resolving.
     priv fn _call_candidates(self,
                              n:            *CallExpr,
-                             cands:        unsafe *cxx::std::vector<unsafe *Decl>,
+                             cands:        unsafe *[unsafe *Decl],
                              has_receiver: bool,
                              receiver:     unsafe *Type,
                              const name:   string,
@@ -2951,8 +2945,8 @@ pub class <T: type> CallTyping {
         // The receiver's category likewise (ChainInfo::receiver_cat).
         var ok = false
         {
-            var _ctx = OvlCallScope(unsafe &self.dyn()->ovl)
-            var eargs: *cxx::std::vector<unsafe *Type> = &self.dyn()->ovl.explicit_args
+            var _ctx                   = OvlCallScope(unsafe &self.dyn()->ovl)
+            var eargs: *[unsafe *Type] = &self.dyn()->ovl.explicit_args
             eargs->clear()
             self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
             ok                       = self.build_args(n->args, &args, cands)
@@ -2964,9 +2958,9 @@ pub class <T: type> CallTyping {
         // AFTER build_args, because it needs the argument types; an untyped
         // literal has none and associates nothing. Suppressed, as in C++,
         // when ordinary lookup found a method.
-        var all = cxx::std::vector<unsafe *Decl>()
+        var all: [unsafe *Decl]
         for var i: usize = 0; i < cands->size(); ++i {
-            all.push_back((*cands)[i])
+            all.push((*cands)[i])
         }
 
         if adl && !self._any_method(*cands) {
@@ -3179,7 +3173,7 @@ pub class <T: type> CallTyping {
         n->cxx_spec     = r.cxx_spec
         n->cxx_spec_set = r.cxx_spec_set
         if r.instance == &null {
-            var dargs: *cxx::std::vector<unsafe *Type> = &r.dep_args
+            var dargs: *[unsafe *Type] = &r.dep_args
             if dargs->size() > 0 {
                 var arr = self.dyn()->sc->ctx->alloc_array<*Type>(dargs->size())
                 for var i: usize = 0; i < dargs->size(); ++i {
@@ -3219,11 +3213,11 @@ pub class <T: type> CallTyping {
     /// check that `cands` are only some of the forms that may take the
     /// arguments makes, before the one that resolves.
     fn narrow_args(self,
-                   cands:        unsafe *cxx::std::vector<unsafe *Decl>,
+                   cands:        unsafe *[unsafe *Decl],
                    args:         unsafe *[ArgInfo],
                    has_receiver: bool,
                    recv:         unsafe *Type,
-                   frees:        unsafe *cxx::std::vector<unsafe *Decl> = &null,
+                   frees:        unsafe *[unsafe *Decl] = &null,
                    fargs:        unsafe *[ArgInfo] = &null,
                    must:         bool = true) -> bool {
         var idx: [usize]
@@ -3634,8 +3628,8 @@ pub class <T: type> CallTyping {
             body = self.dyn()->tu.pattern_of(d)
         }
 
-        var dc:   *DeclContext? = NameLookup::context_of(body)
-        var cands               = cxx::std::vector<unsafe *Decl>()
+        var dc:    *DeclContext?  = NameLookup::context_of(body)
+        var cands: [unsafe *Decl]
         if dc != &null {
             var scope: *DeclContext = dc
             var cell = self.dyn()->sc->lookup.in_context(
@@ -3645,7 +3639,7 @@ pub class <T: type> CallTyping {
 
             if cell.found() {
                 for var i: usize = 0; i < cell.cell->size(); ++i {
-                    cands.push_back(cell.cell->get(i))
+                    cands.push(cell.cell->get(i))
                 }
             }
         }
@@ -3873,7 +3867,7 @@ pub class <T: type> CallTyping {
             return false
         }
 
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         self.dyn()->ml.lookup(
             t,
             DeclName::op_name(TokenKind::OpLParen, TokenKind::OpRParen),

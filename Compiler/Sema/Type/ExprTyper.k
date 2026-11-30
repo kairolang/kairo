@@ -1018,7 +1018,7 @@ pub class ExprTyper
 
             var unsafe *ci = self.new_chain_info_for_ident(n)
             for var i: usize = 0; i < n->candidate_cell->size(); ++i {
-                ci->callable_cands.push_back(n->candidate_cell->get(i))
+                ci->callable_cands.push(n->candidate_cell->get(i))
             }
 
             return &null
@@ -1115,7 +1115,7 @@ pub class ExprTyper
 
                 var unsafe *f  = cast<FunctionDecl>(d)
                 var unsafe *ci = self.new_chain_info_for_ident(n)
-                ci->callable_cands.push_back(d)
+                ci->callable_cands.push(d)
                 n->value_category = Expr::ValueCategory::RValue // as a value: the fn pointer.
                 if !f->is_method() && f->generic_params.size() == 0 {
                     return self.fn_pointer_type(f)

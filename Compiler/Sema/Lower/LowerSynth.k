@@ -356,18 +356,6 @@ pub class LowerSynth {
         return u
     }
 
-    /// `{ stmts }`.
-    fn block(self, at: SourceRange, const stmts: cxx::std::vector<*Stmt>) -> *CompoundStmt {
-        var *blk = CompoundStmt::create(self.sc->ctx, at)
-        var lb   = ListBuilder<*Stmt>(self.sc->ctx)
-        for var i: usize = 0; i < stmts.size(); ++i {
-            lb.push(stmts[i])
-        }
-
-        lb.freeze_into(&blk->body)
-        return blk
-    }
-
     /// `{ stmts }`, over a Kairo vector.
     fn block(self, at: SourceRange, const stmts: [*Stmt]) -> *CompoundStmt {
         var *blk = CompoundStmt::create(self.sc->ctx, at)
