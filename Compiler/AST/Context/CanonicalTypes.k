@@ -1762,8 +1762,8 @@ pub class CanonicalTypeStore {
     pub fn nullables(self) -> [unsafe *NullableType] {
         var out: [unsafe *NullableType]
         var lock                        = kairo::std::LockGuard(self._mu)
-        var keep    = cxx::std::vector<unsafe *NullableType>()
-        var buckets = llvm::SmallVector<usize, 64>()
+        var keep             = cxx::std::vector<unsafe *NullableType>()
+        var buckets: [usize]
         for var i: usize = 0; i < self._pending_nullables.size(); ++i {
             var unsafe *n = self._pending_nullables[i]
             if n->lowered != &null {
@@ -1776,12 +1776,12 @@ pub class CanonicalTypeStore {
             h = canon_hash_u64(h, 0)
             var unsafe *b = self._bucket(h)
             if b != &null {
-                buckets.push_back(unsafe (b as unsafe *void) as usize)
+                buckets.push(unsafe (b as unsafe *void) as usize)
             }
         }
 
         self._pending_nullables = keep
-        cxx::std::sort(buckets.begin(), buckets.end())
+        buckets.sort()
         for var i: usize = 0; i < buckets.size(); ++i {
             if i > 0 && buckets[i] == buckets[i - 1] {
                 continue
