@@ -56,6 +56,7 @@ import Driver::InputKinds::{
 }
 import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::ClangJobs::ClangJobs
+import Native::ObjCache::objcache_clang_version
 import Native::Types::thread_model_cstr
 import Optimize::KairoPass::pass_point_name
 import Optimize::PassRegistry::{
@@ -114,6 +115,35 @@ extend CompilerInstance {
         }
 
         io::println(f"sysroot:           {sr}")
+    }
+
+    /// kcc's --version (stdout) and -v (stderr): clang's four-line banner,
+    /// which build systems read to identify a clang. CMake's ASM compiler id
+    /// matches "clang version" in it and meson looks for "clang", so line one
+    /// keeps clang's text behind a "kcc" vendor prefix (the "Apple clang
+    /// version" shape). Its number is clang's, the one -dumpversion and the
+    /// __clang_*__ macros report; kcc's own version follows in parentheses.
+    /// Target is the triple a compile would use, as -dumpmachine prints it.
+    fn print_kcc_banner(self, to_stderr: bool) {
+        var ver = string(
+            unsafe ((kairo::version_string() as unsafe *const u8) as *const u8),
+        )
+
+        var lines: [string]
+        lines.push(f"kcc {objcache_clang_version()} ({ver})")
+        lines.push(f"Target: {self._effective_triple()}")
+        lines.push(
+            f"Thread model: {string(unsafe ((thread_model_cstr() as unsafe *const u8) as *const u8))}",
+        )
+
+        lines.push(f"InstalledDir: {Path::parent_of(env::exe_path())}")
+        for *l in lines {
+            if to_stderr {
+                io::eprintln(*l)
+            } else {
+                io::println(*l)
+            }
+        }
     }
 
     /// The sysroot this run would compile against: the bundled one for the

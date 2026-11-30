@@ -483,6 +483,16 @@ pub fn register_kairo_flags(cmd: unsafe *Command) {
     )
 
     cmd->define<FlagKind::Bool>(
+        "print-kcc-banner",
+        "",
+        "print-kcc-banner",
+        "print kcc's clang-style version banner on stderr, then run; with no input, print it and exit (kcc's -v)",
+        false,
+    )
+
+    cmd->inputs_optional_with("print-kcc-banner")
+
+    cmd->define<FlagKind::Bool>(
         "print-ld-args",
         "",
         "print-ld-args",

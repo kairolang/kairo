@@ -27,8 +27,10 @@
 ///   clang-cl's: FlagTranslator::from_driver reads it with clang-cl's
 ///   options, and the C/C++ inputs compile under clang-cl, kairo's own
 ///   words reaching it through /clang: (FlagTranslator::cl_line).
-///   kcc answers `--help` and `--version` itself; clang's own would describe
-///   a different compiler. `-###` prints the jobs without running them:
+///   kcc answers `--help` itself. `--version` (stdout) and `-v` (stderr,
+///   then the run) print clang's banner with kcc's name and version in it
+///   (CompilerInfo's print_kcc_banner), so tools that identify a clang by
+///   it accept kcc. `-###` prints the jobs without running them:
 ///   each cc1 line, then the link (kairo's --print-jobs). The probes
 ///   `-dumpversion`, `-dumpmachine`, `-print-resource-dir`,
 ///   `--print-libgcc-file-name`, `-print-target-triple`,
@@ -148,6 +150,13 @@ pub fn _kcc_words(argc:       i32,
             )
 
             i += 1
+            continue
+        }
+
+        // clang's -v: its banner on stderr, then the run. Kairo's own -v is
+        // its log, still reachable as -Xkairo -v.
+        if a == "-v" || a == "--verbose" {
+            passed.push("--print-kcc-banner")
             continue
         }
 
@@ -273,7 +282,7 @@ pub fn _kcc_words(argc:       i32,
 
     out.push("--kairo-lib")
     for *w in cw {
-        // kcc's own answer (see the header); clang's would name clang.
+        // kcc's banner (see the header); clang's would name only clang.
         if *w == "--version" {
             out.push("--version")
             continue
@@ -415,8 +424,19 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     }
 
     if ci->wants_version() {
-        ci->print_version()
+        ci->print_kcc_banner(false)
         return EXIT_OK
+    }
+
+    // -v with nothing to compile, query or explain is the banner alone, as
+    // with clang (exit 0, where a bare compile has "no input files").
+    if ci->invocation()->args.get_bool("print-kcc-banner") {
+        ci->print_kcc_banner(true)
+        if ci->invocation()->args.inputs.size() == 0
+            && !ci->wants_info_query()
+            && !ci->wants_explain() {
+            return EXIT_OK
+        }
     }
 
     if ci->wants_explain() {
