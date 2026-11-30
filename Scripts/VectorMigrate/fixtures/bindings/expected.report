@@ -1,18 +1,20 @@
-CONVERT main.k:42:13 c0000 local 'extra': (inferred)
-CONVERT main.k:63:30 c0000 param 'xs': cxx::std::vector<u32>
-CONVERT main.k:44:13 c0001 local 'kept': cxx::std::vector<u32>
-CONVERT main.k:63:12 c0001 return 'twice': cxx::std::vector<u32>
-CONVERT main.k:64:13 c0001 local 'out': (inferred)
-CONVERT main.k:45:13 c0002 local 'seen': *cxx::std::vector<u32>
-CONVERT main.k:54:13 c0002 field 'seen': cxx::std::vector<u32>
-CONVERT main.k:79:29 c0003 param 'words': cxx::std::vector<u32>
-CONVERT main.k:99:9 c0003 local 'w': (inferred)
-MANUAL main.k:89:29 c0004 param 'words': cxx::std::vector<u32>
-MANUAL main.k:104:9 c0004 local 'v': (inferred)
-MANUAL main.k:48:9 c0004 because a function of this name is called through a receiver the front end resolves per instance
+CONVERT main.k:45:13 c0000 local 'extra': (inferred)
+CONVERT main.k:77:30 c0000 param 'xs': cxx::std::vector<u32>
+CONVERT main.k:47:13 c0001 local 'kept': cxx::std::vector<u32>
+CONVERT main.k:77:12 c0001 return 'twice': cxx::std::vector<u32>
+CONVERT main.k:78:13 c0001 local 'out': (inferred)
+CONVERT main.k:48:13 c0002 local 'seen': *cxx::std::vector<u32>
+CONVERT main.k:67:13 c0002 field 'seen': cxx::std::vector<u32>
+CONVERT main.k:51:13 c0003 local 'held': *cxx::std::vector<u32>
+CONVERT main.k:61:13 c0003 field 'items': cxx::std::vector<u32>
+CONVERT main.k:93:29 c0004 param 'words': cxx::std::vector<u32>
+CONVERT main.k:113:9 c0004 local 'w': (inferred)
+MANUAL main.k:103:29 c0005 param 'words': cxx::std::vector<u32>
+MANUAL main.k:118:9 c0005 local 'v': (inferred)
+MANUAL main.k:55:9 c0005 because a function of this name is called through a receiver the front end resolves per instance
 
 TOTALS (declarations per verdict; DISAGREE lines; vectors no declaration accounts for; edits the CONVERT and LLVM classes need)
 directory                            CONVERT      LLVM      KEEP    MANUAL  DISAGREE   unowned     edits
-main.k                                     9         0         0         2         0         0        23
-TOTAL                                      9         0         0         2         0         0        23
-classes: 4 CONVERT, 0 LLVM, 0 KEEP, 1 MANUAL
+main.k                                    11         0         0         2         0         0        28
+TOTAL                                     11         0         0         2         0         0        28
+classes: 5 CONVERT, 0 LLVM, 0 KEEP, 1 MANUAL

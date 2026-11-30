@@ -5,9 +5,11 @@
 // its members are looked up by name in C++. Two things decide it.
 //
 // A local whose type is written says what the expression is. `kept`
-// takes the value of `twice` and `seen` points at the field `seen`: each
-// is tied to the declaration it names, the members used on it are read
-// like any other, and both classes convert with the locals.
+// takes the value of `twice`, `seen` points at the field `seen`, and
+// `held` at a field one step further (`box.items`, with a statement
+// that starts with `*` right after it): each is tied to the
+// declaration it names, the members used on it are read like any other,
+// and the classes convert with the locals.
 //
 // A name may only look like a use. The base calls `emit` on a `Sink`, and
 // `Log::emit` and `Other::emit` take a vector under the same name and
@@ -33,6 +35,7 @@ class <D: type> Visitor {
     @move
     fn Visitor(self, other: Self) = default
     fn Visitor(self) = default
+    pub var hits: u32 = 0
 
     pub fn dyn(self) -> unsafe *D {
         return unsafe ((&self) as *D)
@@ -44,14 +47,25 @@ class <D: type> Visitor {
         var kept: cxx::std::vector<u32>  = self.dyn()->twice(extra)
         var seen: *cxx::std::vector<u32> = &self.dyn()->seen
         seen->push_back(n)
+        var hits: *u32                   = &self.hits
+        var held: *cxx::std::vector<u32> = &self.dyn()->box.items
+        *hits += 1
+        held->push_back(n)
         var s = self.dyn()->sink()
         s->emit(n)
-        return kept.size() + seen->size()
+        return kept.size() + seen->size() + held->size() - 1
     }
+}
+
+class Box {
+    pub var items: cxx::std::vector<u32>
+
+    fn Box(self) = default
 }
 
 class Collect derives Visitor<Collect> {
     pub var seen: cxx::std::vector<u32>
+    pub var box:  Box
     var     out:  Sink
 
     fn Collect(self) = default

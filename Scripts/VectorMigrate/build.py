@@ -642,6 +642,13 @@ class Model:
                     return text[at:i + 1]
         return ""
 
+    def same_vector(self, a: str, b: str) -> bool:
+        """True when declarations 'a' and 'b' are written with the same vector type, a
+        name being the same with or without the path that qualifies it
+        ('Statements::IterYield' and 'IterYield')."""
+        bare = [re.sub(r"(?:\w+::)+(?=\w)", "", self.vector_of(k)) for k in (a, b)]
+        return bool(bare[0]) and bare[0] == bare[1]
+
     def binding_at(self, file: str, text: bytes, off: int, end: int):
         """The local a per-instance expression initialises, when the local's type is
         written and is a vector or a pointer to one: (its key, the offset of its pin).
@@ -718,14 +725,17 @@ class Model:
                 text = self.source(file)
                 if "member of this name" in why:
                     after = self.after_name(text, off, name)
-                    if after == "value":
+                    if after in ("value", "operand"):
+                        # 'operand' too: the next statement may begin with '*' or '-', which
+                        # reads as an operator after the name. binding_at asks that nothing
+                        # follows the name on its own line.
                         hit = re.compile(rb"(?:\.|->)?\s*" + re.escape(name.encode()) + rb"\b").match(text, off)
-                        b = self.binding_at(file, text, off, off + hit.end()) if hit else None
-                        same = [k for k in fields_named.get(name, []) if b and self.vector_of(k) == self.vector_of(b[0])]
+                        b = self.binding_at(file, text, off, hit.end()) if hit else None
+                        same = [k for k in fields_named.get(name, []) if b and self.same_vector(k, b[0])]
                         if same:
                             # A typed pointer to the field: it names those fields' vector.
                             for k in same:
-                                self.edges.append((b[0], k, file, line, "initialised", off, off + hit.end()))
+                                self.edges.append((b[0], k, file, line, "initialised", off, hit.end()))
                             bound.add((file, b[1]))
                             continue
                     if after in ("member", "operand", "value"):
@@ -778,7 +788,7 @@ class Model:
                                 ok = False
                         elif use != "statement":
                             typed = self.binding_at(file, text, off, close + 1)
-                            if typed is None or self.vector_of(typed[0]) != self.vector_of(c["ret"]):
+                            if typed is None or not self.same_vector(typed[0], c["ret"]):
                                 typed, ok = None, False
                     if not ok:
                         held[c["key"]].add("call")
