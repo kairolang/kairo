@@ -477,7 +477,7 @@ pub class Substitution {
         // A member of a partial specialization is typed over the PARTIAL's
         // parameters, which the args above do not bind: `Store<*i32>` is
         // T := *i32 for the primary but P := i32 for `<P> Store<*P>`.
-        var        pargs = cxx::std::vector<unsafe *Type>()
+        var pargs: [unsafe *Type]
         var unsafe *part = self.sc->record_partial(rec, unsafe &pargs)
         if part != &null {
             for var i: usize = 0; i < pargs.size(); ++i {

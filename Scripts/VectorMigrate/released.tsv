@@ -9,31 +9,8 @@
 # does not follow what is read out of the container; such a line says every use was read: each takes or gives the
 # whole vector through a function that has a Kairo overload, or asks the container itself.
 IncludeEmitter::emit	every per-instance 'emit' ends a diagnostic: 'emit()' with no argument, or a 'diag->report(...)' chain
-Substitution::bound_ifaces	every per-instance call is 'self.dyn()->tu.bound_ifaces', and 'tu' is a TypeUtil
-OperatorTyping::bound_ifaces	every per-instance call is 'self.dyn()->tu.bound_ifaces', and 'tu' is a TypeUtil
 CanonicalTypeStore::assoc	the one use is 'cast<AssocType>(at)->assoc', a field of a type node
 CanonicalTypeStore::init	every use is the 'init' expression of a declaration node ('vd->init', 'fd->init')
 GenericArgs::instance	every use is 'r.instance', the instance of an overload result
-ModuleResolution::canonical	every use is the canonical type of a type node ('t->canonical')
-ImportPlace::canonical	every use is the canonical type of a type node ('t->canonical')
-CtorFlow::fields	every use is the field list of a declaration or expression node
-EarlyNeeds::items	every use is the item list of an import declaration node
-SearchRoot::name	every use is the name token of a node ('id->name', 'n->name')
-IncludeDir::name	every use is the name token of a node ('id->name', 'n->name')
-LibraryHit::name	every use is the name token of a node ('id->name', 'n->name')
-SearchRoot::spelling	both uses are 'builtin_info(tk)->spelling'
-IncludeDir::spelling	both uses are 'builtin_info(tk)->spelling'
-EmitKinds::unknown	every use is the 'unknown' flag of a member chain ('info->unknown')
-ImportResolver::_dir_pins	contains() asks the map; the two other uses read and write the whole value through copy_strings
 # Moves read to the end of their function: the source is assigned again, or dropped, before anything reads it.
-move	Compiler/Sema/Type/Stmt.k	fr->outer_clauses	1	pop_frame(): the frame is popped on the next statement
-move	Compiler/Sema/Type/Stmt.k	fr->outer_same	1	pop_frame(): the frame is popped two statements later, nothing reads it in between
-move	Compiler/Resolution/ImportProbe.k	self._late_collisions	1	take_late_collisions(): assigned an empty vector on the next line
-move	Compiler/Resolution/ImportProbe.k	self._collisions	1	take_collisions(): assigned an empty vector on the next line
-move	Compiler/Resolution/ImportProbe.k	self._root_collisions	1	take_root_collisions(): assigned an empty vector on the next line
-move	Compiler/Interop/Clang/HeaderSet.k	self.files	1	parked across a parse: assigned empty on the next line, restored after
-move	Compiler/Interop/Clang/HeaderSet.k	self.includes	1	parked across a parse: assigned empty on the next line, restored after
-move	Compiler/Tooling/ParseAPI.k	collector->diags	5	each is the last use of the collector before the finally destroys it
-move	Compiler/Tooling/ParseAPI.k	sink->diags	1	the sink is destroyed four lines later
-move	Extras/Formatter/Driver/kfmt.k	collector->diags	1	the next line returns; the finally destroys the collector
 move	Compiler/Support/FileIO/VirtualFileManager.k	other._segments	1	move constructor: assigned an empty vector at its end

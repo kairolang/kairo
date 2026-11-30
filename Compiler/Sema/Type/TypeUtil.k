@@ -2336,7 +2336,7 @@ pub class TypeUtil {
             return &null
         }
 
-        var        binds = cxx::std::vector<unsafe *Type>()
+        var binds: [unsafe *Type]
         var unsafe *body = self.sc->record_partial(t, unsafe &binds)
         if body == &null {
             body = self.pattern_of(NameLookup::representative(rt->decl))

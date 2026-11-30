@@ -35,6 +35,7 @@ import Native::TimeReport::{
 }
 import Support::Ascii::copy_strings
 import Threading::ThreadPool::ThreadPool
+import std::io
 
 /// key -> HeaderSet, one per build. Owned by CompilerInstance.
 pub class HeaderSetCache {
@@ -400,4 +401,65 @@ pub class HeaderSetCache {
             it->second->release() // Final: no revival past here, and any later read is a late use.
         }
     }
+}
+
+fn _request_one(cache: *HeaderSetCache, const h: string) -> unsafe *HeaderSet {
+    var headers: [string]
+    headers.push(h.copy())
+    var c:    [u8]
+    var locs: [SourceRange]
+    return cache->request(headers, c, locs, "")
+}
+
+/// all() appends the sets sorted by key, whatever order they were minted
+/// in, and leaves what `out` already held in front of them.
+pub fn Test() -> i32 {
+    var *pool  = @create ThreadPool(1)
+    var *cache = @create HeaderSetCache(&null, pool, true)
+
+    finally {
+        @destroy cache
+        @destroy pool
+    }
+
+    _request_one(cache, "m.h")
+    _request_one(cache, "c.h")
+    var unsafe *x = _request_one(cache, "x.h")
+    _request_one(cache, "a.h")
+    _request_one(cache, "q.h")
+    _request_one(cache, "b.h")
+
+    var out: [unsafe *HeaderSet]
+    out.push(x)
+    cache->all(&out)
+
+    var want: [string]
+    want.push("a.h\n")
+    want.push("b.h\n")
+    want.push("c.h\n")
+    want.push("m.h\n")
+    want.push("q.h\n")
+    want.push("x.h\n")
+    if out.size() != want.size() + 1 {
+        io::println(f"all: {out.size()} sets, expected {want.size() + 1}")
+        return 1
+    }
+
+    var failed: i32 = 0
+    if out[0] != x {
+        io::println("all: the set `out` already held moved")
+        failed += 1
+    }
+
+    for var i: usize = 0; i < want.size(); ++i {
+        if out[i + 1]->key != want[i] {
+            io::println(
+                f"all: position {i + 1} has key '{out[i + 1]->key}', expected '{want[i]}'",
+            )
+
+            failed += 1
+        }
+    }
+
+    return failed
 }

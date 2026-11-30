@@ -149,6 +149,7 @@ import Native::Thread::{
     sema_mint_rank,
 }
 import Token::TokenKind::TokenKind
+import std
 
 /// `(conformer, interface)` and, for each of the interface's OWN
 /// requirements, the decl that implements it (Compiler/Spec/Generics.md#partial-selection, "The
@@ -341,7 +342,7 @@ pub class InstanceEntry {
     /// `args`. `Store<*i32>` against `<P> Store<*P>` is [i32], where `args`
     /// is [*i32]: args are in the PRIMARY's parameter space, so nothing
     /// positional may bind a partial's parameters from them.
-    pub var pattern_args: cxx::std::vector<unsafe *Type>
+    pub var pattern_args: [unsafe *Type]
     /// Two partials both match and neither is more specialized: `pattern`
     /// stays null and these name the first two for Sema's diagnostic,
     /// reported once (`ambiguity_reported`) at a naming site.
@@ -389,10 +390,10 @@ pub class InstanceEntry {
     /// once computed (PanicInstances, Sema's M2 stage, in the first TU after
     /// the entry is live); `panic_checked` once its `try` arms were asked
     /// for duplicates at its arguments (PanicEffectChecking).
-    pub var panic_result:  unsafe *Type                   = &null
-    pub var panic_types:   cxx::std::vector<unsafe *Type>
-    pub var panic_done:    bool                           = false
-    pub var panic_checked: bool                           = false
+    pub var panic_result:  unsafe *Type             = &null
+    pub var panic_types:   FrozenList<unsafe *Type>
+    pub var panic_done:    bool                     = false
+    pub var panic_checked: bool                     = false
     /// Its index in the registry's worklist when it was minted. Not kept up
     /// to date (a later mint can sort before it) and read by nothing; the
     /// order itself is `ord_rank` / `ord_seq`.
@@ -418,10 +419,10 @@ pub class InstanceEntry {
     /// The fill went through the demanding TU's own header set (its `alt`,
     /// the primary's set could not spell an argument), and which set that
     /// was: only a demander with the same set would have filled it alike.
-    pub var fill_alt:      unsafe *void                     = &null
-    pub var fill_used_alt: bool                             = false
-    pub var fill_reqs:     cxx::std::vector<*InstanceEntry>
-    pub var fill_req_fids: cxx::std::vector<u32> ///< parallel: the fid each request named.
+    pub var fill_alt:      unsafe *void     = &null
+    pub var fill_used_alt: bool             = false
+    pub var fill_reqs:     [*InstanceEntry]
+    pub var fill_req_fids: [u32]                    ///< parallel: the fid each request named.
     /// Minted, Live, or Walked (InstLiveness): Walked once its reach has
     /// been walked (ConformanceChecking::discover), every instance its body
     /// reaches in the registry, linked by `reached`, and bound-checked. Only
@@ -450,7 +451,7 @@ pub class InstanceEntry {
     /// how EmitPlan finds them: every plan holding this instance holds these
     /// too, their explicit instantiation in their home and `extern template`
     /// elsewhere. Writer: add_reach, under the lock.
-    pub var reached: cxx::std::vector<*InstanceEntry>
+    pub var reached: [*InstanceEntry]
     /// The first instance whose body reached this one, or null (never
     /// reached). The chain diagnostics follow `via` instead: an instance a
     /// tree names is a root whoever reaches it later.
@@ -781,7 +782,7 @@ pub class InstantiationRegistry {
     pub fn select_partial(self,
                           primary:  unsafe *Decl,
                           args:     unsafe *[unsafe *Type],
-                          out_args: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Decl {
+                          out_args: unsafe *[unsafe *Type]) -> unsafe *Decl {
         if primary == &null || args == &null {
             return &null
         }
@@ -803,7 +804,7 @@ pub class InstantiationRegistry {
     priv fn _select(self,
                     primary:   unsafe *Decl,
                     args:      unsafe *[unsafe *Type],
-                    out_args:  unsafe *cxx::std::vector<unsafe *Type>,
+                    out_args:  unsafe *[unsafe *Type],
                     amb_a:     unsafe *(unsafe *Decl),
                     amb_b:     unsafe *(unsafe *Decl),
                     undecided: unsafe *(unsafe *Decl) = &null) -> unsafe *Decl {
@@ -819,7 +820,7 @@ pub class InstantiationRegistry {
         var unsafe *ps                  = it->second
         var        hits: [unsafe *Decl]
         for var i: usize = 0; i < ps->size(); ++i {
-            var binds = cxx::std::vector<unsafe *Type>()
+            var binds: [unsafe *Type]
             if !self._matches((*ps)[i], *args, unsafe &binds) {
                 continue
             }
@@ -917,7 +918,7 @@ pub class InstantiationRegistry {
     priv fn _matches(self,
                      spec:       unsafe *Decl,
                      const args: [unsafe *Type],
-                     binds:      unsafe *cxx::std::vector<unsafe *Type>) -> bool {
+                     binds:      unsafe *[unsafe *Type]) -> bool {
         var pat = decl_spec_args(spec)
         if pat.size() != args.size() {
             return false
@@ -926,7 +927,7 @@ pub class InstantiationRegistry {
         var gps = decl_generic_params(spec)
         binds->clear()
         for var i: usize = 0; i < gps.size(); ++i {
-            binds->push_back(&null)
+            binds->push(&null)
         }
 
         for var i: usize = 0; i < pat.size(); ++i {
@@ -989,9 +990,7 @@ pub class InstantiationRegistry {
     /// decided left side settles an undecidable right one). Anything else
     /// (a record's size, an `eval` call or constant, a conformance) is
     /// -1, and the partial is not selected.
-    fn requires_holds(self,
-                      spec:  unsafe *Decl,
-                      binds: unsafe *cxx::std::vector<unsafe *Type>) -> i32 {
+    fn requires_holds(self, spec: unsafe *Decl, binds: unsafe *[unsafe *Type]) -> i32 {
         var *rc? = decl_requires_clause(spec)
         if rc == &null {
             return 1
@@ -1008,7 +1007,7 @@ pub class InstantiationRegistry {
     priv fn _pred(self,
                   e:     *Expr?,
                   spec:  unsafe *Decl,
-                  binds: unsafe *cxx::std::vector<unsafe *Type>) -> PartialPredValue {
+                  binds: unsafe *[unsafe *Type]) -> PartialPredValue {
         var out = PartialPredValue{}
         if e == &null {
             return out
@@ -1203,7 +1202,7 @@ pub class InstantiationRegistry {
     priv fn _layout(self,
                     t:     unsafe *Type,
                     spec:  unsafe *Decl,
-                    binds: unsafe *cxx::std::vector<unsafe *Type>,
+                    binds: unsafe *[unsafe *Type],
                     size:  unsafe *u64,
                     align: unsafe *u64) -> bool {
         if t == &null {
@@ -1274,7 +1273,7 @@ pub class InstantiationRegistry {
             args.push(sp[i]->canonical)
         }
 
-        var binds = cxx::std::vector<unsafe *Type>()
+        var binds: [unsafe *Type]
         return self._matches(general, args, unsafe &binds)
     }
 
@@ -1290,7 +1289,7 @@ pub class InstantiationRegistry {
                    p:     unsafe *Type,
                    a:     unsafe *Type,
                    spec:  unsafe *Decl,
-                   binds: unsafe *cxx::std::vector<unsafe *Type>) -> bool {
+                   binds: unsafe *[unsafe *Type]) -> bool {
         if p == &null || a == &null {
             return false
         }
@@ -1618,7 +1617,7 @@ pub class InstantiationRegistry {
             }
         }
 
-        outer->reached.push_back(inner)
+        outer->reached.push(inner)
         if inner->reached_by == &null {
             inner->reached_by = outer
         }
@@ -2061,33 +2060,33 @@ pub class InstantiationRegistry {
                 e->reached_by = &null
             }
 
-            var r = cxx::std::vector<*InstanceEntry>()
+            var r: [*InstanceEntry]
             for var k: usize = 0; k < e->reached.size(); ++k {
                 if !gone.contains(e->reached[k] as usize as u64) {
-                    r.push_back(e->reached[k])
+                    r.push(e->reached[k])
                 }
             }
 
             if r.size() != e->reached.size() {
-                e->reached = r
+                e->reached = std::move(r)
             }
 
             // What a kept shell's fill asked for: a dropped request is not
             // asked for again (rerequest would put it back on the worklist).
-            var fq = cxx::std::vector<*InstanceEntry>()
-            var ff = cxx::std::vector<u32>()
+            var fq: [*InstanceEntry]
+            var ff: [u32]
             for var k: usize = 0; k < e->fill_reqs.size(); ++k {
                 if !gone.contains(e->fill_reqs[k] as usize as u64) {
-                    fq.push_back(e->fill_reqs[k])
+                    fq.push(e->fill_reqs[k])
                     if k < e->fill_req_fids.size() {
-                        ff.push_back(e->fill_req_fids[k])
+                        ff.push(e->fill_req_fids[k])
                     }
                 }
             }
 
             if fq.size() != e->fill_reqs.size() {
-                e->fill_reqs     = fq
-                e->fill_req_fids = ff
+                e->fill_reqs     = std::move(fq)
+                e->fill_req_fids = std::move(ff)
             }
         }
 
@@ -2514,8 +2513,8 @@ pub class InstantiationRegistry {
         }
 
         var unsafe *shell = unsafe (rec as unsafe *InstanceEntry)
-        shell->fill_reqs.push_back(e)
-        shell->fill_req_fids.push_back(fid)
+        shell->fill_reqs.push(e)
+        shell->fill_req_fids.push(fid)
     }
 
     /// Mints from here on, outside any group's Sema, key after every
@@ -2559,6 +2558,19 @@ pub class InstantiationRegistry {
         e->formed_seq  = ks
     }
 
+    /// `e`'s panic_types, assigned once: `types` copied into the arena
+    /// (PanicInstances, by the thread that claimed InstanceLatch::PanicDone).
+    pub fn set_panic_types(self, e: *InstanceEntry?, types: *[unsafe *Type]) {
+        if e == &null || types->size() == 0 {
+            return
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        var view = FrozenList<unsafe *Type>::empty()
+        view.from_raw(unsafe (unwrap!(types->data_mut()) as unsafe *(unsafe *Type)), types->size())
+        e->panic_types = self._freeze(view)
+    }
+
     /// The calling thread is about to fill `shell`'s entry `e`: start
     /// recording its requests. Returns what end_fill restores.
     pub fn begin_fill(self, e: *InstanceEntry?, fid: i64, alt: unsafe *void) -> unsafe *void {
@@ -2590,8 +2602,8 @@ pub class InstantiationRegistry {
         var        lock   = kairo::std::LockGuard(self._mu)
         var unsafe *outer = unsafe (prev as unsafe *InstanceEntry)
         for var i: usize = 0; i < e->fill_reqs.size(); ++i {
-            outer->fill_reqs.push_back(e->fill_reqs[i])
-            outer->fill_req_fids.push_back(e->fill_req_fids[i])
+            outer->fill_reqs.push(e->fill_reqs[i])
+            outer->fill_req_fids.push(e->fill_req_fids[i])
         }
     }
 
@@ -2626,8 +2638,8 @@ pub class InstantiationRegistry {
         var old_fid = e->fill_fid
         e->fill_rank = r
         e->fill_fid  = fid
-        var reqs = e->fill_reqs
-        var fids = e->fill_req_fids
+        var reqs: [*InstanceEntry] = e->fill_reqs.copy()
+        var fids: [u32]            = e->fill_req_fids.copy()
         for var i: usize = 0; i < reqs.size(); ++i {
             var kr: u64 = 0
             var ks: u64 = 0

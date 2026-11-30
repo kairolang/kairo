@@ -1179,17 +1179,15 @@ pub class SemaContext {
             return self.body_of(d)
         }
 
-        var        binds = cxx::std::vector<unsafe *Type>()
-        var unsafe *sel  = self.record_partial(t, unsafe &binds)
+        var        binds: [unsafe *Type]
+        var unsafe *sel                  = self.record_partial(t, unsafe &binds)
         return if (sel != &null) => (sel) else => d
     }
 
     /// The partial `rec`'s members come from, with its parameters'
     /// bindings in `out`; null when they come from the primary or an
     /// explicit spec (whose parameters, if any, bind positionally).
-    fn record_partial(self,
-                      rec: unsafe *Type,
-                      out: unsafe *cxx::std::vector<unsafe *Type>) -> unsafe *Decl {
+    fn record_partial(self, rec: unsafe *Type, out: unsafe *[unsafe *Type]) -> unsafe *Decl {
         var unsafe *u = canon_unqual(rec)
         if u == &null || !isa<RecordType>(u) || self.instances == &null {
             return &null
@@ -1208,7 +1206,7 @@ pub class SemaContext {
             }
 
             for var i: usize = 0; i < e->pattern_args.size(); ++i {
-                out->push_back(e->pattern_args[i])
+                out->push(e->pattern_args[i])
             }
 
             return e->pattern

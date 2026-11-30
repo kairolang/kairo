@@ -2629,7 +2629,8 @@ pub class PanicInstances {
                 continue
             }
 
-            var unsafe *prim = e->primary
+            var        pts:  [unsafe *Type]
+            var unsafe *prim                = e->primary
             if isa<FunctionDecl>(prim) {
                 var unsafe *f = cast<FunctionDecl>(prim)
                 if !self._has_facts(f) {
@@ -2638,7 +2639,8 @@ pub class PanicInstances {
 
                 var d = Deduction(self.sc, &null)
                 self._bind_instance(&d, e, prim)
-                self._facts(e, f, &d, true)
+                self._facts(e, f, &d, true, &pts)
+                self.sc->instances->set_panic_types(e, &pts)
                 continue
             }
 
@@ -2663,8 +2665,10 @@ pub class PanicInstances {
                     d.bind_from_record(rt)
                 }
 
-                self._facts(e, m, &d, false)
+                self._facts(e, m, &d, false, &pts)
             }
+
+            self.sc->instances->set_panic_types(e, &pts)
         }
 
         return self._formed_any
@@ -2736,29 +2740,36 @@ pub class PanicInstances {
         return create_empty_frozen_list<unsafe *FunctionDecl>()
     }
 
-    priv fn _facts(self, e: *InstanceEntry, f: unsafe *FunctionDecl, d: *Deduction, own: bool) {
+    priv fn _facts(self,
+                   e:   *InstanceEntry,
+                   f:   unsafe *FunctionDecl,
+                   d:   *Deduction,
+                   own: bool,
+                   pts: *[unsafe *Type]) {
         var unsafe *h = panic_home(f)
         var at = if (e->use_at.start.is_valid()) => (e->use_at) else => f->range
         if own && h->panic_result != &null {
-            var unsafe *r = self._at(e, at, h->panic_result, d)
+            var unsafe *r = self._at(e, at, h->panic_result, d, pts)
             if r != &null {
                 e->panic_result = r
             }
         }
 
         for var i: usize = 0; i < h->panic_deps.size(); ++i {
-            self._at(e, at, h->panic_deps[i], d)
+            self._at(e, at, h->panic_deps[i], d, pts)
         }
     }
 
     /// Dependent panic result `t` at the instance `e`, formed and kept
-    /// in its panic_types (null when it does not substitute). A concrete
-    /// `t` is any instance's: formed where it is named, as it is.
+    /// in `pts`, its panic_types once `run` is done with it (null when it
+    /// does not substitute). A concrete `t` is any instance's: formed where
+    /// it is named, as it is.
     priv fn _at(self,
-                e:  *InstanceEntry,
-                at: SourceRange,
-                t:  unsafe *Type,
-                d:  *Deduction) -> unsafe *Type {
+                e:   *InstanceEntry,
+                at:  SourceRange,
+                t:   unsafe *Type,
+                d:   *Deduction,
+                pts: *[unsafe *Type]) -> unsafe *Type {
         if t == &null {
             return &null
         }
@@ -2793,13 +2804,13 @@ pub class PanicInstances {
         }
 
         var unsafe *c = canon_unqual(r)
-        for var i: usize = 0; i < e->panic_types.size(); ++i {
-            if e->panic_types[i] == c {
+        for var i: usize = 0; i < pts->size(); ++i {
+            if (*pts)[i] == c {
                 return c
             }
         }
 
-        e->panic_types.push_back(c)
+        pts->push(c)
         self._formed_any = true
         return c
     }

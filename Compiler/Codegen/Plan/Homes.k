@@ -31,6 +31,7 @@ import Codegen::Plan::EmitPlan::{
     _HOMES,
 }
 import Codegen::Spell::Spell::Speller
+import std::io
 
 extend EmitPlan {
     /// the build's file order: `keys[i]` names `fids[i]` (a module
@@ -443,4 +444,51 @@ extend EmitPlan {
             }
         }
     }
+}
+
+fn _expect_rank(fid: u32, want: u32) -> i32 {
+    var got = u32::MAX
+    if (fid as usize) < _FILE_RANK.size() {
+        got = _FILE_RANK[fid as usize]
+    }
+
+    if got == want {
+        return 0
+    }
+
+    io::println(f"set_file_ranks: fid {fid} has rank {got}, expected {want}")
+    return 1
+}
+
+/// set_file_ranks ranks files by key, and two files with one key by fid,
+/// whatever order the caller lists them in.
+pub fn Test() -> i32 {
+    EmitPlan::reset_graph_facts()
+    var keys: [string]
+    var fids: [u32]
+    keys.push("b")
+    fids.push(3)
+    keys.push("a")
+    fids.push(7)
+    keys.push("b")
+    fids.push(1)
+    keys.push("a")
+    fids.push(5)
+    EmitPlan::set_file_ranks(keys, fids)
+    var failed: i32 = 0
+    if _FILE_RANK.size() != 8 {
+        io::println(f"set_file_ranks: {_FILE_RANK.size()} slots, expected 8")
+        failed += 1
+    }
+
+    failed += _expect_rank(5, 0)
+    failed += _expect_rank(7, 1)
+    failed += _expect_rank(1, 2)
+    failed += _expect_rank(3, 3)
+    failed += _expect_rank(0, u32::MAX)
+    failed += _expect_rank(2, u32::MAX)
+    failed += _expect_rank(4, u32::MAX)
+    failed += _expect_rank(6, u32::MAX)
+    EmitPlan::reset_graph_facts()
+    return failed
 }

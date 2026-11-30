@@ -82,6 +82,7 @@ ffi "c" import "stdlib.h"
 import Native::Progress::ProgressMeter
 import Native::TimeReport::TimeReport
 import std::c_char
+import std::io
 
 pub module detail {
     /// The cursor of scan_trace over one trace document. Its methods are the
@@ -368,9 +369,43 @@ struct Span {
     var dur: u64
 }
 
-/// Orders by start.
+/// Orders by start; of two spans that start together, the longer first, so
+/// the order does not depend on the trace's.
 fn span_order(a: *const Span, b: *const Span) -> Ordering {
-    return a->ts <=> b->ts
+    if a->ts != b->ts {
+        return a->ts <=> b->ts
+    }
+
+    return b->dur <=> a->dur
+}
+
+fn _expect_span(const s: Span, ts: u64, dur: u64, at: usize) -> i32 {
+    if s.ts == ts && s.dur == dur {
+        return 0
+    }
+
+    io::println(
+        f"span_order: position {at} is ({s.ts}, {s.dur}), expected ({ts}, {dur})",
+    )
+
+    return 1
+}
+
+/// span_order sorts by start and puts the longer of two spans that start
+/// together first, whatever order the trace gave them.
+pub fn Test() -> i32 {
+    var spans: [Span]
+    spans.push(Span { ts: 5, dur: 1 })
+    spans.push(Span { ts: 2, dur: 3 })
+    spans.push(Span { ts: 5, dur: 9 })
+    spans.push(Span { ts: 2, dur: 7 })
+    spans.sort_by(span_order)
+    var failed: i32 = 0
+    failed += _expect_span(spans[0], 2, 7, 0)
+    failed += _expect_span(spans[1], 2, 3, 1)
+    failed += _expect_span(spans[2], 5, 9, 2)
+    failed += _expect_span(spans[3], 5, 1, 3)
+    return failed
 }
 
 /// TimeReport's clock at `us` on the profiler's clock.
