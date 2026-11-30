@@ -243,6 +243,14 @@ whichever allocator made it, an open AllocatorScope included. string and
 FmtBuf share it, so the block an f-string builds is the string's and its
 destructor frees it.
 
+vector, the hash map and the hash set use the same family through its
+container helpers: alloc_nz_raw, alloc_zeroed_raw (the scope's alloc plus a
+clear), alloc_like_raw (a block from the allocator that owns another block),
+try_resize_raw and realloc_raw, with free_raw to free. A container built in
+an open scope takes its block from the innermost scope; growth, rehash and
+replacing a block go to the owner of the old block; an empty container has
+no block, so its first one comes from the scope in effect then.
+
 alloc_raw.k imports neither the root nor string, and must stay that way:
 the root imports string.k, which imports alloc_raw.k, so naming string
 there (a string literal, an assert message) would be a cycle. base/alloc.k
