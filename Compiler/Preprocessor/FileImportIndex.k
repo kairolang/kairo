@@ -179,7 +179,7 @@ pub class FileImportIndex {
                     var seg_id = IdentifierToken()
                     seg_id.name = self._sym->intern(self._spell(it.sub_path[s]))
                     seg_id.token = &null
-                    item_scope.segments.push_back(seg_id)
+                    item_scope.segments.push(seg_id)
                 }
 
                 var last     = it.sub_path[it.sub_path.size() - 1]
@@ -235,7 +235,7 @@ pub class FileImportIndex {
         if rr.seg_count < segs.size() {
             var last       = id->path_segments[id->path_segments.size() - 1]
             var item_scope = rr.source_scope
-            item_scope.segments.pop_back()
+            item_scope.segments.pop()
             var bi = Self::BareItem{}
             bi.name  = self._sym->intern(segs[segs.size() - 1].copy())
             bi.scope = item_scope
@@ -281,7 +281,7 @@ pub class FileImportIndex {
             var seg_id = IdentifierToken()
             seg_id.name  = self._sym->intern(self._spell(sub[s]))
             seg_id.token = &null
-            scope.segments.push_back(seg_id)
+            scope.segments.push(seg_id)
         }
 
         var last = sub[sub.size() - 1]
@@ -513,7 +513,7 @@ pub class FileImportIndex {
             var id = IdentifierToken()
             id.name  = self._sym->intern(segs[i].copy())
             id.token = &null
-            p.segments.push_back(id)
+            p.segments.push(id)
         }
 
         return p

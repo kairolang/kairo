@@ -718,7 +718,7 @@ pub class PanicSets {
         r.id  = h
         r.key = key
         r.at  = loc
-        t->panic_sites.push_back(r)
+        t->panic_sites.push(r)
         return h
     }
 }

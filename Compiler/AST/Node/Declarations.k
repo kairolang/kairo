@@ -1569,7 +1569,7 @@ pub class ClassDecl
     /// definition brings in. C++ lookup stops at a class that declares a
     /// name unless such a declaration merges the base's in; MemberLookup
     /// hides by this. One writer: DeclImport.
-    pub var ffi_usings: cxx::std::vector<string>
+    pub var ffi_usings: [string]
 
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
@@ -1718,11 +1718,11 @@ pub class InterfaceDecl
 /// serialized.
 pub class ExtensionGate {
     /// Each path asked, as written (`cxx::std::string`), in clause order.
-    pub var paths: cxx::std::vector<string>
+    pub var paths: [string]
     /// The declarations the paths named, flat: path i's are
     /// `decls[ends[i - 1] .. ends[i]]`.
-    pub var decls: cxx::std::vector<unsafe *Decl>
-    pub var ends:  cxx::std::vector<usize>
+    pub var decls: [unsafe *Decl]
+    pub var ends:  [usize]
     /// The paths as one C++ identifier, the suffix of the extension's scope
     /// struct: a conditional block's members are in a struct of their own,
     /// so the unconditional scope of the same target is one text in every

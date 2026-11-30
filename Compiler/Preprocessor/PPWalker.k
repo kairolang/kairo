@@ -2168,7 +2168,7 @@ pub class PPWalker {
                     TokenText::spelling(path_toks[k], self._tcm),
                 )
 
-                result.qualified.segments.push_back(seg)
+                result.qualified.segments.push(seg)
             }
         }
 
@@ -4190,11 +4190,11 @@ pub class PPWalker {
             for var k: usize = cur->segments.size(); k > 0 && k >= base; --k {
                 var rel = ModulePath()
                 for var j: usize = 0; j < k; ++j {
-                    rel.segments.push_back(cur->segments[j])
+                    rel.segments.push(cur->segments[j])
                 }
 
                 for seg in inv.qualified.segments {
-                    rel.segments.push_back(seg)
+                    rel.segments.push(seg)
                 }
 
                 var *r? = self._macros->find_same_fid(
@@ -4222,7 +4222,7 @@ pub class PPWalker {
                 if ait != self._imports->module_aliases.end() {
                     var scope = ait->second.copy()
                     for var k: usize = 1; k < inv.qualified.segments.size(); ++k {
-                        scope.segments.push_back(inv.qualified.segments[k])
+                        scope.segments.push(inv.qualified.segments[k])
                     }
 
                     return self._macros->find(scope, inv.name_sym, self._fid)

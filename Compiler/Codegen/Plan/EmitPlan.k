@@ -705,16 +705,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 continue
             }
 
-            var dup = false
-            for var k: usize = 0; k < tu->cxx_escaping.size(); ++k {
-                if tu->cxx_escaping[k] == e->decl {
-                    dup = true
-                    break
-                }
-            }
-
-            if !dup {
-                tu->cxx_escaping.push_back(e->decl)
+            if !(e->decl in tu->cxx_escaping) {
+                tu->cxx_escaping.push(e->decl)
             }
         }
 

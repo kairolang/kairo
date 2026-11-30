@@ -623,7 +623,7 @@ pub class DepScanner {
             var ident = IdentifierToken()
             ident.name  = self._sym_table->intern(seg->copy())
             ident.token = &null
-            path.segments.push_back(ident)
+            path.segments.push(ident)
         }
 
         return path

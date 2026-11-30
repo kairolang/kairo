@@ -466,7 +466,7 @@ pub class BuiltinImport {
                 fpt->getParamType(i as u32),
             )
 
-            fd->cxx_param_spellings.push_back(
+            fd->cxx_param_spellings.push(
                 ti->spelling(fpt->getParamType(i as u32)),
             )
 

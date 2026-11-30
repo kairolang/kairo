@@ -219,7 +219,7 @@ pub class ScopeTracker {
                 TokenText::spelling(t, self._tcm),
             )
 
-            path.segments.push_back(ident)
+            path.segments.push(ident)
             take()
 
             if src->peek(0).kind != TokenKind::OpColonColon {
@@ -239,7 +239,7 @@ pub class ScopeTracker {
         // extend current scope with new path
         frame.path = self._current.copy()
         for seg in path.segments {
-            frame.path.segments.push_back(seg)
+            frame.path.segments.push(seg)
         }
 
         frame.brace_depth = self._brace_depth + 1

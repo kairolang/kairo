@@ -824,12 +824,12 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
                 g->scope += "__and__"
             }
 
-            g->paths.push_back(path)
+            g->paths.push(path)
             for var k: usize = 0; k < found.size(); ++k {
-                g->decls.push_back(found[k])
+                g->decls.push(found[k])
             }
 
-            g->ends.push_back(g->decls.size())
+            g->ends.push(g->decls.size())
             if !here {
                 bound.push(segs)
                 bdecl.push(found)

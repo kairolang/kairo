@@ -1946,7 +1946,7 @@ pub class DeclImport {
                 // operator: any `using B::operator@;` keeps every operator
                 // merged ("operator" marks it; no identifier spells so).
                 if u->getDeclName().getNameKind() == clang::DeclarationName::CXXOperatorName {
-                    c->ffi_usings.push_back("operator")
+                    c->ffi_usings.push("operator")
                     continue
                 }
 
@@ -1954,7 +1954,7 @@ pub class DeclImport {
                     continue
                 }
 
-                c->ffi_usings.push_back(
+                c->ffi_usings.push(
                     string(
                         unsafe ((u->getNameAsString().c_str() as unsafe *const u8) as *const u8),
                     ),
@@ -2042,12 +2042,6 @@ pub class DeclImport {
         lay.known       = true
         lay.size_bytes  = (rl->getSize().getQuantity() as u64)
         lay.align_bytes = (rl->getAlignment().getQuantity() as u64)
-        var i: u32 = 0
-        for f in def->fields() {
-            lay.field_offsets.push_back(rl->getFieldOffset(i))
-            i += 1
-        }
-
         var unsafe *cxx_v = llvm::dyn_cast<clang::CXXRecordDecl>(def)
         if cxx_v != &null {
             lay.has_vfptr            = rl->hasOwnVFPtr()
@@ -2434,7 +2428,7 @@ pub class DeclImport {
             kp->has_default   = p->hasDefaultArg() // read by OverloadResolution.
             kp->cxx_int_alias = ti->is_int_alias(p->getType())
             kp->cxx_alias_ptr = ti->is_alias_indirect(p->getType())
-            kf->cxx_param_spellings.push_back(ti->spelling(p->getType()))
+            kf->cxx_param_spellings.push(ti->spelling(p->getType()))
             params.push(kp)
             idx += 1
         }

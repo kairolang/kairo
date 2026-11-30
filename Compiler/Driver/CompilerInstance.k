@@ -1925,7 +1925,7 @@ pub class CompilerInstance {
             var ident = IdentifierToken()
             ident.name  = sym->intern(seg->copy())
             ident.token = &null
-            mp.segments.push_back(ident)
+            mp.segments.push(ident)
         }
 
         return mp

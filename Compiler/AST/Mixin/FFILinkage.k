@@ -40,16 +40,15 @@ pub enum LinkageKind derives u8 {
 /// ClassLifecycle (polymorphism and triviality of an imported record) and
 /// EnumLayoutLowering (its size and alignment).
 pub class ForeignLayout {
-    pub var known:                bool                  = false ///< false: dependent or incomplete; nothing below is valid.
-    pub var size_bytes:           u64                   = 0
-    pub var align_bytes:          u64                   = 0
-    pub var field_offsets:        cxx::std::vector<u64> ///< bits, in field declaration order (non-static fields only).
-    pub var has_vfptr:            bool                  = false
-    pub var polymorphic:          bool                  = false
-    pub var abstract_:            bool                  = false
-    pub var trivially_copyable:   bool                  = false
-    pub var trivial_dtor:         bool                  = false
-    pub var trivial_default_ctor: bool                  = false
+    pub var known:                bool = false ///< false: dependent or incomplete; nothing below is valid.
+    pub var size_bytes:           u64  = 0
+    pub var align_bytes:          u64  = 0
+    pub var has_vfptr:            bool = false
+    pub var polymorphic:          bool = false
+    pub var abstract_:            bool = false
+    pub var trivially_copyable:   bool = false
+    pub var trivial_dtor:         bool = false
+    pub var trivial_default_ctor: bool = false
     /// Passed and returned as its bytes under the Itanium C++ ABI: no copy
     /// constructor, move constructor or destructor that is non-trivial for
     /// calls, which a `trivial_abi` record has with a destructor. The same
@@ -94,18 +93,18 @@ pub class <T> FFILinkage {
     pub var ffi_defined: bool = false
 
     // Functions.
-    pub var cxx_param_spellings: cxx::std::vector<string> ///< clang's spelling per value parameter (`self` has none), for resolved-call casts.
-    pub var cxx_return_spelling: string                   = ""
-    pub var ffi_c_variadic:      bool                     = false ///< C `...` after the last declared parameter.
-    pub var ffi_explicit:        bool                     = false ///< `explicit` ctor / conversion.
-    pub var ffi_noexcept:        bool                     = false
-    pub var ffi_deleted:         bool                     = false ///< `= delete` as written in the header; a member C++ deleted (a defaulted or implicit one it could not generate) is FnBodyKind::Delete without it.
-    pub var ffi_constexpr:       bool                     = false ///< a `constexpr` / `consteval` function, or a `constexpr` variable: a compile-time value to an eval context, which C++ computes.
-    pub var ffi_virtual:         bool                     = false
-    pub var ffi_pure_virtual:    bool                     = false
-    pub var ffi_static_member:   bool                     = false ///< static member function (no receiver).
-    pub var ffi_ref_qualifier:   u8                       = 0 ///< 0 none, 1 `&`, 2 `&&`.
-    pub var ffi_conversion_op:   bool                     = false ///< `operator T()`; the target is the return type.
+    pub var cxx_param_spellings: [string] ///< clang's spelling per param (incl. `self`? no: value params only), for resolved-call casts.
+    pub var cxx_return_spelling: string   = ""
+    pub var ffi_c_variadic:      bool     = false ///< C `...` after the last declared parameter.
+    pub var ffi_explicit:        bool     = false ///< `explicit` ctor / conversion.
+    pub var ffi_noexcept:        bool     = false
+    pub var ffi_deleted:         bool     = false ///< `= delete` as written in the header; a member C++ deleted (a defaulted or implicit one it could not generate) is FnBodyKind::Delete without it.
+    pub var ffi_constexpr:       bool     = false ///< a `constexpr` / `consteval` function, or a `constexpr` variable: a compile-time value to an eval context, which C++ computes.
+    pub var ffi_virtual:         bool     = false
+    pub var ffi_pure_virtual:    bool     = false
+    pub var ffi_static_member:   bool     = false ///< static member function (no receiver).
+    pub var ffi_ref_qualifier:   u8       = 0 ///< 0 none, 1 `&`, 2 `&&`.
+    pub var ffi_conversion_op:   bool     = false ///< `operator T()`; the target is the return type.
 
     // Records.
     pub var layout:       ForeignLayout
