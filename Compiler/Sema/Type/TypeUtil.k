@@ -446,17 +446,16 @@ pub class TypeUtil {
     /// The rule of each element of the tuple `f` declares it yields, in
     /// element order, read off the declaration as fn_iter_yield; empty
     /// when `f` does not yield a tuple.
-    fn fn_iter_yield_elems(self,
-                           f: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<IterYield> {
-        var        out = cxx::std::vector<IterYield>()
-        var unsafe *y  = self._fn_yielded(f)
+    fn fn_iter_yield_elems(self, f: unsafe *Declarations::FunctionDecl) -> [IterYield] {
+        var        out: [IterYield]
+        var unsafe *y               = self._fn_yielded(f)
         if y == &null || !self.is_tuple(y) {
             return out
         }
 
         var elems = self.tuple_elems(y)
         for var i: usize = 0; i < elems.size(); ++i {
-            out.push_back(self.iter_yield_of(elems[i]))
+            out.push(self.iter_yield_of(elems[i]))
         }
 
         return out
@@ -677,9 +676,9 @@ pub class TypeUtil {
     /// parameter half of Substitution::bound_ifaces, which every reader
     /// goes through: an associated type's bounds need its base substituted
     /// in, which this layer cannot do.
-    fn bound_ifaces(self, t: unsafe *Type) -> cxx::std::vector<unsafe *Type> {
-        var        out = cxx::std::vector<unsafe *Type>()
-        var unsafe *c  = canon_unqual(t)
+    fn bound_ifaces(self, t: unsafe *Type) -> [unsafe *Type] {
+        var        out: [unsafe *Type]
+        var unsafe *c                  = canon_unqual(t)
         if c == &null || !isa<Types::GenericParamType>(c) {
             return out
         }
@@ -691,9 +690,7 @@ pub class TypeUtil {
 
     /// bound_ifaces' half from the bound table: what `g`'s own
     /// declaration promised.
-    priv fn _declared_ifaces(self,
-                             g:          unsafe *Types::GenericParamType,
-                             @inout out: cxx::std::vector<unsafe *Type>) {
+    priv fn _declared_ifaces(self, g: unsafe *Types::GenericParamType, @inout out: [unsafe *Type]) {
         var it = self.sc->bounds.find(g->owner as usize as u64)
         if it == self.sc->bounds.end() {
             return
@@ -725,7 +722,7 @@ pub class TypeUtil {
                 continue
             }
 
-            out.push_back(canon_unqual(k->rhs->canonical))
+            out.push(canon_unqual(k->rhs->canonical))
         }
     }
 
@@ -733,9 +730,9 @@ pub class TypeUtil {
     /// (`X derives Mixin<X>`), as canonicals, in clause order; none when
     /// `t` is not a bare parameter. bound_ifaces' twin over the other half
     /// of the bound table: what lets a CRTP base cast itself down to X.
-    fn bound_bases(self, t: unsafe *Type) -> cxx::std::vector<unsafe *Type> {
-        var        out = cxx::std::vector<unsafe *Type>()
-        var unsafe *c  = canon_unqual(t)
+    fn bound_bases(self, t: unsafe *Type) -> [unsafe *Type] {
+        var        out: [unsafe *Type]
+        var unsafe *c                  = canon_unqual(t)
         if c == &null || !isa<Types::GenericParamType>(c) {
             return out
         }
@@ -772,7 +769,7 @@ pub class TypeUtil {
                 continue
             }
 
-            out.push_back(canon_unqual(k->rhs->canonical))
+            out.push(canon_unqual(k->rhs->canonical))
         }
 
         return out
@@ -790,11 +787,10 @@ pub class TypeUtil {
     /// body, as `<T impl I>` does; C++ drops the member from an instance
     /// that does not meet its clause (Speller::member_requires), so the
     /// body is never instantiated where they do not hold.
-    fn body_clauses(self,
-                    f: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<*ConstraintExpr> {
-        var        out     = cxx::std::vector<*ConstraintExpr>()
-        var unsafe *d      = unsafe (f as unsafe *Decl)
-        var        n:  u32 = 0
+    fn body_clauses(self, f: unsafe *Declarations::FunctionDecl) -> [*ConstraintExpr] {
+        var        out: [*ConstraintExpr]
+        var unsafe *d                     = unsafe (f as unsafe *Decl)
+        var        n:   u32               = 0
         while d != &null && n < 64 {
             n += 1
             self._clause_extras(d, &out)
@@ -811,21 +807,20 @@ pub class TypeUtil {
     /// Make `f`'s body_clauses the ones in force (SemaContext::clause_bounds)
     /// and return those they replace, for leave_body. A body typed on demand
     /// in the middle of another one sees its own clauses only.
-    fn enter_body(self,
-                  f: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<*ConstraintExpr> {
-        var saved = self.sc->clause_bounds
+    fn enter_body(self, f: unsafe *Declarations::FunctionDecl) -> [*ConstraintExpr] {
+        var saved = self.sc->clause_bounds.copy()
         self.sc->clause_bounds = self.body_clauses(f)
         return saved
     }
 
-    fn leave_body(self, const saved: cxx::std::vector<*ConstraintExpr>) {
-        self.sc->clause_bounds = saved
+    fn leave_body(self, const saved: [*ConstraintExpr]) {
+        self.sc->clause_bounds = saved.copy()
     }
 
     /// Append to `out` the interfaces the clauses in force grant the
     /// dependent type `t` (a bare parameter or an associated type), as
     /// canonical instances (`From<U>` keeps its arguments).
-    fn append_clause_ifaces(self, t: unsafe *Type, @inout out: cxx::std::vector<unsafe *Type>) {
+    fn append_clause_ifaces(self, t: unsafe *Type, @inout out: [unsafe *Type]) {
         var unsafe *c = canon_unqual(t)
         if c == &null || self.sc->clause_bounds.size() == 0 {
             return
@@ -847,7 +842,7 @@ pub class TypeUtil {
             }
 
             if !dup {
-                out.push_back(rc)
+                out.push(rc)
             }
         }
     }
@@ -892,7 +887,7 @@ pub class TypeUtil {
 
     /// The `impl` conjuncts of declaration `d`'s clause that body_clauses
     /// keeps (see there).
-    priv fn _clause_extras(self, d: unsafe *Decl, @inout out: cxx::std::vector<*ConstraintExpr>) {
+    priv fn _clause_extras(self, d: unsafe *Decl, @inout out: [*ConstraintExpr]) {
         var cs: [*ConstraintExpr]
         self.impl_conjuncts(decl_requires_clause(d), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
@@ -916,7 +911,7 @@ pub class TypeUtil {
                 }
             }
 
-            out.push_back(cs[i])
+            out.push(cs[i])
         }
     }
 

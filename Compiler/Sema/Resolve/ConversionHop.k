@@ -84,7 +84,7 @@ pub class ConversionHop {
     /// constness: the question is worth asking again once it is known.
     pub var any: bool = false
     /// The members of the name on `target`, in lookup order.
-    pub var members: cxx::std::vector<unsafe *Decl>
+    pub var members: [unsafe *Decl]
 
     fn ConversionHop(self) { }
 
@@ -110,7 +110,7 @@ pub class ConversionHop {
             return out
         }
 
-        var ops = cxx::std::vector<unsafe *Decl>()
+        var ops: [unsafe *Decl]
         ml->lookup(
             ty,
             DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
@@ -132,7 +132,7 @@ pub class ConversionHop {
                 continue
             }
 
-            var found = cxx::std::vector<unsafe *Decl>()
+            var found: [unsafe *Decl]
             if !ml->lookup(to, name, unsafe &found) || !ConversionHop::_all_functions(&found) {
                 continue
             }
@@ -198,7 +198,7 @@ pub class ConversionHop {
         return canon_unqual(ded.member_through(ty, rt))
     }
 
-    priv static fn _all_functions(ds: *cxx::std::vector<unsafe *Decl>) -> bool {
+    priv static fn _all_functions(ds: *[unsafe *Decl]) -> bool {
         for var i: usize = 0; i < ds->size(); ++i {
             if !isa<FunctionDecl>((*ds)[i]) {
                 return false

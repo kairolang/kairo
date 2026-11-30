@@ -160,7 +160,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
     /// A requirement call's witness is read off the receiver's bounds, and
     /// a body's `requires` clause adds to them (TypeUtil::body_clauses).
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         var saved = self.tu.enter_body(n)
         var out = ASTWriter<ExtensionLowering>::transform_function_decl(self, n)
         self.tu.leave_body(saved)

@@ -120,7 +120,7 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
         ASTWriter<LabelLowering>::run(self, run_tu)
     }
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         var saved = self._count
         self._count = 0
         var out = ASTWriter<LabelLowering>::transform_function_decl(self, n)
@@ -128,7 +128,7 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
         return out
     }
 
-    fn transform_labeled_stmt(self, n: *LabeledStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_labeled_stmt(self, n: *LabeledStmt) -> [*Stmt] {
         var name = self.sc->ctx->get_spelling(n->label)
         var e    = LoopLabel{}
         e.name = name.copy()
@@ -153,18 +153,16 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
             self._end_body(unwrap!(inner), top->cont)
         }
 
-        var out = cxx::std::vector<*Stmt>()
-        out.push_back(unwrap!(inner))
+        var out: [*Stmt]
+        out.push(unwrap!(inner))
         if top->brk_used {
-            out.push_back(
-                LabelIntrinsicStmt::create(self.ctx, n->range, top->brk),
-            )
+            out.push(LabelIntrinsicStmt::create(self.ctx, n->range, top->brk))
         }
 
         return out
     }
 
-    fn transform_break_stmt(self, n: *BreakStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_break_stmt(self, n: *BreakStmt) -> [*Stmt] {
         if !n->has_label {
             return self._one_stmt(n)
         }
@@ -176,7 +174,7 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
         )
     }
 
-    fn transform_continue_stmt(self, n: *ContinueStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_continue_stmt(self, n: *ContinueStmt) -> [*Stmt] {
         if !n->has_label {
             return self._one_stmt(n)
         }

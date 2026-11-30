@@ -545,7 +545,7 @@ pub class SemaContext {
     /// bound reader appends what these grant (TypeUtil::clause_ifaces).
     /// Set and put back around a body by each pass that walks one
     /// (TypeUtil::enter_body).
-    pub var clause_bounds: cxx::std::vector<*ConstraintExpr>
+    pub var clause_bounds: [*ConstraintExpr]
 
     /// Every `where` dispatch group of this TU that WhereGuardCheck passed,
     /// flat: one group is a run of members sharing `where_lead`, in

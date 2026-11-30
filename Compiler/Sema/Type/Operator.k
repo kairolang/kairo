@@ -367,7 +367,7 @@ pub class <T: type> OperatorTyping {
     /// sends it through the interface's witness (Compiler/Spec/Witnesses.md#call-sites).
     /// MemberTyping's `op []` reads it too, so a subscript and a binary
     /// operator on one T see the same bounds.
-    fn bound_ifaces(self, t: unsafe *Type) -> cxx::std::vector<unsafe *Type> {
+    fn bound_ifaces(self, t: unsafe *Type) -> [unsafe *Type] {
         return Substitution(self.dyn()->sc).bound_ifaces(t)
     }
 
@@ -375,7 +375,7 @@ pub class <T: type> OperatorTyping {
     /// then the bases its `derives` bounds name (Substitution::bound_scopes). A
     /// base's operator is an ordinary member, bound and emitted as one; an
     /// interface's is a requirement, called through the witness.
-    fn bound_scopes(self, t: unsafe *Type) -> cxx::std::vector<unsafe *Type> {
+    fn bound_scopes(self, t: unsafe *Type) -> [unsafe *Type] {
         return Substitution(self.dyn()->sc).bound_scopes(t)
     }
 
@@ -594,7 +594,7 @@ pub class <T: type> OperatorTyping {
         return unwrap!(file_tu)
     }
 
-    priv fn _has(self, const v: cxx::std::vector<unsafe *Decl>, d: unsafe *Decl) -> bool {
+    priv fn _has(self, const v: [unsafe *Decl], d: unsafe *Decl) -> bool {
         for var i: usize = 0; i < v.size(); ++i {
             if (v)[i] == d {
                 return true
@@ -614,8 +614,8 @@ pub class <T: type> OperatorTyping {
                     recv_ty:      unsafe *Type,
                     other:        unsafe *Type,
                     want_postfix: i32,
-                    cands:        unsafe *cxx::std::vector<unsafe *Decl>,
-                    frees:        unsafe *cxx::std::vector<unsafe *Decl>) {
+                    cands:        unsafe *[unsafe *Decl],
+                    frees:        unsafe *[unsafe *Decl]) {
         // A bounded parameter offers its bounds' requirements and nothing
         // else: no ADL, no free operator, since neither can be known to apply
         // to every T the bound admits. A base's free operators are no
@@ -650,7 +650,7 @@ pub class <T: type> OperatorTyping {
         // EITHER operand's class (DeclImport::declare_friend).
         self._move_friends(&*cands, frees)
         if other != &null && self.dyn()->tu.record_decl(other) != &null {
-            var theirs = cxx::std::vector<unsafe *Decl>()
+            var theirs: [unsafe *Decl]
             self.dyn()->ml.lookup(
                 self.dyn()->tu.strip_nullable(other),
                 name,
@@ -667,7 +667,7 @@ pub class <T: type> OperatorTyping {
                     continue
                 }
 
-                frees->push_back(theirs[i])
+                frees->push(theirs[i])
             }
         }
 
@@ -700,7 +700,7 @@ pub class <T: type> OperatorTyping {
                     continue
                 }
 
-                frees->push_back(d)
+                frees->push(d)
             }
         }
 
@@ -715,21 +715,19 @@ pub class <T: type> OperatorTyping {
     }
 
     /// Move the non-methods member lookup found (hidden friends) to `frees`.
-    priv fn _move_friends(self,
-                          @inout cands: cxx::std::vector<unsafe *Decl>,
-                          frees:        unsafe *cxx::std::vector<unsafe *Decl>) {
-        var keep = cxx::std::vector<unsafe *Decl>()
+    priv fn _move_friends(self, @inout cands: [unsafe *Decl], frees: unsafe *[unsafe *Decl]) {
+        var keep: [unsafe *Decl]
         for var i: usize = 0; i < cands.size(); ++i {
             var unsafe *f = dyn_cast<FunctionDecl>((cands)[i])
             if f != &null && !f->is_method() && decl_is_imported((cands)[i]) {
                 if !self._has(*frees, (cands)[i]) {
-                    frees->push_back((cands)[i])
+                    frees->push((cands)[i])
                 }
 
                 continue
             }
 
-            keep.push_back((cands)[i])
+            keep.push((cands)[i])
         }
 
         (cands) = keep
@@ -744,7 +742,7 @@ pub class <T: type> OperatorTyping {
     /// conversion per operand decide it; a dependent parameter is the
     /// instantiation's to decide, so it stays.
     priv fn _filter_free_applies(self,
-                                 @inout v: cxx::std::vector<unsafe *Decl>,
+                                 @inout v: [unsafe *Decl],
                                  recv_ty:  unsafe *Type,
                                  other:    unsafe *Type) {
         // C++ looks an operator function up only when an operand has class
@@ -754,7 +752,7 @@ pub class <T: type> OperatorTyping {
         // (CustomizableOptional's `!=`) made `dyn_cast<TagDecl>(m) !=
         // &null` an SC063E with no viable candidate.
         var cxx_ok = self._class_or_enum(recv_ty) || self._class_or_enum(other)
-        var keep   = cxx::std::vector<unsafe *Decl>()
+        var keep: [unsafe *Decl]
         for var i: usize = 0; i < v.size(); ++i {
             var unsafe *f = dyn_cast<FunctionDecl>((v)[i])
             if f != &null && !cxx_ok && decl_is_imported((v)[i]) {
@@ -762,7 +760,7 @@ pub class <T: type> OperatorTyping {
             }
 
             if f == &null || self._free_may_apply(f, recv_ty, other) {
-                keep.push_back((v)[i])
+                keep.push((v)[i])
             }
         }
 
@@ -828,15 +826,15 @@ pub class <T: type> OperatorTyping {
         ) != ImplicitRank::None
     }
 
-    priv fn _filter_fixity(self, @inout v: cxx::std::vector<unsafe *Decl>, postfix: bool) {
-        var keep = cxx::std::vector<unsafe *Decl>()
+    priv fn _filter_fixity(self, @inout v: [unsafe *Decl], postfix: bool) {
+        var keep: [unsafe *Decl]
         for var i: usize = 0; i < v.size(); ++i {
             var unsafe *f = dyn_cast<FunctionDecl>((v)[i])
             if f != &null && OperatorFacts::is_postfix(f) != postfix {
                 continue
             }
 
-            keep.push_back((v)[i])
+            keep.push((v)[i])
         }
 
         (v) = keep
@@ -899,9 +897,9 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var name  = DeclName::op_name(k0, k1)
-        var cands = cxx::std::vector<unsafe *Decl>()
-        var frees = cxx::std::vector<unsafe *Decl>()
+        var name                  = DeclName::op_name(k0, k1)
+        var cands: [unsafe *Decl]
+        var frees: [unsafe *Decl]
         self._gather(
             name,
             recv_ty,
@@ -929,7 +927,7 @@ pub class <T: type> OperatorTyping {
         if cands.size() == 0 && frees.size() == 0 && !copy_recv {
             hop = self._operand_hop(n, k0, recv, name)
             if hop.conv != &null {
-                cands = hop.members
+                cands = hop.members.copy()
             }
         }
 
@@ -1117,7 +1115,7 @@ pub class <T: type> OperatorTyping {
         }
 
         if from != TokenKind::TkUnknown {
-            var own = cxx::std::vector<unsafe *Decl>()
+            var own: [unsafe *Decl]
             if self.dyn()->ml.lookup(
                 canon_unqual(rv),
                 DeclName::op_name(from, TokenKind::TkUnknown),
@@ -1561,8 +1559,8 @@ pub class <T: type> OperatorTyping {
             // No `op in` is declared at all, member or free: the instance
             // would reach clang with an `in` token, so it is the concrete
             // form's error.
-            var in_cands = cxx::std::vector<unsafe *Decl>()
-            var in_frees = cxx::std::vector<unsafe *Decl>()
+            var in_cands: [unsafe *Decl]
+            var in_frees: [unsafe *Decl]
             self._gather(
                 DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
                 rt,
@@ -2130,13 +2128,13 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var name  = DeclName::op_name(k)
-        var found = cxx::std::vector<unsafe *Decl>()
+        var name                  = DeclName::op_name(k)
+        var found: [unsafe *Decl]
         self.dyn()->ml.lookup(vc, name, unsafe &found)
-        var own = cxx::std::vector<unsafe *Decl>()
+        var own: [unsafe *Decl]
         for var i: usize = 0; i < found.size(); ++i {
             if self._of_nullable_extension(found[i]) {
-                own.push_back(found[i])
+                own.push(found[i])
             }
         }
 
@@ -2145,9 +2143,9 @@ pub class <T: type> OperatorTyping {
         }
 
         *claimed = true
-        var unsafe *inner = cast<NullableType>(vc)->inner
-        var        theirs = cxx::std::vector<unsafe *Decl>()
-        var        tfrees = cxx::std::vector<unsafe *Decl>()
+        var unsafe *inner                 = cast<NullableType>(vc)->inner
+        var        theirs: [unsafe *Decl]
+        var        tfrees: [unsafe *Decl]
         var builtin = inner != &null && self.dyn()->tu.kind_of(inner) != BuiltinKind::COUNT
         // T "has" the operator when it declares it or one type_binary
         // derives it from: `<` from `op <=>`, `+` from `op +=`.
@@ -2293,8 +2291,8 @@ pub class <T: type> OperatorTyping {
     /// Anything named `op ==` or `op <=>` applies to `t`: the user
     /// operators an ADT's `==` would bind before its tag compare.
     priv fn _declares_eq(self, t: unsafe *Type) -> bool {
-        var c = cxx::std::vector<unsafe *Decl>()
-        var f = cxx::std::vector<unsafe *Decl>()
+        var c: [unsafe *Decl]
+        var f: [unsafe *Decl]
         self._gather(
             DeclName::op_name(TokenKind::OpEqualEqual, TokenKind::TkUnknown),
             t,
@@ -2433,8 +2431,8 @@ pub class <T: type> OperatorTyping {
     /// Every `op k` found for `lt` and `rt` is a member the record
     /// declares itself: none is free and none is an extension's.
     priv fn _record_declares_op(self, k: TokenKind, lt: unsafe *Type, rt: unsafe *Type) -> bool {
-        var cands = cxx::std::vector<unsafe *Decl>()
-        var frees = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
+        var frees: [unsafe *Decl]
         self._gather(
             DeclName::op_name(k, TokenKind::TkUnknown),
             lt,
@@ -2756,8 +2754,8 @@ pub class <T: type> OperatorTyping {
                          const label: string,
                          found:       unsafe *bool) -> unsafe *Type {
         *found = false
-        var cands = cxx::std::vector<unsafe *Decl>()
-        var frees = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
+        var frees: [unsafe *Decl]
         self._gather(
             DeclName::op_name(k, TokenKind::TkUnknown),
             li,
@@ -2970,8 +2968,8 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var cands = cxx::std::vector<*Decl>()
-        cands.push_back(d)
+        var cands: [*Decl]
+        cands.push(d)
         var fargs: [ArgInfo]
         fargs.push(self._typed_arg(n->lhs, lt))
         fargs.push(self._typed_arg(n->rhs, rt))
@@ -4424,10 +4422,10 @@ pub class <T: type> OperatorTyping {
         var l_rec   = self.dyn()->tu.kind_of(lt) == BuiltinKind::COUNT
         var foreign = l_rec && decl_is_imported(self.dyn()->tu.record_decl(lt))
 
-        var c_cands = cxx::std::vector<unsafe *Decl>()
-        var c_frees = cxx::std::vector<unsafe *Decl>()
-        var b_cands = cxx::std::vector<unsafe *Decl>()
-        var b_frees = cxx::std::vector<unsafe *Decl>()
+        var c_cands: [unsafe *Decl]
+        var c_frees: [unsafe *Decl]
+        var b_cands: [unsafe *Decl]
+        var b_frees: [unsafe *Decl]
         self._gather(
             DeclName::op_name(k, TokenKind::TkUnknown),
             lt,

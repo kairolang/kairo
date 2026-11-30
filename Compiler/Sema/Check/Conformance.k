@@ -439,7 +439,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         for var i: usize = 0; i < names.size(); ++i {
-            var cands = cxx::std::vector<unsafe *Decl>()
+            var cands: [unsafe *Decl]
             self.ml.lookup(
                 c,
                 DeclName::ident(imms->intern_ident_copy(names[i])),
@@ -2270,7 +2270,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _named_member(self,
                           x: unsafe *Type,
                           m: unsafe *Declarations::FunctionDecl) -> unsafe *Decl {
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         self.ml.lookup(x, self._name_of(m), unsafe &cands)
         for var i: usize = 0; i < cands.size(); ++i {
             var unsafe *f = dyn_cast<Declarations::FunctionDecl>(cands[i])
@@ -2290,8 +2290,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _declares_alias(self,
                             x:  unsafe *Type,
                             ta: unsafe *Declarations::TypeAliasDecl) -> bool {
-        var cands  = cxx::std::vector<unsafe *Decl>()
-        var *imms? = self.sc->ctx->get_imm_table()
+        var cands: [unsafe *Decl]
+        var *imms?                = self.sc->ctx->get_imm_table()
         self.ml.lookup(
             x,
             DeclName::ident(unwrap!(imms)->intern_ident_copy(self.tu.decl_name(ta))),
@@ -4641,7 +4641,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return false
         }
 
-        var cis = cxx::std::vector<unsafe *Type>()
+        var cis: [unsafe *Type]
         self.tu.append_clause_ifaces(unsafe (g as unsafe *Type), &cis)
         for var i: usize = 0; i < cis.size(); ++i {
             if self._iface_grants(cis[i], rhs) {
@@ -6536,8 +6536,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return &null
         }
 
-        var unsafe *pd   = self.tu.pattern_of(rd)
-        var        cands = cxx::std::vector<unsafe *Decl>()
+        var unsafe *pd                   = self.tu.pattern_of(rd)
+        var        cands: [unsafe *Decl]
         self.ml.lookup(
             c,
             DeclName::ident(imms->intern_ident_copy("copy")),
@@ -6700,7 +6700,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return self._ctor_implementation(x, iface, idecl, m)
         }
 
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         self.ml.lookup(x, self._name_of(m), unsafe &cands)
         for var i: usize = 0; i < cands.size(); ++i {
             var unsafe *f = dyn_cast<Declarations::FunctionDecl>(cands[i])
@@ -7069,8 +7069,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         *out = t
         // The alias, when x declares one (a default has none): codegen
         // spells the type either way, the decl is for the report's note.
-        var cands  = cxx::std::vector<unsafe *Decl>()
-        var *imms? = self.sc->ctx->get_imm_table()
+        var cands: [unsafe *Decl]
+        var *imms?                = self.sc->ctx->get_imm_table()
         self.ml.lookup(
             x,
             DeclName::ident(unwrap!(imms)->intern_ident_copy(self.tu.decl_name(ta))),
@@ -7872,8 +7872,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             // Declared, but not in the requirement's shape: a generic
             // associated type needs a generic alias of its arity, and a plain
             // one a plain alias.
-            var acands  = cxx::std::vector<unsafe *Decl>()
-            var *aimms? = self.sc->ctx->get_imm_table()
+            var acands: [unsafe *Decl]
+            var *aimms?                = self.sc->ctx->get_imm_table()
             self.ml.lookup(
                 x,
                 DeclName::ident(unwrap!(aimms)->intern_ident_copy(an)),
@@ -8096,8 +8096,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                                x:        unsafe *Type,
                                const xs: string,
                                const is: string) {
-        var cands  = cxx::std::vector<unsafe *Decl>()
-        var *imms? = self.sc->ctx->get_imm_table()
+        var cands: [unsafe *Decl]
+        var *imms?                = self.sc->ctx->get_imm_table()
         self.ml.lookup(
             x,
             DeclName::ident(unwrap!(imms)->intern_ident_copy("copy")),

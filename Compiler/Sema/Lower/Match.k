@@ -313,7 +313,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// # entry points
 
     /// Labels are function-scoped, so the match number restarts per function.
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         var saved = self._fn_matches
         self._fn_matches = 0
         var out = ASTWriter<MatchLowering>::transform_function_decl(self, n)
@@ -321,7 +321,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return out
     }
 
-    fn transform_match_stmt(self, n: *MatchStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_match_stmt(self, n: *MatchStmt) -> [*Stmt] {
         ASTWriter<MatchLowering>::transform_match_stmt(self, n) // inner matches, guards, bodies first.
         var *out? = self._lower(
             n->scrutinee,
@@ -366,7 +366,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// A value-form match whose value is discarded is the statement form:
     /// no arm index, no ternary.
-    fn transform_expression_stmt(self, n: *ExpressionStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_expression_stmt(self, n: *ExpressionStmt) -> [*Stmt] {
         var *m? = dyn_cast_if_present<MatchExpr>(self.tu.strip_parens(n->expr))
         if m == &null {
             return ASTWriter<MatchLowering>::transform_expression_stmt(self, n)

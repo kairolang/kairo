@@ -793,7 +793,7 @@ pub class ForeignInstantiate {
     /// The answer is a CxxDeduce.
     fn deduce_call(self,
                    f:               unsafe *Decl,
-                   explicit_args:   unsafe *cxx::std::vector<unsafe *Type>,
+                   explicit_args:   unsafe *[unsafe *Type],
                    arg_tys:         unsafe *[unsafe *Type],
                    arg_cats:        unsafe *[Expr::ValueCategory],
                    sink:            *BufferedDiagSink,
@@ -941,7 +941,7 @@ pub class ForeignInstantiate {
                        f:                   unsafe *Decl,
                        ftd:                 unsafe *clang::FunctionTemplateDecl,
                        hs:                  unsafe *HeaderSet,
-                       const explicit_args: cxx::std::vector<unsafe *Type>,
+                       const explicit_args: [unsafe *Type],
                        const arg_tys:       [unsafe *Type],
                        const arg_cats:      [Expr::ValueCategory],
                        sink:                *BufferedDiagSink?,

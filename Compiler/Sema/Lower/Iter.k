@@ -326,7 +326,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// The binder being written takes a generator's own value (_given).
     priv var _give: bool = false
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         if n->is_eval() {
             self._in_eval_fn += 1
         }
@@ -339,7 +339,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         return out
     }
 
-    fn transform_ranged_for_stmt(self, n: *RangedForStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_ranged_for_stmt(self, n: *RangedForStmt) -> [*Stmt] {
         if n->is_eval && self._in_eval_fn > 0 {
             n->is_eval = false
         }
@@ -379,7 +379,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     }
 
     /// The label stays on the loop: `{ locals; label: while ... }`.
-    fn transform_labeled_stmt(self, n: *LabeledStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_labeled_stmt(self, n: *LabeledStmt) -> [*Stmt] {
         var *rf? = dyn_cast<RangedForStmt>(n->inner)
         if rf == &null || rf->is_eval {
             return ASTWriter<IterLowering>::transform_labeled_stmt(self, n)

@@ -741,7 +741,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     /// # bodies
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         var unsafe *r = self._result_of(n)
         if n->body_block == &null && n->body_expr == &null {
             return ASTWriter<PanicLowering>::transform_function_decl(self, n)
@@ -826,7 +826,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         lb.freeze_into(&body->body)
     }
 
-    fn transform_variable_decl(self, n: unsafe *VariableDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_variable_decl(self, n: unsafe *VariableDecl) -> [unsafe *Decl] {
         if self._b.fn_r != &null {
             self._b.locals.push(n)
         }
@@ -836,7 +836,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     /// # return and panic (§4.2)
 
-    fn transform_return_stmt(self, n: *ReturnStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_return_stmt(self, n: *ReturnStmt) -> [*Stmt] {
         if self._b.fn_r == &null {
             return ASTWriter<PanicLowering>::transform_return_stmt(self, n)
         }
@@ -871,7 +871,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             n->value = unwrap!(self.transform_expr(n->value))
         }
 
-        var out = cxx::std::vector<*Stmt>()
+        var out: [*Stmt]
         // A value that can leave the function (a held call's `return`, an
         // arm's jump) is computed first: codegen builds the Ok payload in a
         // lambda, where a `return` would leave the lambda instead.
@@ -882,11 +882,11 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         if self.tu.is_void(self._b.fn_t) {
             // `return f()` of a void f: run it, then return Ok.
             if n->value != &null {
-                out.push_back(ExpressionStmt::create(self.ctx, at, n->value))
+                out.push(ExpressionStmt::create(self.ctx, at, n->value))
             }
 
             n->value = self.q.panic_ok(at, self._b.fn_r, &null)
-            out.push_back(n)
+            out.push(n)
             return out
         }
 
@@ -896,13 +896,13 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             self._conv(self._moved_local(unwrap!(n->value)), self._b.fn_t),
         )
 
-        out.push_back(n)
+        out.push(n)
         return out
     }
 
-    fn transform_panic_stmt(self, n: *PanicStmt) -> cxx::std::vector<*Stmt> {
-        var out = cxx::std::vector<*Stmt>()
-        var at  = n->range
+    fn transform_panic_stmt(self, n: *PanicStmt) -> [*Stmt] {
+        var out: [*Stmt]
+        var at           = n->range
         // A re-panic forwards the result the error is held in, word 0 as
         // it is: the original site (§3.4).
         if n->repanic != &null && !self._is_cxx_binder(n->repanic) {
@@ -938,7 +938,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var *pv? = if (tg.slot == &null) => (self._moved_local(unwrap!(payload))) else => payload
         var *v   = self.q.panic_err(at, tg.type_, x, site, pv)
         if tg.slot == &null {
-            out.push_back(ReturnStmt::create(self.ctx, at, v))
+            out.push(ReturnStmt::create(self.ctx, at, v))
             return out
         }
 
@@ -967,8 +967,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return out
         }
 
-        var stmts = cxx::std::vector<*Stmt>()
-        var bound = llvm::SmallVector<*Expr, 8>()
+        var stmts: [*Stmt]
+        var bound          = llvm::SmallVector<*Expr, 8>()
         // One placeholder per field: the written order rebinds every slot below.
         for var i: usize = 0; i < n->fields.size(); ++i {
             bound.push_back(n->fields[i])
@@ -1018,11 +1018,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     /// `var __kairo_vK = e;` onto `out`, and its value moved out (a class
     /// object) or read (anything else).
-    priv fn _bound(self, at: SourceRange, e: *Expr, out: unsafe *cxx::std::vector<*Stmt>) -> *Expr {
+    priv fn _bound(self, at: SourceRange, e: *Expr, out: unsafe *[*Stmt]) -> *Expr {
         var unsafe *vd = self.synth.local(at, "v", e->type_, e)
-        out->push_back(
-            DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)),
-        )
+        out->push(DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)))
 
         var        *use = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
         var unsafe *c   = canon_unqual(e->type_)
@@ -1262,7 +1260,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     /// A statement that IS a panicking call: the held result is tested and
     /// dropped, with no statement expression around it.
-    fn transform_expression_stmt(self, n: *ExpressionStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_expression_stmt(self, n: *ExpressionStmt) -> [*Stmt] {
         var pc = self._as_call(n->expr)
         if pc.call == &null {
             return ASTWriter<PanicLowering>::transform_expression_stmt(self, n)
@@ -1283,10 +1281,10 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             lb.push(self._test_deliver(n->range, h))
         }
 
-        var out  = cxx::std::vector<*Stmt>()
-        var *blk = CompoundStmt::create(self.ctx, n->range)
+        var out: [*Stmt]
+        var *blk         = CompoundStmt::create(self.ctx, n->range)
         lb.freeze_into(&blk->body)
-        out.push_back(blk)
+        out.push(blk)
         return out
     }
 
@@ -1315,7 +1313,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     /// `if !ok(h) { <deliver h> }`.
     priv fn _test_deliver(self, at: SourceRange, h: unsafe *VariableDecl) -> *Stmt {
-        var stmts = cxx::std::vector<*Stmt>()
+        var stmts: [*Stmt]
         self._deliver(at, h, unsafe &stmts)
         return ConditionalStmt::create(
             self.ctx,
@@ -1470,10 +1468,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// The error held in `h`, to the innermost target: returned (moved, or
     /// forwarded into the result), or put into the `try`'s slot before a
     /// jump to its dispatch.
-    priv fn _deliver(self,
-                     at:  SourceRange,
-                     h:   unsafe *VariableDecl,
-                     out: unsafe *cxx::std::vector<*Stmt>) {
+    priv fn _deliver(self, at: SourceRange, h: unsafe *VariableDecl, out: unsafe *[*Stmt]) {
         if self._b.targets.size() == 0 {
             kairo::std::ice_fail(
                 "PanicLowering: an error with nowhere to go; PanicEffectChecking gate failure",
@@ -1490,7 +1485,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         if tg.slot == &null {
-            out->push_back(ReturnStmt::create(self.ctx, at, v))
+            out->push(ReturnStmt::create(self.ctx, at, v))
             return
         }
 
@@ -1505,13 +1500,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// (transform_ranged_for_stmt), the outermost one's the real goto. A
     /// delivery to the function's return needs none of this: a `return`
     /// in a copy already goes out through EmitIR's flag and value slot.
-    priv fn _to_slot(self,
-                     at:         SourceRange,
-                     t:          usize,
-                     v:          *Expr,
-                     @inout out: cxx::std::vector<*Stmt>) {
+    priv fn _to_slot(self, at: SourceRange, t: usize, v: *Expr, @inout out: [*Stmt]) {
         var tg = self._b.targets[t]
-        out.push_back(
+        out.push(
             ExpressionStmt::create(self.ctx, at, self._slot_put(at, tg.slot, v)),
         )
 
@@ -1565,12 +1556,12 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
             put->type_          = flag->type_
             put->value_category = Expr::ValueCategory::LValue
-            out.push_back(ExpressionStmt::create(self.ctx, at, put))
+            out.push(ExpressionStmt::create(self.ctx, at, put))
 
             j->ef_leave = true
         }
 
-        out.push_back(j)
+        out.push(j)
     }
 
     /// An `eval for`, or a `for` over a pack: EmitIR expands the body into a
@@ -1579,7 +1570,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// `try`: `if flag { jump }`: the goto to its dispatch when the `try`
     /// is right outside this loop, else (another copy around this one, also
     /// inside the `try`) the stop of that copy, which repeats this.
-    fn transform_ranged_for_stmt(self, n: *RangedForStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_ranged_for_stmt(self, n: *RangedForStmt) -> [*Stmt] {
         if !n->is_eval && n->iter_kind != IterKind::Pack {
             return ASTWriter<PanicLowering>::transform_ranged_for_stmt(self, n)
         }
@@ -1594,8 +1585,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         self._b.copy_bars.push(self._b.targets.size())
         n->body = cast<CompoundStmt>(unwrap!(self.transform_stmt_scalar(n->body)))
         self._b.copy_bars.pop()
-        var out = cxx::std::vector<*Stmt>()
-        out.push_back(n)
+        var out: [*Stmt]
+        out.push(n)
         var keep: [PanicCopyExit]
         for var k: usize = 0; k < self._b.copy_exits.size(); ++k {
             var ex = self._b.copy_exits[k]
@@ -1613,15 +1604,15 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 }
             }
 
-            var jv = cxx::std::vector<*Stmt>()
-            jv.push_back(j)
+            var jv: [*Stmt]
+            jv.push(j)
             var *cond = self.synth.use_of(
                 tg.efj,
                 at,
                 Expr::ValueCategory::LValue,
             )
 
-            out.push_back(
+            out.push(
                 ConditionalStmt::create(
                     self.ctx,
                     at,
@@ -1650,7 +1641,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     /// # try / catch (§4.4)
 
-    fn transform_try_catch_stmt(self, n: *TryCatchStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_try_catch_stmt(self, n: *TryCatchStmt) -> [*Stmt] {
         var at                = n->range
         var arms:  [PanicArm]
         var cxx_v: [PanicArm]
@@ -1674,7 +1665,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             }
         }
 
-        var out = cxx::std::vector<*Stmt>()
+        var out: [*Stmt]
         // Nothing reaches it: the body alone; no panic arm runs (a C++ one
         // may: the body is its C++ `try`).
         if n->reach.size() == 0 {
@@ -1692,7 +1683,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 only = self._cxx_try(at, only, &cxx_v, &null)
             }
 
-            out.push_back(unwrap!(only))
+            out.push(unwrap!(only))
             return out
         }
 
@@ -1715,20 +1706,18 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 unsafe &lb,
             )
 
-            var okv = cxx::std::vector<*Stmt>()
+            var okv: [*Stmt]
             if shape > 0 {
                 var unsafe *vt = self._value_of(pc.rc)
                 self._replace_call(s, shape, self._read_value(at, h, vt))
                 var done = self.transform_stmt(s)
                 for var i: usize = 0; i < done.size(); ++i {
-                    okv.push_back(done[i])
+                    okv.push(done[i])
                 }
             }
 
-            var errv = cxx::std::vector<*Stmt>()
-            errv.push_back(
-                self._dispatch(at, h, &arms, &null, unsafe &n->reach),
-            )
+            var errv: [*Stmt]
+            errv.push(self._dispatch(at, h, &arms, &null, unsafe &n->reach))
 
             lb.push(
                 ConditionalStmt::create(
@@ -1742,7 +1731,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
             var *blk = CompoundStmt::create(self.ctx, at)
             lb.freeze_into(&blk->body)
-            out.push_back(blk)
+            out.push(blk)
             return out
         }
 
@@ -1791,7 +1780,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         var *blk = CompoundStmt::create(self.ctx, at)
         lb.freeze_into(&blk->body)
-        out.push_back(blk)
+        out.push(blk)
         return out
     }
 
@@ -1834,9 +1823,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             self._cxx_depth += 1
             var *v? = self.transform_expr(n->try_expr)
             self._cxx_depth -= 1
-            var bv = cxx::std::vector<*Stmt>()
+            var bv: [*Stmt]
             if res != &null {
-                bv.push_back(
+                bv.push(
                     ExpressionStmt::create(
                         self.ctx,
                         at,
@@ -1844,7 +1833,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                     ),
                 )
             } else {
-                bv.push_back(ExpressionStmt::create(self.ctx, at, v))
+                bv.push(ExpressionStmt::create(self.ctx, at, v))
             }
 
             lb.push(self._cxx_try(at, self.synth.block(at, bv), &cxx_v, res))
@@ -1854,9 +1843,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             self._retype(pc)
             var unsafe *h = self.synth.bind(at, "p", pc.rc, pc.call, unsafe &lb)
 
-            var okv = cxx::std::vector<*Stmt>()
+            var okv: [*Stmt]
             if res != &null {
-                okv.push_back(
+                okv.push(
                     ExpressionStmt::create(
                         self.ctx,
                         at,
@@ -1869,8 +1858,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 )
             }
 
-            var errv = cxx::std::vector<*Stmt>()
-            errv.push_back(self._dispatch(at, h, &arms, res, unsafe &n->reach))
+            var errv: [*Stmt]
+            errv.push(self._dispatch(at, h, &arms, res, unsafe &n->reach))
             lb.push(
                 ConditionalStmt::create(
                     self.ctx,
@@ -1906,9 +1895,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 )
             }
 
-            var bv = cxx::std::vector<*Stmt>()
+            var bv: [*Stmt]
             if res != &null {
-                bv.push_back(
+                bv.push(
                     ExpressionStmt::create(
                         self.ctx,
                         at,
@@ -1916,10 +1905,10 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                     ),
                 )
             } else {
-                bv.push_back(ExpressionStmt::create(self.ctx, at, v))
+                bv.push(ExpressionStmt::create(self.ctx, at, v))
             }
 
-            bv.push_back(JumpIntrinsicStmt::create(self.ctx, at, done))
+            bv.push(JumpIntrinsicStmt::create(self.ctx, at, done))
 
             var *bs = self.synth.block(at, bv)
             lb.push(
@@ -1971,8 +1960,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                      res:          unsafe *VariableDecl) -> *Stmt {
         var *blk? = dyn_cast<CompoundStmt>(unwrap!(body))
         if blk == &null {
-            var one = cxx::std::vector<*Stmt>()
-            one.push_back(unwrap!(body))
+            var one: [*Stmt]
+            one.push(unwrap!(body))
             blk = self.synth.block(at, one)
         }
 
@@ -1980,8 +1969,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         t->cxx = true
         var cas: [CatchArm]
         for var i: usize = 0; i < cxx_v.size(); ++i {
-            var unsafe *a    = unsafe &(cxx_v)[i]
-            var        stmts = cxx::std::vector<*Stmt>()
+            var unsafe *a             = unsafe &(cxx_v)[i]
+            var        stmts: [*Stmt]
             if a->decl != &null && isa<VariableDecl>(a->decl) {
                 var unsafe *vd = cast<VariableDecl>(a->decl)
                 var unsafe *et = canon_unqual(a->filter->canonical)
@@ -2122,7 +2111,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         if left && bare >= 0 {
             tail = self._bare_arm(at, h, unsafe &(arms)[bare as usize], res)
         } else if left {
-            var stmts = cxx::std::vector<*Stmt>()
+            var stmts: [*Stmt]
             self._deliver(at, h, unsafe &stmts)
             tail = self.synth.block(at, stmts)
         }
@@ -2151,7 +2140,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         if tail == &null {
-            var none = cxx::std::vector<*Stmt>()
+            var none: [*Stmt]
             tail = self.synth.block(at, none)
         }
 
@@ -2165,7 +2154,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                        a:   unsafe *PanicArm,
                        e:   unsafe *Type,
                        res: unsafe *VariableDecl) -> *CompoundStmt {
-        var stmts = cxx::std::vector<*Stmt>()
+        var stmts: [*Stmt]
         if a->decl != &null && isa<VariableDecl>(a->decl) {
             var unsafe *vd = cast<VariableDecl>(a->decl)
             var unsafe *et = e
@@ -2181,7 +2170,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 e,
             )
 
-            stmts.push_back(
+            stmts.push(
                 DeclStmt::create(
                     self.ctx,
                     a->range,
@@ -2201,8 +2190,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                       h:   unsafe *VariableDecl,
                       a:   unsafe *PanicArm,
                       res: unsafe *VariableDecl) -> *CompoundStmt {
-        var        stmts   = cxx::std::vector<*Stmt>()
-        var unsafe *holder = h
+        var        stmts:  [*Stmt]
+        var unsafe *holder         = h
         if a->decl != &null && isa<VariableDecl>(a->decl) {
             var unsafe *vd = cast<VariableDecl>(a->decl)
             var unsafe *bt = vd->type_
@@ -2225,7 +2214,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                            )
 
                 vd->storage = StorageClass::Var
-                stmts.push_back(
+                stmts.push(
                     DeclStmt::create(
                         self.ctx,
                         a->range,
@@ -2248,19 +2237,19 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                       a:          unsafe *PanicArm,
                       holder:     unsafe *VariableDecl,
                       res:        unsafe *VariableDecl,
-                      @inout out: cxx::std::vector<*Stmt>) {
+                      @inout out: [*Stmt]) {
         var ph = PanicHolder()
         ph.decl   = a->decl
         ph.holder = holder
         self._b.holders.push(ph)
         if a->sbody != &null {
-            out.push_back(
+            out.push(
                 unwrap!(self.transform_stmt_scalar(a->sbody)),
             )
         } else if a->ebody != &null {
             var *se? = dyn_cast_if_present<Expressions::StmtExpr>(a->ebody)
             if se != &null && se->is_jump {
-                out.push_back(unwrap!(self.transform_stmt_scalar(se->body)))
+                out.push(unwrap!(self.transform_stmt_scalar(se->body)))
             } else {
                 var *v? = self.transform_expr(a->ebody)
                 // An arm of type `!` (`crash!()`, a call of a `-> !` fn) fits
@@ -2272,7 +2261,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                     v = self._slot_put(a->range, res, v)
                 }
 
-                out.push_back(ExpressionStmt::create(self.ctx, a->range, v))
+                out.push(ExpressionStmt::create(self.ctx, a->range, v))
             }
         }
 

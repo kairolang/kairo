@@ -1231,7 +1231,7 @@ pub class Substitution {
         var *imms? = self.sc->ctx->get_imm_table()
         var ml     = MemberLookup(self.sc)
         ml.index_extensions()
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         ml.lookup(
             x,
             DeclName::ident(unwrap!(imms)->intern_ident_copy(nm)),
@@ -1433,7 +1433,7 @@ pub class Substitution {
     /// `T`, `T::Item`, `T::Map<K>`, `T::Item::Inner`: member lookup,
     /// statics, nested associated types, constructors, operators and the
     /// witness a call or a spelling goes through all read this.
-    fn bound_ifaces(self, t: unsafe *Type) -> cxx::std::vector<unsafe *Type> {
+    fn bound_ifaces(self, t: unsafe *Type) -> [unsafe *Type] {
         var unsafe *c = canon_unqual(t)
         if c == &null || !isa<AssocType>(c) {
             return self.tu.bound_ifaces(t)
@@ -1448,15 +1448,15 @@ pub class Substitution {
     }
 
     /// bound_ifaces of associated type `a` from its declaration alone.
-    priv fn _declared_assoc_ifaces(self, a: unsafe *AssocType) -> cxx::std::vector<unsafe *Type> {
-        var out = cxx::std::vector<unsafe *Type>()
+    priv fn _declared_assoc_ifaces(self, a: unsafe *AssocType) -> [unsafe *Type] {
+        var out: [unsafe *Type]
         if a->bounds_state == (BoundsState::Done as u8) {
             // Published by set_assoc_bounds after a release fence; the
             // canonical node is build-wide and other TUs' Semas fill it
             // from pool workers.
             cxx::std::atomic_thread_fence(cxx::std::memory_order_acquire)
             for var i: usize = 0; i < a->bounds.size(); ++i {
-                out.push_back(a->bounds[i])
+                out.push(a->bounds[i])
             }
 
             return out
@@ -1509,12 +1509,12 @@ pub class Substitution {
     /// (ChainBinding's ParamBounds). A base's operator is an ordinary
     /// member; an interface's a requirement, called through the witness.
     /// Empty when `t` has neither.
-    fn bound_scopes(self, t: unsafe *Type) -> cxx::std::vector<unsafe *Type> {
+    fn bound_scopes(self, t: unsafe *Type) -> [unsafe *Type] {
         var out = self.bound_ifaces(t)
         var bs  = self.tu.bound_bases(t)
         for var i: usize = 0; i < bs.size(); ++i {
             if isa<RecordType>(bs[i]) {
-                out.push_back(bs[i])
+                out.push(bs[i])
             }
         }
 
@@ -1534,9 +1534,9 @@ pub class Substitution {
                      base:  unsafe *Type,
                      iface: unsafe *Type,
                      args:  unsafe *[unsafe *Type],
-                     ready: unsafe *bool) -> cxx::std::vector<unsafe *Type> {
-        var out                   = cxx::std::vector<unsafe *Type>()
-        var cs: [*ConstraintExpr]
+                     ready: unsafe *bool) -> [unsafe *Type] {
+        var out: [unsafe *Type]
+        var cs:  [*ConstraintExpr]
         self.tu.assoc_own_bounds(ta, &cs)
         if cs.size() == 0 {
             return out
@@ -1586,7 +1586,7 @@ pub class Substitution {
                 }
             }
 
-            out.push_back(r)
+            out.push(r)
         }
 
         return out
@@ -2161,7 +2161,7 @@ pub class Substitution {
                 return &null
             }
 
-            var cands = cxx::std::vector<unsafe *Decl>()
+            var cands: [unsafe *Decl]
             ml->lookup(
                 rec,
                 DeclName::op_name(TokenKind::OpArrow),

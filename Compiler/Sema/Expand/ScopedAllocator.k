@@ -382,7 +382,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// # the overloads
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         var out = ASTWriter<ScopedAllocatorExpand>::transform_function_decl(
             self,
             n,
@@ -405,7 +405,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         return out
     }
 
-    fn transform_compound_stmt(self, n: *CompoundStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_compound_stmt(self, n: *CompoundStmt) -> [*Stmt] {
         var out = ASTWriter<ScopedAllocatorExpand>::transform_compound_stmt(
             self,
             n,
@@ -427,7 +427,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         return out
     }
 
-    fn transform_class_decl(self, n: unsafe *ClassDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_class_decl(self, n: unsafe *ClassDecl) -> [unsafe *Decl] {
         var out = ASTWriter<ScopedAllocatorExpand>::transform_class_decl(
             self,
             n,
@@ -437,7 +437,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         return out
     }
 
-    fn transform_struct_decl(self, n: unsafe *StructDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_struct_decl(self, n: unsafe *StructDecl) -> [unsafe *Decl] {
         var out = ASTWriter<ScopedAllocatorExpand>::transform_struct_decl(
             self,
             n,

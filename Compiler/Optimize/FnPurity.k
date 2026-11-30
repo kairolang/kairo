@@ -1823,7 +1823,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return
         }
 
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         self._ml.lookup(
             u,
             DeclName::op_name(TokenKind::OpEqualEqual, TokenKind::TkUnknown),

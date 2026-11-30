@@ -200,7 +200,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
         }
     }
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         // Children first: a body may hold a block-scope group of its own.
         var out = ASTWriter<WhereDispatchLowering>::transform_function_decl(
             self,
@@ -220,12 +220,12 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             self._fold(lead)
         }
 
-        var res = cxx::std::vector<unsafe *Decl>()
+        var res: [unsafe *Decl]
         if n == lead {
-            res.push_back(lead)
+            res.push(lead)
         }
 
-        res.push_back(unsafe (self._cand_of(n) as unsafe *Decl))
+        res.push(unsafe (self._cand_of(n) as unsafe *Decl))
         return res
     }
 

@@ -394,8 +394,8 @@ pub class ConstEval {
             return false
         }
 
-        var ml    = MemberLookup(self.sc)
-        var probe = cxx::std::vector<unsafe *Decl>()
+        var ml                    = MemberLookup(self.sc)
+        var probe: [unsafe *Decl]
         return ml.lookup(arr, DeclName::ident(imm), unsafe &probe)
     }
 

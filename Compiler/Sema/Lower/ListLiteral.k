@@ -216,7 +216,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
     /// # the statements a backing array can precede
 
-    fn transform_decl_stmt(self, n: *DeclStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_decl_stmt(self, n: *DeclStmt) -> [*Stmt] {
         var w = self._open_window()
         if n->decl != &null && isa<VariableDecl>(n->decl) {
             self._local_owner = cast<VariableDecl>(n->decl)
@@ -236,7 +236,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// statement: the other writers (IterLowering::_extend,
     /// LowerSynth::mark_extended) mark
     /// a literal that initializes a local they mint as a DeclStmt.
-    fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> [*Stmt] {
         var w = self._open_window()
         var body = ASTWriter<ListLiteralLowering>::transform_expression_stmt(
             self,
@@ -264,25 +264,23 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     }
 
     /// The backings minted under `w`, then `body`, then what fills its local.
-    priv fn _close_window(self,
-                          w:    Self::Window,
-                          body: cxx::std::vector<*Stmt>) -> cxx::std::vector<*Stmt> {
+    priv fn _close_window(self, w: Self::Window, body: [*Stmt]) -> [*Stmt] {
         self._window      = w.window
         self._scalar_slot = w.scalar
         self._ns_owner    = w.owner
         self._local_owner = w.local
 
-        var out = cxx::std::vector<*Stmt>()
+        var out: [*Stmt]
         for var i: usize = w.mark; i < self._pending.size(); ++i {
-            out.push_back(self._pending[i])
+            out.push(self._pending[i])
         }
 
         for var i: usize = 0; i < body.size(); ++i {
-            out.push_back(body[i])
+            out.push(body[i])
         }
 
         for var i: usize = w.fill; i < self._fill.size(); ++i {
-            out.push_back(self._fill[i])
+            out.push(self._fill[i])
         }
 
         while self._pending.size() > w.mark {
@@ -299,7 +297,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// A namespace-scope variable: its backings, then itself. A TU-level
     /// `var` is a DeclStmt item, whose base rewrite fans the list out into
     /// one DeclStmt each; a module's is a decl in its decl list.
-    fn transform_variable_decl(self, n: unsafe *VariableDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_variable_decl(self, n: unsafe *VariableDecl) -> [unsafe *Decl] {
         var *dc? = n->semantic_dc
         if dc == &null
             || (dc->dc_kind != DeclContextKind::TranslationUnit
@@ -320,13 +318,13 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
         self._ns_owner = saved_owner
 
-        var out = cxx::std::vector<unsafe *Decl>()
+        var out: [unsafe *Decl]
         for var i: usize = mark; i < self._ns_pending.size(); ++i {
-            out.push_back(self._ns_pending[i])
+            out.push(self._ns_pending[i])
         }
 
         for var i: usize = 0; i < body.size(); ++i {
-            out.push_back(body[i])
+            out.push(body[i])
         }
 
         while self._ns_pending.size() > mark {
@@ -337,7 +335,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     }
 
     /// The base body, with the init marked as the scalar slot it is.
-    fn transform_indexed_for_stmt(self, n: *IndexedForStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_indexed_for_stmt(self, n: *IndexedForStmt) -> [*Stmt] {
         if n->init != &null {
             var saved = self._scalar_slot
             self._scalar_slot = true

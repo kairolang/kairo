@@ -264,7 +264,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
     /// # scope tracking
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
         var fr = FinallyFrame{}
         fr.fn_decl = n
         self._frames.push(fr)
@@ -358,7 +358,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
     /// # the rewrite
 
-    fn transform_finally_stmt(self, n: *FinallyStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_finally_stmt(self, n: *FinallyStmt) -> [*Stmt] {
         // Children first: an inner `finally` is a record and a local before
         // this body is scanned (file header, Nested).
         var out = ASTWriter<FinallyLowering>::transform_finally_stmt(self, n)
@@ -533,14 +533,10 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         g->init  = init
         self._home(unsafe (g as unsafe *Decl), fdc)
 
-        var stmts = cxx::std::vector<*Stmt>()
-        stmts.push_back(
-            DeclStmt::create(self.ctx, at, unsafe (rec as unsafe *Decl)),
-        )
+        var stmts: [*Stmt]
+        stmts.push(DeclStmt::create(self.ctx, at, unsafe (rec as unsafe *Decl)))
 
-        stmts.push_back(
-            DeclStmt::create(self.ctx, at, unsafe (g as unsafe *Decl)),
-        )
+        stmts.push(DeclStmt::create(self.ctx, at, unsafe (g as unsafe *Decl)))
 
         return stmts
     }

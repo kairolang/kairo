@@ -683,7 +683,7 @@ pub fn decl_ffi_hides_tag(d: unsafe *Decl, tag: unsafe *Decl) -> bool {
 /// a `typedef struct X X` collapses into its tag, and an imported tag
 /// beside an imported ordinary name drops out. Returns true when anything
 /// was removed. Kairo decls are never touched.
-pub fn ffi_hide_tags(cands: unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
+pub fn ffi_hide_tags(cands: unsafe *[unsafe *Decl]) -> bool {
     var n = cands->size()
     if n < 2 {
         return false
@@ -708,7 +708,7 @@ pub fn ffi_hide_tags(cands: unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
         return false
     }
 
-    var keep = cxx::std::vector<unsafe *Decl>()
+    var keep: [unsafe *Decl]
     for var i: usize = 0; i < n; ++i {
         var unsafe *d   = (*cands)[i]
         var        drop = false
@@ -748,7 +748,7 @@ pub fn ffi_hide_tags(cands: unsafe *cxx::std::vector<unsafe *Decl>) -> bool {
         }
 
         if !drop {
-            keep.push_back(d)
+            keep.push(d)
         }
     }
 

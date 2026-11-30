@@ -751,11 +751,12 @@ pub class <T: type> CastTyping {
         //     A bounds-checked parameter's `op as` is its bounds' (Compiler/Spec/Generics.md
         //     D0): looked up in them, and absent there is the error below,
         //     never a conversion C++ might find per instance.
-        var cands = cxx::std::vector<*Decl>()
-        var cg    = self.dyn()->tu.checked_head(src)
-        var cbound: cxx::std::vector<unsafe *Type> = Substitution(
-            self.dyn()->sc,
-        ).bound_ifaces(src)
+        var cands: [*Decl]
+        var cg             = self.dyn()->tu.checked_head(src)
+        var cbound: [unsafe *Type] = Substitution(self.dyn()->sc).bound_ifaces(
+            src,
+        )
+
         if cg != &null {
             for var i: usize = 0; i < cbound.size(); ++i {
                 self.dyn()->ml.lookup(
@@ -787,7 +788,7 @@ pub class <T: type> CastTyping {
         }
 
         if cands.size() > 0 {
-            var exact = cxx::std::vector<*Decl>()
+            var exact: [*Decl]
             for var i: usize = 0; i < cands.size(); ++i {
                 var *f? = dyn_cast<FunctionDecl>(cands[i])
                 if f == &null {
@@ -810,7 +811,7 @@ pub class <T: type> CastTyping {
 
                     if self.dyn()->conv.conversion_yields(uf, eu, et)
                         || (ei != eu && self.dyn()->conv.conversion_yields(uf, ei, et)) {
-                        exact.push_back(cands[i])
+                        exact.push(cands[i])
                     }
 
                     continue
@@ -830,7 +831,7 @@ pub class <T: type> CastTyping {
                 }
 
                 if rt != &null && rt == self.dyn()->tu.strip_nullable(target) {
-                    exact.push_back(cands[i])
+                    exact.push(cands[i])
                 }
             }
 
@@ -921,7 +922,7 @@ pub class <T: type> CastTyping {
                 )
 
                 if cell.found() {
-                    var ctors = cxx::std::vector<*Decl>()
+                    var ctors: [*Decl]
                     for var i: usize = 0; i < cell.cell->size(); ++i {
                         var f = dyn_cast<FunctionDecl>(cell.cell->get(i))
                         // A @copy/@move ctor takes the target itself: never a
@@ -960,7 +961,7 @@ pub class <T: type> CastTyping {
                         }
 
                         if nreal == 1 && !f->ffi_explicit {
-                            ctors.push_back(cell.cell->get(i))
+                            ctors.push(cell.cell->get(i))
                         }
                     }
 
@@ -1059,7 +1060,7 @@ pub class <T: type> CastTyping {
             return false
         }
 
-        var cands = cxx::std::vector<*Decl>()
+        var cands: [*Decl]
         self.dyn()->ml.lookup(
             src,
             DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
@@ -1077,7 +1078,7 @@ pub class <T: type> CastTyping {
             return false
         }
 
-        var cands = cxx::std::vector<*Decl>()
+        var cands: [*Decl]
         self.dyn()->ml.lookup(
             inner,
             DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
@@ -1351,7 +1352,7 @@ pub class <T: type> CastTyping {
 
         var unsafe *src = canon_unqual(sp)
         // typed: a generic base's body resolves members by name
-        var bs: cxx::std::vector<unsafe *Type> = self.dyn()->tu.bound_bases(tp)
+        var bs: [unsafe *Type] = self.dyn()->tu.bound_bases(tp)
         for var i: usize = 0; i < bs.size(); ++i {
             if Substitution(self.dyn()->sc).derives_from(bs[i], src) {
                 return true

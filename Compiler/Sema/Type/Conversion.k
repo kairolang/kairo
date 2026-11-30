@@ -1082,7 +1082,7 @@ pub class Conversion {
             return
         }
 
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         self._ml.lookup(
             fu,
             DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
@@ -1330,7 +1330,7 @@ pub class Conversion {
             return &null
         }
 
-        var cands = cxx::std::vector<unsafe *Decl>()
+        var cands: [unsafe *Decl]
         self._ml.lookup(
             fu,
             DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),

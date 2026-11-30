@@ -541,16 +541,14 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// # scopes
 
-    fn transform_module_decl(self,
-                             n: unsafe *Declarations::ModuleDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_module_decl(self, n: unsafe *Declarations::ModuleDecl) -> [unsafe *Decl] {
         self._dcs.push(unsafe (n as *Declarations::ModuleDecl))
         var out = ASTWriter<EvalIfFolding>::transform_module_decl(self, n)
         self._dcs.pop()
         return out
     }
 
-    fn transform_class_decl(self,
-                            n: unsafe *Declarations::ClassDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_class_decl(self, n: unsafe *Declarations::ClassDecl) -> [unsafe *Decl] {
         self._dcs.push(unsafe (n as *Declarations::ClassDecl))
         var out = ASTWriter<EvalIfFolding>::transform_class_decl(self, n)
         self._dcs.pop()
@@ -558,8 +556,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return out
     }
 
-    fn transform_struct_decl(self,
-                             n: unsafe *Declarations::StructDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_struct_decl(self, n: unsafe *Declarations::StructDecl) -> [unsafe *Decl] {
         self._dcs.push(unsafe (n as *Declarations::StructDecl))
         var out = ASTWriter<EvalIfFolding>::transform_struct_decl(self, n)
         self._dcs.pop()
@@ -567,8 +564,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return out
     }
 
-    fn transform_interface_decl(self,
-                                n: unsafe *Declarations::InterfaceDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_interface_decl(self, n: unsafe *Declarations::InterfaceDecl) -> [unsafe *Decl] {
         self._dcs.push(unsafe (n as *Declarations::InterfaceDecl))
         var out = ASTWriter<EvalIfFolding>::transform_interface_decl(self, n)
         self._dcs.pop()
@@ -576,8 +572,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return out
     }
 
-    fn transform_extension_decl(self,
-                                n: unsafe *Declarations::ExtensionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_extension_decl(self, n: unsafe *Declarations::ExtensionDecl) -> [unsafe *Decl] {
         self._dcs.push(unsafe (n as *Declarations::ExtensionDecl))
         var out = ASTWriter<EvalIfFolding>::transform_extension_decl(self, n)
         self._dcs.pop()
@@ -585,8 +580,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return out
     }
 
-    fn transform_function_decl(self,
-                               n: unsafe *Declarations::FunctionDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_function_decl(self, n: unsafe *Declarations::FunctionDecl) -> [unsafe *Decl] {
         // A body's `eval if` was folded by E, or is one E deferred on a type
         // fact (deferred_body_ifs), or is `if constexpr`.
         if self._late() && self.sc->deferred_body_ifs == 0 {
@@ -613,7 +607,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// # the fold
 
     /// A file-scope or function-body `eval if`.
-    fn transform_conditional_stmt(self, n: *ConditionalStmt) -> cxx::std::vector<*Stmt> {
+    fn transform_conditional_stmt(self, n: *ConditionalStmt) -> [*Stmt] {
         if !n->is_eval {
             return ASTWriter<EvalIfFolding>::transform_conditional_stmt(self, n)
         }
@@ -654,7 +648,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._body_late_fold(n, taken)
         }
 
-        var out = cxx::std::vector<*Stmt>()
+        var out: [*Stmt]
         if taken == &null {
             return out
         }
@@ -662,7 +656,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         for var i: usize = 0; i < taken->body.size(); ++i {
             var rs = self.dyn()->transform_stmt(taken->body[i])
             for var j: usize = 0; j < rs.size(); ++j {
-                out.push_back(rs[j])
+                out.push(rs[j])
             }
         }
 
@@ -707,9 +701,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// since N bound its names in the branch's own scope, after a static
     /// assertion of each decided condition (_body_pins). The untaken
     /// branches are neither typed nor emitted, as in E's fold.
-    priv fn _body_late_fold(self,
-                            n:     *ConditionalStmt,
-                            taken: *CompoundStmt?) -> cxx::std::vector<*Stmt> {
+    priv fn _body_late_fold(self, n: *ConditionalStmt, taken: *CompoundStmt?) -> [*Stmt] {
         self._body_settled(n)
         var out = self._body_pins()
         if taken == &null {
@@ -718,7 +710,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         var rs = self.dyn()->transform_stmt(taken)
         for var i: usize = 0; i < rs.size(); ++i {
-            out.push_back(rs[i])
+            out.push(rs[i])
         }
 
         return out
@@ -729,9 +721,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// (EnumLayoutQuery::size_of) or a fact ClassLifecycle infers; clang
     /// checks the same condition with its own, so a disagreement is a build
     /// error instead of the wrong branch run in silence.
-    priv fn _body_pins(self) -> cxx::std::vector<*Stmt> {
-        var out   = cxx::std::vector<*Stmt>()
-        var synth = LowerSynth(self.sc)
+    priv fn _body_pins(self) -> [*Stmt] {
+        var out:  [*Stmt]
+        var synth         = LowerSynth(self.sc)
         for var i: usize = 0; i < self._decided.size(); ++i {
             var *c = self._decided[i]
             if c == &null {
@@ -745,9 +737,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 c->value_category = Expr::ValueCategory::Unknown
             }
 
-            out.push_back(
-                StaticAssertStmt::create(self.sc->ctx, c->range, c, &null),
-            )
+            out.push(StaticAssertStmt::create(self.sc->ctx, c->range, c, &null))
         }
 
         return out
@@ -755,8 +745,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// A module- or class-body `eval if` (the carrier holds it). An `eval
     /// for` there stays for FeatureGateCheck.
-    fn transform_eval_block_decl(self,
-                                 n: unsafe *Declarations::EvalBlockDecl) -> cxx::std::vector<unsafe *Decl> {
+    fn transform_eval_block_decl(self, n: unsafe *Declarations::EvalBlockDecl) -> [unsafe *Decl] {
         if n->stmt == &null || !isa<ConditionalStmt>(unwrap!(n->stmt)) {
             return ASTWriter<EvalIfFolding>::transform_eval_block_decl(self, n)
         }
@@ -779,7 +768,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         var *taken? = self._taken
         self._mark_dirty(self._dcs[self._dcs.size() - 1])
-        var out = cxx::std::vector<unsafe *Decl>()
+        var out: [unsafe *Decl]
         if taken == &null {
             return out
         }
@@ -789,7 +778,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             for var j: usize = 0; j < rs.size(); ++j {
                 var *ds? = dyn_cast<DeclStmt>(rs[j])
                 if ds != &null && ds->decl != &null {
-                    out.push_back(ds->decl)
+                    out.push(ds->decl)
                     continue
                 }
 
@@ -803,7 +792,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                     )
 
                     carrier->stmt = w
-                    out.push_back(carrier)
+                    out.push(carrier)
                     continue
                 }
 
