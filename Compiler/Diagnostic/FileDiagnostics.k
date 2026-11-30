@@ -35,7 +35,7 @@ pub class FileDiagConsumer derives DiagConsumer {
     /// The files in the order their sinks were first drained: the order a
     /// run prints them in, which a later re-check of some of them keeps
     /// (the import graph, which decides it, is the same).
-    pub var order: cxx::std::vector<string>
+    pub var order: [string]
 
     pub fn FileDiagConsumer(self) = default
 
@@ -58,7 +58,7 @@ pub class FileDiagConsumer derives DiagConsumer {
             }
         }
 
-        self.order.push_back(path.copy())
+        self.order.push(path.copy())
     }
 
     /// The diagnostics `path` owns, in delivery order.

@@ -227,8 +227,8 @@ pub class GenericFrame {
 /// The resolver's lexical state as it was before _enter_decl_scope; handed
 /// back to _leave_decl_scope unchanged.
 pub class SavedDeclScope {
-    pub var cur_dc: *DeclContext?                  = null
-    pub var frames: cxx::std::vector<GenericFrame>
+    pub var cur_dc: *DeclContext?  = null
+    pub var frames: [GenericFrame]
     pub var selfs:  [unsafe *Type]
     pub var ltypes: [LocalScope]
     fn SavedDeclScope(self) { }
@@ -278,8 +278,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Where the out-of-line definition being resolved was WRITTEN, while its
     /// owning scope (cur_dc) lives in another TU; null otherwise. Mirrors
     /// NameResolution::_ool_lexical; handed to NameLookup::unqualified_in_body.
-    priv var _ool_lexical: *DeclContext?                  = null
-    var      frames:       cxx::std::vector<GenericFrame>
+    priv var _ool_lexical: *DeclContext?  = null
+    var      frames:       [GenericFrame]
     priv var _selfs:       [unsafe *Type]
     /// The local-type stack: one frame per brace scope, holding the type
     /// decls written at statement scope. They sit in no table and are not
@@ -5948,7 +5948,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var fr = GenericFrame()
         fr.owner  = owner
         fr.params = params
-        self.frames.push_back(fr)
+        self.frames.push(fr)
 
         // THE one place a param learns its declarer. Every canonical
         // GenericParamType is uniqued on (fr.owner, index) (see
@@ -5974,8 +5974,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     priv fn _pop_frame(self) {
-        if !self.frames.empty() {
-            self.frames.pop_back()
+        if !self.frames.is_empty() {
+            self.frames.pop()
         }
     }
 
@@ -6006,7 +6006,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _enter_decl_scope(self, d: unsafe *Decl) -> SavedDeclScope {
         var saved = SavedDeclScope()
         saved.cur_dc = self.cur_dc
-        saved.frames = self.frames
+        saved.frames = self.frames.copy()
         saved.selfs  = self._selfs.copy()
         saved.ltypes = self.ltypes.copy()
 
@@ -6081,7 +6081,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     priv fn _leave_decl_scope(self, saved: *SavedDeclScope) {
         self.cur_dc = saved->cur_dc
-        self.frames = saved->frames
+        self.frames = saved->frames.copy()
         self._selfs = saved->selfs.copy()
         self.ltypes = saved->ltypes.copy()
     }
