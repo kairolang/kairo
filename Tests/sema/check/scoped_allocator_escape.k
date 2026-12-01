@@ -1,4 +1,4 @@
-// The guard `@set_scoped_allocator(A)` expands to is an AllocatorScope<A>
+// The guard `@set_scoped_allocator(A)` expands to is a __builtin_set_scoped_allocator<A>
 // local like a hand-written one, so a pointer from the scope that visibly
 // outlives it is SC225W (sema/check/scope_escape.k has the rule).
 // Positives: returned from a scoped function (directly and through a local),

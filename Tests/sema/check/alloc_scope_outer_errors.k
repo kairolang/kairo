@@ -54,8 +54,8 @@ struct Holder {
 class Keeper {
     pub var items: [i32]
 
+    @set_scoped_allocator(Dual)
     fn fill(self) {
-        var s = AllocatorScope<Dual>()
         self.items.push(1)
     }
 }
@@ -68,8 +68,7 @@ fn add_one(@inout v: [i32]) {
 
 fn first_growth() -> i32 {
     var v: [i32] = []
-    {
-        var s = AllocatorScope<Dual>()
+    @set_scoped_allocator(Dual) {
         v.push(1)
     }
     return v[0]
@@ -79,8 +78,7 @@ fn shapes() {
     var v: [i32] = [1]
     var t = "abc".copy()
     var h = Holder()
-    {
-        var s = AllocatorScope<Dual>()
+    @set_scoped_allocator(Dual) {
         t.push_str("def")
         v[0] = 5
         t += "ghi"
@@ -92,11 +90,10 @@ fn shapes() {
     }
 }
 
+@set_scoped_allocator(Dual)
 fn nested() {
-    var s1 = AllocatorScope<Dual>()
     var mid: [i32] = []
-    {
-        var s2 = AllocatorScope<Other>()
+    @set_scoped_allocator(Other) {
         mid.push(1)
     }
 }
@@ -109,23 +106,21 @@ fn by_value(v: [i32]) -> usize {
 
 fn in_closure() {
     var v: [i32] = []
-    {
-        var s = AllocatorScope<Dual>()
+    @set_scoped_allocator(Dual) {
         var f = fn ()|*v| { v->push(1) }
         f()
     }
 }
 
+@set_scoped_allocator(Other)
 fn fold_mismatch() {
-    var s = AllocatorScope<Other>()
     var l = Log()
     l.items.push(1)
 }
 
 fn fold_outlives() {
     var l = Log()
-    {
-        var s = AllocatorScope<Dual>()
+    @set_scoped_allocator(Dual) {
         l.items.push(1)
     }
 }
@@ -135,42 +130,42 @@ fn main() -> i32 { return 0 }
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --cmax-errors=0 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: alloc_scope_outer_errors.k:59:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on a part of 'self' inside an allocator scope that 'self' outlives; a block allocated there comes from the scope, which frees it when it closes
-// CHECK: alloc_scope_outer_errors.k:57:13: note [SC368N]: 'self' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:58:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:73:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_outer_errors.k:58:13: note [SC368N]: 'self' is declared here, outside the allocator scope
+// CHECK: alloc_scope_outer_errors.k:57:5: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:72:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
 // CHECK: alloc_scope_outer_errors.k:70:5: note [SC368N]: 'v' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:72:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:84:9: error [SC368E]: 'string' owns memory, and 'push_str', which is not 'const', is called on 't' inside an allocator scope that 't' outlives; a block allocated there comes from the scope, which frees it when it closes
-// CHECK: alloc_scope_outer_errors.k:80:5: note [SC368N]: 't' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:83:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:85:9: error [SC368E]: '[i32]' owns memory, and 'op []=', which is not 'const', writes an element of 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
-// CHECK: alloc_scope_outer_errors.k:79:5: note [SC368N]: 'v' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:83:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:86:9: error [SC368E]: 'string' owns memory, and 'op +=', which is not 'const', is applied to 't' inside an allocator scope that 't' outlives; a block allocated there comes from the scope, which frees it when it closes
-// CHECK: alloc_scope_outer_errors.k:80:5: note [SC368N]: 't' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:83:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:87:17: error [SC368E]: '[i32]' owns memory, and the '@inout' parameter 'v' of 'add_one' is given 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
-// CHECK: alloc_scope_outer_errors.k:79:5: note [SC368N]: 'v' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:83:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:88:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on the static variable 'seen' inside an allocator scope that the static variable 'seen' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_outer_errors.k:71:5: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:82:9: error [SC368E]: 'string' owns memory, and 'push_str', which is not 'const', is called on 't' inside an allocator scope that 't' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_outer_errors.k:79:5: note [SC368N]: 't' is declared here, outside the allocator scope
+// CHECK: alloc_scope_outer_errors.k:81:5: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:83:9: error [SC368E]: '[i32]' owns memory, and 'op []=', which is not 'const', writes an element of 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_outer_errors.k:78:5: note [SC368N]: 'v' is declared here, outside the allocator scope
+// CHECK: alloc_scope_outer_errors.k:81:5: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:84:9: error [SC368E]: 'string' owns memory, and 'op +=', which is not 'const', is applied to 't' inside an allocator scope that 't' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_outer_errors.k:79:5: note [SC368N]: 't' is declared here, outside the allocator scope
+// CHECK: alloc_scope_outer_errors.k:81:5: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:85:17: error [SC368E]: '[i32]' owns memory, and the '@inout' parameter 'v' of 'add_one' is given 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_outer_errors.k:78:5: note [SC368N]: 'v' is declared here, outside the allocator scope
+// CHECK: alloc_scope_outer_errors.k:81:5: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:86:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on the static variable 'seen' inside an allocator scope that the static variable 'seen' outlives; a block allocated there comes from the scope, which frees it when it closes
 // CHECK: alloc_scope_outer_errors.k:63:1: note [SC368N]: the static variable 'seen' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:83:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:89:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on a part of 'h' inside an allocator scope that 'h' outlives; a block allocated there comes from the scope, which frees it when it closes
-// CHECK: alloc_scope_outer_errors.k:81:5: note [SC368N]: 'h' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:83:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:91:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
-// CHECK: alloc_scope_outer_errors.k:79:5: note [SC368N]: 'v' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:83:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:100:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on 'mid' inside an allocator scope that 'mid' outlives; a block allocated there comes from the scope, which frees it when it closes
-// CHECK: alloc_scope_outer_errors.k:97:5: note [SC368N]: 'mid' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:99:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:106:5: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on the parameter 'v' inside an allocator scope that the parameter 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
-// CHECK: alloc_scope_outer_errors.k:105:13: note [SC368N]: the parameter 'v' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:104:1: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:114:29: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
-// CHECK: alloc_scope_outer_errors.k:111:5: note [SC368N]: 'v' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:113:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:122:5: error [SC368E]: the field 'items' of 'Log' holds memory from the object's arena, which is open only in the methods of 'Log': here it is changed by 'push', which is not 'const'
+// CHECK: alloc_scope_outer_errors.k:81:5: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:87:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on a part of 'h' inside an allocator scope that 'h' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_outer_errors.k:80:5: note [SC368N]: 'h' is declared here, outside the allocator scope
+// CHECK: alloc_scope_outer_errors.k:81:5: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:89:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_outer_errors.k:78:5: note [SC368N]: 'v' is declared here, outside the allocator scope
+// CHECK: alloc_scope_outer_errors.k:81:5: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:97:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on 'mid' inside an allocator scope that 'mid' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_outer_errors.k:95:5: note [SC368N]: 'mid' is declared here, outside the allocator scope
+// CHECK: alloc_scope_outer_errors.k:96:5: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:103:5: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on the parameter 'v' inside an allocator scope that the parameter 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_outer_errors.k:102:13: note [SC368N]: the parameter 'v' is declared here, outside the allocator scope
+// CHECK: alloc_scope_outer_errors.k:101:1: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:110:29: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_outer_errors.k:108:5: note [SC368N]: 'v' is declared here, outside the allocator scope
+// CHECK: alloc_scope_outer_errors.k:109:5: note [SC368N]: the allocator scope opens here
+// CHECK: alloc_scope_outer_errors.k:118:5: error [SC368E]: the field 'items' of 'Log' holds memory from the object's arena, which is open only in the methods of 'Log': here it is changed by 'push', which is not 'const'
 // CHECK: alloc_scope_outer_errors.k:45:1: note [SC368N]: each 'Log' allocates in an arena of its own from here
-// CHECK: alloc_scope_outer_errors.k:129:9: error [SC368E]: the field 'items' of 'Log' holds memory from the object's arena, which is open only in the methods of 'Log': here it is changed by 'push', which is not 'const'
+// CHECK: alloc_scope_outer_errors.k:124:9: error [SC368E]: the field 'items' of 'Log' holds memory from the object's arena, which is open only in the methods of 'Log': here it is changed by 'push', which is not 'const'
 // CHECK: alloc_scope_outer_errors.k:45:1: note [SC368N]: each 'Log' allocates in an arena of its own from here

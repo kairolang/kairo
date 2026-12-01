@@ -276,7 +276,7 @@ fn main() -> i32 {
 // `@set_scoped_allocator(A)` on a free function, a method, a static method,
 // a constructor, a destructor, a generic function and an expression-bodied
 // function opens an
-// AllocatorScope<A> for the body: every allocation in it (`@create`, a
+// __builtin_set_scoped_allocator<A> for the body: every allocation in it (`@create`, a
 // string, a vector, a hash map) comes from A and goes back to it, the scope
 // is entered and left once per call (an early return included), and a
 // recursive function opens one scope per activation.

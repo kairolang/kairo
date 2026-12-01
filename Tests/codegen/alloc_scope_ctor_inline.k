@@ -1,6 +1,7 @@
-// Opening and closing an AllocatorScope compiles to straight-line code: the
-// constructor is not an out-of-line call, and the object is as small as its
-// three fields (a handle, the saved mark and the previous scope).
+// Opening and closing an allocator scope (`@set_scoped_allocator`) compiles
+// to straight-line code: the guard's constructor is not an out-of-line call,
+// and the guard is as small as its three fields (a handle, the saved mark and
+// the previous scope).
 
 import builtin::base::alloc::*
 
@@ -17,11 +18,11 @@ class Bump {
     pub static fn range() -> (unsafe *u8, unsafe *u8) { unsafe { return (&buf[0] as unsafe *u8, (&buf[0] as unsafe *u8) + 4096) } }
 }
 
-@no_inline fn k_scope_open_close() { var s = AllocatorScope<Bump>() }
+@no_inline @set_scoped_allocator(Bump) fn k_scope_open_close() { }
 
 fn main() -> i32 {
     k_scope_open_close()
-    return sizeof AllocatorScope<Bump> as i32 - 24
+    return sizeof __builtin_set_scoped_allocator<Bump> as i32 - 24
 }
 
 // --- lit wiring -----------------------------------------------------------

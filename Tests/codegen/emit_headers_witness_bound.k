@@ -3,7 +3,7 @@
 // record's head carries no requires clause, and the bound's primaries were
 // admitted only from one: nothing else here names Both, so the header named
 // a witness it never declared and did not compile (as builtin/base/alloc.hh
-// did for AllocatorScope<A impl ScopedFullAllocator>).
+// did for __builtin_set_scoped_allocator<A impl ScopedFullAllocator>).
 pub interface Source {
     static fn get() -> i32
 }

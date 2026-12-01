@@ -1,6 +1,6 @@
 // A value that owns memory leaving the allocator scope it was allocated in
 // is SC368E, with a note where the scope opens: from a function or block
-// with `@set_scoped_allocator` and after a hand-written AllocatorScope.
+// with `@set_scoped_allocator` and after a hand-written __builtin_set_scoped_allocator.
 // A return (of a by-value parameter too: the rule goes by type), a panic,
 // a store to a static, through a parameter, to a local declared before the
 // scope opened (in an outer block, or earlier in the same block), and a
@@ -91,7 +91,7 @@ fn inner_block() -> usize {
 
 fn hand_written() -> string {
     var early = ""
-    var g = AllocatorScope<Bump>()
+    var g = __builtin_set_scoped_allocator<Bump>()
     var s = "after a hand-written scope ........................".copy()
     early = s.copy()
     return s

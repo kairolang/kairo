@@ -58,8 +58,8 @@ pub class Log {
 // RUN: { %clangxx -std=c++23 -fsyntax-only -I %t.d/h -I %S/../../Lib %t.d/use.cc 2>&1 || true; } | %FileCheck %s --check-prefix=CXX --allow-empty
 
 // HDR: class Log {
-// HDR: ::builtin::base::alloc::ObjectArena<::emit_headers_scoped_class::Arenas> __kairo_arena;
+// HDR: ::builtin::base::alloc::__builtin_set_scoped_allocator_arena<::emit_headers_scoped_class::Arenas> __kairo_arena;
 // HDR-NEXT: signed int n = 0;
-// HDR-NEXT: ::builtin::base::alloc::ObjectArenaEnd<::emit_headers_scoped_class::Arenas> __kairo_arena_end;
+// HDR-NEXT: ::builtin::base::alloc::__builtin_set_scoped_allocator_arena_end<::emit_headers_scoped_class::Arenas> __kairo_arena_end;
 
 // CXX-NOT: error

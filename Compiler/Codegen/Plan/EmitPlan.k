@@ -367,7 +367,7 @@ var _G_PHASE: GraphPhase = GraphPhase::Unset
 
 /// Functions and globals a header leaves out by its root rule (_hidden) that
 /// a visible body in ANOTHER file's header names (`prot inline fn
-/// scope_push`, called from AllocatorScope's template bodies in
+/// scope_push`, called from __builtin_set_scoped_allocator's template bodies in
 /// base/alloc.hh). The other header reaches them through an `#include` of
 /// their home's, so the HOME header declares them, as it declares a hidden
 /// helper its own inline body names: one copy, under the home's `#pragma

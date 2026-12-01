@@ -1,6 +1,6 @@
 /// --- The Kairo Project -------------------------- Memory/ArenaScope.k --- ///
 ///
-///   ArenaScope: an ArenaAllocator as the allocator of an AllocatorScope, so
+///   ArenaScope: an ArenaAllocator as the allocator of a __builtin_set_scoped_allocator guard, so
 ///   a `[T]`, a string or a hash container built inside the scope takes its
 ///   storage from the arena.
 ///
@@ -18,14 +18,14 @@ ffi "c++" import "Native/Types.hh" // ice_fail
 
 import Memory::ArenaAllocator::ArenaAllocator
 import builtin::base::alloc::{
-    AllocatorScope,
     Global,
     ScopedFullAllocator,
+    __builtin_set_scoped_allocator,
 }
 import std::io
 
 /// The builtin allocation family (`alloc_raw`, the containers) sends an
-/// allocation to the innermost open AllocatorScope and finds a block's
+/// allocation to the innermost open allocator scope and finds a block's
 /// allocator, to grow or free it, among the scopes open on the calling
 /// thread, by address range. Three rules follow, and this file is built
 /// around them.
@@ -292,16 +292,16 @@ pub class ArenaPass impl ScopedFullAllocator {
     }
 }
 
-// Named, because the seed reads `AllocatorScope<ArenaRegionAlloc<0>>?` as a
+// Named, because the seed reads `__builtin_set_scoped_allocator<ArenaRegionAlloc<0>>?` as a
 // nullable argument.
-type ArenaSlotScope0 = AllocatorScope<ArenaRegionAlloc<0>>
-type ArenaSlotScope1 = AllocatorScope<ArenaRegionAlloc<1>>
-type ArenaSlotScope2 = AllocatorScope<ArenaRegionAlloc<2>>
-type ArenaSlotScope3 = AllocatorScope<ArenaRegionAlloc<3>>
-type ArenaPassScope  = AllocatorScope<ArenaPass>
+type ArenaSlotScope0 = __builtin_set_scoped_allocator<ArenaRegionAlloc<0>>
+type ArenaSlotScope1 = __builtin_set_scoped_allocator<ArenaRegionAlloc<1>>
+type ArenaSlotScope2 = __builtin_set_scoped_allocator<ArenaRegionAlloc<2>>
+type ArenaSlotScope3 = __builtin_set_scoped_allocator<ArenaRegionAlloc<3>>
+type ArenaPassScope  = __builtin_set_scoped_allocator<ArenaPass>
 
 /// One open scope over a region: the slot it took and that slot's
-/// AllocatorScope. A region already open on this thread reuses its slot, so
+/// __builtin_set_scoped_allocator guard. A region already open on this thread reuses its slot, so
 /// its nested scopes share one range and one set of functions, which is the
 /// one overlap the scope stack accepts.
 class ArenaRegionFrame {

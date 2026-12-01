@@ -9,7 +9,7 @@
 ///     each non-static method with a body, written in the record or in an
 ///     `extend` of it (in any file, generic or not), starts with
 ///
-///       var <fresh> = ObjectArenaScope<A>(const &self.__kairo_arena)
+///       var <fresh> = __builtin_set_scoped_allocator_arena_scope<A>(const &self.__kairo_arena)
 ///
 ///     and a transfer constructor marked `@move` with a body starts, before
 ///     that, with
@@ -22,7 +22,7 @@
 ///     arena. A `@copy` constructor gets the guard alone: the copy has an
 ///     arena of its own. Constructors, `op finally`, operators, generic and
 ///     `const` methods are methods like any other (`const &` gives the
-///     `*const ObjectArena<A>` the guard takes). Static methods, free
+///     `*const __builtin_set_scoped_allocator_arena<A>` the guard takes). Static methods, free
 ///     functions and a method with no body (`= default`, `= delete`,
 ///     `= virtual`, a declaration) get nothing. A class that derives from
 ///     the record does not inherit the attribute: its own methods get
@@ -33,7 +33,7 @@
 ///     decided in T gets its guard like the rest. Every node is minted
 ///     bound, as N and ChainBinding would have bound it: `self` and `other`
 ///     to their ParamDecls, a field step to the FieldDecl (no table holds
-///     the fields), the guard's callee to alloc.k's ObjectArenaScope, and A
+///     the fields), the guard's callee to alloc.k's __builtin_set_scoped_allocator_arena_scope, and A
 ///     is the record's own type node, already resolved. `take` is the one
 ///     name left to X, a member of alloc.k's class. Every node carries the
 ///     attribute's range. In a constructor the statements follow the base
@@ -139,7 +139,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     pub var  sc:     *SemaContext
     priv var _synth: LowerSynth
     priv var _tu:    TypeUtil
-    priv var _scope: *Decl?       = null ///< alloc.k's ObjectArenaScope.
+    priv var _scope: *Decl?       = null ///< alloc.k's __builtin_set_scoped_allocator_arena_scope.
     /// Function bodies are walked for records declared in them only in a
     /// file that writes the attribute: no other file can declare one there.
     priv var _deep: bool = false
@@ -256,7 +256,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
         }
     }
 
-    /// The A of `ObjectArena<A>`: the record's type node, resolved in the
+    /// The A of `__builtin_set_scoped_allocator_arena<A>`: the record's type node, resolved in the
     /// record's scope.
     priv fn _allocator(self, first: *FieldDecl) -> *Type? {
         var *ct? = dyn_cast_if_present<ChainType>(first->type_)
@@ -500,7 +500,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
         return ExpressionStmt::create(self.sc->ctx, at, call)
     }
 
-    /// `var <fresh> = ObjectArenaScope<A>(const &self.__kairo_arena)`.
+    /// `var <fresh> = __builtin_set_scoped_allocator_arena_scope<A>(const &self.__kairo_arena)`.
     priv fn _guard(self,
                    at:     SourceRange,
                    self_p: *ParamDecl,

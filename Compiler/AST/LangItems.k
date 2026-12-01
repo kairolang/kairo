@@ -1305,8 +1305,8 @@ pub class LangAttrs {
         return "set_global_allocator"
     }
 
-    /// `@set_scoped_allocator(A)` on a function or a block: an
-    /// AllocatorScope<A> open for the whole body; on a class or struct, an
+    /// `@set_scoped_allocator(A)` on a function or a block: a
+    /// __builtin_set_scoped_allocator<A> open for the whole body; on a class or struct, an
     /// arena of A per object that every method allocates from
     /// (ScopedAllocatorExpand).
     /// A declaration and statement attribute, never an expression one, so
@@ -1925,13 +1925,13 @@ pub fn alloc_fn_name(k: AllocFn) -> string {
         } case AllocFn::TryResizeInPlace {
             return "try_resize_in_place"
         } case AllocFn::Scope {
-            return "AllocatorScope"
+            return "__builtin_set_scoped_allocator"
         } case AllocFn::ObjectArena {
-            return "ObjectArena"
+            return "__builtin_set_scoped_allocator_arena"
         } case AllocFn::ObjectArenaEnd {
-            return "ObjectArenaEnd"
+            return "__builtin_set_scoped_allocator_arena_end"
         } case AllocFn::ObjectArenaScope {
-            return "ObjectArenaScope"
+            return "__builtin_set_scoped_allocator_arena_scope"
         } case AllocFn::COUNT {
             return ""
         }
@@ -1997,7 +1997,7 @@ pub class AllocNames {
         return "_in"
     }
 
-    /// ObjectArena's and ObjectArenaEnd's method that takes over another
+    /// __builtin_set_scoped_allocator_arena's and __builtin_set_scoped_allocator_arena_end's method that takes over another
     /// object's arena: what a `@move` constructor of a `@set_scoped_allocator`
     /// record starts with (ScopedArenaMethods).
     pub static fn arena_take() -> string {
@@ -3124,8 +3124,8 @@ pub class LowerTargets {
     }
 
     /// The two fields `@set_scoped_allocator(A)` adds to a class or struct
-    /// (ScopedAllocatorExpand): the object's ObjectArena<A>, first, and its
-    /// ObjectArenaEnd<A>, last. Nothing finds them by name: every
+    /// (ScopedAllocatorExpand): the object's __builtin_set_scoped_allocator_arena<A>, first, and its
+    /// __builtin_set_scoped_allocator_arena_end<A>, last. Nothing finds them by name: every
     /// reference the compiler makes is bound to the FieldDecl.
     pub static fn object_arena_field() -> string {
         return "__kairo_arena"

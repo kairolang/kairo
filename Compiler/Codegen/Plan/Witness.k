@@ -400,7 +400,7 @@ extend EmitPlan {
     /// (Speller::defers_bounds), but its member bodies still call through
     /// `I_witness<A>`, and they are written where the record is defined: in
     /// its own TU, a header has the primaries too (base/alloc.hh's
-    /// AllocatorScope<A impl ScopedFullAllocator> named a witness no header
+    /// __builtin_set_scoped_allocator<A impl ScopedFullAllocator> named a witness no header
     /// declared).
     fn _witness_bounds(self, f: *Decl?) {
         if f == &null {

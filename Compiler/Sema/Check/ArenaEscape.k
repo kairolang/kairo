@@ -5,7 +5,7 @@
 ///
 ///   \detail
 ///     A scope (`@set_scoped_allocator(A)` on a function or block, or a
-///     hand-written `AllocatorScope<A>`) serves every allocation made while
+///     hand-written `__builtin_set_scoped_allocator<A>`) serves every allocation made while
 ///     it is open, and closing it frees them all. A method of a
 ///     `@set_scoped_allocator(A)` class or struct allocates from the
 ///     object's arena, which is freed with the object (Lib/builtin/base/
@@ -829,7 +829,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     }
 
     /// The allocator type scope `o` serves: the argument of its guard's
-    /// type (`AllocatorScope<A>`, `ObjectArenaScope<A>`).
+    /// type (`__builtin_set_scoped_allocator<A>`, `__builtin_set_scoped_allocator_arena_scope<A>`).
     priv fn _scope_allocator(self, const o: ArenaScopeOpen) -> *Type? {
         var *g? = o.guard
         if g == &null {
@@ -855,7 +855,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     }
 
     /// The allocator type arena record `rec` takes its arenas from: the
-    /// argument of the ObjectArena<A> field the attribute added.
+    /// argument of the __builtin_set_scoped_allocator_arena<A> field the attribute added.
     priv fn _record_allocator(self, rec: *Decl?) -> *Type? {
         var *f? = ScopedAllocatorExpand::arena_field(
             self.sc->well_known,

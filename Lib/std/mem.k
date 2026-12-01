@@ -2,7 +2,7 @@
 ///
 ///   Heap allocation, re-exported from Lib/builtin/base/alloc.k so user code
 ///   writes std::create<T>(...) and std::destroy(p). The non-_in functions use
-///   the allocator in effect (the innermost open AllocatorScope on this
+///   the allocator in effect (the innermost open allocator scope on this
 ///   thread, else Global); the *_in<.., A> functions name A explicitly.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
@@ -18,11 +18,11 @@
 /// `std::create<T>(...)` and `std::destroy(p)`.
 ///
 /// The functions without an `_in` suffix use the allocator in effect: the innermost open
-/// `AllocatorScope` on this thread, otherwise `Global`. The `*_in<.., A>` functions name the
-/// allocator `A` explicitly. Each re-exported item is documented in the core library reference.
+/// allocator scope (`@set_scoped_allocator`) on this thread, otherwise `Global`. The
+/// `*_in<.., A>` functions name the allocator `A` explicitly. Each re-exported item is documented
+/// in the core library reference.
 pub import builtin::base::alloc::{
     Allocator,
-    AllocatorScope,
     FullAllocator,
     Global,
     Reallocator,

@@ -8,17 +8,17 @@
 ///     its signature:
 ///
 ///       macro @set_scoped_allocator(node: *AST::FunctionDecl, A: type)
-///           prepends to the body   var <fresh> = AllocatorScope<A>()
+///           prepends to the body   var <fresh> = __builtin_set_scoped_allocator<A>()
 ///       macro @set_scoped_allocator(node: *AST::Block, A: type)
-///           prepends to the block  var <fresh> = AllocatorScope<A>()
+///           prepends to the block  var <fresh> = __builtin_set_scoped_allocator<A>()
 ///       macro @set_scoped_allocator(node: *AST::ClassDecl, A: type)
 ///       macro @set_scoped_allocator(node: *AST::StructDecl, A: type)
-///           adds the fields        var __kairo_arena:     ObjectArena<A>     (first)
-///                                  var __kairo_arena_end: ObjectArenaEnd<A>  (last)
+///           adds the fields        var __kairo_arena:     __builtin_set_scoped_allocator_arena<A>     (first)
+///                                  var __kairo_arena_end: __builtin_set_scoped_allocator_arena_end<A>  (last)
 ///           and starts every method with
-///                                  var <fresh> = ObjectArenaScope<A>(const &self.__kairo_arena)
+///                                  var <fresh> = __builtin_set_scoped_allocator_arena_scope<A>(const &self.__kairo_arena)
 ///
-///     AllocatorScope<A> (Lib/builtin/base/alloc.k) opens the scope when it
+///     __builtin_set_scoped_allocator<A> (Lib/builtin/base/alloc.k) opens the scope when it
 ///     is constructed and closes it when it is destroyed, so the scope is
 ///     open from the body's first statement to every exit of it: a
 ///     `return`, the end of the block, a `break` or `continue` out of a
@@ -30,14 +30,14 @@
 ///     The guard is an ordinary untyped local: `<fresh>` is a reserved
 ///     `__kairo_` name (VariableDecl::is_implicit, so the reserved-name rule
 ///     does not apply to it), and its initializer is a call whose callee
-///     is spelled `AllocatorScope` and minted already BOUND to alloc.k's
+///     is spelled `__builtin_set_scoped_allocator` and minted already BOUND to alloc.k's
 ///     class (WellKnownDecls::alloc_fn(AllocFn::Scope)), as
 ///     AllocSugarDesugar binds its callees, so the file needs no import.
 ///     With no alloc.k (`--no-prelude`) the name is left to ordinary
 ///     lookup. A is read from the attribute's one argument as a type
 ///     (Parser::DeclParse::expr_as_type: a name, a `::` path or a generic
 ///     application) and resolves where the body starts. Every minted node
-///     carries the attribute's range, so an error about AllocatorScope<A>
+///     carries the attribute's range, so an error about __builtin_set_scoped_allocator<A>
 ///     (an A that is not a ScopedFullAllocator) lands on the attribute.
 ///     In a constructor the guard follows the base initializers
 ///     (`Base::Base(self, ...)`), which stay its first statements
@@ -53,8 +53,8 @@
 ///
 ///     On a class or struct the overload is two halves. Here, before T
 ///     (layout, lifecycle and TypeCycle read the fields), the two fields
-///     join the record: the ObjectArena<A> before every other field and the
-///     ObjectArenaEnd<A> after them, so the pair brackets the others'
+///     join the record: the __builtin_set_scoped_allocator_arena<A> before every other field and the
+///     __builtin_set_scoped_allocator_arena_end<A> after them, so the pair brackets the others'
 ///     construction, destruction and member-by-member assignment (alloc.k's
 ///     comment). Symbol tables are frozen after parsing, so nothing finds
 ///     the fields by name: each field type's head is bound to alloc.k's
@@ -251,8 +251,8 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         return &null
     }
 
-    /// The field `@set_scoped_allocator` gave record `d`: its ObjectArena<A>
-    /// (`end` false) or its ObjectArenaEnd<A> (`end` true). Null for a
+    /// The field `@set_scoped_allocator` gave record `d`: its __builtin_set_scoped_allocator_arena<A>
+    /// (`end` false) or its __builtin_set_scoped_allocator_arena_end<A> (`end` true). Null for a
     /// record without the attribute, and with no alloc.k in the build. Told
     /// by its bound type head, never by name.
     pub static fn arena_field(well: *WellKnownDecls?, d: *Decl?, end: bool) -> *FieldDecl? {
@@ -541,7 +541,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         return false
     }
 
-    /// `var <fresh> = AllocatorScope<A>()` for attribute `e`; null when its
+    /// `var <fresh> = __builtin_set_scoped_allocator<A>()` for attribute `e`; null when its
     /// arguments are not one type.
     priv fn _guard(self, e: *AnnotationEntry) -> *Stmt? {
         var *a? = ScopedAllocatorExpand::allocator_type(self.sc, e)

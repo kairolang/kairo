@@ -1,7 +1,7 @@
 // A header leaves out a non-`pub` declaration by its root rule, but a
 // visible body in ANOTHER file's header may name one: lib/scope.hh's
 // template bodies call lib/counter.k's `prot inline` push/pop, and so did
-// builtin/base/alloc.hh's AllocatorScope call alloc_raw's scope_push /
+// builtin/base/alloc.hh's __builtin_set_scoped_allocator call alloc_raw's scope_push /
 // scope_pop. The including header saw no declaration and did not compile on
 // its own. The home header (counter.hh, alloc_raw.hh) declares such a
 // decl, as it declares a hidden helper its own inline body names, with the

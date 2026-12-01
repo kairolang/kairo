@@ -119,35 +119,35 @@ fn failing_in() {
 fn failing_scope() {
     fs_budget = 1
     fs_cursor = 0
-    var scope = AllocatorScope<FailingScope>()
+    @set_scoped_allocator(FailingScope) {
+        // The one request the scope serves.
+        var unsafe *m = @alloc(size: 32, align: 8)
+        check(m != &null, "the scope serves its budget")
+        fill(m, 32)
+        var m0 = m as usize
 
-    // The one request the scope serves.
-    var unsafe *m = @alloc(size: 32, align: 8)
-    check(m != &null, "the scope serves its budget")
-    fill(m, 32)
-    var m0 = m as usize
+        // Out of budget: every fallible form reports it.
+        var a: *Box? = try @try_create Box(2) catch e: AllocError => null
+        check(!a? && ctors == 0, "try_create is null in a failing scope")
+        var b: *Point? = try @try_create Point { x: 1, y: 2 } catch e: AllocError => null
+        check(!b?, "try_create of an initializer is null in a failing scope")
+        var u? = @alloc Box
+        check(!u?, "alloc T is null in a failing scope")
+        var s? = @alloc(count: 3) Box
+        check(!s?, "alloc count is null in a failing scope")
+        var unsafe *p = @alloc(size: 16, align: 8)
+        var unsafe *z = @alloc_zeroed(size: 16, align: 8)
+        check(p == &null && z == &null, "byte allocation is &null in a failing scope")
 
-    // Out of budget: every fallible form reports it.
-    var a: *Box? = try @try_create Box(2) catch e: AllocError => null
-    check(!a? && ctors == 0, "try_create is null in a failing scope")
-    var b: *Point? = try @try_create Point { x: 1, y: 2 } catch e: AllocError => null
-    check(!b?, "try_create of an initializer is null in a failing scope")
-    var u? = @alloc Box
-    check(!u?, "alloc T is null in a failing scope")
-    var s? = @alloc(count: 3) Box
-    check(!s?, "alloc count is null in a failing scope")
-    var unsafe *p = @alloc(size: 16, align: 8)
-    var unsafe *z = @alloc_zeroed(size: 16, align: 8)
-    check(p == &null && z == &null, "byte allocation is &null in a failing scope")
-
-    // The block is the scope's: neither resize moves it.
-    check(!(@resize_in_place(size: 32, new_size: 64, align: 8) m), "resize_in_place is false in a failing scope")
-    check(m as usize == m0 && filled(m, 32), "the block is untouched after resize_in_place")
-    var unsafe *n = @resize(size: 32, new_size: 64, align: 8) m
-    check(n == &null, "resize is &null in a failing scope")
-    check(m as usize == m0 && filled(m, 32), "the block is untouched after resize")
-    @free(size: 32, align: 8) m
-    check(fs_free == 1, "the block returns to the scope")
+        // The block is the scope's: neither resize moves it.
+        check(!(@resize_in_place(size: 32, new_size: 64, align: 8) m), "resize_in_place is false in a failing scope")
+        check(m as usize == m0 && filled(m, 32), "the block is untouched after resize_in_place")
+        var unsafe *n = @resize(size: 32, new_size: 64, align: 8) m
+        check(n == &null, "resize is &null in a failing scope")
+        check(m as usize == m0 && filled(m, 32), "the block is untouched after resize")
+        @free(size: 32, align: 8) m
+        check(fs_free == 1, "the block returns to the scope")
+    }
 }
 
 fn main() -> i32 {

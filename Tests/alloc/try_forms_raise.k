@@ -90,8 +90,7 @@ fn creates() {
     }
 
     // Refused by the scope in effect.
-    {
-        var scope = AllocatorScope<FailingScope>()
+    @set_scoped_allocator(FailingScope) {
         try {
             var *f = @try_create Box(9)
             check(false, "@try_create in a failing scope returned")

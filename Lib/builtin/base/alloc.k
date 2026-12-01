@@ -1,7 +1,7 @@
 /// --- The Kairo Project --------------------- Lib/builtin/base/alloc.k --- ///
 ///
 /// The allocator model: typed uninitialized storage, the allocation
-/// front end and the AllocatorScope guard, over the byte layer in
+/// front end and the __builtin_set_scoped_allocator guard, over the byte layer in
 /// alloc_raw.k (the allocator interfaces, the OOM hook, Global /
 /// System, the scope stack and alloc_raw / free_raw / resize_raw),
 /// which this file re-exports.
@@ -581,7 +581,7 @@ pub inline fn try_resize_raw_in_place(ptr:      unsafe *u8,
 /// Movable: the frame lives in the thread's scope stack, not in the guard. Scopes must close in
 /// reverse order of opening, and a block freed inside a scope goes back to whichever allocator's
 /// range holds it, so a global-heap block freed inside a scope still reaches the global heap.
-pub class <A impl ScopedFullAllocator> AllocatorScope {
+pub class <A impl ScopedFullAllocator> __builtin_set_scoped_allocator {
     priv var mark:   usize
     priv var depth:  usize
     priv var active: bool
@@ -589,7 +589,7 @@ pub class <A impl ScopedFullAllocator> AllocatorScope {
     /// Opens the scope: calls `A::enter()` and pushes a frame holding `A`'s functions and range.
     ///
     /// \panics Crashes when `A::range()` overlaps the range of an open scope.
-    pub inline fn AllocatorScope(self) {
+    pub inline fn __builtin_set_scoped_allocator(self) {
         self.mark = A::enter()
         var r = A::range()
         self.depth = scope_push(
@@ -607,7 +607,7 @@ pub class <A impl ScopedFullAllocator> AllocatorScope {
     /// Move-only (a @move constructor makes the class non-copyable). The
     /// scope stays open; other no longer closes it.
     @move
-    pub fn AllocatorScope(self, other: Self) {
+    pub fn __builtin_set_scoped_allocator(self, other: Self) {
         self.mark    = other.mark
         self.depth   = other.depth
         self.active  = other.active
@@ -628,19 +628,19 @@ pub class <A impl ScopedFullAllocator> AllocatorScope {
 
 // --- scoped allocation: one arena per object ---------------------------------
 // `@set_scoped_allocator(A)` on a class or struct gives each object an arena
-// of its own. The attribute adds two fields, an ObjectArena<A> first and an
-// ObjectArenaEnd<A> last, and starts every method with an ObjectArenaScope<A>
+// of its own. The attribute adds two fields, an __builtin_set_scoped_allocator_arena<A> first and an
+// __builtin_set_scoped_allocator_arena_end<A> last, and starts every method with an __builtin_set_scoped_allocator_arena_scope<A>
 // over the first. Fields are built in declaration order and destroyed in
 // reverse, so the two bracket everything that happens to the fields between
 // them:
 //
-//   construction   ObjectArena opens the arena; ObjectArenaEnd adopts it.
-//   destruction    ObjectArenaEnd opens a scope over the arena, the other
-//                  fields free into it, ObjectArena closes the scope and
+//   construction   __builtin_set_scoped_allocator_arena opens the arena; __builtin_set_scoped_allocator_arena_end adopts it.
+//   destruction    __builtin_set_scoped_allocator_arena_end opens a scope over the arena, the other
+//                  fields free into it, __builtin_set_scoped_allocator_arena closes the scope and
 //                  frees the arena.
-//   assignment     member by member, first field first: ObjectArena opens
+//   assignment     member by member, first field first: __builtin_set_scoped_allocator_arena opens
 //                  the scope over the old arena, the other fields free their
-//                  old blocks into it, ObjectArenaEnd closes the scope and
+//                  old blocks into it, __builtin_set_scoped_allocator_arena_end closes the scope and
 //                  frees the old arena; each takes the new handle.
 //
 // What one of the pair begins the other finishes, through a per-thread stack
@@ -755,19 +755,19 @@ fn <A impl ArenaAllocator> arena_release(arena: usize) {
 /// The arena one object owns: the first field `@set_scoped_allocator(A)` adds to a class or
 /// struct. Its constructor opens the arena.
 ///
-/// Move-only: moving the owner moves its arena, and a moved-from ObjectArena owns nothing.
-pub class <A impl ArenaAllocator> ObjectArena {
+/// Move-only: moving the owner moves its arena, and a moved-from __builtin_set_scoped_allocator_arena owns nothing.
+pub class <A impl ArenaAllocator> __builtin_set_scoped_allocator_arena {
     priv var arena: usize
 
-    /// Opens a new arena, and leaves its handle for the owner's ObjectArenaEnd.
-    pub inline fn ObjectArena(self) {
+    /// Opens a new arena, and leaves its handle for the owner's __builtin_set_scoped_allocator_arena_end.
+    pub inline fn __builtin_set_scoped_allocator_arena(self) {
         self.arena = A::arena_open()
         arena_pending_push(arena_tag<A>(), self.arena, 0, 0)
     }
 
     /// Takes over other's arena; other owns nothing afterwards.
     @move
-    pub inline fn ObjectArena(self, other: Self) {
+    pub inline fn __builtin_set_scoped_allocator_arena(self, other: Self) {
         self.arena  = other.arena
         other.arena = 0
     }
@@ -785,7 +785,7 @@ pub class <A impl ArenaAllocator> ObjectArena {
 
     /// Frees this arena and takes over other's: what a hand-written move constructor of the owner
     /// starts with, so the blocks it moves across stay with their arena.
-    pub fn take(self, other: *ObjectArena<A>) {
+    pub fn take(self, other: *__builtin_set_scoped_allocator_arena<A>) {
         if self.arena != 0 {
             A::arena_close(self.arena)
         }
@@ -801,12 +801,12 @@ pub class <A impl ArenaAllocator> ObjectArena {
 }
 
 /// The last field `@set_scoped_allocator(A)` adds to a class or struct: it holds the same handle
-/// as the owner's ObjectArena, and is destroyed before every other field.
-pub class <A impl ArenaAllocator> ObjectArenaEnd {
+/// as the owner's __builtin_set_scoped_allocator_arena, and is destroyed before every other field.
+pub class <A impl ArenaAllocator> __builtin_set_scoped_allocator_arena_end {
     priv var arena: usize
 
-    /// Adopts the arena the owner's ObjectArena opened.
-    pub inline fn ObjectArenaEnd(self) {
+    /// Adopts the arena the owner's __builtin_set_scoped_allocator_arena opened.
+    pub inline fn __builtin_set_scoped_allocator_arena_end(self) {
         var n = arena_pending_n - 1
         self.arena      = arena_pending[n * ARENA_PENDING_WORDS + 1]
         arena_pending_n = n
@@ -814,19 +814,19 @@ pub class <A impl ArenaAllocator> ObjectArenaEnd {
 
     /// Takes over other's handle; other holds none afterwards.
     @move
-    pub inline fn ObjectArenaEnd(self, other: Self) {
+    pub inline fn __builtin_set_scoped_allocator_arena_end(self, other: Self) {
         self.arena  = other.arena
         other.arena = 0
     }
 
-    /// Always true, as ObjectArena's: the owner's `op ==` compares its other fields.
+    /// Always true, as __builtin_set_scoped_allocator_arena's: the owner's `op ==` compares its other fields.
     pub inline fn op ==(const self, const other: Self) -> bool {
         return true
     }
 
-    /// Takes over other's handle after the owner's ObjectArena took the arena: the second
+    /// Takes over other's handle after the owner's __builtin_set_scoped_allocator_arena took the arena: the second
     /// statement of a hand-written move constructor of the owner.
-    pub fn take(self, other: *ObjectArenaEnd<A>) {
+    pub fn take(self, other: *__builtin_set_scoped_allocator_arena_end<A>) {
         self.arena   = other->arena
         other->arena = 0
     }
@@ -841,16 +841,19 @@ pub class <A impl ArenaAllocator> ObjectArenaEnd {
 /// `@set_scoped_allocator(A)` class or struct starts with.
 ///
 /// Allocations through the non-`_in` family, in the method and everything it calls on this thread,
-/// come from the object's arena until the guard is destroyed. A guard over an ObjectArena that
+/// come from the object's arena until the guard is destroyed. A guard over an __builtin_set_scoped_allocator_arena that
 /// owns nothing opens no scope.
-pub class <A impl ArenaAllocator> ObjectArenaScope {
+pub class <A impl ArenaAllocator> __builtin_set_scoped_allocator_arena_scope {
     priv var prev:   usize
     priv var depth:  usize
     priv var active: bool
 
     /// Opens the scope: makes the arena current and pushes a frame holding `A`'s functions and
     /// the arena's range.
-    pub inline fn ObjectArenaScope(self, arena: *const ObjectArena<A>) {
+    pub inline fn __builtin_set_scoped_allocator_arena_scope(
+        self,
+        arena: *const __builtin_set_scoped_allocator_arena<A>,
+    ) {
         var h = arena->handle()
         self.prev   = 0
         self.depth  = 0
@@ -875,7 +878,7 @@ pub class <A impl ArenaAllocator> ObjectArenaScope {
 
     /// Move-only. The scope stays open; other no longer closes it.
     @move
-    pub fn ObjectArenaScope(self, other: Self) {
+    pub fn __builtin_set_scoped_allocator_arena_scope(self, other: Self) {
         self.prev    = other.prev
         self.depth   = other.depth
         self.active  = other.active

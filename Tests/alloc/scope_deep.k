@@ -23,7 +23,7 @@ class Bump {
 }
 fn check(c: bool, what: string) { if !c { println(f"FAIL: {what}"); __builtin_abort() } }
 static blocks: [usize; 64]
-fn open_scope() -> AllocatorScope<Bump> { level += 1; return AllocatorScope<Bump>() }
+fn open_scope() -> __builtin_set_scoped_allocator<Bump> { level += 1; return __builtin_set_scoped_allocator<Bump>() }
 fn nest(d: usize, max: usize, g: unsafe *u8) {
     if d == max {
         // innermost: free a block from every level, newest to oldest and back

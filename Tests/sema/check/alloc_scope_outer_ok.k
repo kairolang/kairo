@@ -51,13 +51,14 @@ class Log {
 
 fn const_call(const v: [i32]) -> usize {
     var outer: [i32] = [1, 2]
-    var s = AllocatorScope<Dual>()
-    var n = outer.size() + v.size()
-    return n
+    @set_scoped_allocator(Dual) {
+        var n = outer.size() + v.size()
+        return n
+    }
 }
 
+@set_scoped_allocator(Dual)
 fn inside() -> usize {
-    var s = AllocatorScope<Dual>()
     var mine: [i32] = []
     mine.push(1)
     var built: [i32] = [1, 2, 3]
@@ -70,8 +71,7 @@ fn inside() -> usize {
 fn before_and_after() -> i32 {
     var v: [i32] = []
     v.push(1)
-    {
-        var s = AllocatorScope<Dual>()
+    @set_scoped_allocator(Dual) {
         var n = v.size()
     }
     v.push(2)
@@ -80,26 +80,29 @@ fn before_and_after() -> i32 {
 
 fn copied_into_closure() {
     var v: [i32] = []
-    var s = AllocatorScope<Dual>()
-    var f = fn ()|v| { v.push(1) }
-    f()
+    @set_scoped_allocator(Dual) {
+        var f = fn ()|v| { v.push(1) }
+        f()
+    }
 }
 
 fn arena_object_method() {
     var l = Log()
-    var s = AllocatorScope<Dual>()
-    l.add(1)
+    @set_scoped_allocator(Dual) {
+        l.add(1)
+    }
 }
 
 fn plain_counter() -> i32 {
     var n = 0
-    var s = AllocatorScope<Dual>()
-    n += 1
-    return n
+    @set_scoped_allocator(Dual) {
+        n += 1
+        return n
+    }
 }
 
+@set_scoped_allocator(Dual)
 fn folded() -> usize {
-    var s = AllocatorScope<Dual>()
     var l = Log()
     l.items.push(1)
     l.names[0] = "a name ..............................................".copy()
@@ -113,12 +116,13 @@ fn counter() -> yield i32 {
 
 fn resumed_inside() -> i32 {
     var g = counter()
-    var s = AllocatorScope<Dual>()
-    var n = 0
-    while g.resume() {
-        n += *g.current()
+    @set_scoped_allocator(Dual) {
+        var n = 0
+        while g.resume() {
+            n += *g.current()
+        }
+        return n
     }
-    return n
 }
 
 fn main() -> i32 { return 0 }

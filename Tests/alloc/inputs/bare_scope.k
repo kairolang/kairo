@@ -1,6 +1,6 @@
 // Driven by ../scoped_no_import.k: the attribute's bound guard does not
 // leak the name. The `@set_scoped_allocator` below puts alloc.k in this
-// file's graph, and `AllocatorScope` written by hand must still need its
+// file's graph, and `__builtin_set_scoped_allocator` written by hand must still need its
 // import.
 static buf: [u8; 64]
 class Bump {
@@ -18,7 +18,7 @@ class Bump {
 fn scoped() { }
 
 fn main() -> i32 {
-    var s = AllocatorScope<Bump>()
+    var s = __builtin_set_scoped_allocator<Bump>()
     scoped()
     return 0
 }

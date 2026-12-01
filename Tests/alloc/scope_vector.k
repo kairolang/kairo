@@ -77,8 +77,8 @@ fn reset() { for var k = 0; k < 2; k += 1 { cursor[k] = 0; allocs[k] = 0; frees[
 
 // Built, grown and destroyed inside one scope: every block comes from the
 // scope and goes back to it.
+@set_scoped_allocator(ArenaA)
 fn built_inside() {
-    var s = AllocatorScope<ArenaA>()
     var v: [i32] = []
     for var i = 0; i < 1000; i += 1 { v.push(i) }
     check(in_arena(0, at(v)), "a vector built in a scope takes its storage from it")
@@ -91,25 +91,25 @@ fn built_inside() {
 
 // A vector made with a block outside any scope and grown inside one keeps
 // its allocator: the scope sees nothing, and the block stays outside it.
+@set_scoped_allocator(ArenaA)
 fn grow_inside(v: *[i32]) {
-    var s = AllocatorScope<ArenaA>()
     for var i = 0; i < 1000; i += 1 { v->push(i) }
 }
 
+@set_scoped_allocator(ArenaA)
 fn grow_pinned_inside(v: *[Pinned]) {
-    var s = AllocatorScope<ArenaA>()
     for var i = 0; i < 100; i += 1 { v->push(Pinned(i)) }
 }
 
 // Made in scope A, grown inside a scope B nested in it: the block stays A's.
+@set_scoped_allocator(ArenaB)
 fn grow_in_b(v: *[i32]) {
-    var s = AllocatorScope<ArenaB>()
     for var i = 0; i < 1000; i += 1 { v->push(i) }
     check(in_arena(0, at(*v)), "a block of the outer scope stays there when grown in an inner one")
 }
 
+@set_scoped_allocator(ArenaA)
 fn nested() {
-    var s = AllocatorScope<ArenaA>()
     var v: [i32] = []
     v.push(1)
     grow_in_b(&v)
@@ -119,8 +119,8 @@ fn nested() {
 // A vector with no block has no allocator yet: the first growth takes the
 // allocator in effect, here the scope, so the block must be given back
 // before the scope closes.
+@set_scoped_allocator(ArenaA)
 fn first_block_inside(v: *[i32]) {
-    var s = AllocatorScope<ArenaA>()
     for var i = 0; i < 100; i += 1 { v->push(i) }
     check(in_arena(0, at(*v)), "an empty vector's first block comes from the scope in effect")
     v->clear()
@@ -130,8 +130,8 @@ fn first_block_inside(v: *[i32]) {
 
 // with_len of a zero-default type asks for zeroed memory; a scope has no
 // zeroed entry point, so the block is cleared on the way out.
+@set_scoped_allocator(ArenaA)
 fn zeroed_inside() {
-    var s = AllocatorScope<ArenaA>()
     var v = Vector<i32>::with_len(500)
     check(in_arena(0, at(v)), "with_len in a scope takes its storage from it")
     for var i: usize = 0; i < 500; i += 1 { check(v[i] == 0, "a zeroed block from a scope reads zero") }

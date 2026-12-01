@@ -31,7 +31,7 @@ sees them, so a new file is listed there or nothing outside builtin sees it.
     base/hash.k               Hash, hash_bytes, mix64   a `{K: V}` / `{T}` key; the
                                                         primitives' and string's conformance
     base/c_char.k             __builtin_c_char          C's `char` (std::c_char)
-    base/alloc.k              create / destroy, Uninitialized, AllocatorScope
+    base/alloc.k              create / destroy, Uninitialized, __builtin_set_scoped_allocator
                               (not pub imported here: std/mem.k re-exports it)
     num/bigint.k              BigInt                    big integer literals
     num/bigfloat.k            BigFloat                  big float literals
@@ -239,7 +239,7 @@ Allocation
 A builtin type that owns memory takes it from alloc_raw.k's
 current-allocator family (alloc_raw / free_raw / resize_raw, `oom` on
 failure), never from malloc or mi_* directly: the block then goes back to
-whichever allocator made it, an open AllocatorScope included. string and
+whichever allocator made it, an open allocator scope included. string and
 FmtBuf share it, so the block an f-string builds is the string's and its
 destructor frees it.
 

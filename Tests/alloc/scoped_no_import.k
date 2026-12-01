@@ -1,7 +1,7 @@
-// `@set_scoped_allocator(A)` expands to alloc.k's AllocatorScope<A>, so a
+// `@set_scoped_allocator(A)` expands to alloc.k's __builtin_set_scoped_allocator<A>, so a
 // program whose only allocation construct is the attribute needs no import
 // at all. The guard's name is bound at the expansion, not looked up: a
-// hand-written `AllocatorScope<A>()` with no import is still undeclared
+// hand-written `__builtin_set_scoped_allocator<A>()` with no import is still undeclared
 // (inputs/bare_scope.k).
 
 static buf: [u8; 65536]
@@ -69,7 +69,7 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 
 // RUN: { %kairo %S/inputs/bare_scope.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=BARE
-// BARE: bare_scope.k:{{[0-9]+}}:{{[0-9]+}}: error [R020E]: use of undeclared identifier 'AllocatorScope'
+// BARE: bare_scope.k:{{[0-9]+}}:{{[0-9]+}}: error [R020E]: use of undeclared identifier '__builtin_set_scoped_allocator'
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d %t.exe

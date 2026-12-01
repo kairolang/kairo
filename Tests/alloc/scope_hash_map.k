@@ -73,8 +73,8 @@ fn sum(const m: {i32: i32}) -> i64 {
 }
 
 // Built, grown (rehashed) and destroyed inside one scope.
+@set_scoped_allocator(ArenaA)
 fn built_inside() {
-    var s = AllocatorScope<ArenaA>()
     var m: {i32: i32} = {}
     fill(&m, 0, 1000)
     check(in_arena(0, at(m)), "a map built in a scope takes its storage from it")
@@ -86,20 +86,20 @@ fn built_inside() {
 
 // A map with a block from outside any scope, grown inside one: the new
 // blocks of its rehashes come from its own allocator.
+@set_scoped_allocator(ArenaA)
 fn grow_inside(m: *{i32: i32}) {
-    var s = AllocatorScope<ArenaA>()
     fill(m, 1, 1000)
 }
 
 // Made in scope A, grown inside a scope B nested in it.
+@set_scoped_allocator(ArenaB)
 fn grow_in_b(m: *{i32: i32}) {
-    var s = AllocatorScope<ArenaB>()
     fill(m, 1, 1000)
     check(in_arena(0, at(*m)), "a block of the outer scope stays there when rehashed in an inner one")
 }
 
+@set_scoped_allocator(ArenaA)
 fn nested() {
-    var s = AllocatorScope<ArenaA>()
     var m: {i32: i32} = {}
     m.insert(0, 0)
     grow_in_b(&m)

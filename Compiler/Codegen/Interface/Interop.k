@@ -175,7 +175,7 @@ extend InterfaceEmitter {
     /// Which allocator: the program's GLOBAL one, the kairo_global_* symbols
     /// (Lib/rt/global_alloc.h) Kairo's `Global` calls when a program sets
     /// one and the runtime defines weakly as `System` when none does. Not
-    /// the scope stack: a C++ `delete` inside an open AllocatorScope must
+    /// the scope stack: a C++ `delete` inside an open allocator scope must
     /// still give a global block back to the global heap
     /// (c-cpp-memory.mdx). Always the global one: a class cannot declare
     /// its own allocator (SC149E).

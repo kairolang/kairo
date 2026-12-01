@@ -2,7 +2,7 @@
 ///
 /// The allocator model's byte layer: the allocator interfaces, the
 /// OOM hook, the global allocator (Global, System), the per-thread
-/// scope stack AllocatorScope (base/alloc.k) pushes and pops, and
+/// scope stack __builtin_set_scoped_allocator (base/alloc.k) pushes and pops, and
 /// the current-allocator family alloc_raw / free_raw / resize_raw.
 ///
 ///   \detail
@@ -74,7 +74,7 @@ pub interface ZeroAllocator derives Allocator {
     static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8
 }
 
-/// An allocator usable with `AllocatorScope`.
+/// An allocator usable with `@set_scoped_allocator`.
 ///
 /// `enter()` returns a token that `leave()` takes back, and `range()` is the address range every
 /// block it hands out lies in while the scope is open. No two open scopes may have overlapping
@@ -94,7 +94,7 @@ pub interface ScopedAllocator derives Allocator {
 /// instantiation; then the front end will take `Allocator` and fall back where one is missing.
 pub interface FullAllocator derives Resizer + Reallocator + ZeroAllocator { }
 
-/// A `FullAllocator` that is also a `ScopedAllocator`: what `AllocatorScope` takes.
+/// A `FullAllocator` that is also a `ScopedAllocator`: what `@set_scoped_allocator` takes on a function or block.
 pub interface ScopedFullAllocator derives ScopedAllocator + FullAllocator { }
 
 // --- helpers ----------------------------------------------------------------
@@ -414,7 +414,7 @@ fn range_is_free(lo:   unsafe *u8,
 }
 
 /// Pushes a frame; returns its depth, which scope_pop takes back.
-/// prot: AllocatorScope (base/alloc.k) is its one caller outside this file.
+/// prot: __builtin_set_scoped_allocator (base/alloc.k) is its one caller outside this file.
 prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
                           free:    unsafe fn(unsafe *u8, usize, usize),
                           resize:  unsafe fn(unsafe *u8, usize, usize, usize) -> bool,
@@ -507,7 +507,7 @@ eval SMALL_MAX: usize = 128 * sizeof usize
 
 // --- the current-allocator family -------------------------------------------
 
-/// Allocates `size` bytes from the allocator in effect: the innermost open `AllocatorScope`, else
+/// Allocates `size` bytes from the allocator in effect: the innermost open allocator scope, else
 /// `Global`. Returns `&null` on failure.
 ///
 /// A zero `size` returns `dangling(align)`. Pair the block with `free_raw`.

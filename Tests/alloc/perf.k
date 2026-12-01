@@ -20,7 +20,7 @@ class Bump {
 @no_inline fn k_create_in() -> *P2 { return create_in<P2, System>(1i64, 2i64) }
 @no_inline fn k_destroy_in(p: *P2) { destroy_in<P2, System>(p) }
 @no_inline fn k_create_bump() -> *P2 { return create_in<P2, Bump>(1i64, 2i64) }
-@no_inline fn k_scope_open_close() { var s = AllocatorScope<Bump>() }
+@no_inline @set_scoped_allocator(Bump) fn k_scope_open_close() { }
 @no_inline fn k_alloc_raw(n: usize) -> unsafe *u8 { return alloc_raw(n, 8) }
 @no_inline fn k_free_raw(p: unsafe *u8, n: usize) { free_raw(p, n, 8) }
 

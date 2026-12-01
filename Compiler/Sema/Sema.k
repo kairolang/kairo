@@ -581,7 +581,7 @@ pub class Sema {
         self._pass<AllocSugarDesugar>("AllocSugar")
         self._pass<EvalIfFolding>("EvalIfFolding")
         // `@set_scoped_allocator(A)` on a function or block: its
-        // AllocatorScope<A> guard, prepended as a statement, before N for
+        // __builtin_set_scoped_allocator<A> guard, prepended as a statement, before N for
         // the same reason; on a class or struct, the two arena fields,
         // before T lays the record out. After the fold, which rebuilds a
         // record's field list: the end field stays last.
@@ -873,7 +873,7 @@ pub class Sema {
         // a lowered closure's operator) that carry none.
         self._pass<CallConvCheck>("CallConv")
 
-        // A pointer from an open AllocatorScope that visibly outlives it
+        // A pointer from an open allocator scope that visibly outlives it
         // (SC001W). REQUIRES ExprTyper: resolved callees and the types
         // of initializers. Before every lowering, so `@create` is the call it
         // stands for and nothing minted is mistaken for user code.

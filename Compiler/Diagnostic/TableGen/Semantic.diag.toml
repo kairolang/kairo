@@ -7464,7 +7464,7 @@ group = "allocation"
     A string, a container, or any value whose destructor frees memory holds
     blocks from the allocator in effect where it was built. Inside a
     `@set_scoped_allocator(A)` function or block (or after a hand-written
-    `AllocatorScope<A>`) that is the scope, which frees every block when it
+    `__builtin_set_scoped_allocator<A>`) that is the scope, which frees every block when it
     closes. Inside a method of a `@set_scoped_allocator(A)` class or struct it
     is the object's arena, which is freed with the object and is open only
     while one of the object's methods runs. A value that leaves either would
@@ -7537,8 +7537,7 @@ group = "allocation"
 
     fn fill() {
         var names: [string] = []
-        {
-            var s = AllocatorScope<Arena>()
+        @set_scoped_allocator(Arena) {
             names.push("first")      // error: names outlives the scope
             var d = Doc()
             d.words.push("one")      // fine: same allocator, d dies in the scope

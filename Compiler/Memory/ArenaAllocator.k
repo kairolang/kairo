@@ -68,7 +68,7 @@ import std
 ///
 /// Block records:
 ///   An ArenaBlock record comes from the global allocator by name, not from
-///   the allocator in effect: an arena takes blocks while an AllocatorScope
+///   the allocator in effect: an arena takes blocks while an allocator scope
 ///   is open (Memory/ArenaScope.k) and is destroyed after it closed, when a
 ///   record from the scope would be freed to an allocator that never owned
 ///   it.

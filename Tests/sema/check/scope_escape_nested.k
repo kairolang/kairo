@@ -29,12 +29,11 @@ class Node {
 }
 
 
+@set_scoped_allocator(Bump)
 fn nested() -> i64 {
-    var a = AllocatorScope<Bump>()
     var *p = create<Node>(1i64)
     var q: *Node? = null
-    {
-        var b = AllocatorScope<Bump>()
+    @set_scoped_allocator(Bump) {
         q = p
         var *r = create<Node>(2i64)
         q = r
@@ -42,17 +41,16 @@ fn nested() -> i64 {
     return 0
 }
 
+@set_scoped_allocator(Bump)
 fn outer_from_inner() -> *Node {
-    var a = AllocatorScope<Bump>()
     var *p = create<Node>(3i64)
-    {
-        var b = AllocatorScope<Bump>()
+    @set_scoped_allocator(Bump) {
         return p
     }
 }
 
+@set_scoped_allocator(Bump)
 fn kept_across_block(c: bool) -> *Node? {
-    var a = AllocatorScope<Bump>()
     var q: *Node? = null
     if c {
         q = create<Node>(4i64)
@@ -62,12 +60,10 @@ fn kept_across_block(c: bool) -> *Node? {
 
 fn siblings() -> i64 {
     var keep: *Node? = null
-    {
-        var a = AllocatorScope<Bump>()
+    @set_scoped_allocator(Bump) {
         var *p = create<Node>(5i64)
     }
-    {
-        var b = AllocatorScope<Bump>()
+    @set_scoped_allocator(Bump) {
         var *p = create<Node>(6i64)
         var mine: *Node? = null
         mine = p
@@ -79,9 +75,9 @@ fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
-// CHECK: scope_escape_nested.k:40:13: warning [SC225W]: a pointer from the allocator scope is stored to 'q', which is declared outside the scope's block; it dangles once the scope closes
-// CHECK-NEXT: scope_escape_nested.k:37:9: note [I900N]: the scope is opened here
-// CHECK: scope_escape_nested.k:50:16: warning [SC225W]: a pointer from the allocator scope is returned from the function; it dangles once the scope closes
-// CHECK-NEXT: scope_escape_nested.k:46:5: note [I900N]: the scope is opened here
-// CHECK: scope_escape_nested.k:60:12: warning [SC225W]: a pointer from the allocator scope is returned from the function; it dangles once the scope closes
-// CHECK-NEXT: scope_escape_nested.k:55:5: note [I900N]: the scope is opened here
+// CHECK: scope_escape_nested.k:39:13: warning [SC225W]: a pointer from the allocator scope is stored to 'q', which is declared outside the scope's block; it dangles once the scope closes
+// CHECK-NEXT: scope_escape_nested.k:36:5: note [I900N]: the scope is opened here
+// CHECK: scope_escape_nested.k:48:16: warning [SC225W]: a pointer from the allocator scope is returned from the function; it dangles once the scope closes
+// CHECK-NEXT: scope_escape_nested.k:44:1: note [I900N]: the scope is opened here
+// CHECK: scope_escape_nested.k:58:12: warning [SC225W]: a pointer from the allocator scope is returned from the function; it dangles once the scope closes
+// CHECK-NEXT: scope_escape_nested.k:52:1: note [I900N]: the scope is opened here

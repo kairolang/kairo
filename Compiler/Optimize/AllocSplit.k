@@ -46,12 +46,12 @@
 ///       global allocator behind the kairo_global_* symbols.
 ///
 ///   What may change the stack between two tests: a store to scope_top
-///   (an AllocatorScope opening or closing, inlined), and any call except
+///   (an allocator scope opening or closing, inlined), and any call except
 ///   one of the heap's annotated entry points, one that does not return,
 ///   and one whose memory effects LLVM knows to be none, reads only, or
 ///   confined to its arguments and to memory the module cannot name. A
 ///   call into unknown code may open a scope and return with it open
-///   (AllocatorScope is movable), so it ends the copy.
+///   (the scope guard is movable), so it ends the copy.
 ///
 ///   Limits. A split copies at most ALLOC_SPLIT_MAX_INSTRS instructions, and
 ///   a function's splits ALLOC_SPLIT_FN_INSTRS in one run. The copied path

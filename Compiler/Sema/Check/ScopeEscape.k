@@ -1,10 +1,10 @@
 /// --- The Kairo Project --------------------- Sema/Check/ScopeEscape.k --- ///
 ///
-/// A pointer from an open AllocatorScope that outlives it:
+/// A pointer from an open allocator scope that outlives it:
 /// the intraprocedural check that stands in until Tether.
 ///
 ///   \detail
-///     `var s = AllocatorScope<A>()` routes every allocation in the rest of
+///     `var s = __builtin_set_scoped_allocator<A>()` routes every allocation in the rest of
 ///     its block to A, and closing the scope gives all of it back at once
 ///     (Lib/builtin/base/alloc.k). A pointer from it that is still reachable
 ///     after the block dangles. This pass warns when one visibly gets out:
@@ -102,9 +102,9 @@ import Sema::SemaContext::{
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
-/// What a local opens when it is declared: an AllocatorScope<A> (written,
+/// What a local opens when it is declared: a __builtin_set_scoped_allocator<A> (written,
 /// or minted for `@set_scoped_allocator` on a function or block), an
-/// ObjectArenaScope<A> (minted at the head of every method of a
+/// __builtin_set_scoped_allocator_arena_scope<A> (minted at the head of every method of a
 /// `@set_scoped_allocator` class or struct), or nothing. Told by the
 /// local's type, written or inferred, declared in the builtin library.
 pub enum ScopeGuardKind derives u8 {
@@ -435,7 +435,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
             || nm == AllocNames::alloc_raw_zeroed()
     }
 
-    /// `var s = AllocatorScope<A>()`: by its type, written or inferred. An
+    /// `var s = __builtin_set_scoped_allocator<A>()`: by its type, written or inferred. An
     /// object's arena is not such a scope: closing it at the end of a
     /// method frees nothing.
     priv fn _is_scope_guard(self, v: *VariableDecl) -> bool {

@@ -1,4 +1,4 @@
-// With an `AllocatorScope<Bump>` open, the allocation attributes without
+// With a `@set_scoped_allocator(Bump)` scope open, the allocation attributes without
 // `in:` are served by the scope's allocator and freed back to it, an `in: B`
 // goes to B regardless of the scope, and a block of the global allocator
 // freed inside the scope reaches the global allocator. After the scope
@@ -74,9 +74,8 @@ class Box {
 
 fn check(c: bool, what: string) { if !c { println(f"FAIL: {what}"); __builtin_abort() } }
 
+@set_scoped_allocator(Bump)
 fn inside(from_global: *Box, raw_global: unsafe *u8) {
-    var scope = AllocatorScope<Bump>()
-
     // Typed objects.
     var *a = @create Box(1)
     check(in_arena_obj(a) && bump_alloc == 1, "create is served by the scope")

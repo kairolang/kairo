@@ -35,7 +35,7 @@ gcc, and kcc with `-heaplib=kairo` (Kairo's heap, mimalloc, behind `malloc` and
 | `spectral` | spectral-norm, f64 | raw buffers | `std::vector` | iterators |
 | `slices` | sum, dot, filter over 1M f64 | `for x in xs` | range-for | `iter().sum()` |
 | `nullable` | linked-list walk/search | `*Node?`, narrowing | `unique_ptr` | `Option<Box>` |
-| `scopes` | scoped-allocator stack (Kairo only) | `AllocatorScope` | | |
+| `scopes` | scoped-allocator stack (Kairo only) | `@set_scoped_allocator` | | |
 
 Known workarounds in the Kairo sources (compiler bugs, see the repro tar):
 `gsort.k` wraps `i64` in `Key` (primitive `extend ... impl` with an operator

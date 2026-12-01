@@ -201,7 +201,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// `@set_scoped_allocator(A) { ... }` opens an AllocatorScope<A> at the `{`
+// `@set_scoped_allocator(A) { ... }` opens a __builtin_set_scoped_allocator<A> at the `{`
 // and closes it at the `}`: nested blocks close innermost first, a block of
 // an outer scope freed inside an inner one goes back to the outer allocator,
 // a block in a loop opens one scope per iteration, `break`, `continue` and

@@ -48,7 +48,7 @@ static sink: usize = 0
             free_raw(bottom, 16, 8)
         } else {                // open and close one more scope
             level += 1
-            { var s = AllocatorScope<Bump>() }
+            @set_scoped_allocator(Bump) { }
             level -= 1
         }
     }
@@ -57,9 +57,10 @@ static sink: usize = 0
 fn nest(d: usize) {
     if d == 0 { run(); return }
     level += 1
-    var s = AllocatorScope<Bump>()
-    nest(d - 1)
-    level -= 1
+    @set_scoped_allocator(Bump) {
+        nest(d - 1)
+        level -= 1
+    }
 }
 
 fn main() -> i32 {

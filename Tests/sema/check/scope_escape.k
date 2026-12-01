@@ -1,4 +1,4 @@
-// A pointer from an open AllocatorScope that visibly outlives it is
+// A pointer from an open allocator scope that visibly outlives it is
 // SC001W (sema/check/ScopeEscapeCheck.k). Positives: returned, stored to a
 // static, stored to a local of an outer block, stored through a parameter.
 // Negatives (no warning): the same pointer kept in a local of the scope's
@@ -28,35 +28,34 @@ class Node {
 
 static kept: *Node? = null
 
+@set_scoped_allocator(Bump)
 fn ret_direct() -> *Node {
-    var s = AllocatorScope<Bump>()
     return create<Node>(1i64)
 }
 
+@set_scoped_allocator(Bump)
 fn ret_local() -> *Node {
-    var s = AllocatorScope<Bump>()
     var *n = create<Node>(2i64)
     return n
 }
 
+@set_scoped_allocator(Bump)
 fn to_static() {
-    var s = AllocatorScope<Bump>()
     var *n = create<Node>(3i64)
     kept = n
 }
 
 fn to_outer_local() -> i64 {
     var outer: *Node? = null
-    {
-        var s = AllocatorScope<Bump>()
+    @set_scoped_allocator(Bump) {
         var *n = create<Node>(4i64)
         outer = n
     }
     return 0
 }
 
+@set_scoped_allocator(Bump)
 fn through_param(head: *Node) {
-    var s = AllocatorScope<Bump>()
     head->next = create<Node>(5i64)
 }
 
@@ -65,8 +64,7 @@ fn take(n: *Node) -> i64 { return n->v }
 fn fine() -> i64 {
     var *early = create<Node>(6i64)
     var total: i64 = 0
-    {
-        var s = AllocatorScope<Bump>()
+    @set_scoped_allocator(Bump) {
         var *a = create<Node>(7i64)
         var inner: *Node? = null
         inner = a
@@ -88,5 +86,5 @@ fn main() -> i32 { return 0 }
 // CHECK: scope_escape.k:33:12: warning [SC225W]: a pointer from the allocator scope is returned from the function; it dangles once the scope closes
 // CHECK: scope_escape.k:39:12: warning [SC225W]: a pointer from the allocator scope is returned from the function; it dangles once the scope closes
 // CHECK: scope_escape.k:45:12: warning [SC225W]: a pointer from the allocator scope is stored to the static variable 'kept'; it dangles once the scope closes
-// CHECK: scope_escape.k:53:17: warning [SC225W]: a pointer from the allocator scope is stored to 'outer', which is declared outside the scope's block; it dangles once the scope closes
-// CHECK: scope_escape.k:60:18: warning [SC225W]: a pointer from the allocator scope is stored through the parameter 'head', which outlives the scope; it dangles once the scope closes
+// CHECK: scope_escape.k:52:17: warning [SC225W]: a pointer from the allocator scope is stored to 'outer', which is declared outside the scope's block; it dangles once the scope closes
+// CHECK: scope_escape.k:59:18: warning [SC225W]: a pointer from the allocator scope is stored through the parameter 'head', which outlives the scope; it dangles once the scope closes
