@@ -381,12 +381,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
             if cd != &null {
                 var bt: unsafe *Type = &null
-                var *base? = panic_overridden_at(
-                    unsafe &self.tu,
-                    cd,
-                    f,
-                    unsafe &bt,
-                )
+                var *base? = panic_overridden_at(&self.tu, cd, f, unsafe &bt)
 
                 if base != &null {
                     // A generic base's result at the arguments this class
@@ -876,7 +871,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         // arm's jump) is computed first: codegen builds the Ok payload in a
         // lambda, where a `return` would leave the lambda instead.
         if leaves && !self.tu.is_void(self._b.fn_t) {
-            n->value = self._bound(at, unwrap!(n->value), unsafe &out)
+            n->value = self._bound(at, unwrap!(n->value), &out)
         }
 
         if self.tu.is_void(self._b.fn_t) {
@@ -926,7 +921,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var leaves    = self._leaves(n->payload)
         var *payload? = self.transform_expr(n->payload)
         if leaves { // as a returned value is.
-            payload = self._bound(at, unwrap!(payload), unsafe &out)
+            payload = self._bound(at, unwrap!(payload), &out)
         }
 
         var unsafe *x   = canon_unqual(unwrap!(payload)->type_)
@@ -977,11 +972,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var order = self.synth.written_order(n)
         for var k: usize = 0; k < order.size(); ++k {
             var i = order[k]
-            bound[i] = self._bound(
-                n->fields[i]->range,
-                n->fields[i],
-                unsafe &stmts,
-            )
+            bound[i] = self._bound(n->fields[i]->range, n->fields[i], &stmts)
         }
 
         var lb = self.list_builder<*Stmt>()
@@ -1018,7 +1009,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     /// `var __kairo_vK = e;` onto `out`, and its value moved out (a class
     /// object) or read (anything else).
-    priv fn _bound(self, at: SourceRange, e: *Expr, out: unsafe *[*Stmt]) -> *Expr {
+    priv fn _bound(self, at: SourceRange, e: *Expr, out: *[*Stmt]) -> *Expr {
         var *vd = self.synth.local(at, "v", e->type_, e)
         out->push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
 
@@ -1145,7 +1136,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             }
 
             var *h    = self._held(pc)
-            var found = self._swap_in(unsafe &r, c, h)
+            var found = self._swap_in(&r, c, h)
             if !found {
                 kairo::std::ice_fail(
                     "PanicLowering: an operator call OperatorLowering made is not where its shapes put one",
@@ -1162,11 +1153,11 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// assignment, a statement expression's statements. False when it is
     /// not there.
     /// _swap_in on an optional slot (a declaration's initializer).
-    priv fn _swap_in_opt(self, slot: unsafe *(*Expr?), from: *Expr, to: *Expr) -> bool {
+    priv fn _swap_in_opt(self, slot: *(*Expr?), from: *Expr, to: *Expr) -> bool {
         var cur: *Expr? = *slot
         if cur? {
             var e: *Expr = cur
-            if self._swap_in(unsafe &e, from, to) {
+            if self._swap_in(&e, from, to) {
                 *slot = e
                 return true
             }
@@ -1175,7 +1166,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         return false
     }
 
-    priv fn _swap_in(self, slot: unsafe * *Expr, from: *Expr, to: *Expr) -> bool {
+    priv fn _swap_in(self, slot: * *Expr, from: *Expr, to: *Expr) -> bool {
         var *e = *slot
         if e == &null {
             return false
@@ -1188,7 +1179,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         if isa<Expressions::ParenExpr>(e) {
             return self._swap_in(
-                unsafe &cast<Expressions::ParenExpr>(e)->inner,
+                &cast<Expressions::ParenExpr>(e)->inner,
                 from,
                 to,
             )
@@ -1196,7 +1187,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         if isa<Expressions::UnaryOperatorExpr>(e) {
             return self._swap_in(
-                unsafe &cast<Expressions::UnaryOperatorExpr>(e)->operand,
+                &cast<Expressions::UnaryOperatorExpr>(e)->operand,
                 from,
                 to,
             )
@@ -1204,7 +1195,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         if isa<Expressions::TypeCastExpr>(e) {
             return self._swap_in(
-                unsafe &cast<Expressions::TypeCastExpr>(e)->operand,
+                &cast<Expressions::TypeCastExpr>(e)->operand,
                 from,
                 to,
             )
@@ -1212,16 +1203,16 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         if isa<Expressions::BinaryOperatorExpr>(e) {
             var *b = cast<Expressions::BinaryOperatorExpr>(e)
-            if self._swap_in(unsafe &b->lhs, from, to) {
+            if self._swap_in(&b->lhs, from, to) {
                 return true
             }
 
-            return self._swap_in(unsafe &b->rhs, from, to)
+            return self._swap_in(&b->rhs, from, to)
         }
 
         if isa<Expressions::AssignOperatorExpr>(e) {
             return self._swap_in(
-                unsafe &cast<Expressions::AssignOperatorExpr>(e)->rhs,
+                &cast<Expressions::AssignOperatorExpr>(e)->rhs,
                 from,
                 to,
             )
@@ -1236,17 +1227,13 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             for var i: usize = 0; i < body->body.size(); ++i {
                 var *st = body->body[i]
                 if isa<ExpressionStmt>(st) {
-                    if self._swap_in(
-                        unsafe &cast<ExpressionStmt>(st)->expr,
-                        from,
-                        to,
-                    ) {
+                    if self._swap_in(&cast<ExpressionStmt>(st)->expr, from, to) {
                         return true
                     }
                 } else if isa<DeclStmt>(st) {
                     var *vd? = dyn_cast<VariableDecl>(cast<DeclStmt>(st)->decl)
 
-                    if vd != &null && self._swap_in_opt(unsafe &vd->init, from, to) {
+                    if vd != &null && self._swap_in_opt(&vd->init, from, to) {
                         return true
                     }
                 }
@@ -1267,7 +1254,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         ASTWriter<PanicLowering>::transform_call_expr(self, pc.call)
         self._retype(pc)
         var lb = self.list_builder<*Stmt>()
-        var *h = self.synth.bind(n->range, "p", pc.rc, pc.call, unsafe &lb)
+        var *h = self.synth.bind(n->range, "p", pc.rc, pc.call, &lb)
 
         if pc.fails {
             lb.push(self._test_deliver(n->range, h))
@@ -1286,7 +1273,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var *orig? = pc.call
         self._retype(pc)
         var lb = self.list_builder<*Stmt>()
-        var *h = self.synth.bind(at, "p", pc.rc, orig, unsafe &lb)
+        var *h = self.synth.bind(at, "p", pc.rc, orig, &lb)
         if pc.fails {
             lb.push(self._test_deliver(at, h))
         }
@@ -1697,7 +1684,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 "p",
                 pc.rc,
                 unwrap!(pc.call),
-                unsafe &lb,
+                &lb,
             )
 
             var okv: [*Stmt]
@@ -1767,7 +1754,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         lb.push(LabelIntrinsicStmt::create(self.ctx, at, tg.label))
 
-        lb.push(self._catch_block(at, slot, st, unsafe &arms, &null))
+        lb.push(self._catch_block(at, slot, st, &arms, &null))
         lb.push(LabelIntrinsicStmt::create(self.ctx, at, done))
 
         var *blk = CompoundStmt::create(self.ctx, at)
@@ -1833,7 +1820,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             // Direct: the operand IS the one call that can panic.
             ASTWriter<PanicLowering>::transform_call_expr(self, pc.call)
             self._retype(pc)
-            var *h = self.synth.bind(at, "p", pc.rc, pc.call, unsafe &lb)
+            var *h = self.synth.bind(at, "p", pc.rc, pc.call, &lb)
 
             var okv: [*Stmt]
             if res != &null {
@@ -1913,7 +1900,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
             lb.push(LabelIntrinsicStmt::create(self.ctx, at, tg.label))
 
-            lb.push(self._catch_block(at, slot, st, unsafe &arms, res))
+            lb.push(self._catch_block(at, slot, st, &arms, res))
             lb.push(LabelIntrinsicStmt::create(self.ctx, at, done))
         }
 
@@ -2011,7 +1998,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                          at:   SourceRange,
                          slot: *VariableDecl,
                          st:   unsafe *Type,
-                         arms: unsafe *[PanicArm],
+                         arms: *[PanicArm],
                          res:  *VariableDecl?) -> *Stmt {
         var *take = Expressions::PanicOpExpr::create(
             self.ctx,
@@ -2024,7 +2011,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         take->type_          = st
         take->value_category = Expr::ValueCategory::RValue
         var lb = self.list_builder<*Stmt>()
-        var *e = self.synth.bind(at, "e", st, take, unsafe &lb)
+        var *e = self.synth.bind(at, "e", st, take, &lb)
         lb.push(self._dispatch(at, e, &*arms, res))
         var *blk = CompoundStmt::create(self.ctx, at)
         lb.freeze_into(&blk->body)

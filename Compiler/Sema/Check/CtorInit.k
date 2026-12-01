@@ -1500,7 +1500,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
         var sc = CtorExprScan()
         sc.dispatch_expr(e)
-        self._replay(unsafe &sc.events)
+        self._replay(&sc.events)
     }
 
     priv fn _scan_stmt(self, s: *Stmt?) {
@@ -1510,10 +1510,10 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
         var sc = CtorExprScan()
         sc.dispatch_stmt(s)
-        self._replay(unsafe &sc.events)
+        self._replay(&sc.events)
     }
 
-    priv fn _replay(self, ev: unsafe *[CtorEvent]) {
+    priv fn _replay(self, ev: *[CtorEvent]) {
         for var i: usize = 0; i < ev->size(); ++i {
             var e = (*ev)[i]
             match e.kind {

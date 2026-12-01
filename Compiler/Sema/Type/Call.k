@@ -658,7 +658,7 @@ pub class <T: type> CallTyping {
     /// Migration tolerance: an unmarked argument to `@inout` bound; say so
     /// once per argument, at the argument, in words that say it will stop
     /// binding. No fixit by design (spec: MIGRATION).
-    priv fn _warn_unmarked(self, args: unsafe *[ArgInfo], r: *OvlResult) {
+    priv fn _warn_unmarked(self, args: *[ArgInfo], r: *OvlResult) {
         for var k: usize = 0; k < r->inout_unmarked.size(); ++k {
             var i = r->inout_unmarked[k]
             if i >= args->size() {
@@ -1385,7 +1385,7 @@ pub class <T: type> CallTyping {
         }
 
         var cs: [*ConstraintExpr]
-        constraint_conjuncts(req, unsafe &cs)
+        constraint_conjuncts(req, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if !cs[i]->is_derives() {
                 out.push(cs[i])
@@ -1471,7 +1471,7 @@ pub class <T: type> CallTyping {
         }
 
         var cs: [*ConstraintExpr]
-        constraint_conjuncts(req, unsafe &cs)
+        constraint_conjuncts(req, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *k = cs[i]
             if k->is_derives() {
@@ -1490,7 +1490,7 @@ pub class <T: type> CallTyping {
 
             var xs: [unsafe *Type]
             if gp->is_pack {
-                if !ded->pack_elems(owner, gp->index, unsafe &xs) {
+                if !ded->pack_elems(owner, gp->index, &xs) {
                     continue
                 }
             } else {
@@ -1676,7 +1676,7 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        if !self.narrow_args(unsafe &cands, unsafe &args, true, rec) {
+        if !self.narrow_args(&cands, &args, true, rec) {
             return false
         }
 
@@ -2043,7 +2043,7 @@ pub class <T: type> CallTyping {
 
             if gp->is_pack {
                 var els: [unsafe *Type]
-                if !r->ded.pack_elems(owner, gp->index, unsafe &els) {
+                if !r->ded.pack_elems(owner, gp->index, &els) {
                     return false
                 }
 
@@ -3031,7 +3031,7 @@ pub class <T: type> CallTyping {
             }
         }
 
-        if !self.narrow_args(unsafe &all, unsafe &args, has_receiver, recv) {
+        if !self.narrow_args(&all, &args, has_receiver, recv) {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -3142,12 +3142,12 @@ pub class <T: type> CallTyping {
             }
         }
 
-        if !self._check_constant_args(unwrap!(r.decl), unsafe &args, &r) {
+        if !self._check_constant_args(unwrap!(r.decl), &args, &r) {
             self.dyn()->poison_only(n)
             return &null
         }
 
-        self._warn_unmarked(unsafe &args, &r)
+        self._warn_unmarked(&args, &r)
         self._warn_unchecked_assumption(n, r.decl)
         self._write_arg_map(n, r.decl, args, &r)
         self.check_forwarded_bounds(n, r.decl, &r)
@@ -3201,8 +3201,8 @@ pub class <T: type> CallTyping {
     /// check that `cands` are only some of the forms that may take the
     /// arguments makes, before the one that resolves.
     fn narrow_args(self,
-                   cands:        unsafe *[*Decl],
-                   args:         unsafe *[ArgInfo],
+                   cands:        *[*Decl],
+                   args:         *[ArgInfo],
                    has_receiver: bool,
                    recv:         unsafe *Type,
                    frees:        unsafe *[*Decl] = &null,
@@ -3335,10 +3335,7 @@ pub class <T: type> CallTyping {
     /// instantiation. Nothing else is yet: the evaluator is a stub, so an
     /// `eval` binding has no value sema can read, and accepting one here would
     /// only move the error back into clang.
-    priv fn _check_constant_args(self,
-                                 f:    *FunctionDecl,
-                                 args: unsafe *[ArgInfo],
-                                 r:    *OvlResult) -> bool {
+    priv fn _check_constant_args(self, f: *FunctionDecl, args: *[ArgInfo], r: *OvlResult) -> bool {
         if f->ffi_ice_mask == 0 {
             return true
         }
@@ -3671,7 +3668,7 @@ pub class <T: type> CallTyping {
 
         var args: [ArgInfo]
         var ok              = self.build_args(n->args, &args)
-        if !dep && !self.narrow_args(unsafe &cands, unsafe &args, true, rec) {
+        if !dep && !self.narrow_args(&cands, &args, true, rec) {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -3728,7 +3725,7 @@ pub class <T: type> CallTyping {
 
         r.ded.bind_from_record(rec)
         self.finish_call_args(unwrap!(r.decl), unsafe &args, &r)
-        self._warn_unmarked(unsafe &args, &r)
+        self._warn_unmarked(&args, &r)
         self._write_arg_map(n, r.decl, args, &r)
         // A generic constructor's bounds bind the caller's parameters as a
         // generic function's do: `Box(a)` with `a: T` needs T's bounds to

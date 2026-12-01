@@ -23,7 +23,7 @@ pub module wide {
     eval if !defined!(_MSC_VER) && defined!(__SIZEOF_INT128__) {
         /// *val = *val * factor + addend (low 64 bits); *hi = the high 64
         /// bits. Returns true when the result does not fit 64 bits.
-        pub inline fn mul_add_64(val: unsafe *u64, factor: u64, addend: u64, hi: unsafe *u64) -> bool {
+        pub inline fn mul_add_64(val: *u64, factor: u64, addend: u64, hi: *u64) -> bool {
             const prod: u128 = (*val as u128) * (factor as u128) + (addend as u128)
             const result_lo: u64 = prod as u64
             const result_hi: u64 = (prod >> 64) as u64
@@ -35,7 +35,7 @@ pub module wide {
 
         /// (*hi:*lo) = (*hi:*lo) * factor + addend. Returns true when the
         /// result does not fit 128 bits.
-        pub inline fn mul_add_128(lo: unsafe *u64, hi: unsafe *u64, factor: u64, addend: u64) -> bool {
+        pub inline fn mul_add_128(lo: *u64, hi: *u64, factor: u64, addend: u64) -> bool {
             // The overflow test has to cover BOTH steps. Testing only
             // `val > max_safe` before the multiply misses the case where the
             // product fits exactly and the addend is what pushes it over: at
@@ -66,7 +66,7 @@ pub module wide {
         }
 
         /// *limb = low 64 bits of *limb * factor + *carry; *carry = the high 64.
-        pub inline fn mul_limb(limb: unsafe *u64, factor: u64, carry: unsafe *u64) {
+        pub inline fn mul_limb(limb: *u64, factor: u64, carry: *u64) {
             const prod: u128 = (*limb as u128) * (factor as u128) + (*carry as u128)
             *limb  = prod as u64
             *carry = (prod >> 64) as u64

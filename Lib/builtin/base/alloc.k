@@ -362,6 +362,11 @@ pub inline fn <T, A impl Allocator, ...Args> try_create_in(...args: Args) panic(
 
 /// Destruct, then free to A, as one step.
 pub inline fn <T, A impl Allocator> destroy_in(p: *T) {
+    // null is a no-op: a pointer that may be null frees without a check first
+    if p == &null {
+        return
+    }
+
     // The dynamic type's size and alignment, read before the destructor
     // runs: a *Base holding a Derived frees sizeof Derived.
     var size  = __builtin_dynamic_size<T>(p)
@@ -394,6 +399,11 @@ pub inline fn <T, ...Args> try_create(...args: Args) panic(AllocError) -> *T {
 
 /// Destroys *p and gives its storage back to the allocator it came from.
 pub inline fn <T> destroy(p: *T) {
+    // null is a no-op: a pointer that may be null frees without a check first
+    if p == &null {
+        return
+    }
+
     var size  = __builtin_dynamic_size<T>(p)
     var align = __builtin_dynamic_align<T>(p)
     var u     = uninitialized_from(p)
@@ -444,6 +454,11 @@ pub inline fn <T> alloc_storage() -> Uninitialized<T>? {
 /// \safety `*p` is not used afterwards, and whatever it owned is leaked unless it was destroyed
 /// (`p->finally()`) or moved out first.
 pub inline fn <T> free_storage(p: *T) {
+    // null is a no-op: a pointer that may be null frees without a check first
+    if p == &null {
+        return
+    }
+
     var size  = __builtin_dynamic_size<T>(p)
     var align = __builtin_dynamic_align<T>(p)
     unsafe {
@@ -467,6 +482,11 @@ pub inline fn <T> free_storage(@move s: UninitializedSlice<T>) {
 ///
 /// \safety The block must have come from `A`; `*p` is not used afterwards.
 pub inline fn <A impl Allocator, T> free_storage_with(p: *T) {
+    // null is a no-op: a pointer that may be null frees without a check first
+    if p == &null {
+        return
+    }
+
     var size  = __builtin_dynamic_size<T>(p)
     var align = __builtin_dynamic_align<T>(p)
     unsafe {
@@ -493,6 +513,11 @@ pub inline fn <A impl Allocator, T> free_storage_with(@move s: UninitializedSlic
 ///
 /// \safety The block must have come from `A`.
 pub inline fn <A impl Allocator, T> destroy_with(p: *T) {
+    // null is a no-op: a pointer that may be null frees without a check first
+    if p == &null {
+        return
+    }
+
     var size  = __builtin_dynamic_size<T>(p)
     var align = __builtin_dynamic_align<T>(p)
     var u     = uninitialized_from(p)

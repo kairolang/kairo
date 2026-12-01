@@ -524,7 +524,7 @@ pub class BuiltinImport {
             }
 
             var sgn   = false
-            var base  = BuiltinImport::_skip_type(ts, unsafe &i, unsafe &sgn)
+            var base  = BuiltinImport::_skip_type(ts, &i, &sgn)
             var plain = true
             while i < n {
                 var c = ts.data()[i]
@@ -568,7 +568,7 @@ pub class BuiltinImport {
     }
 
     /// Consume one type's prefixes and base at `i`; return the base char.
-    priv static fn _skip_type(const ts: string, i: unsafe *usize, sgn: unsafe *bool) -> u8 {
+    priv static fn _skip_type(const ts: string, i: *usize, sgn: *bool) -> u8 {
         var n = ts.size()
         while *i < n {
             var c = ts.data()[*i]
@@ -604,13 +604,13 @@ pub class BuiltinImport {
             }
 
             var ignore = false
-            BuiltinImport::_skip_type(ts, i, unsafe &ignore)
+            BuiltinImport::_skip_type(ts, i, &ignore)
             return b
         }
 
         if b == ('X' as u8) {
             var ignore = false
-            BuiltinImport::_skip_type(ts, i, unsafe &ignore)
+            BuiltinImport::_skip_type(ts, i, &ignore)
             return b
         }
 

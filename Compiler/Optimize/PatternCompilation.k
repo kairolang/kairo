@@ -432,7 +432,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         var occs:    [u32]
         occs.push(root_occ)
 
-        var root      = self._build(unsafe &rows, unsafe &occs)
+        var root      = self._build(unsafe &rows, &occs)
         var automaton = false
         if self._over {
             self._reset()
@@ -712,7 +712,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
 
     /// ## Maranget
 
-    priv fn _build(self, rows: unsafe *[CRow], occs: unsafe *[u32]) -> u32 {
+    priv fn _build(self, rows: unsafe *[CRow], occs: *[u32]) -> u32 {
         if self._over || self._bad {
             return self._fail()
         }
@@ -780,11 +780,11 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             || d.kind == DomainKind::Bool {
             var cut = self._first_opaque(rows2)
             if cut == 0 {
-                return self._test(rows2, unsafe &o)
+                return self._test(rows2, &o)
             }
 
             if cut > 0 {
-                return self._split(rows2, unsafe &o, cut as usize)
+                return self._split(rows2, &o, cut as usize)
             }
         }
 
@@ -793,11 +793,11 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 var c = Ctor{}
                 c.kind  = CtorKind::Record
                 c.arity = d.arity
-                return self._through(unsafe &rows2, unsafe &o, c, d)
+                return self._through(&rows2, &o, c, d)
             } case DomainKind::ClosedEnum {
                 return self._switch_enum(unsafe &rows2, unsafe &o, d)
             } case DomainKind::Bool {
-                return self._switch_bool(unsafe &rows2, unsafe &o, d)
+                return self._switch_bool(&rows2, &o, d)
             } case DomainKind::Int {
                 // A constant this file cannot evaluate is an opaque head in
                 // an integer column; segments cannot place it, so the column
@@ -806,17 +806,17 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                     return self._switch_int(unsafe &rows2, unsafe &o, d)
                 }
 
-                return self._test(rows2, unsafe &o)
+                return self._test(rows2, &o)
             } default {
                 0
             }
         }
 
         if self._is_string_column(rows2, head) {
-            return self._switch_string(unsafe &rows2, unsafe &o)
+            return self._switch_string(&rows2, &o)
         }
 
-        return self._test(rows2, unsafe &o)
+        return self._test(rows2, &o)
     }
 
     /// The first row whose head is opaque, or -1.
@@ -840,7 +840,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     /// lower half is a matrix over the same occurrences, so it re-tests
     /// whatever the upper half already did; sound, and only on the
     /// failure path.
-    priv fn _split(self, const rows: [CRow], occs: unsafe *[u32], cut: usize) -> u32 {
+    priv fn _split(self, const rows: [CRow], occs: *[u32], cut: usize) -> u32 {
         var top: [CRow]
         var low: [CRow]
         for var i: usize = 0; i < rows.size(); ++i {
@@ -928,13 +928,13 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     priv fn _expand(self, @inout rows: [CRow], occ: u32) -> [CRow] {
         var out: [CRow]
         for var i: usize = 0; i < rows.size(); ++i {
-            self._expand_into(&(rows)[i], occ, unsafe &out)
+            self._expand_into(&(rows)[i], occ, &out)
         }
 
         return out
     }
 
-    priv fn _expand_into(self, r: *CRow, occ: u32, out: unsafe *[CRow]) {
+    priv fn _expand_into(self, r: *CRow, occ: u32, out: *[CRow]) {
         var unsafe *h = r->cols[0]
         if h == &null || h->kind != PatternKind::AlternationPattern {
             out->push(r->copy())
@@ -1092,15 +1092,11 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     }
 
     /// A one-constructor domain: no test, the column becomes its fields.
-    priv fn _through(self,
-                     rows:    unsafe *[CRow],
-                     occs:    unsafe *[u32],
-                     const c: Ctor,
-                     d:       Domain) -> u32 {
+    priv fn _through(self, rows: *[CRow], occs: *[u32], const c: Ctor, d: Domain) -> u32 {
         var sub   = self._sub_occs((*occs)[0], c, d)
         var srows = self._specialize(*rows, *occs, c)
         var socc  = self._with_sub(*occs, sub)
-        return self._build(unsafe &srows, unsafe &socc)
+        return self._build(unsafe &srows, &socc)
     }
 
     /// Children first, then the edges in one run, then the node.
@@ -1183,7 +1179,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             e.kind  = CtorKind::Variant
             e.index = order[k]
             e.pat   = heads[k]
-            e.child = self._build(unsafe &srows, unsafe &socc)
+            e.child = self._build(unsafe &srows, &socc)
             kids.push(e)
         }
 
@@ -1196,13 +1192,13 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         // Under a split, an undeclared discriminant still owes the lower
         // half its chance (its default rows).
         if order.size() < n || drows.size() > 0 || self._fallback >= 0 {
-            other = (self._build(unsafe &drows, unsafe &rest) as i32)
+            other = (self._build(unsafe &drows, &rest) as i32)
         }
 
         return self._switch_node((*occs)[0], kids, other, false)
     }
 
-    priv fn _switch_bool(self, rows: unsafe *[CRow], occs: unsafe *[u32], d: Domain) -> u32 {
+    priv fn _switch_bool(self, rows: *[CRow], occs: *[u32], d: Domain) -> u32 {
         var have: [u8]
         have.push(0)
         have.push(0)
@@ -1244,7 +1240,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             e.lo    = v
             e.hi    = v
             e.pat   = heads[v as usize]
-            e.child = self._build(unsafe &srows, unsafe &socc)
+            e.child = self._build(unsafe &srows, &socc)
             kids.push(e)
         }
 
@@ -1252,7 +1248,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         if !(have[0] != 0 && have[1] != 0) {
             var drows = self._defaults(*rows, *occs)
             var rest  = self._rest(*occs)
-            other = (self._build(unsafe &drows, unsafe &rest) as i32)
+            other = (self._build(unsafe &drows, &rest) as i32)
         }
 
         return self._switch_node((*occs)[0], kids, other, false)
@@ -1304,14 +1300,14 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             c.hi   = kids[k].lo // a key inside the edge: containment is all-or-nothing per segment.
             var srows = self._specialize(*rows, *occs, c)
             var socc  = self._rest(*occs)
-            kids[k].child = self._build(unsafe &srows, unsafe &socc)
+            kids[k].child = self._build(unsafe &srows, &socc)
         }
 
         var other: i32 = -1
         if any_hole {
             var drows = self._defaults(*rows, *occs)
             var rest  = self._rest(*occs)
-            other = (self._build(unsafe &drows, unsafe &rest) as i32)
+            other = (self._build(unsafe &drows, &rest) as i32)
         }
 
         return self._switch_node((*occs)[0], kids, other, false)
@@ -1368,7 +1364,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         }
 
         var keys = bkey
-        sort_unique_keys(unsafe &keys)
+        sort_unique_keys(&keys)
 
         var kids:     [DEdge]
         var kidb:     [u32]           // the bucket each edge's rows are read from: its first key's.
@@ -1414,14 +1410,14 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             var idx   = self._merge_idx(buckets[kidb[k] as usize], wilds)
             var srows = self._specialize_idx(*rows, occs, c, idx)
             var socc  = self._rest(*occs)
-            kids[k].child = self._build(unsafe &srows, unsafe &socc)
+            kids[k].child = self._build(unsafe &srows, &socc)
         }
 
         var other: i32 = -1
         if any_hole {
             var drows = self._defaults(*rows, *occs)
             var rest  = self._rest(*occs)
-            other = (self._build(unsafe &drows, unsafe &rest) as i32)
+            other = (self._build(unsafe &drows, &rest) as i32)
         }
 
         return self._switch_node((*occs)[0], kids, other, false)
@@ -1450,7 +1446,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             }
         }
 
-        sort_unique_keys(unsafe &cuts)
+        sort_unique_keys(&cuts)
         var out:   [Ctor]
         var start: u64    = 0
         for var i: usize = 0; i <= cuts.size(); ++i {
@@ -1558,7 +1554,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         return true
     }
 
-    priv fn _switch_string(self, rows: unsafe *[CRow], occs: unsafe *[u32]) -> u32 {
+    priv fn _switch_string(self, rows: *[CRow], occs: *[u32]) -> u32 {
         // Keys in first-appearance order, each key's rows bucketed by its
         // decoded bytes in the same pass; wildcard rows join every key.
         var at:      llvm::StringMap<u32>
@@ -1614,20 +1610,20 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             var e    = DEdge{}
             e.kind  = CtorKind::Opaque
             e.pat   = heads[k]
-            e.child = self._build(unsafe &srows, unsafe &socc)
+            e.child = self._build(unsafe &srows, &socc)
             kids.push(e)
         }
 
         var drows = self._defaults(*rows, *occs)
         var rest  = self._rest(*occs)
-        var other = (self._build(unsafe &drows, unsafe &rest) as i32)
+        var other = (self._build(unsafe &drows, &rest) as i32)
         return self._switch_node((*occs)[0], kids, other, true)
     }
 
     /// ### opaque
 
     /// Binary test on the first non-wildcard head. See the file header.
-    priv fn _test(self, const rows: [CRow], occs: unsafe *[u32]) -> u32 {
+    priv fn _test(self, const rows: [CRow], occs: *[u32]) -> u32 {
         var h: unsafe *AstPattern = &null
         for var i: usize = 0; i < rows.size() && h == &null; ++i {
             if !self._ps.is_wild((rows)[i].cols[0]) {
@@ -1791,7 +1787,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     priv fn _flatten(self, p: unsafe *AstPattern, occ: u32, acc: *FlatRow, @inout out: [FlatRow]) {
         var cur: [FlatRow]
         cur.push(acc->copy())
-        self._flatten_into(p, occ, unsafe &cur)
+        self._flatten_into(p, occ, &cur)
         for var i: usize = 0; i < cur.size(); ++i {
             cur[i].row.cols = [] // all consumed: _accept reads binds only.
         }
@@ -1799,7 +1795,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         out.append(cur)
     }
 
-    priv fn _flatten_into(self, p: unsafe *AstPattern, occ: u32, rows: unsafe *[FlatRow]) {
+    priv fn _flatten_into(self, p: unsafe *AstPattern, occ: u32, rows: *[FlatRow]) {
         if p == &null {
             return
         }
@@ -1827,7 +1823,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                         fork[i].row.key += f"/{occ}:{k}"
                     }
 
-                    self._flatten_into(a->alternatives[k], occ, unsafe &fork)
+                    self._flatten_into(a->alternatives[k], occ, &fork)
                     out.append(fork)
                 }
 
@@ -1973,7 +1969,7 @@ pub fn decision_ctor(sc: *SemaContext, t: *DecisionTree, o: u32, e: DEdge) -> st
             c.kind  = CtorKind::Variant
             c.index = e.index
             var none: [string]
-            return ps.render(d, c, unsafe &none)
+            return ps.render(d, c, &none)
         } default {
             if e.pat != &null {
                 return sc->ctx->get_spelling(e.pat->range)

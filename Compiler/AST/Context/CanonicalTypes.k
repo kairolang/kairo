@@ -1947,7 +1947,7 @@ pub class CanonicalTypeStore {
     }
 
     /// The canonical nodes `c` is built from.
-    priv fn _parts(self, c: unsafe *Type, out: unsafe *[unsafe *Type]) {
+    priv fn _parts(self, c: unsafe *Type, out: *[unsafe *Type]) {
         match c->kind {
             case TypeKind::RecordType {
                 var unsafe *r = cast<RecordType>(c)
@@ -2063,7 +2063,7 @@ pub class CanonicalTypeStore {
                 }
 
                 var parts: [unsafe *Type]
-                self._parts(all[i], unsafe &parts)
+                self._parts(all[i], &parts)
                 for var k: usize = 0; k < parts.size(); ++k {
                     if parts[k] != &null && gone->contains(parts[k] as usize as u64) {
                         gone->insert(all[i] as usize as u64)

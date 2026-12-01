@@ -1166,7 +1166,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         var stmts = self.list_builder<*Stmt>()
         n->lhs = self._hoist(n->lhs, unsafe &stmts, false, true)
-        return self._close_lvalue(n, unsafe &stmts, self._stmt_top == n)
+        return self._close_lvalue(n, &stmts, self._stmt_top == n)
     }
 
     /// The assignment's place has an effect (`a[i++]`, `a[c.bump()]`,
@@ -1265,7 +1265,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return self.synth.stmt_expr(n, &stmts, n->type_)
         }
 
-        return self._close_lvalue(n, unsafe &stmts, false)
+        return self._close_lvalue(n, &stmts, false)
     }
 
     ///   T { b: f(), a: g() }   (declared a, b)
@@ -1872,10 +1872,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// `n`, an lvalue, after the bindings in `stmts`: as a statement the
     /// node itself ends the block; used as a value or a place, the block
     /// yields its address and is dereferenced, so it stays an lvalue.
-    priv fn _close_lvalue(self,
-                          n:       *Expr,
-                          stmts:   unsafe *ListBuilder<*Stmt>,
-                          as_stmt: bool) -> *Expr {
+    priv fn _close_lvalue(self, n: *Expr, stmts: *ListBuilder<*Stmt>, as_stmt: bool) -> *Expr {
         var unsafe *vt = canon_unqual(n->type_)
         if as_stmt && self.tu.record_decl(vt) == &null && (vt == &null || !vt->is_dependent()) {
             stmts->push(ExpressionStmt::create(self.ctx, n->range, n))

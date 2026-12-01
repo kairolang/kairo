@@ -803,7 +803,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         }
 
         var cv = (0 as i64)
-        if !self._const(other, unsafe &cv) {
+        if !self._const(other, &cv) {
             return false
         }
 
@@ -929,7 +929,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     /// `e` folded to an i64 (the header's range).
-    priv fn _const(self, e: *Expr, out: unsafe *i64) -> bool {
+    priv fn _const(self, e: *Expr, out: *i64) -> bool {
         var c = self._ce.eval_int(e)
         if !c.ok || c.overflow {
             return false

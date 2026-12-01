@@ -519,11 +519,7 @@ pub class Deduction derives Substitution {
                         }
 
                         var have: [unsafe *Type]
-                        if self.pack_elems(
-                            pg->owner,
-                            pg->param_index,
-                            unsafe &have,
-                        ) {
+                        if self.pack_elems(pg->owner, pg->param_index, &have) {
                             if have.size() != ar->args.size() - i {
                                 return ImplicitRank::None
                             }

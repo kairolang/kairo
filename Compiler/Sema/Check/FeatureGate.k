@@ -747,7 +747,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         }
 
         var via_ptr = false
-        var *iface? = self._interface_in(t->canonical, 0, unsafe &via_ptr)
+        var *iface? = self._interface_in(t->canonical, 0, &via_ptr)
         if iface == &null {
             return
         }
@@ -782,10 +782,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
     /// The interface `c` names as a value type, looking through pointers
     /// (`via_ptr` set), nullables, arrays and generic arguments.
-    priv fn _interface_in(self,
-                          c0:      unsafe *Type,
-                          depth:   u32,
-                          via_ptr: unsafe *bool) -> *InterfaceDecl? {
+    priv fn _interface_in(self, c0: unsafe *Type, depth: u32, via_ptr: *bool) -> *InterfaceDecl? {
         var unsafe *c = canon_unqual(c0)
         if c == &null || depth > 16 {
             return &null

@@ -773,7 +773,7 @@ pub class <T: type> PatternTyping {
         }
 
         p->resolved_decl = rd
-        self._map_payload(p, rd, owner, has_parens, subs, st, unsafe &ps)
+        self._map_payload(p, rd, owner, has_parens, subs, st, &ps)
     }
 
     /// Names first, then positions; see the file header.
@@ -784,7 +784,7 @@ pub class <T: type> PatternTyping {
                          has_parens:  bool,
                          subs:        FrozenList<unsafe *AstPattern>,
                          st:          unsafe *Type,
-                         ps:          unsafe *PatternSpace) {
+                         ps:          *PatternSpace) {
         var fields: [*FieldDecl] = ps->fields_of_resolved(rd)
         var *v?                  = dyn_cast_if_present<EnumVariantDecl>(rd)
         if v != &null && fields.size() == 0 && subs.size() > 0 {

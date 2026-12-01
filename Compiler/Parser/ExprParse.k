@@ -2935,9 +2935,7 @@ pub class <T: type> ExprParse {
     /// named args are parsed as AssignOperatorExpr with lhs=NamedIdentExpr
     /// and rhs=value. sema distinguishes named vs positional by checking
     /// if the arg is an AssignOperatorExpr with a bare NamedIdentExpr lhs.
-    pub fn _parse_call_args(self,
-                            out:         unsafe *llvm::SmallVector<*Expr, 8>,
-                            start_range: SourceRange) {
+    pub fn _parse_call_args(self, out: *llvm::SmallVector<*Expr, 8>, start_range: SourceRange) {
         while !self.dyn()->is_eof() {
             self.dyn()->advance(T::SkipNL::Only)
 

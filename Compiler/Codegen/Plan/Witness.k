@@ -421,10 +421,10 @@ extend EmitPlan {
         var cs: [*ConstraintExpr]
         var *x?                   = DeclFacts::decl_extension_of(f)
         if x != &null {
-            Speller::impl_bounds(DeclFacts::decl_requires_clause(x), unsafe &cs)
+            Speller::impl_bounds(DeclFacts::decl_requires_clause(x), &cs)
         }
 
-        Speller::impl_bounds(DeclFacts::decl_requires_clause(f), unsafe &cs)
+        Speller::impl_bounds(DeclFacts::decl_requires_clause(f), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
             if c->rhs == &null

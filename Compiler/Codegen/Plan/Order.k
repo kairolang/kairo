@@ -263,11 +263,7 @@ extend EmitPlan {
             // explicit instantiation after it would have no effect
             // ([temp.explicit]/4) and draws clang's warning.
             if isa_and_present<Declarations::FunctionDecl>(prim)
-                && Speller::fn_spec_for(
-                    prim,
-                    unsafe &ie->args,
-                    self._cg->instances,
-                ) != &null {
+                && Speller::fn_spec_for(prim, &ie->args, self._cg->instances) != &null {
                 continue
             }
 

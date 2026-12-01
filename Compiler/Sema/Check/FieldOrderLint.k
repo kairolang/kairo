@@ -196,12 +196,7 @@ pub class FieldOrderLint {
         var fields: [*FieldDecl]
         var sizes:  [u64]
         var aligns: [u64]
-        if !self._q.record_fields(
-            d,
-            unsafe &fields,
-            unsafe &sizes,
-            unsafe &aligns,
-        ) {
+        if !self._q.record_fields(d, &fields, &sizes, &aligns) {
             return
         }
 

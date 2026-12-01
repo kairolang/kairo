@@ -904,7 +904,7 @@ pub fn panic_type_depth(t: unsafe *Type, budget: u32) -> u32 {
 /// `T&`, 2 `T&&`; `inner_const` is the referee's const.
 pub fn override_param_shape(p:           *Declarations::ParamDecl,
                             t:           unsafe *Type,
-                            inner_const: unsafe *bool) -> u8 {
+                            inner_const: *bool) -> u8 {
     *inner_const = false
     var unsafe *c = canon_unqual(t)
     if c != &null && isa<CXXLValueRefType>(c) {
@@ -959,8 +959,8 @@ pub fn override_param_same(x:  *Declarations::ParamDecl,
                            yt: unsafe *Type) -> bool {
     var xc = false
     var yc = false
-    var xs = override_param_shape(x, x->type_->canonical, unsafe &xc)
-    var ys = override_param_shape(y, yt, unsafe &yc)
+    var xs = override_param_shape(x, x->type_->canonical, &xc)
+    var ys = override_param_shape(y, yt, &yc)
     if xs != ys || xc != yc {
         return false
     }
@@ -975,12 +975,12 @@ pub fn override_param_same(x:  *Declarations::ParamDecl,
 /// `out_open` is set when some base's methods cannot be read here (a type
 /// parameter, an unresolved or imported base): a null result then does not
 /// prove that no base declares the method.
-pub fn overridden_at(tu:       unsafe *TypeUtil,
+pub fn overridden_at(tu:       *TypeUtil,
                      cd:       *Declarations::ClassDecl,
                      m:        *Declarations::FunctionDecl,
                      out_base: unsafe * unsafe *Type,
                      loose:    bool,
-                     out_open: unsafe *bool) -> *Declarations::FunctionDecl? {
+                     out_open: *bool) -> *Declarations::FunctionDecl? {
     // An operator has no name to spell (FunctionDecl::name): it is
     // matched by its symbol.
     var nm = if (m->is_operator) => (OperatorFacts::symbol(m))
@@ -1141,17 +1141,17 @@ pub fn overridden_at(tu:       unsafe *TypeUtil,
 /// base's method is read through it (its parameters, its panic set).
 /// A generic base is walked as its pattern (an instance shell holds no
 /// methods), each hop's bases read through the hop's arguments.
-pub fn panic_overridden_at(tu:       unsafe *TypeUtil,
+pub fn panic_overridden_at(tu:       *TypeUtil,
                            cd:       *Declarations::ClassDecl,
                            m:        *Declarations::FunctionDecl,
                            out_base: unsafe * unsafe *Type) -> *Declarations::FunctionDecl? {
     var open = false
-    return overridden_at(tu, cd, m, out_base, false, unsafe &open)
+    return overridden_at(tu, cd, m, out_base, false, &open)
 }
 
 /// The method `m` overrides: the nearest base's virtual or override
 /// method of its name, arity and parameter types.
-pub fn panic_overridden(tu: unsafe *TypeUtil,
+pub fn panic_overridden(tu: *TypeUtil,
                         cd: *Declarations::ClassDecl,
                         m:  *Declarations::FunctionDecl) -> *Declarations::FunctionDecl? {
     var bt: unsafe *Type = &null
@@ -1197,7 +1197,7 @@ pub fn panic_set_through(tu:  unsafe *TypeUtil,
 /// Write `s` as the final set of `f`'s whole redeclaration chain.
 pub fn panic_store_fn(ctx: *ASTContext,
                       f:   *Declarations::FunctionDecl?,
-                      s:   unsafe *[unsafe *Type],
+                      s:   *[unsafe *Type],
                       st:  Declarations::PanicSetState) {
     if f == &null {
         return
@@ -1447,7 +1447,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             s.push(c)
         }
 
-        self._site(n->range, &null, n, unsafe &s)
+        self._site(n->range, &null, n, &s)
         return true
     }
 
@@ -1476,7 +1476,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
         var s: [unsafe *Type]
         if panic_set_of_fn_type(&self.tu, ce->type_, &s) == PanicKnown::Set {
-            self._site(n->range, &null, &null, unsafe &s)
+            self._site(n->range, &null, &null, &s)
         }
 
         return true
@@ -1568,7 +1568,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             return
         }
 
-        self._site(at, unsafe (f as *Decl), &null, unsafe &s)
+        self._site(at, unsafe (f as *Decl), &null, &s)
     }
 
     /// The function a call selected, or null (CallLowering's rule).
@@ -1585,11 +1585,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
     /// Route one site's set through the open `try`s, innermost first: each
     /// sees what is left, keeps it as reached, and discharges its arms.
-    priv fn _site(self,
-                  at:     SourceRange,
-                  callee: *Decl?,
-                  raise:  *PanicStmt?,
-                  s:      unsafe *[unsafe *Type]) {
+    priv fn _site(self, at: SourceRange, callee: *Decl?, raise: *PanicStmt?, s: *[unsafe *Type]) {
         if s->size() == 0 {
             return
         }
@@ -1917,7 +1913,7 @@ pub class EffectTable {
                 panic_store_fn(
                     sc->ctx,
                     e.fd,
-                    unsafe &empty,
+                    &empty,
                     Declarations::PanicSetState::Final,
                 )
             }
@@ -1982,7 +1978,7 @@ pub class EffectTable {
                     panic_store_fn(
                         e.sc->ctx,
                         e.fd,
-                        unsafe &cur,
+                        &cur,
                         Declarations::PanicSetState::Diverged,
                     )
 
@@ -1995,7 +1991,7 @@ pub class EffectTable {
                     panic_store_fn(
                         e.sc->ctx,
                         e.fd,
-                        unsafe &cur,
+                        &cur,
                         Declarations::PanicSetState::Final,
                     )
                 } else {

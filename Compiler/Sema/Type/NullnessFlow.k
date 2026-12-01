@@ -603,7 +603,7 @@ pub fn null_env_put(env: unsafe *NullEnv, f: NullFact) {
 
 /// Drop the fact of `place` and of every path under it: what an
 /// assignment to `place` does to them before it sets its own.
-pub fn null_env_kill_under(env: unsafe *NullEnv, place: unsafe *[*Decl]) {
+pub fn null_env_kill_under(env: *NullEnv, place: *[*Decl]) {
     var keep: [NullFact]
     for var i: usize = 0; i < env->facts.size(); ++i {
         if !null_place_under(env->facts[i].place, *place) {
@@ -860,7 +860,7 @@ pub fn null_chain_place(c: *ChainExpr, upto: usize) -> [*Decl] {
 }
 
 /// `into` with every place of `from` it does not hold yet.
-pub fn null_places_union(into: unsafe *[[*Decl]], from: unsafe *[[*Decl]]) {
+pub fn null_places_union(into: *[[*Decl]], from: *[[*Decl]]) {
     for var i: usize = 0; i < from->size(); ++i {
         var dup = false
         for var j: usize = 0; j < into->size(); ++j {
@@ -904,8 +904,7 @@ pub fn null_flow_is_local(d: *Decl?) -> bool {
 /// The places a closure `c` can write when it is called: what it captures
 /// by non-const pointer (named, or every outer local it names under `|*|`)
 /// and what each carrier it captures by copy carries (`carriers`).
-pub fn null_closure_places(c:        *Expressions::ClosureExpr?,
-                           carriers: unsafe *[NullCarrier]) -> [[*Decl]] {
+pub fn null_closure_places(c: *Expressions::ClosureExpr?, carriers: *[NullCarrier]) -> [[*Decl]] {
     var out: [[*Decl]]
     if c == &null {
         return out
@@ -940,16 +939,13 @@ pub fn null_closure_places(c:        *Expressions::ClosureExpr?,
             p.push(unwrap!(d))
             var one: [[*Decl]]
             one.push(p)
-            null_places_union(unsafe &out, unsafe &one)
+            null_places_union(&out, &one)
             continue
         }
 
         var k = null_carrier_find(*carriers, d)
         if k >= 0 {
-            null_places_union(
-                unsafe &out,
-                unsafe &(*carriers)[k as usize].places,
-            )
+            null_places_union(&out, &(*carriers)[k as usize].places)
         }
     }
 
@@ -980,16 +976,13 @@ pub fn null_closure_places(c:        *Expressions::ClosureExpr?,
                 p.push(d)
                 var one: [[*Decl]]
                 one.push(p)
-                null_places_union(unsafe &out, unsafe &one)
+                null_places_union(&out, &one)
                 continue
             }
 
             var k = null_carrier_find(*carriers, d)
             if k >= 0 {
-                null_places_union(
-                    unsafe &out,
-                    unsafe &(*carriers)[k as usize].places,
-                )
+                null_places_union(&out, &(*carriers)[k as usize].places)
             }
         }
     }
@@ -1561,7 +1554,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     /// `q = rhs`: `q` itself takes the value, every path under it is lost.
-    priv fn _write(self, q: unsafe *[*Decl], value: bool, at: SourceRange) {
+    priv fn _write(self, q: *[*Decl], value: bool, at: SourceRange) {
         for var i: usize = 0; i < self.cands.size(); ++i {
             var *p = &self.cands[i]
             if !null_place_under(*p, *q) {
@@ -1582,7 +1575,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     /// `q` and every path under it (only those strictly under it, when
     /// `strict`) may hold anything.
-    priv fn _lose(self, q: unsafe *[*Decl], strict: bool, at: SourceRange) {
+    priv fn _lose(self, q: *[*Decl], strict: bool, at: SourceRange) {
         if q->size() == 0 {
             return
         }
@@ -1604,7 +1597,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     /// Every place of `set` may hold anything, and stays so at the head.
     priv fn _lose_sticky(self, @inout set: [[*Decl]], at: SourceRange) {
         for var j: usize = 0; j < set.size(); ++j {
-            var unsafe *q = unsafe &(set)[j]
+            var *q = &(set)[j]
             for var i: usize = 0; i < self.cands.size(); ++i {
                 if null_place_under(self.cands[i], *q) && self.sticky[i] == 0 {
                     self.sticky[i]    = 1
@@ -1618,7 +1611,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     priv fn _lose_set(self, @inout set: [[*Decl]], at: SourceRange) {
         for var j: usize = 0; j < set.size(); ++j {
-            self._lose(unsafe &(set)[j], false, at)
+            self._lose(&(set)[j], false, at)
         }
     }
 
@@ -1637,7 +1630,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     priv fn _all_carried(self) -> [[*Decl]] {
         var out: [[*Decl]]
         for var i: usize = 0; i < self.carriers.size(); ++i {
-            null_places_union(unsafe &out, unsafe &self.carriers[i].places)
+            null_places_union(&out, &self.carriers[i].places)
         }
 
         return out
@@ -1674,7 +1667,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         if isa<Expressions::ClosureExpr>(x) {
             return null_closure_places(
                 cast<Expressions::ClosureExpr>(x),
-                unsafe &self.carriers,
+                &self.carriers,
             )
         }
 
@@ -1704,13 +1697,13 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             k = ((self.carriers.size() - 1) as i64)
         }
 
-        null_places_union(unsafe &self.carriers[k as usize].places, unsafe &set)
+        null_places_union(&self.carriers[k as usize].places, &set)
     }
 
     /// `e` is a receiver a call may take as mutable `self`.
     priv fn _lose_inside(self, e: *Expr, at: SourceRange) {
         var q = null_place_of(e)
-        self._lose(unsafe &q, true, at)
+        self._lose(&q, true, at)
     }
 
     /// ## expressions
@@ -1737,7 +1730,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
 
         var empty: [NullCarrier]
-        var ptrs                 = null_closure_places(n, unsafe &empty)
+        var ptrs                 = null_closure_places(n, &empty)
         self._lose_sticky(&ptrs, n->range)
         return false
     }
@@ -1760,7 +1753,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             // In place: a narrowed place stays what it is; a record's `op +=`
             // may be a mutable `self`; `*p += 1` writes what `p` carries.
             if q.size() > 0 {
-                self._lose(unsafe &q, true, n->range)
+                self._lose(&q, true, n->range)
             } else {
                 var cs = self._carried(null_root_decl(n->lhs))
                 self._lose_set(&cs, n->range)
@@ -1776,7 +1769,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             if d != &null && (isa<VariableDecl>(d) || isa<ParamDecl>(d)) {
                 var r: [*Decl]
                 r.push(d)
-                self._lose(unsafe &r, false, n->range)
+                self._lose(&r, false, n->range)
                 var cs = self._carried(d)
                 self._lose_set(&cs, n->range)
             }
@@ -1784,7 +1777,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return false
         }
 
-        self._write(unsafe &q, null_scan_rhs_value(n->rhs), n->range)
+        self._write(&q, null_scan_rhs_value(n->rhs), n->range)
         if q.size() == 1 {
             self._carry_into(q[0], n->rhs)
         }
@@ -1809,7 +1802,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             }
         } else if k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus {
             var q = null_place_of(n->operand)
-            self._lose(unsafe &q, true, n->range)
+            self._lose(&q, true, n->range)
             if q.size() == 0 {
                 var cs = self._carried(null_root_decl(n->operand))
                 self._lose_set(&cs, n->range)
@@ -1840,7 +1833,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         if null_literal_of(n->lhs) == &null && null_literal_of(n->rhs) == &null {
             var q = null_place_of(n->lhs)
             if q.size() > 0 && !null_scan_is_scalar(null_scan_decl_type(q[q.size() - 1])) {
-                self._lose(unsafe &q, true, n->range)
+                self._lose(&q, true, n->range)
             }
         }
 
@@ -1920,7 +1913,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 // The `@inout` marker: a write at the call, no pointer kept.
                 self.scan_expr(mk)
                 var q = null_place_of(mk)
-                self._lose(unsafe &q, false, a->range)
+                self._lose(&q, false, a->range)
                 continue
             }
 
@@ -1963,7 +1956,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 }
 
                 var q = null_place_of(a)
-                self._lose(unsafe &q, false, n->range)
+                self._lose(&q, false, n->range)
             }
         }
 
@@ -1983,7 +1976,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 if last->access_kind == ChainExpr::AccessKind::Dot && !known_const {
                     var q = if (k == 1) => (null_place_of(c->base))
                             else => null_chain_place(c, k - 2)
-                    self._lose(unsafe &q, true, n->range)
+                    self._lose(&q, true, n->range)
                 }
             }
         }
@@ -2760,14 +2753,14 @@ pub class NullnessFlow {
         if isa<Expressions::IfExpr>(x) {
             var *ie = cast<Expressions::IfExpr>(x)
             var a   = self.carry_of(ie->then_expr)
-            null_places_union(unsafe &out, unsafe &a)
+            null_places_union(&out, &a)
             for var i: usize = 0; i < ie->else_ifs.size(); ++i {
                 var b = self.carry_of(ie->else_ifs.get(i)->body)
-                null_places_union(unsafe &out, unsafe &b)
+                null_places_union(&out, &b)
             }
 
             var c = self.carry_of(ie->else_expr)
-            null_places_union(unsafe &out, unsafe &c)
+            null_places_union(&out, &c)
         }
 
         return out
@@ -2839,7 +2832,7 @@ pub class NullnessFlow {
             return
         }
 
-        var set = null_closure_places(c, unsafe &self._carriers)
+        var set = null_closure_places(c, &self._carriers)
         self._closure_sets[c as usize as u64] = (self._closure_list.size() as u64)
         self._closure_list.push(set.copy())
         self._escape_set(c, set, c->range)
@@ -2872,10 +2865,7 @@ pub class NullnessFlow {
             k = ((self._carriers.size() - 1) as i64)
         }
 
-        null_places_union(
-            unsafe &self._carriers[k as usize].places,
-            unsafe &set,
-        )
+        null_places_union(&self._carriers[k as usize].places, &set)
     }
 
     /// Where a write to `target` lands, when `target` is no place.
@@ -3164,7 +3154,7 @@ pub class NullnessFlow {
         }
 
         if !self.env.dead {
-            null_env_kill_under(unsafe &self.env, unsafe &place)
+            null_env_kill_under(&self.env, &place)
         }
     }
 
@@ -3175,7 +3165,7 @@ pub class NullnessFlow {
 
         var f = f_in.copy()
         f.global = self._shared(f.place[0])
-        null_env_kill_under(unsafe &self.env, unsafe &f.place)
+        null_env_kill_under(&self.env, &f.place)
         if f.state == Nullness::Maybe && f.why == NullWhy::None {
             return
         }

@@ -120,7 +120,7 @@ pub fn _kcc_usage() {
 pub fn _kcc_words(argc:       i32,
                   argv:       unsafe *(unsafe *c_char),
                   @inout out: [string],
-                  error:      unsafe *string) -> bool {
+                  error:      *string) -> bool {
     var clang:  [string]
     var passed: [string]
     var cl               = _kcc_cl_mode(argc, argv)
@@ -408,7 +408,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
     var words: [string]
     var error           = ""
-    if !_kcc_words(argc, argv, &words, unsafe &error) {
+    if !_kcc_words(argc, argv, &words, &error) {
         io::eprintln(f"kcc: error: {error}")
         return EXIT_FAILURE
     }

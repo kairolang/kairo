@@ -204,7 +204,7 @@ pub class ASTRoundTrip {
         // header set the preprocessor requested for this file's ffi imports.
         tu->header_set = old->header_set
 
-        ASTRoundTrip::_count(unsafe &w, &stats)
+        ASTRoundTrip::_count(&w, &stats)
         return true
     }
 
@@ -237,17 +237,11 @@ pub class ASTRoundTrip {
         // source text, a file cut short. Checked here, on every tree the
         // gate runs, because nothing else reads a damaged file.
         if ok {
-            ok = ASTRoundTrip::_refuses_damage(
-                tu->ctx,
-                unsafe &w,
-                psym,
-                gs,
-                &err,
-            )
+            ok = ASTRoundTrip::_refuses_damage(tu->ctx, &w, psym, gs, &err)
         }
 
         if ok {
-            ASTRoundTrip::_count(unsafe &w, &stats)
+            ASTRoundTrip::_count(&w, &stats)
         }
 
         return ok
@@ -295,7 +289,7 @@ pub class ASTRoundTrip {
     }
 
     priv static fn _refuses_damage(octx:       *ASTContext,
-                                   w:          unsafe *ASTBinWriter,
+                                   w:          *ASTBinWriter,
                                    psym:       *PreprocessorSymbolTable?,
                                    gs:         *GlobalDisambigTable,
                                    @inout err: string) -> bool {
@@ -331,7 +325,7 @@ pub class ASTRoundTrip {
         return true
     }
 
-    priv static fn _count(w: unsafe *ASTBinWriter, @inout stats: RoundTripStats) {
+    priv static fn _count(w: *ASTBinWriter, @inout stats: RoundTripStats) {
         stats.files += 1
         stats.bytes += w->out.size() as u64
         stats.source += unwrap!(w->ar.sm)->get_file_size(w->ar.fid) as u64

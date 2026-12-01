@@ -333,9 +333,9 @@ extend EmitPlan {
                 continue
             }
 
-            var        *sema_home         = plans[hit->second as usize]
-            var unsafe *list              = unsafe &lists[n]
-            var        cand:      [usize]
+            var *sema_home         = plans[hit->second as usize]
+            var *list              = &lists[n]
+            var cand:      [usize]
             for var k: usize = 0; k < list->size(); ++k {
                 var u = (*list)[k]
                 if sema_home->_same_root(plans[u]->_home, ie->home_fid) {
@@ -401,7 +401,7 @@ extend EmitPlan {
         // Each user's transitive imports, on demand (fid -> marks by fid).
         var reach: [[u8]]
         for var g: usize = 0; g < gname.size(); ++g {
-            var unsafe *cand = unsafe &gcand[g]
+            var *cand = &gcand[g]
             // In module-path order: the first user no other user lies below.
             var *kp = &keys
             cand->sort_by(

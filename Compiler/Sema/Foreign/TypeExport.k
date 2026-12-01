@@ -1216,8 +1216,8 @@ pub class TypeExport {
     /// (`is_copy_constructible`, a defaulted `pair` copy), never sizeof.
     priv fn _shape(self,
                    d:          *Decl?,
-                   tk:         unsafe *clang::TagTypeKind,
-                   tag:        unsafe *clang::QualType,
+                   tk:         *clang::TagTypeKind,
+                   tag:        *clang::QualType,
                    @inout out: [unsafe *Type],
                    bases:      unsafe *[unsafe *Type] = &null) -> bool {
         *tk = clang::TagTypeKind::Struct
@@ -1346,7 +1346,7 @@ pub class TypeExport {
                        d:           *Decl?,
                        @inout segs: [string],
                        @inout leaf: string,
-                       fid:         unsafe *u32) -> bool {
+                       fid:         *u32) -> bool {
         var *tu? = Speller::tu_of(d)
         if tu == &null || tu->ctx == &null {
             return false
@@ -1828,7 +1828,7 @@ pub class TypeExport {
         // (`vector<unsafe *Diagnostic>`) fall back to the pattern, whose
         // `size_type` is dependent: SC063E on `v[i]`, SC066E on `i < v.size()`.
         var        leaf = ""
-        var unsafe *dc  = self._home_of(d, unsafe &leaf)
+        var unsafe *dc  = self._home_of(d, &leaf)
         if dc == &null {
             return clang::QualType()
         }
@@ -1917,7 +1917,7 @@ pub class TypeExport {
     /// VirtualFileManager): no members, and `begin` / `end` from the pattern
     /// tied (SC064E). The owner may be mid-definition (its own field named
     /// the member), which is all a nested decl needs. Null when neither.
-    priv fn _home_of(self, d: *Decl?, leaf: unsafe *string) -> unsafe *clang::DeclContext {
+    priv fn _home_of(self, d: *Decl?, leaf: *string) -> unsafe *clang::DeclContext {
         var *owner? = decl_type_owner(d)
         if owner != &null {
             var oq = self._standin_of(NameLookup::representative(owner))
@@ -1942,7 +1942,7 @@ pub class TypeExport {
 
         var segs: [string]
         var fid:  u32      = 0
-        if !self._spell_for(d, &segs, &*leaf, unsafe &fid) {
+        if !self._spell_for(d, &segs, &*leaf, &fid) {
             return &null
         }
 
@@ -1975,13 +1975,13 @@ pub class TypeExport {
         var tag                    = clang::QualType()
         var fields: [unsafe *Type]
         var kbases: [unsafe *Type]
-        if !self._shape(d, unsafe &tk, unsafe &tag, &fields, unsafe &kbases) {
+        if !self._shape(d, &tk, &tag, &fields, unsafe &kbases) {
             return clang::QualType()
         }
 
         var        leaf    = ""
         var        *owner? = decl_type_owner(d)
-        var unsafe *dc     = self._home_of(d, unsafe &leaf)
+        var unsafe *dc     = self._home_of(d, &leaf)
         if dc == &null {
             return clang::QualType()
         }
@@ -2260,14 +2260,14 @@ pub class TypeExport {
         var tk                    = clang::TagTypeKind::Struct
         var tag0                  = clang::QualType()
         var probe: [unsafe *Type]
-        if !self._shape(prim, unsafe &tk, unsafe &tag0, &probe) {
+        if !self._shape(prim, &tk, &tag0, &probe) {
             return &null
         }
 
         var segs: [string]
         var leaf           = ""
         var fid:  u32      = 0
-        if !self._spell_for(prim, &segs, &leaf, unsafe &fid) {
+        if !self._spell_for(prim, &segs, &leaf, &fid) {
             return &null
         }
 
@@ -2476,7 +2476,7 @@ pub class TypeExport {
         var tk                     = clang::TagTypeKind::Struct
         var tag                    = clang::QualType()
         var fields: [unsafe *Type]
-        if !self._shape(prim, unsafe &tk, unsafe &tag, &fields) {
+        if !self._shape(prim, &tk, &tag, &fields) {
             return clang::QualType()
         }
 

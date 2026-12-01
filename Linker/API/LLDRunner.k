@@ -118,14 +118,14 @@ pub class LLDRunner {
 
     /// # in process
 
-    priv static fn _mu() -> unsafe *kairo::std::Mutex {
+    priv static fn _mu() -> *kairo::std::Mutex {
         static mu: kairo::std::Mutex
-        return unsafe &mu
+        return &mu
     }
 
-    priv static fn _poison() -> unsafe *kairo::std::Atomic<bool> {
+    priv static fn _poison() -> *kairo::std::Atomic<bool> {
         static p: kairo::std::Atomic<bool> = kairo::std::Atomic<bool>(false)
-        return unsafe &p
+        return &p
     }
 
     priv static fn _in_process(@inout argv: [string]) -> LLDRun {

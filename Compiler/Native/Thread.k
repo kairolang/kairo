@@ -31,9 +31,9 @@ pub inline fn thread_pool_local_qid() -> unsafe *usize {
 /// that a task of a parallel phase holds while it runs (DiagCapture), so
 /// the phase can hand its files' diagnostics to the engine in a fixed order
 /// instead of the order the tasks happen to finish in.
-pub inline fn diag_capture() -> unsafe *unsafe *void {
+pub inline fn diag_capture() -> *unsafe *void {
     thread sink: unsafe *void = &null
-    return unsafe &sink
+    return &sink
 }
 
 /// The dependency log of the translation unit whose Sema the calling thread
@@ -61,9 +61,9 @@ pub inline fn sema_mint_rank() -> unsafe *u64 {
 /// group, not per thread, because a group's typed checks run on a pool
 /// worker and the rest of its Sema on the driver thread, and its mints
 /// must number in the order a one-thread run would have made them.
-pub inline fn sema_mint_counter() -> unsafe *unsafe *u64 {
+pub inline fn sema_mint_counter() -> *unsafe *u64 {
     thread counter: unsafe *u64 = &null
-    return unsafe &counter
+    return &counter
 }
 
 /// While ForeignInstantiate fills a shell on this thread: the list (a

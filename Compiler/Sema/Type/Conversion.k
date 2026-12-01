@@ -1061,7 +1061,7 @@ pub class Conversion {
     /// call); implicit_ops lists them for the site that accepts one.
     fn implicit_op(self, from: unsafe *Type, to: unsafe *Type) -> *FunctionDecl? {
         var all: [*FunctionDecl]
-        self.implicit_ops(from, to, unsafe &all, true)
+        self.implicit_ops(from, to, &all, true)
         return if (all.size() > 0) => (all[0]) else => &null
     }
 
@@ -1071,7 +1071,7 @@ pub class Conversion {
     fn implicit_ops(self,
                     from:  unsafe *Type,
                     to:    unsafe *Type,
-                    out:   unsafe *[*FunctionDecl],
+                    out:   *[*FunctionDecl],
                     first: bool = false) {
         var unsafe *fu = canon_unqual(from)
         var unsafe *tq = canon_unqual(to)
@@ -1130,7 +1130,7 @@ pub class Conversion {
             )
 
             var args = self.tu.record_args(fu)
-            return self._same_through(rt, tq, pat, unsafe &args)
+            return self._same_through(rt, tq, pat, &args)
         }
 
         var binds: [unsafe *Type]
@@ -1372,7 +1372,7 @@ pub class Conversion {
                           pattern:  unsafe *Type,
                           concrete: unsafe *Type,
                           owner:    *Decl?,
-                          args:     unsafe *FrozenList<unsafe *Type>) -> bool {
+                          args:     *FrozenList<unsafe *Type>) -> bool {
         if pattern == &null || concrete == &null {
             return false
         }

@@ -379,7 +379,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
         var live: [*FunctionDecl]
         if infer {
-            self._infer(unsafe &live)
+            self._infer(&live)
         }
 
         self._prove()
@@ -398,7 +398,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// -finfer-purity over the collected candidates; `live` receives the
     /// ones inference asked about.
-    priv fn _infer(self, live: unsafe *[*FunctionDecl]) {
+    priv fn _infer(self, live: *[*FunctionDecl]) {
         // The candidates, all optimistic: const until shown otherwise.
         for var i: usize = 0; i < self._cands.size(); ++i {
             var *f = self._cands[i]

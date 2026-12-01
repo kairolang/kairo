@@ -919,7 +919,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// `unsafe`, `.field` / `.0` steps and fixed-array subscripts, the
     /// parameter's own storage. `thru` is set when the path then steps
     /// through a pointer: what follows is the pointee, not the parameter.
-    priv fn _root(self, e: *Expr?, thru: unsafe *bool) -> *NamedIdentExpr? {
+    priv fn _root(self, e: *Expr?, thru: *bool) -> *NamedIdentExpr? {
         var *x?          = e
         var guard: usize = 0
         while x != &null && guard < 256 {
@@ -987,10 +987,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     /// _root of `ce` cut to its first `nsteps` steps.
-    priv fn _root_chain(self,
-                        ce:     *ChainExpr,
-                        nsteps: usize,
-                        thru:   unsafe *bool) -> *NamedIdentExpr? {
+    priv fn _root_chain(self, ce: *ChainExpr, nsteps: usize, thru: *bool) -> *NamedIdentExpr? {
         if ce->base == &null {
             return &null
         }
@@ -1043,7 +1040,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         var thru = false
-        var *r?  = self._root(e, unsafe &thru)
+        var *r?  = self._root(e, &thru)
         if r == &null {
             return
         }
@@ -1158,12 +1155,12 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                 var thru                  = false
                 var r:   *NamedIdentExpr? = null
                 if last->access_kind == ChainExpr::AccessKind::Arrow {
-                    r = self._root_chain(ce, ce->steps.size() - 1, unsafe &thru)
+                    r = self._root_chain(ce, ce->steps.size() - 1, &thru)
                     if r != &null {
                         thru = true
                     }
                 } else {
-                    r = self._root_chain(ce, ce->steps.size() - 1, unsafe &thru)
+                    r = self._root_chain(ce, ce->steps.size() - 1, &thru)
                 }
 
                 // A loop's `op in (self)` with `recv_reads` reads `self` for

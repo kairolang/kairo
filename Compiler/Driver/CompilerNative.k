@@ -410,7 +410,7 @@ extend CompilerInstance {
         // Plugins that do not exist were reported when the backend's
         // configuration was built; here they are only left out.
         var missing: [string]
-        for *a in FlagTranslator::to_driver(&*self.invocation(), be->triple(), be->sysroot_clang_triple(), k.type_name(), unsafe &missing) {
+        for *a in FlagTranslator::to_driver(&*self.invocation(), be->triple(), be->sysroot_clang_triple(), k.type_name(), &missing) {
             w.push(a->copy())
         }
 

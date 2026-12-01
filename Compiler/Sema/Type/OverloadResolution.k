@@ -821,18 +821,10 @@ pub class OverloadResolution {
         }
 
         var cs: [Candidate]
-        self._collect(
-            unsafe &cs,
-            members,
-            margs,
-            has_receiver,
-            receiver,
-            false,
-            false,
-        )
+        self._collect(&cs, members, margs, has_receiver, receiver, false, false)
 
         if fargs != &null {
-            self._collect(unsafe &cs, frees, fargs, false, &null, true, false)
+            self._collect(&cs, frees, fargs, false, &null, true, false)
         }
 
         for var i: usize = 0; i < cs.size(); ++i {
@@ -995,7 +987,7 @@ pub class OverloadResolution {
 
         var cs: [Candidate]
         self._collect(
-            unsafe &cs,
+            &cs,
             members,
             margs,
             has_receiver,
@@ -1006,10 +998,10 @@ pub class OverloadResolution {
         )
 
         if fargs != &null {
-            self._collect(unsafe &cs, frees, fargs, false, &null, true, defer)
+            self._collect(&cs, frees, fargs, false, &null, true, defer)
         }
 
-        self._hide(unsafe &cs)
+        self._hide(&cs)
 
         if cs.size() == 0 {
             self.sc->diag->report(
@@ -1021,7 +1013,7 @@ pub class OverloadResolution {
             return out
         }
 
-        self._requires_filter(unsafe &cs)
+        self._requires_filter(&cs)
 
         // best rank among viable
         var best: u8 = CAND_NO_VIABLE
@@ -1104,22 +1096,22 @@ pub class OverloadResolution {
         // orders them so ([over.match.best]: better conversion sequences
         // first, templates after): see _ref_better.
         if winners.size() > 1 {
-            winners = self._ref_tiebreak(unsafe &cs, winners, margs, fargs)
+            winners = self._ref_tiebreak(&cs, winners, margs, fargs)
         }
 
         // Integer spelling, also a conversion-sequence ordering: see _int_better.
         if winners.size() > 1 {
-            winners = self._int_tiebreak(unsafe &cs, winners)
+            winners = self._int_tiebreak(&cs, winners)
         }
 
         // Pointee cv, the same ordering for a pointer parameter: see _cv_better.
         if winners.size() > 1 {
-            winners = self._cv_tiebreak(unsafe &cs, winners)
+            winners = self._cv_tiebreak(&cs, winners)
         }
 
         // A float literal is C++'s double: see _flit_better.
         if winners.size() > 1 {
-            winners = self._flit_tiebreak(unsafe &cs, winners)
+            winners = self._flit_tiebreak(&cs, winners)
         }
 
         // non-generic beats generic.
@@ -1137,13 +1129,13 @@ pub class OverloadResolution {
         }
 
         if winners.size() > 1 {
-            winners = self._partial_order(unsafe &cs, winners)
+            winners = self._partial_order(&cs, winners)
         }
 
         // enable_if, clang's last tiebreak before the ambiguity: see
         // _enable_if_tiebreak.
         if winners.size() > 1 {
-            winners = self._enable_if_tiebreak(unsafe &cs, winners)
+            winners = self._enable_if_tiebreak(&cs, winners)
         }
 
         if defer && self._undecided(cs, winners) {
@@ -1163,7 +1155,7 @@ pub class OverloadResolution {
         // A tie in a generic body among candidates whose clauses test an
         // open parameter: the bounds decide nothing between them, and the
         // body is checked against its bounds, not per instance.
-        if winners.size() > 1 && self._report_open_tie(unsafe &cs, &winners, at, name) {
+        if winners.size() > 1 && self._report_open_tie(&cs, &winners, at, name) {
             out.outcome = OvlOutcome::Ambiguous
             return out
         }
@@ -1189,14 +1181,7 @@ pub class OverloadResolution {
         }
 
         if winners.size() > 1 {
-            self._report_ambiguous(
-                unsafe &cs,
-                unsafe &winners,
-                margs,
-                fargs,
-                at,
-                name,
-            )
+            self._report_ambiguous(&cs, &winners, margs, fargs, at, name)
 
             out.outcome = OvlOutcome::Ambiguous
             return out
@@ -1231,7 +1216,7 @@ pub class OverloadResolution {
     /// standing against the one viable candidate it stays selected, and
     /// ConformanceChecking reports the clause at the instance; with
     /// several, each rejection is a note of the no-viable error.
-    priv fn _requires_filter(self, cs: unsafe *[Candidate]) {
+    priv fn _requires_filter(self, cs: *[Candidate]) {
         if cs->size() < 2 {
             return
         }
@@ -1291,7 +1276,7 @@ pub class OverloadResolution {
     /// parameters the call's arguments landed on; a pack or C `...` slot
     /// leaves the tie for the ambiguity diagnostic. Two candidates equally
     /// specialized are ordered by their constraints (_more_specialized).
-    priv fn _partial_order(self, cs: unsafe *[Candidate], const winners: [usize]) -> [usize] {
+    priv fn _partial_order(self, cs: *[Candidate], const winners: [usize]) -> [usize] {
         var *first = &(*cs)[(((winners)[0]))]
         for var i: usize = 0; i < winners.size(); ++i {
             var *c = &(*cs)[(((winners)[i]))]
@@ -1582,7 +1567,7 @@ pub class OverloadResolution {
 
     /// The winners no other winner beats on reference kind.
     priv fn _ref_tiebreak(self,
-                          cs:            unsafe *[Candidate],
+                          cs:            *[Candidate],
                           const winners: [usize],
                           margs:         unsafe *[ArgInfo],
                           fargs:         unsafe *[ArgInfo]) -> [usize] {
@@ -1695,7 +1680,7 @@ pub class OverloadResolution {
     }
 
     /// The winners no other winner beats on integer spelling.
-    priv fn _int_tiebreak(self, cs: unsafe *[Candidate], const winners: [usize]) -> [usize] {
+    priv fn _int_tiebreak(self, cs: *[Candidate], const winners: [usize]) -> [usize] {
         var keep: [usize]
         for var i: usize = 0; i < winners.size(); ++i {
             var *ci    = &(*cs)[(((winners)[i]))]
@@ -1786,7 +1771,7 @@ pub class OverloadResolution {
     /// whose condition clang decides only at the call is neither preferred
     /// nor dropped, and two winners that both have conditions stay tied:
     /// clang orders those by comparing the conditions, which Kairo does not.
-    priv fn _enable_if_tiebreak(self, cs: unsafe *[Candidate], const winners: [usize]) -> [usize] {
+    priv fn _enable_if_tiebreak(self, cs: *[Candidate], const winners: [usize]) -> [usize] {
         var held: [usize]
         var none          = false
         for var i: usize = 0; i < winners.size(); ++i {
@@ -1808,7 +1793,7 @@ pub class OverloadResolution {
     }
 
     /// The winners no other winner beats on pointee cv.
-    priv fn _cv_tiebreak(self, cs: unsafe *[Candidate], const winners: [usize]) -> [usize] {
+    priv fn _cv_tiebreak(self, cs: *[Candidate], const winners: [usize]) -> [usize] {
         var keep: [usize]
         for var i: usize = 0; i < winners.size(); ++i {
             var *ci    = &(*cs)[(((winners)[i]))]
@@ -1909,7 +1894,7 @@ pub class OverloadResolution {
     }
 
     /// The winners no other winner beats on a float literal's type.
-    priv fn _flit_tiebreak(self, cs: unsafe *[Candidate], const winners: [usize]) -> [usize] {
+    priv fn _flit_tiebreak(self, cs: *[Candidate], const winners: [usize]) -> [usize] {
         var keep: [usize]
         for var i: usize = 0; i < winners.size(); ++i {
             var *ci    = &(*cs)[(((winners)[i]))]
@@ -2156,7 +2141,7 @@ pub class OverloadResolution {
     /// Free candidates, and two methods of unrelated classes (two bases of
     /// a multiple-inheritance class: C++ calls that ambiguous too), are
     /// never compared.
-    priv fn _hide(self, cs: unsafe *[Candidate]) {
+    priv fn _hide(self, cs: *[Candidate]) {
         for var i: usize = 0; i < cs->size(); ++i {
             var *y = &(*cs)[i]
             if !y->viable() || y->free {
@@ -2184,7 +2169,7 @@ pub class OverloadResolution {
                 }
 
                 var seen: [*Decl]
-                if !self._class_derives(ox, oy, unsafe &seen, 0) {
+                if !self._class_derives(ox, oy, &seen, 0) {
                     continue
                 }
 
@@ -2352,11 +2337,7 @@ pub class OverloadResolution {
     /// `d` (a pattern representative) reaches `base` through `derives`
     /// edges, by entity: the edge's arguments do not matter, because
     /// `base` is a pattern too and only the pattern's relation is asked.
-    priv fn _class_derives(self,
-                           d:     *Decl?,
-                           base:  *Decl?,
-                           seen:  unsafe *[*Decl],
-                           depth: u32) -> bool {
+    priv fn _class_derives(self, d: *Decl?, base: *Decl?, seen: *[*Decl], depth: u32) -> bool {
         if d == &null || depth > DERIVES_WALK_DEPTH_MAX || !isa<ClassDecl>(d) {
             return false
         }
@@ -2393,7 +2374,7 @@ pub class OverloadResolution {
                     if self._class_derives(
                         base,
                         NameLookup::representative(self.tu.pattern_of(r->decl)),
-                        unsafe &s2,
+                        &s2,
                         depth + 1,
                     ) {
                         return true
@@ -2486,7 +2467,7 @@ pub class OverloadResolution {
     /// `cs`, skipping one `cs` already holds (fwd + def are one entity,
     /// RedeclMerge; and a decl reached as both member and ADL free is one).
     priv fn _collect(self,
-                     cs:           unsafe *[Candidate],
+                     cs:           *[Candidate],
                      cands:        unsafe *[*Decl],
                      args:         unsafe *[ArgInfo],
                      has_receiver: bool,
@@ -4380,7 +4361,7 @@ pub class OverloadResolution {
 
         var ra: [unsafe *Type]
         ra.push(e)
-        return self.tu.lang_record(self._range_record(a->lit_bits), unsafe &ra)
+        return self.tu.lang_record(self._range_record(a->lit_bits), &ra)
     }
 
     /// One element against the container's element type. A nested list is
@@ -5184,7 +5165,7 @@ pub class OverloadResolution {
     /// bound can (a negated conformance, a value predicate). False, with
     /// nothing reported, when no winner's clause is open.
     priv fn _report_open_tie(self,
-                             cs:         unsafe *[Candidate],
+                             cs:         *[Candidate],
                              winners:    *[usize],
                              at:         SourceRange,
                              const name: string) -> bool {
@@ -5228,8 +5209,8 @@ pub class OverloadResolution {
                 var t = cc.open_conjunct_text(
                     opens[i][k],
                     unsafe &c->ded,
-                    unsafe &bound,
-                    unsafe &hid,
+                    &bound,
+                    &hid,
                 )
 
                 if t.size() == 0 {
@@ -5276,8 +5257,8 @@ pub class OverloadResolution {
     }
 
     priv fn _report_ambiguous(self,
-                              cs:         unsafe *[Candidate],
-                              winners:    unsafe *[usize],
+                              cs:         *[Candidate],
+                              winners:    *[usize],
                               margs:      unsafe *[ArgInfo],
                               fargs:      unsafe *[ArgInfo],
                               at:         SourceRange,

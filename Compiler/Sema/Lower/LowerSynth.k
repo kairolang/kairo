@@ -194,7 +194,7 @@ pub class LowerSynth {
     /// `ty` (a pointer type; EmitIR spells it as a C++ literal from the
     /// bytes). The token carries a fresh StringData slot whose owned text is
     /// the bytes.
-    fn bytes_literal(self, range: SourceRange, bytes: unsafe *[u8], ty: unsafe *Type) -> *Expr {
+    fn bytes_literal(self, range: SourceRange, bytes: *[u8], ty: unsafe *Type) -> *Expr {
         var *tbl = self.sc->imm_table()
         var idx = tbl->intern_bytes_copy(self._bytes_ptr(*bytes), bytes->size())
 
@@ -242,7 +242,7 @@ pub class LowerSynth {
             const hint: string,
             ty:         unsafe *Type,
             init:       *Expr?,
-            stmts:      unsafe *ListBuilder<*Stmt>) -> *VariableDecl {
+            stmts:      *ListBuilder<*Stmt>) -> *VariableDecl {
         var *vd = self.local(range, hint, ty, init)
         stmts->push(DeclStmt::create(self.sc->ctx, range, unsafe (vd as *Decl)))
 
@@ -698,7 +698,7 @@ pub class LowerSynth {
     fn free_call(self,
                  range:   SourceRange,
                  f:       *Decl?,
-                 args:    unsafe *ListBuilder<*Expr>,
+                 args:    *ListBuilder<*Expr>,
                  ty:      unsafe *Type,
                  ordered: bool = false) -> *Expr {
         var tu = TypeUtil(self.sc)
@@ -741,7 +741,7 @@ pub class LowerSynth {
         )
 
         var unsafe *pu8 = self.sc->types->pointer(u8t)
-        var        *lit = self.bytes_literal(range, unsafe &bytes, pu8)
+        var        *lit = self.bytes_literal(range, &bytes, pu8)
         var        args = ListBuilder<*Expr>(self.sc->ctx)
         args.push(self.cast_to(range, lit, pu8, CastMode::Unsafe)) // `"..."` is const char*; the parameter is const unsigned char*.
         args.push(
@@ -751,7 +751,7 @@ pub class LowerSynth {
         return self.free_call(
             range,
             f,
-            unsafe &args,
+            &args,
             self.sc->builtin(BuiltinKind::Never),
         )
     }

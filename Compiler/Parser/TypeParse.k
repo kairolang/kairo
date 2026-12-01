@@ -568,7 +568,7 @@ pub class <T: type> TypeParse {
                 self.dyn()->advance()
                 if self.dyn()->check(TokenKind::OpLess) {
                     var skipped: llvm::SmallVector<Types::ChainType::GenericArg, 4>
-                    self._parse_generic_args(unsafe &skipped)
+                    self._parse_generic_args(&skipped)
                 }
             }
 
@@ -587,7 +587,7 @@ pub class <T: type> TypeParse {
         }
 
         var args: llvm::SmallVector<Types::ChainType::GenericArg, 4>
-        self._parse_generic_args(unsafe &args)
+        self._parse_generic_args(&args)
         var full = start | self.dyn()->prev().range
         if args.size() != 1 || args[0].ty == &null || args[0].name_range.start.is_valid() {
             self.dyn()->diag->report(
@@ -1642,7 +1642,7 @@ pub class <T: type> TypeParse {
         var last_is_panic = nq > 0
             && fn_quals.spans[nq - 1].qual_flag == (TypeQual<Type>::Flags::IsPanic as u16)
         if last_is_panic && self.dyn()->check(TokenKind::OpLParen) {
-            self.parse_panic_set(unsafe &pset)
+            self.parse_panic_set(&pset)
             self.dyn()->consume_leading_quals(&more_quals)
         }
 
@@ -1722,7 +1722,7 @@ pub class <T: type> TypeParse {
     ///          and the list recovers at the next `,` / `)`. `panic()` names
     ///          no type, which no set can be: S055E with a fix-it removing
     ///          the parentheses, and it parses as a bare `panic` (inferred).
-    pub fn parse_panic_set(self, out: unsafe *llvm::SmallVector<unsafe *Type, 4>) {
+    pub fn parse_panic_set(self, out: *llvm::SmallVector<unsafe *Type, 4>) {
         var open = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
@@ -2162,7 +2162,7 @@ pub class <T: type> TypeParse {
 
         if !prim && self.dyn()->check(TokenKind::OpLess) {
             var generic_args: llvm::SmallVector<Types::ChainType::GenericArg, 4>
-            self._parse_generic_args(unsafe &generic_args)
+            self._parse_generic_args(&generic_args)
 
             result.generic_args.from_buf(
                 generic_args.data(),
@@ -2195,7 +2195,7 @@ pub class <T: type> TypeParse {
     /// ### Returns
     /// true if the argument list closed successfully.
     inline fn _parse_generic_args(self,
-                                  out: unsafe *llvm::SmallVector<Types::ChainType::GenericArg, 4>) -> bool {
+                                  out: *llvm::SmallVector<Types::ChainType::GenericArg, 4>) -> bool {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `<`
         self.dyn()->nl_push()                 // suppress newlines inside `< >`

@@ -682,7 +682,7 @@ pub class Command {
     /// 99999999999 sends the user hunting for a typo that is not there.
     /// strtoll saturates at the i64 limits on overflow, which the i32 range
     /// check below also rejects, so errno is not needed.
-    priv fn _parse_i32(self, const s: string, out: unsafe *i32) -> i32 {
+    priv fn _parse_i32(self, const s: string, out: *i32) -> i32 {
         // `char` is a byte (unsigned char); strtoll wants plain char, so parse
         // a std::string copy and point into that.
         var raw                 = kairo::std::to_std_string(s)
@@ -707,7 +707,7 @@ pub class Command {
         return 0
     }
 
-    priv fn _parse_f64(self, const s: string, out: unsafe *f64) -> bool {
+    priv fn _parse_f64(self, const s: string, out: *f64) -> bool {
         var raw                 = kairo::std::to_std_string(s)
         var ptr: unsafe *c_char = raw.data()
 
@@ -923,7 +923,7 @@ pub class Command {
             } case FlagKind::I32 {
                 var v:  i32 = 0
                 var nm      = self._flag_name(def)
-                var pst     = self._parse_i32(raw, unsafe &v)
+                var pst     = self._parse_i32(raw, &v)
                 if pst == 1 {
                     self._diag->report(
                         DiagCode(DiagID::U003E),
@@ -955,7 +955,7 @@ pub class Command {
             } case FlagKind::F64 {
                 var v: f64 = 0.0
                 var nm     = self._flag_name(def)
-                if !self._parse_f64(raw, unsafe &v) {
+                if !self._parse_f64(raw, &v) {
                     self._diag->report(
                         DiagCode(DiagID::U003E),
                         f"flag {nm} expects a number, got '{raw}'",

@@ -502,7 +502,7 @@ pub class EnumLayoutQuery {
     /// alignment, so the tag word before it never moves it further. The
     /// C++ record states the same as `__kairo_payload_offset`. False when
     /// a payload's alignment is not known here.
-    fn payload_offset(self, t: unsafe *Type, off: unsafe *u64) -> bool {
+    fn payload_offset(self, t: unsafe *Type, off: *u64) -> bool {
         var sz:  u64 = 0
         var al:  u64 = 0
         var *en?     = self.adt_of(t)
@@ -1095,9 +1095,9 @@ pub class EnumLayoutQuery {
     /// cares refuses an `@packed` / `@align` record itself.
     pub fn record_fields(self,
                          d:      *Decl,
-                         out:    unsafe *[*Declarations::FieldDecl],
-                         sizes:  unsafe *[u64],
-                         aligns: unsafe *[u64]) -> bool {
+                         out:    *[*Declarations::FieldDecl],
+                         sizes:  *[u64],
+                         aligns: *[u64]) -> bool {
         var *fields? = self._plain_fields(d)
         if fields == &null {
             return false
@@ -2180,7 +2180,7 @@ pub class EnumLayoutQuery {
 
             if en->adt_union_align > 0 {
                 var po: u64 = 0
-                if self.payload_offset(t, unsafe &po) {
+                if self.payload_offset(t, &po) {
                     e->payload_offset = po
                 }
             }

@@ -434,7 +434,7 @@ pub fn incr_scope_id(dc: *DeclContext?, psym: *PreprocessorSymbolTable?) -> stri
 /// first, in the order they appear: a record, then its arguments, then the
 /// type it is nested in. A type's structural string, a layout row and a
 /// retraction all read records in this order.
-pub fn incr_type_records(c_in: unsafe *Type, depth: u32, out: unsafe *[*Decl]) {
+pub fn incr_type_records(c_in: unsafe *Type, depth: u32, out: *[*Decl]) {
     if c_in == &null || depth > 24 {
         return
     }
@@ -713,7 +713,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         var decls: [*Decl]
-        incr_type_records(c, 0, unsafe &decls)
+        incr_type_records(c, 0, &decls)
         var s = self._tu.str(c) + "@"
         for var i: usize = 0; i < decls.size(); ++i {
             if i > 0 {
@@ -1165,7 +1165,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         var decls: [*Decl]
-        incr_type_records(t, 0, unsafe &decls)
+        incr_type_records(t, 0, &decls)
         for var i: usize = 0; i < decls.size(); ++i {
             self._row("layout", decls[i])
         }
@@ -1296,7 +1296,7 @@ priv fn _incr_name_row(const mod_name: string, const scope: string, const name: 
 priv fn _incr_surface(tu:   *TranslationUnit?,
                       g:    *GlobalDisambigTable,
                       psym: *PreprocessorSymbolTable?,
-                      out:  unsafe *[string]) {
+                      out:  *[string]) {
     var seen                     = llvm::DenseSet<u64>()
     var work: [*TranslationUnit]
     var first                    = true
@@ -1349,13 +1349,13 @@ priv fn _incr_surface(tu:   *TranslationUnit?,
 pub fn incr_resolve_deps(tu:       *TranslationUnit?,
                          g:        *GlobalDisambigTable,
                          psym:     *PreprocessorSymbolTable?,
-                         overlays: unsafe *llvm::DenseMap<u64, *TranslationUnit>,
+                         overlays: *llvm::DenseMap<u64, *TranslationUnit>,
                          out:      unsafe *FileDeps) {
     if tu == &null || out == &null {
         return
     }
 
-    _incr_surface(tu, g, psym, unsafe &out->surface)
+    _incr_surface(tu, g, psym, &out->surface)
     var unsafe *log = tu->dep_log
     if log == &null {
         return

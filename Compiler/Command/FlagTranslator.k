@@ -597,7 +597,7 @@ pub class FlagTranslator {
     pub static fn codegen(@inout inv:      CompilerInvocation,
                           const triple:    string,
                           sp:              ClangSpelling,
-                          missing_plugins: unsafe *[string]) -> [string] {
+                          missing_plugins: *[string]) -> [string] {
         var o:   [string]
         var *cgo          = &inv.codegen
         var *tgt          = &inv.target
@@ -1353,7 +1353,7 @@ pub class FlagTranslator {
                             const triple:    string,
                             const clang_tri: string,
                             const lang:      string,
-                            missing_plugins: unsafe *[string]) -> [string] {
+                            missing_plugins: *[string]) -> [string] {
         var o:   [string]
         var *cgo          = &inv.codegen
         var *tgt          = &inv.target

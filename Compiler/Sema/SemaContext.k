@@ -955,7 +955,7 @@ pub class SemaContext {
     /// use keeps the primary (a pattern, deferred to M2). TypeResolve and
     /// TypeUtil both build through here, so `[i32;]` written, `[i32;]` taken
     /// by a literal, and `Slice<i32>` spelled out are one identity.
-    fn lang_record(self, k: WellKnownType, args: unsafe *[unsafe *Type]) -> unsafe *Type {
+    fn lang_record(self, k: WellKnownType, args: *[unsafe *Type]) -> unsafe *Type {
         if self.well_known == &null || self.types == &null {
             return &null
         }

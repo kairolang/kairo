@@ -397,7 +397,7 @@ extend EmitPlan {
         var *c?   = self.layout_decl(d)
         var *key? = self._scope_key(d)
         for var i: usize = 0; i < self._scopes.size(); ++i {
-            var unsafe *s = unsafe &self._scopes[i]
+            var *s = &self._scopes[i]
             if s->target == &null || s->key != key {
                 continue
             }

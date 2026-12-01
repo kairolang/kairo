@@ -783,7 +783,7 @@ pub class <T: type> DeclParse {
     priv fn _close_vis_group(self,
                              vg:      *Declarations::VisibilityGroupDecl,
                              start:   SourceRange,
-                             members: unsafe *llvm::SmallVector<*Decl, 8>) {
+                             members: *llvm::SmallVector<*Decl, 8>) {
         if self.dyn()->check(TokenKind::OpRBrace) {
             self.dyn()->advance(T::SkipNL::Before)
         } else {
@@ -846,7 +846,7 @@ pub class <T: type> DeclParse {
             members.push_back(d)
         }
 
-        self._close_vis_group(vg, start, unsafe &members)
+        self._close_vis_group(vg, start, &members)
         return vg
     }
 
@@ -861,7 +861,7 @@ pub class <T: type> DeclParse {
         @inout fields_out:  llvm::SmallVector<*Declarations::FieldDecl, 8>,
         @inout methods_out: llvm::SmallVector<*Declarations::FunctionDecl, 8>,
         allow_methods:      bool,
-        field_idx:          unsafe *u32,
+        field_idx:          *u32,
     ) {
         var start    = self._cur_range()
         var *vg      = self._open_vis_group()
@@ -984,7 +984,7 @@ pub class <T: type> DeclParse {
             self._sync_decl(Self::DeclSyncCtx::TypeBody)
         }
 
-        self._close_vis_group(vg, start, unsafe &members)
+        self._close_vis_group(vg, start, &members)
         owner->add_decl(unsafe (vg as *Decl))
     }
 
@@ -1017,7 +1017,7 @@ pub class <T: type> DeclParse {
     /// true if recovery was entered while parsing type params.
     priv fn _parse_generic_or_spec_intro(
         self,
-        out:   unsafe *llvm::SmallVector<*Declarations::GenericParamDecl, 2>,
+        out:   *llvm::SmallVector<*Declarations::GenericParamDecl, 2>,
         intro: *Declarations::SpecKind,
     ) -> bool {
         *intro = Declarations::SpecKind::None
@@ -1209,11 +1209,9 @@ pub class <T: type> DeclParse {
     /// Functions keep _classify_spec: a partial function spec is an
     /// error, and widening what lands there would change which
     /// function forms are rejected.
-    priv fn _classify_record_spec(
-        self,
-        spec_args: unsafe *llvm::SmallVector<unsafe *Type, 4>,
-        gparams:   unsafe *llvm::SmallVector<*Declarations::GenericParamDecl, 2>,
-    ) -> Declarations::SpecKind {
+    priv fn _classify_record_spec(self,
+                                  spec_args: *llvm::SmallVector<unsafe *Type, 4>,
+                                  gparams:   *llvm::SmallVector<*Declarations::GenericParamDecl, 2>) -> Declarations::SpecKind {
         var k = self._classify_spec(&*spec_args, !gparams->empty())
         if k != Declarations::SpecKind::Primary {
             return k
@@ -1654,7 +1652,7 @@ pub class <T: type> DeclParse {
 
     /// ### Returns
     /// false if validation failed
-    pub fn _parse_and_validate_op_spelling(self, out: unsafe *llvm::SmallVector<Token, 3>) -> bool {
+    pub fn _parse_and_validate_op_spelling(self, out: *llvm::SmallVector<Token, 3>) -> bool {
         // `op delete`, the destructor's pre-0.2.0 spelling: keyed as `op
         // finally` (a token minted with that spelling, so OperatorFacts and
         // Speller read "finally" off it). The callers report the spelling.
@@ -1946,7 +1944,7 @@ pub class <T: type> DeclParse {
         //   `fn <> name<i32>()` -> specialization marker (#68)
         var fn_intro: Declarations::SpecKind = Declarations::SpecKind::None
         var gparams: llvm::SmallVector<*Declarations::GenericParamDecl, 2>
-        self._parse_generic_or_spec_intro(unsafe &gparams, &fn_intro)
+        self._parse_generic_or_spec_intro(&gparams, &fn_intro)
         var has_generics = !gparams.empty()
         fd->generic_params.from_buf(
             gparams.data(),
@@ -2004,7 +2002,7 @@ pub class <T: type> DeclParse {
                 }
 
                 var ops: llvm::SmallVector<Token, 3>
-                self._parse_and_validate_op_spelling(unsafe &ops)
+                self._parse_and_validate_op_spelling(&ops)
                 fd->op_token.from_buf(ops.data(), ops.size(), self.dyn()->ctx)
                 fd->name = Token()
             }
@@ -2045,7 +2043,7 @@ pub class <T: type> DeclParse {
                     }
 
                     var ops: llvm::SmallVector<Token, 3>
-                    self._parse_and_validate_op_spelling(unsafe &ops)
+                    self._parse_and_validate_op_spelling(&ops)
                     fd->op_token.from_buf(
                         ops.data(),
                         ops.size(),
@@ -4095,11 +4093,9 @@ pub class <T: type> DeclParse {
 
     /// parses the `derives ...` and `impl ...` clauses in either order,
     /// filling the provided edge buffers. Either may be absent.
-    priv fn _parse_class_heritage(
-        self,
-        derives_out: unsafe *llvm::SmallVector<Declarations::InheritEdge, 4>,
-        impl_out:    unsafe *llvm::SmallVector<Declarations::InheritEdge, 4>,
-    ) {
+    priv fn _parse_class_heritage(self,
+                                  derives_out: *llvm::SmallVector<Declarations::InheritEdge, 4>,
+                                  impl_out:    *llvm::SmallVector<Declarations::InheritEdge, 4>) {
         while true {
             // heritage clauses may sit on their own continuation line:
             //     class StreamCursor
@@ -4238,14 +4234,12 @@ pub class <T: type> DeclParse {
     /// - `owner_name`: the enclosing type's name, used to tell a constructor
     ///   from a named method in bodies that forbid the latter. Pass an
     ///   empty Token where the distinction does not apply (extensions).
-    priv fn _parse_member_body(
-        self,
-        owner:         *DeclContext,
-        owner_name:    Token,
-        fields_out:    unsafe *llvm::SmallVector<*Declarations::FieldDecl, 8>,
-        methods_out:   unsafe *llvm::SmallVector<*Declarations::FunctionDecl, 8>,
-        allow_methods: bool,
-    ) -> bool {
+    priv fn _parse_member_body(self,
+                               owner:         *DeclContext,
+                               owner_name:    Token,
+                               fields_out:    *llvm::SmallVector<*Declarations::FieldDecl, 8>,
+                               methods_out:   *llvm::SmallVector<*Declarations::FunctionDecl, 8>,
+                               allow_methods: bool) -> bool {
         if self.dyn()->is_eof() {
             // No token to point at: anchor on the last one read.
             var pr = self.dyn()->prev().range
@@ -4325,7 +4319,7 @@ pub class <T: type> DeclParse {
                     &*fields_out,
                     &*methods_out,
                     allow_methods,
-                    unsafe &field_idx,
+                    &field_idx,
                 )
 
                 continue
@@ -4644,7 +4638,7 @@ pub class <T: type> DeclParse {
         //   `class <> Box<[T]>` -> partial specialization
         var gparams: llvm::SmallVector<*Declarations::GenericParamDecl, 2>
         var intro: Declarations::SpecKind = Declarations::SpecKind::None
-        self._parse_generic_or_spec_intro(unsafe &gparams, &intro)
+        self._parse_generic_or_spec_intro(&gparams, &intro)
         var has_generics = !gparams.empty()
 
         if !self.dyn()->check_is_ident() {
@@ -4692,10 +4686,7 @@ pub class <T: type> DeclParse {
                 self.dyn()->ctx,
             )
 
-            *slots.spec_kind = self._classify_record_spec(
-                unsafe &sargs,
-                unsafe &gparams,
-            )
+            *slots.spec_kind = self._classify_record_spec(&sargs, &gparams)
         } else if intro != Declarations::SpecKind::None {
             self.dyn()->diag->report(
                 DiagID::S049E,
@@ -4722,7 +4713,7 @@ pub class <T: type> DeclParse {
         if is_class {
             var unsafe *cd = cast<Declarations::ClassDecl>(d)
             var dlist: llvm::SmallVector<Declarations::InheritEdge, 4>
-            self._parse_class_heritage(unsafe &dlist, unsafe &ilist)
+            self._parse_class_heritage(&dlist, &ilist)
             cd->derives_list.from_buf(
                 dlist.data(),
                 dlist.size(),
@@ -4943,7 +4934,7 @@ pub class <T: type> DeclParse {
         // _parse_spec_args step here.
         var gparams: llvm::SmallVector<*Declarations::GenericParamDecl, 2>
         var ext_intro: Declarations::SpecKind = Declarations::SpecKind::None
-        self._parse_generic_or_spec_intro(unsafe &gparams, &ext_intro)
+        self._parse_generic_or_spec_intro(&gparams, &ext_intro)
         var has_generics = !gparams.empty()
 
         var target = self.dyn()->parse_type()
@@ -5006,8 +4997,8 @@ pub class <T: type> DeclParse {
         self._parse_member_body(
             unsafe ((ed as unsafe *DeclContext) as *DeclContext),
             Token(),
-            unsafe &fields,
-            unsafe &methods,
+            &fields,
+            &methods,
             true,
         )
 

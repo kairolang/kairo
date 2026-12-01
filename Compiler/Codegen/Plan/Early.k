@@ -90,21 +90,21 @@ extend EmitPlan {
                     continue
                 }
 
-                self._decl_type_items(d, unsafe &seeds)
+                self._decl_type_items(d, &seeds)
             } else if isa<Declarations::FunctionDecl>(d) {
                 var *f = cast<Declarations::FunctionDecl>(d)
                 for var p: usize = 0; p < f->params.size(); ++p {
                     var *pd = f->params[p]
                     if pd != &null && !pd->is_self {
-                        self._type_items(pd->type_, unsafe &seeds)
+                        self._type_items(pd->type_, &seeds)
                     }
                 }
 
-                self._type_items(f->return_type, unsafe &seeds)
+                self._type_items(f->return_type, &seeds)
             } else if isa<Declarations::VariableDecl>(d) {
                 self._type_items(
                     cast<Declarations::VariableDecl>(d)->type_,
-                    unsafe &seeds,
+                    &seeds,
                 )
             }
 
@@ -113,7 +113,7 @@ extend EmitPlan {
             }
 
             var cl: [*Decl]
-            self._early_close(seeds, 0, unsafe &cl)
+            self._early_close(seeds, 0, &cl)
             for var k: usize = 0; k < cl.size(); ++k {
                 EarlyNeeds::_once(&self.early, cl[k])
                 if rec {
@@ -149,7 +149,7 @@ extend EmitPlan {
             self._early_close(
                 Slice<const *Decl>(defs.data(), defs.size()),
                 0,
-                unsafe &cl,
+                &cl,
             )
 
             for var i: usize = 0; i < cl.size(); ++i {
@@ -173,7 +173,7 @@ extend EmitPlan {
                 }
 
                 var sig: [*Decl]
-                self.sig_items(y, unsafe &sig)
+                self.sig_items(y, &sig)
                 for var si: usize = 0; si < sig.size(); ++si {
                     if sig[si] != x {
                         self._eo_add(x, sig[si])
@@ -186,7 +186,7 @@ extend EmitPlan {
     /// The early items `f`'s own signature computes from (`eval fn f(a: [i32;
     /// g(1)])`, a computed return type): C++ evaluates them where f is
     /// DECLARED, so f is declared only after they are defined. Never f itself.
-    fn sig_items(self, f: *Declarations::FunctionDecl?, out: unsafe *[*Decl]) {
+    fn sig_items(self, f: *Declarations::FunctionDecl?, out: *[*Decl]) {
         if f == &null {
             return
         }
@@ -195,11 +195,11 @@ extend EmitPlan {
         for var p: usize = 0; p < f->params.size(); ++p {
             var *pd = f->params[p]
             if pd != &null && !pd->is_self {
-                self._type_items(pd->type_, unsafe &all)
+                self._type_items(pd->type_, &all)
             }
         }
 
-        self._type_items(f->return_type, unsafe &all)
+        self._type_items(f->return_type, &all)
         for var i: usize = 0; i < all.size(); ++i {
             if all[i] != (f) && self.is_early(all[i]) {
                 EarlyNeeds::_once(&*out, all[i])
@@ -262,7 +262,7 @@ extend EmitPlan {
     }
 
     /// `seeds` and every item they read (kind 0), transitively, into `out`.
-    fn _early_close(self, seeds: [const *Decl;], kind: u8, out: unsafe *[*Decl]) {
+    fn _early_close(self, seeds: [const *Decl;], kind: u8, out: *[*Decl]) {
         for var i: usize = 0; i < seeds.size(); ++i {
             EarlyNeeds::_once(&*out, (seeds)[i])
         }
@@ -281,7 +281,7 @@ extend EmitPlan {
     /// The items the types written in record `d`'s definition compute from:
     /// fields, bases, method signatures, nested records' (they are defined
     /// inside it).
-    priv fn _decl_type_items(self, d: *Decl?, out: unsafe *[*Decl]) {
+    priv fn _decl_type_items(self, d: *Decl?, out: *[*Decl]) {
         var *rec? = self.adt_record(d)
         var fields:  *FrozenList<*Declarations::FieldDecl>?    = null
         var methods: *FrozenList<*Declarations::FunctionDecl>? = null
@@ -343,7 +343,7 @@ extend EmitPlan {
 
         if Speller::template_params(rec).size() > 0 || Speller::template_params(d).size() > 0 {
             var vps: [*Expr]
-            Speller::value_predicates(rq, unsafe &vps)
+            Speller::value_predicates(rq, &vps)
             for var i: usize = 0; i < vps.size(); ++i {
                 var n = EarlyNeeds()
                 n.dispatch_expr(vps[i])
@@ -373,7 +373,7 @@ extend EmitPlan {
     }
 
     /// The items computed values in `t` name.
-    priv fn _type_items(self, t: unsafe *Type, out: unsafe *[*Decl]) {
+    priv fn _type_items(self, t: unsafe *Type, out: *[*Decl]) {
         if t == &null {
             return
         }
@@ -638,7 +638,7 @@ extend EmitPlan {
                     continue
                 }
 
-                self._visible_record_bodies(d, false, unsafe &out)
+                self._visible_record_bodies(d, false, &out)
                 continue
             }
 
@@ -699,7 +699,7 @@ extend EmitPlan {
     priv fn _visible_record_bodies(self,
                                    d:           *Decl,
                                    in_template: bool,
-                                   out:         unsafe *[*Declarations::FunctionDecl]) {
+                                   out:         *[*Declarations::FunctionDecl]) {
         var templ = in_template || DeclFacts::decl_generic_params(d).size() > 0
         var methods = DeclFacts::decl_methods(d)
         for var i: usize = 0; i < methods.size(); ++i {

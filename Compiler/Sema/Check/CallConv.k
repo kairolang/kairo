@@ -216,7 +216,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
                 continue
             }
 
-            var *base? = panic_overridden(unsafe &self._tu, cd, m)
+            var *base? = panic_overridden(&self._tu, cd, m)
             if base == &null && m->abi == AbiKind::Override {
                 self._overrides_nothing(cd, m)
                 continue
@@ -297,7 +297,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
                 return false
             }
 
-            x = panic_overridden(unsafe &self._tu, oc, x)
+            x = panic_overridden(&self._tu, oc, x)
             hops += 1
         }
 
@@ -315,14 +315,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     priv fn _overrides_nothing(self, cd: *ClassDecl, m: *FunctionDecl) {
         var bt:  unsafe *Type = &null
         var open              = false
-        var *meant? = overridden_at(
-            unsafe &self._tu,
-            cd,
-            m,
-            unsafe &bt,
-            true,
-            unsafe &open,
-        )
+        var *meant? = overridden_at(&self._tu, cd, m, unsafe &bt, true, &open)
 
         var nm = self._tu.decl_name(unsafe (m as *Decl))
 

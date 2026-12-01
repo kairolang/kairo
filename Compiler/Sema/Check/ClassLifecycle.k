@@ -949,7 +949,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 )
             }
 
-            self._held_deprecated_copy(t, unsafe &out)
+            self._held_deprecated_copy(t, &out)
             return out
         }
 
@@ -1081,7 +1081,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                     out.why_not_relocatable = "a nullable value is relocatable only when the value is trivially copyable and trivially destroyed"
                 }
 
-                self._held_deprecated_copy(t, unsafe &out)
+                self._held_deprecated_copy(t, &out)
                 return out
             } default {
                 // A generic parameter, or a type built from one by value.
@@ -1240,7 +1240,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// The parts a library container or a nullable copies with itself: its
     /// own `@copy` when that is deprecated, else the first type argument
     /// (or the nullable's value) whose copy is.
-    priv fn _held_deprecated_copy(self, t: unsafe *Type, out: unsafe *LifecycleFacts) {
+    priv fn _held_deprecated_copy(self, t: unsafe *Type, out: *LifecycleFacts) {
         if t->kind == TypeKind::NullableType {
             var unsafe *inner = cast<NullableType>(t)->inner
             if inner == &null || inner->is_dependent() || inner->is_instantiation_dependent() {
@@ -1770,7 +1770,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 // field per element at an instance, so each element is
                 // folded: the pack substitutes as no single type.
                 var pes: [unsafe *Type]
-                if v->is_pack_expansion && self._pack_elems(fd, unsafe &pes) {
+                if v->is_pack_expansion && self._pack_elems(fd, &pes) {
                     for var k: usize = 0; k < pes.size(); ++k {
                         var ef = self.facts_of_type(pes[k])
                         self._absorb_payload(
@@ -1837,7 +1837,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// The elements, in `out`, of the type pack payload field `fd` names
     /// bare (`error: E`) at the instance being computed; false outside an
     /// instance or for any other field.
-    priv fn _pack_elems(self, fd: *FieldDecl, out: unsafe *[unsafe *Type]) -> bool {
+    priv fn _pack_elems(self, fd: *FieldDecl, out: *[unsafe *Type]) -> bool {
         if self._sub == &null {
             return false
         }

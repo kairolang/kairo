@@ -377,7 +377,7 @@ extend CompilerInstance {
 
         key += "\nhost-cpu " + inv->target.resolved_cpu()
 
-        for *w in FlagTranslator::codegen(&*inv, self._backend->triple(), ClangSpelling::Driver, unsafe &missing) {
+        for *w in FlagTranslator::codegen(&*inv, self._backend->triple(), ClangSpelling::Driver, &missing) {
             key += "\n" + *w
         }
 

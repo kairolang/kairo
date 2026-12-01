@@ -1002,7 +1002,7 @@ pub class InterfaceEmitter {
             }
 
             var sig: [*Decl]
-            self._plan->sig_items(ef, unsafe &sig)
+            self._plan->sig_items(ef, &sig)
             if sig.size() > 0 {
                 late.push(ef)
                 late_d.push(ee->decl)
@@ -1039,7 +1039,7 @@ pub class InterfaceEmitter {
         // The destructive-move trait of each class whose answer needs no
         // definition, ahead of them all (_dm_ahead).
         for var j: usize = i; j < n && self._plan->entries[j].tier == PlanTier::Definitions; ++j {
-            var unsafe *de = unsafe &self._plan->entries[j]
+            var *de = &self._plan->entries[j]
             if header && !de->own {
                 continue
             }
@@ -1471,7 +1471,7 @@ pub class InterfaceEmitter {
             }
 
             var sig: [*Decl]
-            self._plan->sig_items(f, unsafe &sig)
+            self._plan->sig_items(f, &sig)
             var ready = true
             for var a: usize = 0; a < sig.size() && ready; ++a {
                 for var t: usize = 0; t < todo.size(); ++t {

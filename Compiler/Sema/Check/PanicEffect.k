@@ -1324,12 +1324,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             }
 
             var bt: unsafe *Type = &null
-            var *base? = panic_overridden_at(
-                unsafe &self._tu,
-                cd,
-                m,
-                unsafe &bt,
-            )
+            var *base? = panic_overridden_at(&self._tu, cd, m, unsafe &bt)
 
             if base == &null {
                 continue

@@ -765,7 +765,7 @@ pub class EmitIR {
     }
 
     priv fn _mark(self, d: *Decl?, m: BodyMark) {
-        var unsafe *slot = unsafe &self._marks[(if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64]
+        var *slot = &self._marks[(if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64]
         (*slot) = (*slot) | (m as u8)
     }
 

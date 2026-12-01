@@ -2983,8 +2983,8 @@ pub class PPWalker {
     priv fn _fstring_chain(self,
                            d:      unsafe *Immediate::StringData,
                            tbl:    *ImmediateTable,
-                           segs:   unsafe *[unsafe *Immediate::StringData],
-                           copies: unsafe *[u32]) -> u32 {
+                           segs:   *[unsafe *Immediate::StringData],
+                           copies: *[u32]) -> u32 {
         var unsafe *seg = d
         while seg != &null {
             var idx = self._fstring_slot(seg)
@@ -3025,7 +3025,7 @@ pub class PPWalker {
         var same_tbl                                 = tbl == self._imm
         var segs:    [unsafe *Immediate::StringData]
         var copies:  [u32]
-        var idx = self._fstring_chain(d, unwrap!(tbl), unsafe &segs, unsafe &copies)
+        var idx = self._fstring_chain(d, unwrap!(tbl), &segs, &copies)
         for var s: usize = 0; s < segs.size(); ++s {
             var unsafe *sd = segs[s]
             var unsafe *nd = self._imm->get<Immediate::StringData>(copies[s])
@@ -3145,7 +3145,7 @@ pub class PPWalker {
         var unsafe *pc = if (chain != &null) => (chain) else => unsafe &empty
         var segs:   [unsafe *Immediate::StringData]
         var copies: [u32]
-        var idx = self._fstring_chain(d, unwrap!(tbl), unsafe &segs, unsafe &copies)
+        var idx = self._fstring_chain(d, unwrap!(tbl), &segs, &copies)
         for var s: usize = 0; s < segs.size(); ++s {
             var unsafe *sd = segs[s]
             for var h: usize = 0; h < sd->exprs.size(); ++h {

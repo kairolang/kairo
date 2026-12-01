@@ -1174,7 +1174,7 @@ pub class StringLiteralExpr derives Expr {
         return self.imm->exprs.size() > 0
     }
 
-    fn get_exprs(self) -> unsafe *llvm::SmallVector<(*TokenBuffer<16>, SourceRange), 4> {
+    fn get_exprs(self) -> *llvm::SmallVector<(*TokenBuffer<16>, SourceRange), 4> {
         eval if defined!(DEBUG) {
             if !(self.imm != &null) {
                 kairo::std::ice_fail(
@@ -1183,11 +1183,11 @@ pub class StringLiteralExpr derives Expr {
             }
         }
 
-        return unsafe &self.imm->exprs
+        return &self.imm->exprs
     }
 
     /// The spec and `=` facts the lexer recorded per hole; parallel to get_exprs().
-    pub fn get_holes(self) -> unsafe *llvm::SmallVector<Immediate::HoleSpec, 4> {
+    pub fn get_holes(self) -> *llvm::SmallVector<Immediate::HoleSpec, 4> {
         eval if defined!(DEBUG) {
             if !(self.imm != &null) {
                 kairo::std::ice_fail(
@@ -1196,7 +1196,7 @@ pub class StringLiteralExpr derives Expr {
             }
         }
 
-        return unsafe &self.imm->holes
+        return &self.imm->holes
     }
 
     fn interpolation_count(self) -> usize {
@@ -1455,7 +1455,7 @@ pub class CharacterLiteralExpr derives Expr {
         return self.imm->exprs.size() > 0
     }
 
-    fn get_exprs(self) -> unsafe *llvm::SmallVector<(*TokenBuffer<16>, SourceRange), 4> {
+    fn get_exprs(self) -> *llvm::SmallVector<(*TokenBuffer<16>, SourceRange), 4> {
         eval if defined!(DEBUG) {
             if !(self.imm != &null) {
                 kairo::std::ice_fail(
@@ -1464,7 +1464,7 @@ pub class CharacterLiteralExpr derives Expr {
             }
         }
 
-        return unsafe &self.imm->exprs
+        return &self.imm->exprs
     }
 
     fn interpolation_count(self) -> usize {

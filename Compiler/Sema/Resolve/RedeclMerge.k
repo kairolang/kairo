@@ -2279,8 +2279,8 @@ pub class RedeclMerge {
 
         var ca: [*ConstraintExpr]
         var cb: [*ConstraintExpr]
-        constraint_conjuncts(prev->requires_clause, unsafe &ca)
-        constraint_conjuncts(cur->requires_clause, unsafe &cb)
+        constraint_conjuncts(prev->requires_clause, &ca)
+        constraint_conjuncts(cur->requires_clause, &cb)
         for var i: usize = 0; i < n; ++i {
             var ba: [ParamBound]
             var bb: [ParamBound]

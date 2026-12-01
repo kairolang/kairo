@@ -558,8 +558,8 @@ pub class ExprTyper
         ts->clear()
     }
 
-    fn panic_sites(self) -> unsafe *[*Expr] {
-        return unsafe &self._panics
+    fn panic_sites(self) -> *[*Expr] {
+        return &self._panics
     }
 
     /// # the entry
@@ -1470,7 +1470,7 @@ pub class ExprTyper
             }
 
             var args: [unsafe *Type]
-            if !ga.collect(d, gps, gargs, true, unsafe &args) {
+            if !ga.collect(d, gps, gargs, true, &args) {
                 self.poison_only(at)
                 return &null
             }
@@ -1518,7 +1518,7 @@ pub class ExprTyper
                 }
             }
 
-            if !ga.collect(rep, gps, gargs, true, unsafe &args) {
+            if !ga.collect(rep, gps, gargs, true, &args) {
                 self.poison_only(at)
                 return &null
             }
@@ -2133,7 +2133,7 @@ pub class ExprTyper
         }
 
         var all: [*FunctionDecl]
-        self.conv.implicit_ops(fu, tv, unsafe &all)
+        self.conv.implicit_ops(fu, tv, &all)
         if all.size() == 0 {
             return
         }
@@ -2149,7 +2149,7 @@ pub class ExprTyper
             }
         }
 
-        self.report_ambiguous_conversion(e->range, fu, tv, unsafe &all)
+        self.report_ambiguous_conversion(e->range, fu, tv, &all)
     }
 
     /// The registered instance of `f`, an `op as` of a generic extension
@@ -2189,7 +2189,7 @@ pub class ExprTyper
                                    at:   SourceRange,
                                    from: unsafe *Type,
                                    to:   unsafe *Type,
-                                   ops:  unsafe *[*FunctionDecl]) -> bool {
+                                   ops:  *[*FunctionDecl]) -> bool {
         if ops->size() < 2 {
             return false
         }

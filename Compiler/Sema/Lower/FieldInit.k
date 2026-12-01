@@ -236,7 +236,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
             if !f->is_poisoned()
                 && !unwrap!(f->init)->is_poisoned()
                 && self.tu.array_field_list(f) != &null {
-                self._mint_elems(f, unsafe &rw)
+                self._mint_elems(f, &rw)
                 continue
             }
 
@@ -375,13 +375,13 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// header, Arrays), appended in row-major order and stamped on the
     /// field: an array of arrays is flat here, and the emitter re-nests the
     /// braces from the field's type.
-    priv fn _mint_elems(self, f: *FieldDecl, rw: unsafe *ListRewriter<*FunctionDecl>) {
+    priv fn _mint_elems(self, f: *FieldDecl, rw: *ListRewriter<*FunctionDecl>) {
         var *lit?           = self.tu.array_field_list(f)
         var leaves: [*Expr]
         var unsafe *el = self.tu.array_field_leaves(
             unwrap!(lit),
             canon_unqual(f->type_->canonical),
-            unsafe &leaves,
+            &leaves,
         )
 
         var nm  = self.tu.decl_name(unsafe (f as *Decl))

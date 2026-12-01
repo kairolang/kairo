@@ -892,7 +892,7 @@ pub class <T: type> OperatorTyping {
                        const args:   [*Expr],
                        want_postfix: i32,
                        const label:  string,
-                       found:        unsafe *bool,
+                       found:        *bool,
                        viable_only:  bool = false,
                        copy_recv:    bool = false) -> unsafe *Type {
         *found = false
@@ -1249,7 +1249,7 @@ pub class <T: type> OperatorTyping {
                     n,
                     unwrap!(if (nl != &null) => (nl) else => nr),
                     if (nl != &null) => (n->rhs) else => n->lhs,
-                    unsafe &done,
+                    &done,
                 )
 
                 if done {
@@ -1386,14 +1386,8 @@ pub class <T: type> OperatorTyping {
         // read, so neither narrowing nor the nullness error below applies,
         // as `x.m()` on an `extend T?` method reads none (MemberLookup.md).
         if self._reads_operands(k) && self.dyn()->tu.nullable_inner(lt) != &null {
-            var claimed = false
-            var unsafe *own = self._nullable_own_op(
-                n,
-                k,
-                lt,
-                rt,
-                unsafe &claimed,
-            )
+            var        claimed = false
+            var unsafe *own    = self._nullable_own_op(n, k, lt, rt, &claimed)
 
             if claimed {
                 return own
@@ -1518,14 +1512,8 @@ pub class <T: type> OperatorTyping {
         // by sizeof T itself, so a generic body needs no instantiation to
         // type it. Any other shape falls through untouched.
         if self.dyn()->tu.pointee(lt) != &null && (self._is_arith(k) || self._is_relational(k)) {
-            var claimed = false
-            var unsafe *pt = self._type_pointer_op(
-                n,
-                k,
-                lt,
-                rt,
-                unsafe &claimed,
-            )
+            var        claimed = false
+            var unsafe *pt     = self._type_pointer_op(n, k, lt, rt, &claimed)
 
             if claimed {
                 return pt
@@ -1552,7 +1540,7 @@ pub class <T: type> OperatorTyping {
                 in_args,
                 -1,
                 "op in",
-                unsafe &in_found,
+                &in_found,
                 true,
             )
 
@@ -1630,7 +1618,7 @@ pub class <T: type> OperatorTyping {
                     dep_args,
                     -1,
                     self._label(n->op_token),
-                    unsafe &dep_found,
+                    &dep_found,
                     true,
                 )
 
@@ -1721,7 +1709,7 @@ pub class <T: type> OperatorTyping {
                 args,
                 -1,
                 self._label(n->op_token),
-                unsafe &found,
+                &found,
                 cxx_rewrite || cxx_enum,
             )
 
@@ -1741,7 +1729,7 @@ pub class <T: type> OperatorTyping {
                     args,
                     -1,
                     "op ==",
-                    unsafe &found,
+                    &found,
                     cxx_enum,
                 )
 
@@ -1767,7 +1755,7 @@ pub class <T: type> OperatorTyping {
                     args,
                     -1,
                     "op <=>",
-                    unsafe &found,
+                    &found,
                     cxx_enum,
                 )
 
@@ -1798,7 +1786,7 @@ pub class <T: type> OperatorTyping {
                     args,
                     -1,
                     "op <=>",
-                    unsafe &found,
+                    &found,
                 )
 
                 if found {
@@ -1825,7 +1813,7 @@ pub class <T: type> OperatorTyping {
                     args,
                     -1,
                     self._label(n->op_token),
-                    unsafe &found,
+                    &found,
                     false,
                     true,
                 )
@@ -2125,7 +2113,7 @@ pub class <T: type> OperatorTyping {
                              k:       TokenKind,
                              lt:      unsafe *Type,
                              rt:      unsafe *Type,
-                             claimed: unsafe *bool) -> unsafe *Type {
+                             claimed: *bool) -> unsafe *Type {
         *claimed = false
         var unsafe *vc = canon_unqual(lt)
         if vc == &null || (!isa<NullableType>(vc)) || vc->is_dependent() {
@@ -2377,7 +2365,7 @@ pub class <T: type> OperatorTyping {
                              k:       TokenKind,
                              lt:      unsafe *Type,
                              rt:      unsafe *Type,
-                             claimed: unsafe *bool) -> unsafe *Type {
+                             claimed: *bool) -> unsafe *Type {
         var plus_minus = k == TokenKind::OpPlus || k == TokenKind::OpMinus
         var r_ptr      = self.dyn()->tu.pointee(rt) != &null
         if plus_minus && self.dyn()->tu.is_integer(rt) {
@@ -2658,7 +2646,7 @@ pub class <T: type> OperatorTyping {
             li,
             ri,
             "op ==",
-            unsafe &found,
+            &found,
         )
 
         if found {
@@ -2687,7 +2675,7 @@ pub class <T: type> OperatorTyping {
                 li,
                 ri,
                 "op <=>",
-                unsafe &found,
+                &found,
             )
 
             if found {
@@ -2762,7 +2750,7 @@ pub class <T: type> OperatorTyping {
                          li:          unsafe *Type,
                          ri:          unsafe *Type,
                          const label: string,
-                         found:       unsafe *bool) -> unsafe *Type {
+                         found:       *bool) -> unsafe *Type {
         *found = false
         var cands: [*Decl]
         var frees: [*Decl]
@@ -2835,7 +2823,7 @@ pub class <T: type> OperatorTyping {
             args,
             -1,
             "op in",
-            unsafe &found,
+            &found,
         )
 
         if found {
@@ -3480,7 +3468,7 @@ pub class <T: type> OperatorTyping {
                                n:     *BinaryOperatorExpr,
                                lit:   *NullLiteralExpr,
                                other: *Expr,
-                               done:  unsafe *bool) -> unsafe *Type {
+                               done:  *bool) -> unsafe *Type {
         *done = true
         var ot = self.dyn()->type_of(other, &null)
         if self.dyn()->propagate(n, other) {
@@ -4523,7 +4511,7 @@ pub class <T: type> OperatorTyping {
             args,
             -1,
             self._label(n->op_token),
-            unsafe &found,
+            &found,
         )
 
         if n->is_poisoned() || n->is_instantiation_dependent() {

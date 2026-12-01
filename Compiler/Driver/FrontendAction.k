@@ -1423,7 +1423,7 @@ pub class FrontendAction {
                 fe->print_lowered,
                 sema_opts,
                 early_release,
-                unsafe &set_owners,
+                &set_owners,
             )
         } else {
             for var g: usize = 0; g + 1 < groups.starts.size(); ++g {
@@ -1438,7 +1438,7 @@ pub class FrontendAction {
                 slot.rank = group_rank(rank_base, g as u64)
                 slot.enter()
                 self._sema_group(
-                    unsafe &members,
+                    &members,
                     unsafe &effects,
                     fe->print_sema,
                     fe->print_lowered,
@@ -1455,7 +1455,7 @@ pub class FrontendAction {
                 }
 
                 if early_release {
-                    self._release_group_sets(members, unsafe &set_owners)
+                    self._release_group_sets(members, &set_owners)
                 }
             }
         }
@@ -1799,11 +1799,7 @@ pub class FrontendAction {
             }
 
             if mine {
-                _facts_hashes(
-                    unsafe &self._incr[i],
-                    unsafe &old_i,
-                    unsafe &old_v,
-                )
+                _facts_hashes(&self._incr[i], &old_i, &old_v)
             }
         }
 
@@ -1852,13 +1848,7 @@ pub class FrontendAction {
             var slot = SemaSlot()
             slot.rank = group_rank(rank_base, g as u64)
             slot.enter()
-            self._sema_group(
-                unsafe &members,
-                unsafe &effects,
-                false,
-                false,
-                sema_opts,
-            )
+            self._sema_group(&members, unsafe &effects, false, false, sema_opts)
 
             SemaSlot::leave()
         }
@@ -1948,11 +1938,7 @@ pub class FrontendAction {
                 // one: every file a retraction named, as it stands.
                 if self.tiered {
                     if self._tt_old_f.contains(self._incr[i].fid as u64) {
-                        _facts_hashes(
-                            unsafe &self._incr[i],
-                            unsafe &new_i,
-                            unsafe &new_v,
-                        )
+                        _facts_hashes(&self._incr[i], &new_i, &new_v)
                     }
 
                     continue
@@ -1960,11 +1946,7 @@ pub class FrontendAction {
 
                 for var fid: u32 in fids {
                     if self._incr[i].fid == fid {
-                        _facts_hashes(
-                            unsafe &self._incr[i],
-                            unsafe &new_i,
-                            unsafe &new_v,
-                        )
+                        _facts_hashes(&self._incr[i], &new_i, &new_v)
                     }
                 }
             }
@@ -2046,7 +2028,7 @@ pub class FrontendAction {
 
     /// The primaries whose instances `fid`'s Sema asked for, from its
     /// dependency log (DepLog::bodies), into `out`.
-    priv fn _bodies_of(self, fid: u32, out: unsafe *llvm::DenseSet<u64>) {
+    priv fn _bodies_of(self, fid: u32, out: *llvm::DenseSet<u64>) {
         var *c? = self._global_scope->get_context(fid)
         if c == &null || c->tu == &null || unwrap!(c->tu)->dep_log == &null {
             return
@@ -2085,7 +2067,7 @@ pub class FrontendAction {
                               first:  *[u32]) -> bool {
         var bodies = llvm::DenseSet<u64>()
         for var f: u32 in ahead {
-            self._bodies_of(f, unsafe &bodies)
+            self._bodies_of(f, &bodies)
         }
 
         for var i: usize = 0; i < self._tt_first_prim.size(); ++i {
@@ -2122,7 +2104,7 @@ pub class FrontendAction {
             // the primary.
             if _fid_in(&edited, fid) {
                 var now = llvm::DenseSet<u64>()
-                self._bodies_of(fid, unsafe &now)
+                self._bodies_of(fid, &now)
                 if !now.contains(self._tt_first_prim[i]) {
                     return false
                 }
@@ -2178,7 +2160,7 @@ pub class FrontendAction {
         var        shells = llvm::DenseSet<u64>()
         var        types  = llvm::DenseSet<u64>()
         var unsafe *reg   = self._global_scope->instances()
-        reg->dead_shells(unsafe &shells)
+        reg->dead_shells(&shells)
         var nt = self._global_scope->types()->sweep(
             dead,
             unsafe &shells,
@@ -2215,7 +2197,7 @@ pub class FrontendAction {
         var        shells = llvm::DenseSet<u64>()
         var        types  = llvm::DenseSet<u64>()
         var unsafe *reg   = self._global_scope->instances()
-        reg->dead_shells(unsafe &shells)
+        reg->dead_shells(&shells)
         self._global_scope->types()->sweep(
             unsafe &dead,
             unsafe &shells,
@@ -2328,9 +2310,9 @@ pub class FrontendAction {
                 if mine && !self._tt_old_f.contains(self._incr[i].fid as u64) {
                     self._tt_old_f.insert(self._incr[i].fid as u64)
                     _facts_hashes(
-                        unsafe &self._incr[i],
-                        unsafe &self._tt_old_i,
-                        unsafe &self._tt_old_v,
+                        &self._incr[i],
+                        &self._tt_old_i,
+                        &self._tt_old_v,
                     )
                 }
             }
@@ -2721,7 +2703,7 @@ pub class FrontendAction {
     /// break both. The arena runs their destructors when the group ends, which
     /// for a group of one is where the loop's `sem` would otherwise die.
     priv fn _sema_group(self,
-                        fids:          unsafe *[u32],
+                        fids:          *[u32],
                         effects:       unsafe *EffectTable,
                         print_sema:    bool,
                         print_lowered: bool,
@@ -2818,7 +2800,7 @@ pub class FrontendAction {
                     sems[i]->split_conformance = false
                 }
 
-                sema_lockstep(unsafe &sems, false)
+                sema_lockstep(&sems, false)
             }
         }
 
@@ -3132,7 +3114,7 @@ pub class FrontendAction {
                            print_lowered: bool,
                            sema_opts:     PrintOptions,
                            early_release: bool,
-                           set_owners:    unsafe *llvm::DenseMap<u64, u64>) {
+                           set_owners:    *llvm::DenseMap<u64, u64>) {
         var m = groups->starts.size() - 1
         // fid -> group, for the edges.
         var group_of = llvm::DenseMap<u64, u64>()
@@ -3360,9 +3342,7 @@ pub class FrontendAction {
         }
     }
 
-    priv fn _release_group_sets(self,
-                                const members: [u32],
-                                set_owners:    unsafe *llvm::DenseMap<u64, u64>) {
+    priv fn _release_group_sets(self, const members: [u32], set_owners: *llvm::DenseMap<u64, u64>) {
         for var fid: u32 in members {
             var *mctx? = self._global_scope->get_context(fid)
             if mctx == &null {
@@ -5291,7 +5271,7 @@ pub class FrontendAction {
                     c->tu,
                     self._global_scope,
                     psym,
-                    unsafe &overlays,
+                    &overlays,
                     unsafe &deps,
                 )
             }
@@ -5716,12 +5696,7 @@ pub class FrontendAction {
             var m_sm:  usize = 0
             var m_pp:  usize = 0
             for var hs: unsafe *HeaderSet in hsets {
-                hs->other_bytes(
-                    unsafe &m_buf,
-                    unsafe &m_map,
-                    unsafe &m_sm,
-                    unsafe &m_pp,
-                )
+                hs->other_bytes(&m_buf, &m_map, &m_sm, unsafe &m_pp)
             }
 
             var mb: usize = 1024 * 1024
@@ -5832,7 +5807,7 @@ fn sema_sub(code: u64, member: usize) {
 /// at Conformance, and the run stops, returning false, before a phase that
 /// would read another group's late Sema (see SemaSlot::run_front); the
 /// driver then continues the group in order.
-fn sema_lockstep(sems: unsafe *[unsafe *Sema], front: bool) -> bool {
+fn sema_lockstep(sems: *[unsafe *Sema], front: bool) -> bool {
     var n                   = sems->size()
     var phases: [SemaPhase]
     phases.push(SemaPhase::ImportsResolved)
@@ -6023,7 +5998,7 @@ pub class SemaSlot {
                     self.sems[i]->split_conformance = true
                 }
 
-                if !sema_lockstep(unsafe &self.sems, true) {
+                if !sema_lockstep(&self.sems, true) {
                     self.partial = true
                 }
             } else {
@@ -6341,9 +6316,7 @@ priv fn _copy_agree_finding(const f: *AgreeFinding) -> AgreeFinding {
     return r
 }
 
-priv fn _facts_hashes(f:    unsafe *FileFacts,
-                      at:   unsafe *llvm::StringMap<u32>,
-                      vals: unsafe *[string]) {
+priv fn _facts_hashes(f: *FileFacts, at: *llvm::StringMap<u32>, vals: *[string]) {
     for var k: usize = 0; k < f->plain_decls.size(); ++k {
         var l            = f->plain_decls[k].copy()
         var cut: [usize]

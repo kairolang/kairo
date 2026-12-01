@@ -490,12 +490,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
                 rt,
             )
         } else {
-            call = self.synth.free_call(
-                at,
-                unsafe (c as *Decl),
-                unsafe &args,
-                rt,
-            )
+            call = self.synth.free_call(at, unsafe (c as *Decl), &args, rt)
         }
 
         if c->generic_params.size() > 0 {

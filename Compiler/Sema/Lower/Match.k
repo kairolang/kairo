@@ -424,7 +424,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
 
         var pre: [*Stmt]
-        self._bind_scrutinee(scrutinee, 0, unsafe &pre)
+        self._bind_scrutinee(scrutinee, 0, &pre)
         if !self._renderable() {
             return &null
         }
@@ -548,7 +548,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Bind `e0` once. A tuple literal binds each element instead, in order;
     /// an element no pattern reaches is still evaluated.
-    priv fn _bind_scrutinee(self, e0: *Expr?, occ: i32, pre: unsafe *[*Stmt]) {
+    priv fn _bind_scrutinee(self, e0: *Expr?, occ: i32, pre: *[*Stmt]) {
         var *e? = self.tu.strip_parens(e0)
         var *e_ = unwrap!(e)
 
@@ -1626,7 +1626,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// a dispatch on the continuation to the failing path's next node.
     priv fn _shared_guards(self, out: unsafe *[*Stmt]) {
         for var k: usize = 0; k < self._arms.size(); ++k {
-            var unsafe *a = unsafe &self._arms[k]
+            var *a = &self._arms[k]
             if a->guards.size() < 2 {
                 continue
             }
@@ -1916,7 +1916,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 }
 
                 self._if_goto(
-                    self._memcmp_eq(n.occ, unsafe &texts[k as usize]),
+                    self._memcmp_eq(n.occ, &texts[k as usize]),
                     self._t->edges[(n.edge0 + k) as usize].child as i32,
                     &*out,
                 )
@@ -2028,7 +2028,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 return len
             }
 
-            return self._and(len, self._memcmp_eq(occ, unsafe &b))
+            return self._and(len, self._memcmp_eq(occ, &b))
         }
 
         var it = self.sc->pattern_eqs.find(p as usize as u64)
@@ -2130,7 +2130,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// `__builtin_memcmp(s.as_ptr(), "<bytes>", n) == 0`.
-    priv fn _memcmp_eq(self, occ: u32, bytes: unsafe *[u8]) -> *Expr {
+    priv fn _memcmp_eq(self, occ: u32, bytes: *[u8]) -> *Expr {
         var *f = self._builtin(LowerTargets::clang_memcmp())
         var unsafe *pu8 = self.sc->types->pointer(
             self.sc->types->qualified(

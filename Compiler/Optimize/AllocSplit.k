@@ -237,8 +237,8 @@ pub class AllocSplit impl KairoPass {
         }
 
         for var bi = f->begin(); bi != f->end(); ++bi {
-            var unsafe *bb                           = unsafe &*bi
-            var        i:  unsafe *llvm::Instruction = unsafe &bb->front()
+            var *bb                           = &*bi
+            var i:  unsafe *llvm::Instruction = unsafe &bb->front()
             while i != &null {
                 var unsafe *ta = llvm::dyn_cast<llvm::IntrinsicInst>(i)
                 if ta != &null

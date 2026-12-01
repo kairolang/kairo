@@ -3100,7 +3100,7 @@ pub class ASTParse
         }
 
         for var i: usize = 0; i < annot->entries.size(); ++i {
-            var unsafe *e = unsafe &annot->entries[i]
+            var *e = &annot->entries[i]
             if e->kind != AnnotationKind::Attribute {
                 continue
             }
@@ -3347,7 +3347,7 @@ pub class ASTParse
 
                     var args: llvm::SmallVector<*Expr, 8>
                     if !self.check(TokenKind::OpRParen) {
-                        self._parse_call_args(unsafe &args, lparen)
+                        self._parse_call_args(&args, lparen)
                     }
 
                     self.nl_pop()

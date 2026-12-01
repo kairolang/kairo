@@ -122,7 +122,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
     /// The fixed array of known extent `e` points into when it is `&a[c]`
     /// with a constant `c` in range, with `c` in `*at`; else null.
-    priv fn _array_element(self, e: *Expr?, at: unsafe *u64) -> unsafe *FixedArrayType {
+    priv fn _array_element(self, e: *Expr?, at: *u64) -> unsafe *FixedArrayType {
         var *u? = dyn_cast_if_present<UnaryOperatorExpr>(
             self._tu.strip_parens(e),
         )
@@ -227,7 +227,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
         var        at:      u64 = 0
         var        *origin?     = p
-        var unsafe *a           = self._array_element(p, unsafe &at)
+        var unsafe *a           = self._array_element(p, &at)
         if a == &null && through_local {
             var *v? = self._local_pointer(p)
             if v == &null {
@@ -241,7 +241,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             }
 
             origin = v->init
-            a      = self._array_element(v->init, unsafe &at)
+            a      = self._array_element(v->init, &at)
         }
 
         if a == &null {
@@ -288,7 +288,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         var at: u64 = 0
-        if self._array_element(p, unsafe &at) != &null {
+        if self._array_element(p, &at) != &null {
             self._check_offset(n, false)
         } else if self._local_pointer(p) != &null {
             self._ptr_site.push(n)

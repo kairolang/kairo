@@ -118,62 +118,41 @@ pub class RequiresDesugar {
         match d->kind {
             case DeclKind::FunctionDecl {
                 var *n = cast<FunctionDecl>(d)
-                self._hoist_bounds(
-                    &n->generic_params,
-                    unsafe &n->requires_clause,
-                )
+                self._hoist_bounds(&n->generic_params, &n->requires_clause)
 
                 self._recurse_members(unsafe (n as *FunctionDecl?))
             } case DeclKind::StructDecl {
                 var *n = cast<StructDecl>(d)
-                self._hoist_bounds(
-                    &n->generic_params,
-                    unsafe &n->requires_clause,
-                )
+                self._hoist_bounds(&n->generic_params, &n->requires_clause)
 
                 self._recurse_members(unsafe (n as *StructDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::ClassDecl {
                 var *n = cast<ClassDecl>(d)
-                self._hoist_bounds(
-                    &n->generic_params,
-                    unsafe &n->requires_clause,
-                )
+                self._hoist_bounds(&n->generic_params, &n->requires_clause)
 
                 self._recurse_members(unsafe (n as *ClassDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::InterfaceDecl {
                 var *n = cast<InterfaceDecl>(d)
-                self._hoist_bounds(
-                    &n->generic_params,
-                    unsafe &n->requires_clause,
-                )
+                self._hoist_bounds(&n->generic_params, &n->requires_clause)
 
                 self._recurse_members(unsafe (n as *InterfaceDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::EnumDecl {
                 var *n = cast<EnumDecl>(d)
-                self._hoist_bounds(
-                    &n->generic_params,
-                    unsafe &n->requires_clause,
-                )
+                self._hoist_bounds(&n->generic_params, &n->requires_clause)
 
                 self._recurse_members(unsafe (n as *EnumDecl?))
             } case DeclKind::UnionDecl {
                 var *n = cast<UnionDecl>(d)
-                self._hoist_bounds(
-                    &n->generic_params,
-                    unsafe &n->requires_clause,
-                )
+                self._hoist_bounds(&n->generic_params, &n->requires_clause)
 
                 self._recurse_members(unsafe (n as *UnionDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::ExtensionDecl {
                 var *n = cast<ExtensionDecl>(d)
-                self._hoist_bounds(
-                    &n->generic_params,
-                    unsafe &n->requires_clause,
-                )
+                self._hoist_bounds(&n->generic_params, &n->requires_clause)
 
                 self._recurse_members(unsafe (n as *ExtensionDecl?))
                 self._recurse_methods(&n->methods)
@@ -182,10 +161,7 @@ pub class RequiresDesugar {
                 // the inline lists are uniformly empty. ConstraintExtraction
                 // owns the diagnostic. Aliases carry no DeclContext members.
                 var *n = cast<TypeAliasDecl>(d)
-                self._hoist_bounds(
-                    &n->generic_params,
-                    unsafe &n->requires_clause,
-                )
+                self._hoist_bounds(&n->generic_params, &n->requires_clause)
             } default { }
         }
     }
@@ -213,9 +189,7 @@ pub class RequiresDesugar {
     /// Move every param's impl/derives edges into *req_slot as ConstraintExpr
     /// conjuncts, then clear the inline lists. Conjunction order: existing
     /// requires, then per param derives, then impl.
-    priv fn _hoist_bounds(self,
-                          params:   *FrozenList<*GenericParamDecl>,
-                          req_slot: unsafe *(*Expr?)) {
+    priv fn _hoist_bounds(self, params: *FrozenList<*GenericParamDecl>, req_slot: *(*Expr?)) {
         if params->is_empty() {
             return
         }

@@ -134,7 +134,7 @@ pub struct LiteralBuild {
 /// Every leaf of requires clause `e`, in clause order: the operands of
 /// its `&&` / `and` tree, to any depth. A leaf is a `T impl I` / `T derives
 /// B` ConstraintExpr or a value predicate; a null clause has none.
-pub fn conjuncts(e: *Expr?, out: unsafe *[*Expr]) {
+pub fn conjuncts(e: *Expr?, out: *[*Expr]) {
     if e == &null {
         return
     }
@@ -153,9 +153,9 @@ pub fn conjuncts(e: *Expr?, out: unsafe *[*Expr]) {
 /// The `impl` / `derives` leaves of requires clause `e` (conjuncts), in
 /// clause order. False when `e` also has a value predicate; those are
 /// left out of `out`.
-pub fn constraint_conjuncts(e: *Expr?, out: unsafe *[*ConstraintExpr]) -> bool {
+pub fn constraint_conjuncts(e: *Expr?, out: *[*ConstraintExpr]) -> bool {
     var leaves: [*Expr]
-    conjuncts(e, unsafe &leaves)
+    conjuncts(e, &leaves)
     var only = true
     for var i: usize = 0; i < leaves.size(); ++i {
         var *c? = dyn_cast<ConstraintExpr>(leaves[i])
@@ -991,7 +991,7 @@ pub class TypeUtil {
         }
 
         var cs: [*ConstraintExpr]
-        constraint_conjuncts(req, unsafe &cs)
+        constraint_conjuncts(req, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *k = cs[i]
             if !k->is_derives() || k->rhs == &null || k->rhs->canonical == &null {
@@ -1275,7 +1275,7 @@ pub class TypeUtil {
     /// The `impl` conjuncts of clause `e`, in clause order.
     fn impl_conjuncts(self, e: *Expr?, @inout out: [*ConstraintExpr]) {
         var cs: [*ConstraintExpr]
-        constraint_conjuncts(e, unsafe &cs)
+        constraint_conjuncts(e, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             if !cs[i]->is_derives() {
                 out.push(cs[i])
@@ -1541,13 +1541,7 @@ pub class TypeUtil {
 
         var chain:  [*Decl]
         var depths: [u32]
-        self._chain_walk(
-            NameLookup::representative(d),
-            unsafe &chain,
-            unsafe &depths,
-            0,
-            of,
-        )
+        self._chain_walk(NameLookup::representative(d), &chain, &depths, 0, of)
 
         for var i: usize = 0; i < chain.size(); ++i {
             var *cd? = dyn_cast<Declarations::ClassDecl>(chain[i])
@@ -1607,8 +1601,8 @@ pub class TypeUtil {
 
     priv fn _chain_walk(self,
                         d:      *Decl?,
-                        out:    unsafe *[*Decl],
-                        depths: unsafe *[u32],
+                        out:    *[*Decl],
+                        depths: *[u32],
                         depth:  u32,
                         of:     unsafe *Type = &null) {
         if depth > 64 {
@@ -1679,14 +1673,10 @@ pub class TypeUtil {
         }
 
         var seen: [*Decl]
-        return self._poly_walk(NameLookup::representative(d), unsafe &seen, 0)
+        return self._poly_walk(NameLookup::representative(d), &seen, 0)
     }
 
-    priv fn _poly_walk(self,
-                       d:     *Decl?,
-                       seen:  unsafe *[*Decl],
-                       depth: u32,
-                       inst:  *Decl? = null) -> bool {
+    priv fn _poly_walk(self, d: *Decl?, seen: *[*Decl], depth: u32, inst: *Decl? = null) -> bool {
         if depth > 64 {
             return false
         }
@@ -1758,7 +1748,7 @@ pub class TypeUtil {
     /// written `[T;]` and one a literal takes share an identity AND a registry
     /// entry (without which the instance has no home TU and its bodies are
     /// emitted nowhere).
-    fn lang_record(self, k: WellKnownType, args: unsafe *[unsafe *Type]) -> unsafe *Type {
+    fn lang_record(self, k: WellKnownType, args: *[unsafe *Type]) -> unsafe *Type {
         return self.sc->lang_record(k, args)
     }
 
@@ -1773,7 +1763,7 @@ pub class TypeUtil {
 
         var a: [unsafe *Type]
         a.push(elem)
-        return self.lang_record(WellKnownType::Vector, unsafe &a)
+        return self.lang_record(WellKnownType::Vector, &a)
     }
 
     fn slice_of(self, elem: unsafe *Type) -> unsafe *Type {
@@ -1783,7 +1773,7 @@ pub class TypeUtil {
 
         var a: [unsafe *Type]
         a.push(elem)
-        return self.lang_record(WellKnownType::Slice, unsafe &a)
+        return self.lang_record(WellKnownType::Slice, &a)
     }
 
     /// The slice an array is viewed as: `[T; N]` -> `[T;]`, and a const
@@ -1809,7 +1799,7 @@ pub class TypeUtil {
 
         var a: [unsafe *Type]
         a.push(elem)
-        return self.lang_record(WellKnownType::HashSet, unsafe &a)
+        return self.lang_record(WellKnownType::HashSet, &a)
     }
 
     fn map_of(self, k: unsafe *Type, v: unsafe *Type) -> unsafe *Type {
@@ -1820,12 +1810,12 @@ pub class TypeUtil {
         var a: [unsafe *Type]
         a.push(k)
         a.push(v)
-        return self.lang_record(WellKnownType::HashMap, unsafe &a)
+        return self.lang_record(WellKnownType::HashMap, &a)
     }
 
     fn string_type(self) -> unsafe *Type {
         var a: [unsafe *Type]
-        return self.lang_record(WellKnownType::String, unsafe &a)
+        return self.lang_record(WellKnownType::String, &a)
     }
 
     /// Is `t` the vector/set/map/string lang record, or its structural form.
@@ -2803,7 +2793,7 @@ pub class TypeUtil {
     fn array_field_leaves(self,
                           lit: *ListLiteralExpr,
                           at:  unsafe *Type,
-                          out: unsafe *[*Expr]) -> unsafe *Type {
+                          out: *[*Expr]) -> unsafe *Type {
         var unsafe *el = canon_unqual(cast<Types::FixedArrayType>(at)->element)
         if el == &null || !isa<Types::FixedArrayType>(el) {
             for var i: usize = 0; i < lit->elements.size(); ++i {

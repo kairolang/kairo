@@ -757,7 +757,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 }
 
                 if blocks > 1 {
-                    self._judge_group((scopes)[k], e, unsafe &group)
+                    self._judge_group((scopes)[k], e, &group)
                 }
             }
         }
@@ -1265,20 +1265,20 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                     }
                 }
 
-                self._judge_group(dc, e, unsafe &part)
+                self._judge_group(dc, e, &part)
                 rest = left
             }
 
             return
         }
 
-        self._judge_group(dc, e, unsafe &group)
+        self._judge_group(dc, e, &group)
     }
 
     /// The verdict on declarations of one name that may all coexist
     /// (_validate_cell): functions are R's; one redeclarable kind is a
     /// redecl group to link; anything else is a redefinition.
-    priv fn _judge_group(self, dc: *DeclContext, e: SymbolTable::Entry, group: unsafe *[*Decl]) {
+    priv fn _judge_group(self, dc: *DeclContext, e: SymbolTable::Entry, group: *[*Decl]) {
         if group->size() <= 1 {
             return
         }

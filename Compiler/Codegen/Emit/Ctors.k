@@ -583,7 +583,7 @@ extend EmitIR {
         return self._base_edge_to(
             Speller::rep(decl_pattern(Speller::rep(r->decl))),
             want,
-            unsafe &seen,
+            &seen,
             0,
         )
     }
@@ -598,12 +598,7 @@ extend EmitIR {
         )
 
         var seen: [*Decl]
-        var unsafe *t = self._base_edge_to(
-            Speller::rep(owner),
-            want,
-            unsafe &seen,
-            0,
-        )
+        var unsafe *t = self._base_edge_to(Speller::rep(owner), want, &seen, 0)
 
         if t == &null {
             self._ice(
@@ -618,7 +613,7 @@ extend EmitIR {
     priv fn _base_edge_to(self,
                           d:     *Decl?,
                           want:  *Decl?,
-                          seen:  unsafe *[*Decl],
+                          seen:  *[*Decl],
                           depth: u32) -> unsafe *Type {
         if d == &null || depth > 64 || !isa<ClassDecl>(d) {
             return &null

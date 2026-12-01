@@ -500,7 +500,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 var ek = if (t->is_yield()) => (WellKnownType::Yield) else => WellKnownType::Future
                 var ea: [unsafe *Type]
                 ea.push(t->canonical)
-                t->canonical = self._lang_record(t, ek, unsafe &ea)
+                t->canonical = self._lang_record(t, ek, &ea)
             }
         }
 
@@ -572,7 +572,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _lang_record(self,
                          n:    unsafe *Type,
                          k:    WellKnownType,
-                         args: unsafe *[unsafe *Type]) -> unsafe *Type {
+                         args: *[unsafe *Type]) -> unsafe *Type {
         var *d? = self.sc->well_known->get(k)
         if d == &null {
             self.sc->diag->report(
@@ -594,7 +594,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var args: [unsafe *Type]
         args.push(n->element->canonical)
-        n->canonical = self._lang_record(n, WellKnownType::Vector, unsafe &args)
+        n->canonical = self._lang_record(n, WellKnownType::Vector, &args)
     }
 
     priv fn _resolve_set(self, n: unsafe *SetType) {
@@ -604,11 +604,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var args: [unsafe *Type]
         args.push(n->element->canonical)
-        n->canonical = self._lang_record(
-            n,
-            WellKnownType::HashSet,
-            unsafe &args,
-        )
+        n->canonical = self._lang_record(n, WellKnownType::HashSet, &args)
     }
 
     priv fn _resolve_cxx_lref(self, n: unsafe *CXXLValueRefType) {
@@ -666,11 +662,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var args: [unsafe *Type]
         args.push(n->key->canonical)
         args.push(n->value->canonical)
-        n->canonical = self._lang_record(
-            n,
-            WellKnownType::HashMap,
-            unsafe &args,
-        )
+        n->canonical = self._lang_record(n, WellKnownType::HashMap, &args)
     }
 
     priv fn _resolve_tuple(self, n: unsafe *TupleType) {
@@ -742,11 +734,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             var sargs: [unsafe *Type]
             sargs.push(elem)
-            n->canonical = self._lang_record(
-                n,
-                WellKnownType::Slice,
-                unsafe &sargs,
-            )
+            n->canonical = self._lang_record(n, WellKnownType::Slice, &sargs)
 
             return
         }
@@ -771,7 +759,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             // A value (a `const` read, a negative one) is wrong, not unknown.
             if c.ok || ce.quiet() {
-                self._bad_extent(n, unsafe &ce, c, "an array length")
+                self._bad_extent(n, &ce, c, "an array length")
                 n->poison()
                 return
             }
@@ -790,7 +778,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             if vx == &null {
                 self._report_value(
                     unwrap!(n->size_expr),
-                    unsafe &ce,
+                    &ce,
                     c,
                     "an array length",
                 )
@@ -941,7 +929,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         if c.ok || ce.quiet() {
-            self._bad_value(unwrap!(n->expr), unsafe &ce, c, "a generic value argument")
+            self._bad_value(unwrap!(n->expr), &ce, c, "a generic value argument")
             n->poison()
             return
         }
@@ -953,7 +941,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         if vx == &null {
             self._report_value(
                 unwrap!(n->expr),
-                unsafe &ce,
+                &ce,
                 c,
                 "a generic value argument",
             )
@@ -1621,7 +1609,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// else ConstEval's reason, else _vx's.
     priv fn _report_value(self,
                           e:          *Expr,
-                          ce:         unsafe *ConstEval,
+                          ce:         *ConstEval,
                           c:          Declarations::IntConst,
                           const what: string) {
         if self._vx_fn != &null {
@@ -1667,7 +1655,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Why `[T; e]` has no extent, at the part of `e` that is at fault.
     priv fn _bad_extent(self,
                         n:          unsafe *FixedArrayType,
-                        ce:         unsafe *ConstEval,
+                        ce:         *ConstEval,
                         c:          Declarations::IntConst,
                         const what: string) {
         self._bad_value(unwrap!(n->size_expr), ce, c, what)
@@ -1677,7 +1665,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// array length, a generic value argument), at the part at fault.
     priv fn _bad_value(self,
                        e:          *Expr,
-                       ce:         unsafe *ConstEval,
+                       ce:         *ConstEval,
                        c:          Declarations::IntConst,
                        const what: string) {
         if ce->quiet() {
@@ -2589,7 +2577,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                                 imm,
                                 nm,
                                 0,
-                                unsafe &through,
+                                &through,
                             )
 
                             if ir.found() && through.size() > 0 {
@@ -2687,12 +2675,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                             }
                         }
 
-                        self._bad_value(
-                            at,
-                            unsafe &ce,
-                            c,
-                            "a generic value argument",
-                        )
+                        self._bad_value(at, &ce, c, "a generic value argument")
 
                         ct->poison()
                         return
@@ -2875,7 +2858,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                                 simm0,
                                 sspell0,
                                 0,
-                                unsafe &through,
+                                &through,
                             )
 
                             if self._report_base_ambiguity(
@@ -3026,7 +3009,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     simm,
                     sspell,
                     0,
-                    unsafe &through,
+                    &through,
                 )
 
                 if self._report_base_ambiguity(
@@ -3093,7 +3076,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 var ce0 = ConstEval(self.sc)
                 self._report_value(
                     seg->name,
-                    unsafe &ce0,
+                    &ce0,
                     Declarations::IntConst{},
                     "a generic value argument",
                 )
@@ -3207,7 +3190,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var args: [unsafe *Type]
-        if !self._collect_args(seg, ct, canon, gps, unsafe &args) {
+        if !self._collect_args(seg, ct, canon, gps, &args) {
             return &null
         }
 
@@ -3254,7 +3237,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 ct,
                 unsafe (td as *Decl),
                 td->generic_params,
-                unsafe &gargs,
+                &gargs,
             ) {
                 ct->poison()
                 return &null
@@ -3588,12 +3571,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var conj: [*ConstraintExpr]
         if owner != &null {
-            self._param_conjuncts(
-                decl_requires_clause(owner),
-                gp,
-                owner,
-                unsafe &conj,
-            )
+            self._param_conjuncts(decl_requires_clause(owner), gp, owner, &conj)
         }
 
         var bounds = llvm::SmallVector<*ConstraintExpr, 2>()
@@ -3800,7 +3778,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     ct,
                     unsafe (hit as *Decl),
                     hit->generic_params,
-                    unsafe &args,
+                    &args,
                 ) {
                     ct->poison()
                     return true
@@ -3905,7 +3883,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                              e:     *Expr?,
                              gp:    *Declarations::GenericParamDecl,
                              owner: *Decl?,
-                             out:   unsafe *[*ConstraintExpr]) {
+                             out:   *[*ConstraintExpr]) {
         if e == &null {
             return
         }
@@ -4053,7 +4031,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var args: [unsafe *Type]
-        if !self._collect_args(seg, ct, canon, gps, unsafe &args) {
+        if !self._collect_args(seg, ct, canon, gps, &args) {
             return &null
         }
 
@@ -4245,7 +4223,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                       simm:           u32,
                       const spelling: string,
                       depth:          u32,
-                      via:            unsafe *[unsafe *Type]) -> SemaLookupResult {
+                      via:            *[unsafe *Type]) -> SemaLookupResult {
         var none = SemaLookupResult::not_found()
         if depth > 32 {
             return none
@@ -4330,7 +4308,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     simm,
                     spelling,
                     depth + 1,
-                    unsafe &path,
+                    &path,
                 )
             }
 
@@ -4606,7 +4584,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
 
                 var args: [unsafe *Type]
-                if !self._collect_args(seg, ct, d, gps, unsafe &args) {
+                if !self._collect_args(seg, ct, d, gps, &args) {
                     return &null
                 }
 
@@ -4671,7 +4649,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var args: [unsafe *Type]
-        if !self._collect_args(seg, ct, canon, gps, unsafe &args) {
+        if !self._collect_args(seg, ct, canon, gps, &args) {
             return &null
         }
 
@@ -4845,7 +4823,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                           ct:      unsafe *ChainType,
                           primary: *Decl?,
                           gps:     FrozenList<*Declarations::GenericParamDecl>,
-                          out:     unsafe *[unsafe *Type]) -> bool {
+                          out:     *[unsafe *Type]) -> bool {
         if !self._resolve_args(seg, ct) {
             return false
         }

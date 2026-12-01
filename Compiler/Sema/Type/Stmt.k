@@ -293,7 +293,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     fn pop_frame(self) {
         var frames: *[TyperFrame] = &self.dyn()->frames
         if !frames->is_empty() {
-            var unsafe *fr = unsafe &(*frames)[frames->size() - 1]
+            var *fr = &(*frames)[frames->size() - 1]
             // A closure's frame took no copy: it reads its function's.
             if fr->closure == &null {
                 var same: *[unsafe *Type] = &self.dyn()->sc->same_types
@@ -2524,7 +2524,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var        cxx_ok = false
-        var unsafe *ce    = self._cxx_range(at, t, rf, unsafe &cxx_ok)
+        var unsafe *ce    = self._cxx_range(at, t, rf, &cxx_ok)
         if cxx_ok {
             *kind = Statements::IterKind::Cxx
             return ce
@@ -2579,7 +2579,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                        at: *Expr,
                        t:  unsafe *Type,
                        rf: *Statements::RangedForStmt?,
-                       ok: unsafe *bool) -> unsafe *Type {
+                       ok: *bool) -> unsafe *Type {
         *ok = false
         // The object, cv kept: a const range must pick `begin() const`, so
         // only a reference is looked through (peel_ref would drop the const).
@@ -2650,9 +2650,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 return &null
             }
 
-            bf = self._cxx_member(at, obj, unsafe &mb, kb, unsafe &bt, &bi)
+            bf = self._cxx_member(at, obj, &mb, kb, unsafe &bt, &bi)
 
-            ef = self._cxx_member(at, obj, unsafe &me, ke, unsafe &et, &ei)
+            ef = self._cxx_member(at, obj, &me, ke, unsafe &et, &ei)
         } else {
             var scopes: [*DeclContext]
             self.dyn()->ml.associated_scopes(obj, &scopes)
@@ -2692,8 +2692,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
 
             free = true
-            bf   = self._cxx_free(at, unsafe &fb, kb, unsafe &bt, &bi)
-            ef   = self._cxx_free(at, unsafe &fe, ke, unsafe &et, &ei)
+            bf   = self._cxx_free(at, &fb, kb, unsafe &bt, &bi)
+            ef   = self._cxx_free(at, &fe, ke, unsafe &et, &ei)
         }
 
         if bf == &null || ef == &null {
@@ -2843,7 +2843,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     priv fn _cxx_member(self,
                         at:         *Expr,
                         obj:        unsafe *Type,
-                        cands:      unsafe *[*Decl],
+                        cands:      *[*Decl],
                         const name: string,
                         ty:         unsafe *(unsafe *Type),
                         inst:       *(*InstanceEntry?)) -> *FunctionDecl? {
@@ -2876,7 +2876,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// argument.
     priv fn _cxx_free(self,
                       at:         *Expr,
-                      cands:      unsafe *[*Decl],
+                      cands:      *[*Decl],
                       const name: string,
                       ty:         unsafe *(unsafe *Type),
                       inst:       *(*InstanceEntry?)) -> *FunctionDecl? {

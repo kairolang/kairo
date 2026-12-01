@@ -583,7 +583,7 @@ pub class InstantiationRegistry {
         var lock     = kairo::std::LockGuard(self._mu)
         var kr:  u64 = 0
         var ks:  u64 = 0
-        self._mint_key(unsafe &kr, unsafe &ks)
+        self._mint_key(&kr, &ks)
         var *hit? = self._probe(h, primary, *args)
         if hit != &null {
             self._claim(hit, kr, ks, fid)
@@ -629,7 +629,7 @@ pub class InstantiationRegistry {
         var lock     = kairo::std::LockGuard(self._mu)
         var kr:  u64 = 0
         var ks:  u64 = 0
-        self._mint_key(unsafe &kr, unsafe &ks)
+        self._mint_key(&kr, &ks)
         var *hit? = self._probe(h, primary, *args)
         if hit != &null {
             self._claim(hit, kr, ks, fid)
@@ -1037,7 +1037,7 @@ pub class InstantiationRegistry {
 
             var sz: u64 = 0
             var al: u64 = 0
-            if !self._layout(ta->canonical, spec, binds, unsafe &sz, unsafe &al) {
+            if !self._layout(ta->canonical, spec, binds, &sz, &al) {
                 return out
             }
 
@@ -1197,8 +1197,8 @@ pub class InstantiationRegistry {
                     t:     unsafe *Type,
                     spec:  *Decl,
                     binds: unsafe *[unsafe *Type],
-                    size:  unsafe *u64,
-                    align: unsafe *u64) -> bool {
+                    size:  *u64,
+                    align: *u64) -> bool {
         if t == &null {
             return false
         }
@@ -1230,7 +1230,7 @@ pub class InstantiationRegistry {
 
             var es: u64 = 0
             var ea: u64 = 0
-            if !self._layout(fa->element, spec, binds, unsafe &es, unsafe &ea) {
+            if !self._layout(fa->element, spec, binds, &es, &ea) {
                 return false
             }
 
@@ -1729,7 +1729,7 @@ pub class InstantiationRegistry {
 
     /// The nodes minted for the entries drop_entries took out since the
     /// last sweep_dead: dead with them, and still in this arena.
-    pub fn dead_shells(self, out: unsafe *llvm::DenseSet<u64>) {
+    pub fn dead_shells(self, out: *llvm::DenseSet<u64>) {
         var lock = kairo::std::LockGuard(self._mu)
         for var i: usize = 0; i < self._dropped.size(); ++i {
             var *e = self._dropped[i]
@@ -1810,9 +1810,7 @@ pub class InstantiationRegistry {
             || (r->clash != &null && rows->contains(r->clash as usize as u64))
     }
 
-    priv fn _rows_filter(self,
-                         l:    unsafe *[unsafe *ConformanceRow],
-                         rows: unsafe *llvm::DenseSet<u64>) {
+    priv fn _rows_filter(self, l: *[unsafe *ConformanceRow], rows: *llvm::DenseSet<u64>) {
         l->retain(
             fn (x: *const unsafe *ConformanceRow) |rows| -> bool {
                 return !rows->contains(*x as usize as u64)
@@ -1921,19 +1919,19 @@ pub class InstantiationRegistry {
 
         if !rows.empty() {
             for var it = self._rows.begin(); it != self._rows.end(); ++it {
-                self._rows_filter(unsafe &it->second, unsafe &rows)
+                self._rows_filter(&it->second, &rows)
             }
 
             for var it = self._rows_by_conformer.begin(); it != self._rows_by_conformer.end(); ++it {
-                self._rows_filter(unsafe &it->second, unsafe &rows)
+                self._rows_filter(&it->second, &rows)
             }
 
             for var it = self._declared.begin(); it != self._declared.end(); ++it {
-                self._rows_filter(unsafe &it->second, unsafe &rows)
+                self._rows_filter(&it->second, &rows)
             }
 
             for var i: usize = 0; i < self._order.size(); ++i {
-                self._rows_filter(unsafe &self._order[i]->rows, unsafe &rows)
+                self._rows_filter(&self._order[i]->rows, &rows)
             }
         }
 
@@ -2302,8 +2300,8 @@ pub class InstantiationRegistry {
             return &null
         }
 
-        var unsafe *b = unsafe &it->second
-        var        n  = args.size()
+        var *b = &it->second
+        var n  = args.size()
         for var i: usize = 0; i < b->size(); ++i {
             var *e = (*b)[i]
             if e->primary != primary {
@@ -2373,7 +2371,7 @@ pub class InstantiationRegistry {
     /// smallest key, so this changes nothing there.
 
     /// The key of a request from the calling thread. Under the lock.
-    priv fn _mint_key(self, kr: unsafe *u64, ks: unsafe *u64) {
+    priv fn _mint_key(self, kr: *u64, ks: *u64) {
         var        r  = *sema_mint_rank()
         var unsafe *c = *sema_mint_counter()
         if r == u64::MAX || c == &null {
@@ -2530,7 +2528,7 @@ pub class InstantiationRegistry {
         var lock     = kairo::std::LockGuard(self._mu)
         var kr:  u64 = 0
         var ks:  u64 = 0
-        self._mint_key(unsafe &kr, unsafe &ks)
+        self._mint_key(&kr, &ks)
         if e->formed_fid != u32::MAX && !Self::_key_less(kr, ks, e->formed_rank, e->formed_seq) {
             return
         }
@@ -2626,7 +2624,7 @@ pub class InstantiationRegistry {
         for var i: usize = 0; i < reqs.size(); ++i {
             var kr: u64 = 0
             var ks: u64 = 0
-            self._mint_key(unsafe &kr, unsafe &ks)
+            self._mint_key(&kr, &ks)
             var f = fids[i]
             if old_fid >= 0 && fid >= 0 && (f as i64) == old_fid {
                 f = (fid as u32)

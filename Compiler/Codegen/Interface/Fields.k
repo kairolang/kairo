@@ -91,7 +91,7 @@ extend InterfaceEmitter {
                 }
 
                 var next: usize = 0
-                var s = " = " + self._elems_braced(f, at, unsafe &next)
+                var s           = " = " + self._elems_braced(f, at, &next)
                 if next != f->init_elems.size() {
                     self._ice(
                         f->name.range,
@@ -138,7 +138,7 @@ extend InterfaceEmitter {
     priv fn _elems_braced(self,
                           f:    *Declarations::FieldDecl,
                           at:   unsafe *Type,
-                          next: unsafe *usize) -> string {
+                          next: *usize) -> string {
         var unsafe *a = dyn_cast<FixedArrayType>(at)
         if a == &null {
             self._ice(

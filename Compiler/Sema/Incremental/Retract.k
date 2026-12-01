@@ -109,11 +109,11 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
     for var i: usize = 0; i < all.size(); ++i {
         var ds: [*Decl]
         for var k: usize = 0; k < all[i]->args.size(); ++k {
-            incr_type_records(all[i]->args[k], 0, unsafe &ds)
+            incr_type_records(all[i]->args[k], 0, &ds)
         }
 
         for var k: usize = 0; k < all[i]->pattern_args.size(); ++k {
-            incr_type_records(all[i]->pattern_args[k], 0, unsafe &ds)
+            incr_type_records(all[i]->pattern_args[k], 0, &ds)
         }
 
         arg_decls.push(ds)
@@ -283,7 +283,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
     if freg != &null {
         var usrs:  [llvm::StringRef]
         var decls: [*Decl]
-        freg->entries(unsafe &usrs, unsafe &decls)
+        freg->entries(&usrs, &decls)
         var dbg                        = getenv(r"KAIRO_LIVE_DEBUG") != &null
         var gone:    [llvm::StringRef]
         var orphans: [llvm::StringRef]
@@ -385,7 +385,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
         st.foreign = gone.size() + orphans.size()
         freg->adopted.clear()
         var tm2 = cxx::std::chrono::steady_clock::now()
-        freg->forget(unsafe &gone, unsafe &orphans, unsafe &shells)
+        freg->forget(&gone, &orphans, &shells)
         if tdbg {
             var a = cxx::std::chrono::duration_cast<cxx::std::chrono::microseconds>(
                 tm1 - tm0,
@@ -447,11 +447,11 @@ pub fn verify_retired(gs:            *GlobalDisambigTable,
 
         var recs: [*Decl]
         for var k: usize = 0; k < e->args.size(); ++k {
-            incr_type_records(e->args[k], 0, unsafe &recs)
+            incr_type_records(e->args[k], 0, &recs)
         }
 
         for var k: usize = 0; k < e->pattern_args.size(); ++k {
-            incr_type_records(e->pattern_args[k], 0, unsafe &recs)
+            incr_type_records(e->pattern_args[k], 0, &recs)
         }
 
         for var k: usize = 0; k < recs.size(); ++k {
@@ -481,7 +481,7 @@ pub fn verify_retired(gs:            *GlobalDisambigTable,
     if freg != &null {
         var usrs:  [llvm::StringRef]
         var decls: [*Decl]
-        freg->entries(unsafe &usrs, unsafe &decls)
+        freg->entries(&usrs, &decls)
         for var i: usize = 0; i < usrs.size(); ++i {
             var *cur = decls[i]
             for var hop: usize = 0; hop < 16 && cur != &null; ++hop {

@@ -400,7 +400,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return self._build(
                 n,
                 WellKnownType::Vector,
-                self._exprs(unsafe &n->elements),
+                self._exprs(&n->elements),
             )
         }
 
@@ -428,7 +428,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             n->range,
             n->owner_ctor,
             to_string(WellKnownType::Vector),
-            unsafe &args,
+            &args,
             n->type_,
         )
     }
@@ -468,7 +468,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return self._build(
                 n,
                 WellKnownType::HashSet,
-                self._exprs(unsafe &n->elements),
+                self._exprs(&n->elements),
             )
         }
 
@@ -617,7 +617,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        return self._ctor_call(at, ctor, to_string(k), unsafe &args, ty)
+        return self._ctor_call(at, ctor, to_string(k), &args, ty)
     }
 
     /// # elements that cannot be copied
@@ -657,28 +657,14 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
         var        none = self.list_builder<*Expr>()
         var unsafe *ty  = canon_unqual(n->type_)
-        var *empty = self._ctor_call(
-            n->range,
-            lb.ctor,
-            to_string(k),
-            unsafe &none,
-            ty,
-        )
+        var *empty = self._ctor_call(n->range, lb.ctor, to_string(k), &none, ty)
 
         var fills = self.sc->filled_literals.count(n as usize as u64) != 0
             && self._window
             && self._local_owner != &null
         if fills {
             var into: [*Stmt]
-            self._fill_calls(
-                n,
-                lb,
-                self._local_owner,
-                keys,
-                vals,
-                kt,
-                unsafe &into,
-            )
+            self._fill_calls(n, lb, self._local_owner, keys, vals, kt, &into)
 
             for var i: usize = 0; i < into.size(); ++i {
                 self._fill.push(into[i])
@@ -688,10 +674,10 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         }
 
         var stmts = self.list_builder<*Stmt>()
-        var *vd   = self.synth.bind(n->range, "lit", ty, empty, unsafe &stmts)
+        var *vd   = self.synth.bind(n->range, "lit", ty, empty, &stmts)
 
         var into: [*Stmt]
-        self._fill_calls(n, lb, vd, keys, vals, kt, unsafe &into)
+        self._fill_calls(n, lb, vd, keys, vals, kt, &into)
         for var i: usize = 0; i < into.size(); ++i {
             stmts.push(into[i])
         }
@@ -719,7 +705,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                         const keys: [*Expr],
                         const vals: [*Expr],
                         kt:         unsafe *Type,
-                        out:        unsafe *[*Stmt]) {
+                        out:        *[*Stmt]) {
         var unsafe *unit = self.sc->builtin(BuiltinKind::Void)
         if lb.reserve != &null {
             var args = self.list_builder<*Expr>()
@@ -828,7 +814,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         var unsafe *unit        = self.sc->builtin(BuiltinKind::Void)
         var        call: *Expr? = null
         if decl_extension_of(cast<FunctionDecl>(unwrap!(m))) != &null {
-            call = self.synth.free_call(at, m, unsafe &args, unit)
+            call = self.synth.free_call(at, m, &args, unit)
         } else {
             call = self.synth.member_call(
                 at,
@@ -847,7 +833,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         return call
     }
 
-    priv fn _exprs(self, l: unsafe *FrozenList<*Expr>) -> [*Expr] {
+    priv fn _exprs(self, l: *FrozenList<*Expr>) -> [*Expr] {
         var out: [*Expr]
         for var i: usize = 0; i < l->size(); ++i {
             out.push((*l)[i])
@@ -921,7 +907,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             n->range,
             n->slice_ctor,
             to_string(WellKnownType::Slice),
-            unsafe &args,
+            &args,
             slice_ty,
         )
     }
@@ -985,7 +971,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                        at:         SourceRange,
                        ctor:       *Decl?,
                        const name: string,
-                       args:       unsafe *ListBuilder<*Expr>,
+                       args:       *ListBuilder<*Expr>,
                        ty:         unsafe *Type) -> *Expr {
         return self.synth.ctor_call(at, ctor, name, &*args, ty)
     }

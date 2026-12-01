@@ -187,7 +187,7 @@ pub class Substitution {
     /// Null otherwise, and the argument is substituted as any other.
     priv fn _cxx_default_arg(self,
                              r:      unsafe *RecordType,
-                             placed: unsafe *[unsafe *Type],
+                             placed: *[unsafe *Type],
                              i:      usize) -> unsafe *Type {
         var unsafe *g = dyn_cast<GenericParamType>(canon_unqual(r->args[i]))
         if g == &null || g->is_pack || g->owner == &null {
@@ -423,13 +423,13 @@ pub class Substitution {
 
     /// The elements of pack (owner, index), appended to `out` in order;
     /// false when the pack was never opened.
-    fn pack_elems(self, owner: *Decl?, index: u32, out: unsafe *[unsafe *Type]) -> bool {
+    fn pack_elems(self, owner: *Decl?, index: u32, out: *[unsafe *Type]) -> bool {
         if !self.pack_open(owner, index) {
             return false
         }
 
         for var i: usize = 0; i < self.packs.size(); ++i {
-            var unsafe *b = unsafe &self.packs[i]
+            var *b = &self.packs[i]
             if b->owner == owner && b->index == index && b->ty != &null {
                 out->push(b->ty)
             }
@@ -774,7 +774,7 @@ pub class Substitution {
                     // a generic's parameter) is the default again once the
                     // arguments before it are concrete, so the instance is
                     // the one the same type written out names.
-                    var unsafe *fill = self._cxx_default_arg(r, unsafe &args, i)
+                    var unsafe *fill = self._cxx_default_arg(r, &args, i)
                     if fill != &null {
                         args.push(fill)
                         continue
@@ -785,11 +785,7 @@ pub class Substitution {
                     var unsafe *pg = dyn_cast<GenericParamType>(r->args[i])
                     if pg != &null && pg->is_pack {
                         var els: [unsafe *Type]
-                        if !self.pack_elems(
-                            pg->owner,
-                            pg->param_index,
-                            unsafe &els,
-                        ) {
+                        if !self.pack_elems(pg->owner, pg->param_index, &els) {
                             return &null
                         }
 
@@ -1311,12 +1307,7 @@ pub class Substitution {
         // }`); InterfaceComposition kept it on D's composed requirement.
         // Its `Self::...` are D's Self (or any interface between D and G).
         var homes: [*Decl]
-        var d: unsafe *Type = self._derived_default(
-            x,
-            req,
-            unsafe &ml,
-            unsafe &homes,
-        )
+        var d:     unsafe *Type = self._derived_default(x, req, &ml, &homes)
 
         if d == &null {
             if td->aliased == &null || td->aliased->canonical == &null {
@@ -1790,8 +1781,8 @@ pub class Substitution {
     priv fn _derived_default(self,
                              x:     unsafe *Type,
                              req:   *Decl?,
-                             ml:    unsafe *MemberLookup,
-                             homes: unsafe *[*Decl]) -> unsafe *Type {
+                             ml:    *MemberLookup,
+                             homes: *[*Decl]) -> unsafe *Type {
         var tys:   [unsafe *Type]
         var nodes: [unsafe *Type]
         var ins:   [*Decl]
@@ -1813,7 +1804,7 @@ pub class Substitution {
     fn derived_defaults(self,
                         x:            unsafe *Type,
                         req:          *Decl?,
-                        ml:           unsafe *MemberLookup,
+                        ml:           *MemberLookup,
                         @inout tys:   [unsafe *Type],
                         @inout nodes: [unsafe *Type],
                         @inout ins:   [*Decl]) {
@@ -1821,7 +1812,7 @@ pub class Substitution {
         var *xd?                   = self.tu.record_decl(x)
         if xd != &null {
             var *pat? = NameLookup::representative(self.tu.pattern_of(xd))
-            self._impl_list_into(pat, unsafe &ifaces)
+            self._impl_list_into(pat, &ifaces)
             var unsafe *exts = ml->extensions_of_decl(pat)
             if exts != &null {
                 for var i: usize = 0; i < exts->size(); ++i {
@@ -1901,7 +1892,7 @@ pub class Substitution {
                                   id:   *Decl,
                                   edge: unsafe *Type) -> unsafe *Type {
         var homes: [*Decl]
-        self._iface_closure(id, unsafe &homes, 0)
+        self._iface_closure(id, &homes, 0)
         var        s  = Substitution(self.sc)
         var unsafe *d = c
         for var i: usize = 0; i < homes.size(); ++i {
@@ -1930,7 +1921,7 @@ pub class Substitution {
         return if (r != &null) => (canon_unqual(r)) else => canon_unqual(d)
     }
 
-    priv fn _impl_list_into(self, d: *Decl?, out: unsafe *[unsafe *Type]) {
+    priv fn _impl_list_into(self, d: *Decl?, out: *[unsafe *Type]) {
         var edges = decl_implements(d)
         self._edges_into(&edges, &*out)
     }
@@ -1947,7 +1938,7 @@ pub class Substitution {
     }
 
     /// `d` and every interface it derives, representatives, once each.
-    priv fn _iface_closure(self, d: *Decl?, out: unsafe *[*Decl], depth: u32) {
+    priv fn _iface_closure(self, d: *Decl?, out: *[*Decl], depth: u32) {
         if d == &null || depth > 32 {
             return
         }
@@ -2228,7 +2219,7 @@ pub class Substitution {
         }
 
         var seen: [unsafe *Type]
-        return self._derives_walk(d, b, unsafe &seen, 0)
+        return self._derives_walk(d, b, &seen, 0)
     }
 
     /// One record: same entity and, for a pattern used dependently, the same
@@ -2262,7 +2253,7 @@ pub class Substitution {
     priv fn _derives_walk(self,
                           d:     unsafe *Type,
                           b:     unsafe *Type,
-                          seen:  unsafe *[unsafe *Type],
+                          seen:  *[unsafe *Type],
                           depth: u32) -> bool {
         if self._same_record(d, b) {
             return true

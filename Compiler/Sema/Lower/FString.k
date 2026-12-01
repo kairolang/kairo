@@ -191,10 +191,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         var unsafe *str_t                  = self.tu.string_type()
         var        no_args: [unsafe *Type]
-        var unsafe *buf_t = self.tu.lang_record(
-            WellKnownType::FmtBuf,
-            unsafe &no_args,
-        )
+        var unsafe *buf_t = self.tu.lang_record(WellKnownType::FmtBuf, &no_args)
 
         if str_t == &null || buf_t == &null {
             kairo::std::ice_fail(
@@ -324,7 +321,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         // 2. The buffer, sized once: the static bound plus every string's len.
         var text: [u8]
-        self._collect_text(n, unsafe &text, unsafe &bound) // adds every literal byte to the bound too.
+        self._collect_text(n, unsafe &text, &bound) // adds every literal byte to the bound too.
         var cap: *Expr = self.synth.int_literal(
             n->range,
             bound,
@@ -381,7 +378,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             var unsafe *h = n->fmt_holes.get(i)
             var        *e = n->parts[i]
             self._text_before(n, i, unsafe &text)
-            self._flush_text(n, buf, unsafe &text, &stmts)
+            self._flush_text(n, buf, &text, &stmts)
 
             if h->deferred {
                 stmts.push(
@@ -431,7 +428,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             if h->kind == FormatKind::Ptr {
                 var name: [u8]
                 LowerSynth::push_string(self._ptr_name(h, e), &name)
-                pargs.push(self._bytes_arg(e->range, unsafe &name))
+                pargs.push(self._bytes_arg(e->range, &name))
                 pargs.push(
                     self.synth.int_literal(
                         e->range,
@@ -457,7 +454,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         }
 
         self._text_after(n, unsafe &text, true)
-        self._flush_text(n, buf, unsafe &text, &stmts)
+        self._flush_text(n, buf, &text, &stmts)
 
         // 4. The value.
         var fargs = self.list_builder<*Expr>()
@@ -490,7 +487,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var cargs = self.list_builder<*Expr>()
         cargs.push(self.synth.use_of(buf, at, Expr::ValueCategory::LValue))
         cargs.push(arg)
-        cargs.push(self._bytes_arg(at, unsafe &name))
+        cargs.push(self._bytes_arg(at, &name))
         cargs.push(
             self.synth.int_literal(at, name.size() as u64, BuiltinKind::USize),
         )
@@ -525,7 +522,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     priv fn _flush_text(self,
                         n:     *StringLiteralExpr,
                         buf:   *VariableDecl,
-                        text:  unsafe *[u8],
+                        text:  *[u8],
                         stmts: *ListBuilder<*Stmt>) {
         if text->size() == 0 {
             return
@@ -563,7 +560,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// A byte literal as a `*const u8` argument: the C++ literal is
     /// `const char*`, the parameter is `const unsigned char*`.
-    priv fn _bytes_arg(self, at: SourceRange, bytes: unsafe *[u8]) -> *Expr {
+    priv fn _bytes_arg(self, at: SourceRange, bytes: *[u8]) -> *Expr {
         var unsafe *pu8 = self.sc->types->pointer(
             self.sc->types->qualified(
                 self.sc->builtin(BuiltinKind::U8),
@@ -733,7 +730,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// Every literal byte of the f-string, for the bound: exactly the text
     /// step 3 emits. The text itself is re-derived there; the bytes here are
     /// counted only, and the chain is not spent.
-    priv fn _collect_text(self, n: *StringLiteralExpr, scratch: unsafe *[u8], bound: unsafe *u64) {
+    priv fn _collect_text(self, n: *StringLiteralExpr, scratch: unsafe *[u8], bound: *u64) {
         for var i: usize = 0; i < n->parts.size(); ++i {
             self._text_before(n, i, scratch)
         }

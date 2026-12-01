@@ -217,7 +217,7 @@ pub class <T: type> LiteralTyping {
         }
 
         var v: i64 = 0
-        if !self._fold_lit_int(unwrap!(e), unsafe &v, 0) {
+        if !self._fold_lit_int(unwrap!(e), &v, 0) {
             return false
         }
 
@@ -234,7 +234,7 @@ pub class <T: type> LiteralTyping {
     /// builtin binary integer operators, every step non-negative and below
     /// 2^62, so no step overflows i64; anything else is not folded (and
     /// stays the i32 arithmetic it was).
-    priv fn _fold_lit_int(self, e_in: *Expr, out: unsafe *i64, depth: u32) -> bool {
+    priv fn _fold_lit_int(self, e_in: *Expr, out: *i64, depth: u32) -> bool {
         if depth > 32 {
             return false
         }

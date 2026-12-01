@@ -110,7 +110,7 @@ import Token::TokenKind::TokenKind
 
 /// Sort `v` ascending and drop repeats: a match's integer cuts, which
 /// are O(rows) and must not cost O(rows^2).
-pub fn sort_unique_keys(v: unsafe *[u64]) {
+pub fn sort_unique_keys(v: *[u64]) {
     v->sort_unstable()
     v->dedup()
 }
@@ -413,7 +413,7 @@ pub class PatternSpace {
     }
 
     /// `c` as a key of `d`, or false when it is out of the type's range.
-    fn key_of(self, d: Domain, c: IntConst, out: unsafe *u64) -> bool {
+    fn key_of(self, d: Domain, c: IntConst, out: *u64) -> bool {
         if !c.ok || d.kind != DomainKind::Int {
             return false
         }
@@ -505,7 +505,7 @@ pub class PatternSpace {
 
                 if d.kind == DomainKind::Int {
                     var k: u64 = 0
-                    if self.key_of(d, self.eval_int(v), unsafe &k) {
+                    if self.key_of(d, self.eval_int(v), &k) {
                         c.kind = CtorKind::Int
                         c.lo   = k
                         c.hi   = k
@@ -521,11 +521,11 @@ pub class PatternSpace {
                     var hi: u64 = d.max_key
                     var ok      = true
                     if r->lo != &null {
-                        ok = self.key_of(d, self.eval_int(r->lo), unsafe &lo) && ok
+                        ok = self.key_of(d, self.eval_int(r->lo), &lo) && ok
                     }
 
                     if r->hi != &null {
-                        ok = self.key_of(d, self.eval_int(r->hi), unsafe &hi) && ok
+                        ok = self.key_of(d, self.eval_int(r->hi), &hi) && ok
                         if ok && !r->is_inclusive {
                             if hi == (0 as u64) {
                                 ok = false
@@ -605,7 +605,7 @@ pub class PatternSpace {
         if vd != &null {
             if d.kind == DomainKind::Int {
                 var k: u64 = 0
-                if self.key_of(d, self.eval_int(vd->init), unsafe &k) {
+                if self.key_of(d, self.eval_int(vd->init), &k) {
                     var c = Ctor{}
                     c.kind = CtorKind::Int
                     c.lo   = k
@@ -751,13 +751,13 @@ pub class PatternSpace {
     fn expand_heads(self, @inout rows: [PatRow]) -> [PatRow] {
         var out: [PatRow]
         for var i: usize = 0; i < rows.size(); ++i {
-            self._expand_into(&(rows)[i], unsafe &out)
+            self._expand_into(&(rows)[i], &out)
         }
 
         return out
     }
 
-    priv fn _expand_into(self, r: *PatRow, out: unsafe *[PatRow]) {
+    priv fn _expand_into(self, r: *PatRow, out: *[PatRow]) {
         if r->cols.size() == 0
             || r->cols[0] == &null
             || r->cols[0]->kind != PatternKind::AlternationPattern {
@@ -865,7 +865,7 @@ pub class PatternSpace {
             }
         }
 
-        sort_unique_keys(unsafe &cuts)
+        sort_unique_keys(&cuts)
         var out:  [Ctor]
         var start        = lo
         for var i: usize = 0; i <= cuts.size(); ++i {
@@ -887,7 +887,7 @@ pub class PatternSpace {
     /// # rendering
 
     /// A witness for constructor `c` of domain `d` with sub-witnesses `subs`.
-    pub fn render(self, d: Domain, const c: Ctor, subs: unsafe *[string]) -> string {
+    pub fn render(self, d: Domain, const c: Ctor, subs: *[string]) -> string {
         match c.kind {
             case CtorKind::Wild {
                 return "_"

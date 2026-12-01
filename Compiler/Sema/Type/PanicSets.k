@@ -648,7 +648,7 @@ pub class PanicSets {
             return &null
         }
 
-        var unsafe *r = self.sc->lang_record(WellKnownType::Panic, unsafe &args)
+        var unsafe *r = self.sc->lang_record(WellKnownType::Panic, &args)
         self.note_formed(at, r)
         return r
     }

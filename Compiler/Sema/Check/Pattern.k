@@ -295,7 +295,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         var q: [unsafe *AstPattern]
         q.push(&null)
 
-        var closed = self._useful(unsafe &covering, unsafe &q, true, true)
+        var closed = self._useful(&covering, &q, true, true)
         if closed.useful {
             v.is_exhaustive = false
             v.covering_arm  = -1
@@ -307,7 +307,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         v.is_exhaustive = true
         v.covering_arm  = (cases->size() as i32) - 1
         // Exhaustive over declared values; would it be over every value?
-        var open = self._useful(unsafe &covering, unsafe &q, false, false)
+        var open = self._useful(&covering, &q, false, false)
         v.open_tail = open.useful
         return v
     }
@@ -382,7 +382,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
             }
 
             var q = (rows)[i].cols.copy()
-            var u = self._useful(unsafe &before, unsafe &q, true, false)
+            var u = self._useful(&before, &q, true, false)
             dead.push((!u.useful) as u8)
         }
 
@@ -475,7 +475,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
             }
 
             var alts: [unsafe *AstPattern]
-            self._flat_alts((rows)[i].cols[0], unsafe &alts)
+            self._flat_alts((rows)[i].cols[0], &alts)
             var hs: [Ctor]
             for var k: usize = 0; k < alts.size(); ++k {
                 var unsafe *p = alts[k]
@@ -542,7 +542,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
     }
 
     /// `p`'s alternatives, nested alternations flattened, in order.
-    priv fn _flat_alts(self, p: unsafe *AstPattern, out: unsafe *[unsafe *AstPattern]) {
+    priv fn _flat_alts(self, p: unsafe *AstPattern, out: *[unsafe *AstPattern]) {
         if p != &null && p->kind == PatternKind::AlternationPattern {
             var unsafe *a = cast<AlternationPattern>(p)
             for var k: usize = 0; k < a->alternatives.size(); ++k {
@@ -665,7 +665,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                     }
 
                     var none: [string]
-                    w = self._ps.render(d, c, unsafe &none)
+                    w = self._ps.render(d, c, &none)
                     break
                 }
             } case DomainKind::Bool {
@@ -677,7 +677,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
             } case DomainKind::Int {
                 // The first segment no head covers: below the least key, or
                 // between two keys, or above the greatest.
-                sort_unique_keys(unsafe &ints)
+                sort_unique_keys(&ints)
                 var lo:   u64 = 0
                 var hi:   u64 = d.max_key
                 var found     = false
@@ -736,8 +736,8 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
     /// Is `q` useful against `rows0`? `closed`: closed enums are complete
     /// when every variant is listed. `want`: build the witness.
     priv fn _useful(self,
-                    rows0:  unsafe *[PatRow],
-                    q:      unsafe *[unsafe *AstPattern],
+                    rows0:  *[PatRow],
+                    q:      *[unsafe *AstPattern],
                     closed: bool,
                     want:   bool) -> Usefulness {
         var res  = Usefulness{}
@@ -756,7 +756,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
             for var k: usize = 0; k < a->alternatives.size(); ++k {
                 var q2 = (*q).copy()
                 q2[0] = a->alternatives[k]
-                var r = self._useful(unsafe &rows, unsafe &q2, closed, want)
+                var r = self._useful(&rows, &q2, closed, want)
                 if r.useful {
                     return r
                 }
@@ -774,7 +774,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                 var segs = self._ps.int_segments(rows, c.lo, c.hi)
                 for var k: usize = 0; k < segs.size(); ++k {
                     var r = self._useful_ctor(
-                        unsafe &rows,
+                        &rows,
                         *q,
                         segs[k],
                         d,
@@ -790,7 +790,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                 return res
             }
 
-            return self._useful_ctor(unsafe &rows, *q, c, d, closed, want)
+            return self._useful_ctor(&rows, *q, c, d, closed, want)
         }
 
         // A wildcard in q: either the heads of column 0 form a complete
@@ -832,14 +832,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                         c.kind  = CtorKind::Variant
                         c.index = (k as u32)
                         c.arity = (unwrap!(adt_variant_at(d.en, k))->payload.size() as u32)
-                        var r = self._useful_ctor(
-                            unsafe &rows,
-                            *q,
-                            c,
-                            d,
-                            closed,
-                            want,
-                        )
+                        var r = self._useful_ctor(&rows, *q, c, d, closed, want)
 
                         if r.useful {
                             return r
@@ -854,7 +847,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                     c.kind  = CtorKind::Variant
                     c.index = (first_missing as u32)
                     var none: [string]
-                    missing = self._ps.render(d, c, unsafe &none)
+                    missing = self._ps.render(d, c, &none)
                 }
             } case DomainKind::Bool {
                 var saw_f = false
@@ -883,14 +876,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                         c.kind = CtorKind::Bool
                         c.lo   = b
                         c.hi   = b
-                        var r = self._useful_ctor(
-                            unsafe &rows,
-                            *q,
-                            c,
-                            d,
-                            closed,
-                            want,
-                        )
+                        var r = self._useful_ctor(&rows, *q, c, d, closed, want)
 
                         if r.useful {
                             return r
@@ -913,7 +899,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                 if hole < 0 {
                     for var k: usize = 0; k < segs.size(); ++k {
                         var r = self._useful_ctor(
-                            unsafe &rows,
+                            &rows,
                             *q,
                             segs[k],
                             d,
@@ -935,7 +921,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                 var c = Ctor{}
                 c.kind  = CtorKind::Record
                 c.arity = d.arity
-                return self._useful_ctor(unsafe &rows, *q, c, d, closed, want)
+                return self._useful_ctor(&rows, *q, c, d, closed, want)
             } default {
                 0
             }
@@ -949,7 +935,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
             qt.push((*q)[k])
         }
 
-        var r = self._useful(unsafe &drows, unsafe &qt, closed, want)
+        var r = self._useful(&drows, &qt, closed, want)
         if r.useful && want {
             var w: [string]
             w.push(missing)
@@ -965,7 +951,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
 
     /// Specialize rows and q by `c`, recurse, and wrap the sub-witness.
     priv fn _useful_ctor(self,
-                         rows:    unsafe *[PatRow],
+                         rows:    *[PatRow],
                          const q: [unsafe *AstPattern],
                          const c: Ctor,
                          d:       Domain,
@@ -977,7 +963,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
             sq.push((q)[k])
         }
 
-        var r = self._useful(unsafe &srows, unsafe &sq, closed, want)
+        var r = self._useful(&srows, &sq, closed, want)
         if r.useful && want {
             var subs: [string]
             var rest: [string]
@@ -990,7 +976,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
             }
 
             var w: [string]
-            w.push(self._ps.render(d, c, unsafe &subs))
+            w.push(self._ps.render(d, c, &subs))
             for var k: usize = 0; k < rest.size(); ++k {
                 w.push(rest[k].copy())
             }

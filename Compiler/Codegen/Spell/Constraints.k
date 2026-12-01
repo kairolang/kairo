@@ -260,7 +260,7 @@ extend Speller {
         var cs: [*ConstraintExpr]
         Speller::impl_bounds(
             DeclFacts::decl_requires_clause(Speller::rep(g->owner)),
-            unsafe &cs,
+            &cs,
         )
 
         var *want? = Speller::rep(a->assoc)
@@ -380,11 +380,11 @@ extend Speller {
         if x != &null {
             Speller::impl_bounds(
                 DeclFacts::decl_requires_clause(unsafe (x as *Decl)),
-                unsafe &cs,
+                &cs,
             )
         }
 
-        Speller::impl_bounds(DeclFacts::decl_requires_clause(d), unsafe &cs)
+        Speller::impl_bounds(DeclFacts::decl_requires_clause(d), &cs)
         // A primary record's head carries none of its interface bounds
         // (bound_asserts): C++ checks a class template's constraints where
         // the template-id is NAMED, and a class names an instance over
@@ -468,10 +468,7 @@ extend Speller {
             || isa_and_present<Declarations::UnionDecl>(d)
             || isa_and_present<Declarations::EnumDecl>(d) {
             var vps: [*Expr]
-            Speller::value_predicates(
-                DeclFacts::decl_requires_clause(d),
-                unsafe &vps,
-            )
+            Speller::value_predicates(DeclFacts::decl_requires_clause(d), &vps)
 
             for var i: usize = 0; i < vps.size(); ++i {
                 var t = self._pred_text(vps[i])
@@ -491,7 +488,7 @@ extend Speller {
         var *fd? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
         if fd != &null {
             var ds: [*ConstraintExpr]
-            Speller::derives_bounds(fd->requires_clause, unsafe &ds)
+            Speller::derives_bounds(fd->requires_clause, &ds)
             for var i: usize = 0; i < ds.size(); ++i {
                 var *gp? = Speller::_bound_param(ds[i])
                 var mine = false
@@ -514,7 +511,7 @@ extend Speller {
 
         if fd != &null && self.fn_preds_in_head(fd) {
             var vps: [*Expr]
-            Speller::value_predicates(fd->requires_clause, unsafe &vps)
+            Speller::value_predicates(fd->requires_clause, &vps)
             for var i: usize = 0; i < vps.size(); ++i {
                 s += if (s.size() == 0) => (" requires (") else => " && "
                 s += "(" + self._pred_text(vps[i], true) + ")"
@@ -736,7 +733,7 @@ extend Speller {
 
         var *d?                   = Speller::rep(d0)
         var cs: [*ConstraintExpr]
-        Speller::impl_bounds(DeclFacts::decl_requires_clause(d), unsafe &cs)
+        Speller::impl_bounds(DeclFacts::decl_requires_clause(d), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
             if c->rhs == &null || c->rhs->canonical == &null {
@@ -824,7 +821,7 @@ extend Speller {
                                 gp:  *Declarations::GenericParamDecl,
                                 out: unsafe *[unsafe *Type]) {
         var cs: [*Expr]
-        Speller::_conjuncts(DeclFacts::decl_requires_clause(d), unsafe &cs)
+        Speller::_conjuncts(DeclFacts::decl_requires_clause(d), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c? = dyn_cast<ConstraintExpr>(cs[i])
             if c == &null || !c->is_derives() || c->rhs == &null || c->rhs->canonical == &null {
@@ -838,7 +835,7 @@ extend Speller {
     }
 
     /// The `&&` / `and` conjuncts of `e`, in order.
-    priv static fn _conjuncts(e: *Expr?, out: unsafe *[*Expr]) {
+    priv static fn _conjuncts(e: *Expr?, out: *[*Expr]) {
         if e == &null {
             return
         }
@@ -922,7 +919,7 @@ extend Speller {
         }
 
         var cs: [*ConstraintExpr]
-        Speller::impl_bounds(DeclFacts::decl_requires_clause(d), unsafe &cs)
+        Speller::impl_bounds(DeclFacts::decl_requires_clause(d), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
             if c->rhs == &null || c->rhs->canonical == &null {
@@ -968,7 +965,7 @@ extend Speller {
 
     /// Every VALUE predicate of requires clause `e` (conjuncts that are not
     /// `T impl I` / `T derives B`), in clause order.
-    static fn value_predicates(e: *Expr?, out: unsafe *[*Expr]) {
+    static fn value_predicates(e: *Expr?, out: *[*Expr]) {
         if e == &null {
             return
         }
@@ -1011,10 +1008,7 @@ extend Speller {
         }
 
         var vps: [*Expr]
-        Speller::value_predicates(
-            DeclFacts::decl_requires_clause(d),
-            unsafe &vps,
-        )
+        Speller::value_predicates(DeclFacts::decl_requires_clause(d), &vps)
 
         for var i: usize = 0; i < vps.size(); ++i {
             if self._pred_text(vps[i]).size() == 0 {
@@ -1058,7 +1052,7 @@ extend Speller {
         }
 
         var vps: [*Expr]
-        Speller::value_predicates(m->requires_clause, unsafe &vps)
+        Speller::value_predicates(m->requires_clause, &vps)
         var s = self._owner_impl_conjuncts(m, owner)
         for var i: usize = 0; i < vps.size(); ++i {
             var t = self._pred_text(vps[i], true)
@@ -1080,7 +1074,7 @@ extend Speller {
     priv fn _owner_impl_conjuncts(self, m: *Declarations::FunctionDecl, owner: *Decl) -> string {
         var tps = Speller::template_params(Speller::rep(owner))
         var cs: [*ConstraintExpr]
-        Speller::impl_bounds(m->requires_clause, unsafe &cs)
+        Speller::impl_bounds(m->requires_clause, &cs)
         var s = ""
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
@@ -1314,7 +1308,7 @@ extend Speller {
         }
 
         var vps: [*Expr]
-        Speller::value_predicates(f->requires_clause, unsafe &vps)
+        Speller::value_predicates(f->requires_clause, &vps)
         if vps.size() == 0 {
             return false
         }
@@ -1524,7 +1518,7 @@ extend Speller {
     }
 
     /// Every `impl` conjunct of requires clause `e`, in clause order.
-    static fn impl_bounds(e: *Expr?, out: unsafe *[*ConstraintExpr]) {
+    static fn impl_bounds(e: *Expr?, out: *[*ConstraintExpr]) {
         if e == &null {
             return
         }
@@ -1544,7 +1538,7 @@ extend Speller {
     }
 
     /// The `derives` conjuncts of requires clause `e`, in clause order.
-    static fn derives_bounds(e: *Expr?, out: unsafe *[*ConstraintExpr]) {
+    static fn derives_bounds(e: *Expr?, out: *[*ConstraintExpr]) {
         if e == &null {
             return
         }

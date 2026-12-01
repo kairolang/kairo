@@ -496,7 +496,7 @@ pub class ClangBackend {
     /// FlagTranslator::header_fp_pragmas.
     /// After startup() only: the probe that fills the C++ defaults runs
     /// there, under its mutex, and pool threads call this.
-    pub fn header_fp_pragmas(self, open: unsafe *[string], close: unsafe *[string]) {
+    pub fn header_fp_pragmas(self, open: *[string], close: *[string]) {
         // clang ignores float_control (C459W per region) on a target
         // without strict FP support unless the experimental flag forces it.
         var fc = true
@@ -565,7 +565,7 @@ pub class ClangBackend {
 
         var argv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>
         // Lib/rt is C/C++ source: it keeps clang's C/C++ FP defaults.
-        self._cc1_common(unsafe &argv, is_c, false)
+        self._cc1_common(&argv, is_c, false)
         // The runtime is the allocator (mimalloc) and every program's hot
         // path: built at -O0 with the user's code, each allocation costs
         // several times what it does at -O2. So -O2 at least; a higher
@@ -772,7 +772,7 @@ pub class ClangBackend {
     /// The cc1 argv of the shared invocation, which every compile copies.
     /// One builder for _startup_locked and invocation_args, so what
     /// --print-clang-args shows is what runs.
-    priv fn _shared_argv(self, argv: unsafe *llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>) {
+    priv fn _shared_argv(self, argv: *llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>) {
         self._cc1_common(argv, false, true)
         self._arg(&*argv, f"-std={self._cfg.cxx_std}")
 
@@ -790,7 +790,7 @@ pub class ClangBackend {
     /// directly and cc1 would take as the flag. Nothing is started.
     pub fn invocation_args(self) -> [string] {
         var argv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>
-        self._shared_argv(unsafe &argv)
+        self._shared_argv(&argv)
         var out: [string]
         for var i: usize = 0; i < argv.size(); ++i {
             out.push(
@@ -1281,7 +1281,7 @@ pub class ClangBackend {
     /// `kairo`: the line Kairo's own code compiles with (and every header
     /// set, whose PCH must match it), as opposed to Lib/rt's C/C++.
     priv fn _cc1_common(self,
-                        argv:    unsafe *llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>,
+                        argv:    *llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>,
                         is_c:    bool,
                         kairo_v: bool) {
         self._arg(&*argv, "-triple")
@@ -1461,7 +1461,7 @@ pub class ClangBackend {
         // come from CreateFromArgs instead of hand-set option fields.
         var argv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>
 
-        self._shared_argv(unsafe &argv)
+        self._shared_argv(&argv)
 
         self._cinv = cxx::std::make_shared<clang::CompilerInvocation>()
 

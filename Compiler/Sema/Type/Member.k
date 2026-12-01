@@ -1381,8 +1381,8 @@ pub class <T: type> MemberTyping {
                         n,
                         recv,
                         obj,
-                        unsafe &setters,
-                        unsafe &sargs,
+                        &setters,
+                        &sargs,
                     )
                 }
             }
@@ -1431,7 +1431,7 @@ pub class <T: type> MemberTyping {
         if place {
             if places.size() == 0 {
                 self.dyn()->type_of(n->index, &null)
-                self._missing_place_form(n, bt, unsafe &setters)
+                self._missing_place_form(n, bt, &setters)
                 return &null
             }
 
@@ -1463,8 +1463,8 @@ pub class <T: type> MemberTyping {
                                   n:       *SubscriptExpr,
                                   recv:    *Type,
                                   obj:     *Type,
-                                  setters: unsafe *[*Decl],
-                                  args:    unsafe *[ArgInfo]) -> unsafe *Type {
+                                  setters: *[*Decl],
+                                  args:    *[ArgInfo]) -> unsafe *Type {
         if !self.dyn()->narrow_args(setters, args, true, obj) {
             self.dyn()->poison_only(n)
             return &null
@@ -1522,7 +1522,7 @@ pub class <T: type> MemberTyping {
     /// member written through, an assignment whose result is read) on a
     /// type whose `op []=` is only the setter form. The setter stores a
     /// whole value; it hands out nothing to update in place.
-    priv fn _missing_place_form(self, n: *SubscriptExpr, bt: *Type, setters: unsafe *[*Decl]) {
+    priv fn _missing_place_form(self, n: *SubscriptExpr, bt: *Type, setters: *[*Decl]) {
         if !n->is_poisoned() {
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC355E,

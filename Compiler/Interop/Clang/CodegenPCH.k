@@ -88,7 +88,7 @@ pub class CodegenPCH {
 
         var fp_open:  [string]
         var fp_close: [string]
-        be->header_fp_pragmas(unsafe &fp_open, unsafe &fp_close)
+        be->header_fp_pragmas(&fp_open, &fp_close)
         var text = ""
         for *l in fp_open {
             text += *l

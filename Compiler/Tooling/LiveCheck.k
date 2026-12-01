@@ -399,7 +399,7 @@ pub class LiveCheck {
         set->push(fid)
         in_set.insert(fid as u64)
         added.push(fid)
-        self._grow(unsafe &rev, fid, set, unsafe &in_set, unsafe &added)
+        self._grow(&rev, fid, set, &in_set, &added)
 
         // A file whose record a file of the set extends sees the
         // extension without importing it: it joins, with its importers.
@@ -412,7 +412,7 @@ pub class LiveCheck {
                     continue
                 }
 
-                self._grow(unsafe &rev, x, set, unsafe &in_set, unsafe &added)
+                self._grow(&rev, x, set, &in_set, &added)
                 in_set.insert(x as u64)
                 set->push(x)
                 added.push(x)
@@ -501,11 +501,11 @@ pub class LiveCheck {
     /// Every file that imports `root`, however far, that `in_set` does
     /// not hold yet: appended to `set` and `added`, nearest first.
     priv fn _grow(self,
-                  rev:    unsafe *[[u32]],
+                  rev:    *[[u32]],
                   root:   u32,
                   set:    *[u32],
-                  in_set: unsafe *llvm::DenseSet<u64>,
-                  added:  unsafe *[u32]) {
+                  in_set: *llvm::DenseSet<u64>,
+                  added:  *[u32]) {
         var frontier: [u32]
         frontier.push(root)
         while !frontier.is_empty() {

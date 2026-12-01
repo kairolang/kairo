@@ -245,14 +245,14 @@ pub class TimeReport {
         return b
     }
 
-    inline static fn enabled_flag() -> unsafe *kairo::std::Atomic<bool> {
+    inline static fn enabled_flag() -> *kairo::std::Atomic<bool> {
         static f: kairo::std::Atomic<bool> = kairo::std::Atomic<bool>(false)
-        return unsafe &f
+        return &f
     }
 
-    inline static fn trace_flag() -> unsafe *kairo::std::Atomic<bool> {
+    inline static fn trace_flag() -> *kairo::std::Atomic<bool> {
         static f: kairo::std::Atomic<bool> = kairo::std::Atomic<bool>(false)
-        return unsafe &f
+        return &f
     }
 
     /// ThreadPool worker count, reported by the driver. -1 = not told.
@@ -262,9 +262,9 @@ pub class TimeReport {
     /// the driver thread records, and so does the parse diagnostic flusher,
     /// neither of which is a pool worker. Reporting that as "threads" next to
     /// a --threads=N flag invites exactly the off-by-one it looks like.
-    inline static fn pool_size_slot() -> unsafe *kairo::std::Atomic<i32> {
+    inline static fn pool_size_slot() -> *kairo::std::Atomic<i32> {
         static n: kairo::std::Atomic<i32> = kairo::std::Atomic<i32>(-1)
-        return unsafe &n
+        return &n
     }
 
     inline static fn now_ns() -> u64 {
@@ -920,9 +920,9 @@ pub class TimeReport {
         return unsafe &m
     }
 
-    inline static fn root_order_unlocked() -> unsafe *cxx::std::vector<unsafe *TimeReport::Record> {
+    inline static fn root_order_unlocked() -> *cxx::std::vector<unsafe *TimeReport::Record> {
         static v: cxx::std::vector<unsafe *TimeReport::Record>
-        return unsafe &v
+        return &v
     }
 
     static fn dashes() -> string {

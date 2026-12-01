@@ -272,7 +272,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return "a method of a generic class cannot spell a C++ reference return yet"
         }
 
-        var *base? = panic_overridden(unsafe &self._tu, cd, n)
+        var *base? = panic_overridden(&self._tu, cd, n)
         if base == &null || !decl_is_imported(unsafe (base as *Decl)) {
             return "it overrides no C++ virtual method"
         }
@@ -319,7 +319,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
                 continue
             }
 
-            var *base? = panic_overridden(unsafe &self._tu, cd, m)
+            var *base? = panic_overridden(&self._tu, cd, m)
             if base == &null {
                 continue
             }

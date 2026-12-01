@@ -525,7 +525,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                     self._use(hi, at),
                     TokenKind::OpLess,
                 ),
-                unsafe &body,
+                &body,
             )
         }
 
@@ -570,7 +570,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         )
 
         body.push(n->body)
-        return self._while(at, self._use(more, at), unsafe &body)
+        return self._while(at, self._use(more, at), &body)
     }
 
     /// A shift in the body of `for x in lo..hi` whose count is `x` has its
@@ -815,7 +815,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         )
 
         body.push(n->body)
-        return self._while(at, self._use(more, at), unsafe &body)
+        return self._while(at, self._use(more, at), &body)
     }
 
     priv fn _array(self, n: *RangedForStmt, pre: unsafe *ListBuilder<*Stmt>) -> *Stmt {
@@ -887,7 +887,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                 self._use(cnt, at),
                 TokenKind::OpLess,
             ),
-            unsafe &body,
+            &body,
         )
     }
 
@@ -985,7 +985,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                 self._use(cnt, at),
                 TokenKind::OpLess,
             ),
-            unsafe &body,
+            &body,
         )
     }
 
@@ -1145,7 +1145,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         return self._while(
             at,
             self.synth.member_call(at, gen_next, next_d, &no_next, self._bool()),
-            unsafe &body,
+            &body,
         )
     }
 
@@ -1224,7 +1224,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         self._bind(n, unsafe &body, at, unwrap!(place), unwrap!(n->cxx_deref)->is_lvalue())
         body.push(self._expr_stmt(unwrap!(next)))
         body.push(n->body)
-        return self._while(at, cond, unsafe &body)
+        return self._while(at, cond, &body)
     }
 
     /// The range object, read through `rng`: `*rng` for an lvalue's
@@ -1566,7 +1566,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     priv fn _yield_of(self, elem: unsafe *Type) -> unsafe *Type {
         var a: [unsafe *Type]
         a.push(elem)
-        var unsafe *t = self.sc->lang_record(WellKnownType::Yield, unsafe &a)
+        var unsafe *t = self.sc->lang_record(WellKnownType::Yield, &a)
         if t == &null {
             kairo::std::ice_fail("IterLowering: the Yield lang item is unbound")
         }
@@ -1729,7 +1729,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         return c
     }
 
-    priv fn _while(self, at: SourceRange, cond: *Expr?, body: unsafe *ListBuilder<*Stmt>) -> *Stmt {
+    priv fn _while(self, at: SourceRange, cond: *Expr?, body: *ListBuilder<*Stmt>) -> *Stmt {
         return WhileLoopStmt::create(
             self.ctx,
             at,

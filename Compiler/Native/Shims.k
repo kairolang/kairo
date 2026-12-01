@@ -29,40 +29,40 @@ import std::c_char
 
 /// Uses of a header set's clang AST after it was released early
 /// (HeaderSet::_note_late). Expected 0; the driver reports a nonzero count.
-pub inline fn header_set_late_uses() -> unsafe *kairo::std::Atomic<u64> {
+pub inline fn header_set_late_uses() -> *kairo::std::Atomic<u64> {
     static n: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
-    return unsafe &n
+    return &n
 }
 
 /// -finfer-purity's totals over the build (FnPurityCheck::settle, one add per
 /// TU, from the Sema pool); --print-stats reports them.
-pub inline fn purity_inferred_const() -> unsafe *kairo::std::Atomic<u64> {
+pub inline fn purity_inferred_const() -> *kairo::std::Atomic<u64> {
     static n: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
-    return unsafe &n
+    return &n
 }
 
-pub inline fn purity_inferred_pure() -> unsafe *kairo::std::Atomic<u64> {
+pub inline fn purity_inferred_pure() -> *kairo::std::Atomic<u64> {
     static n: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
-    return unsafe &n
+    return &n
 }
 
 /// Inferred levels the termination proof took away (FnPurityCheck::settle):
 /// for a loop in the function's own body, and for a call (a callee not
 /// proven, or a call cycle).
-pub inline fn purity_unproven_loop() -> unsafe *kairo::std::Atomic<u64> {
+pub inline fn purity_unproven_loop() -> *kairo::std::Atomic<u64> {
     static n: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
-    return unsafe &n
+    return &n
 }
 
-pub inline fn purity_unproven_call() -> unsafe *kairo::std::Atomic<u64> {
+pub inline fn purity_unproven_call() -> *kairo::std::Atomic<u64> {
     static n: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
-    return unsafe &n
+    return &n
 }
 
 /// Header sets re-parsed after HeaderSet::release_unused.
-pub inline fn header_set_revivals() -> unsafe *kairo::std::Atomic<u64> {
+pub inline fn header_set_revivals() -> *kairo::std::Atomic<u64> {
     static n: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
-    return unsafe &n
+    return &n
 }
 
 /// `text` written to `path` byte for byte: no newline translation on any

@@ -127,7 +127,7 @@ extend InterfaceEmitter {
     /// orders that record after the class, so it follows this too).
     priv fn _vp_fwd_decls(self, t0_end: usize, at: usize, header: bool) {
         for var k: usize = 0; k < t0_end; ++k {
-            var unsafe *f = unsafe &self._plan->entries[k]
+            var *f = &self._plan->entries[k]
             if f->scope != &null || f->witness != &null {
                 continue
             }
@@ -685,7 +685,7 @@ extend InterfaceEmitter {
                 var found = self._base_method_named(
                     self._edge_decl(e),
                     nm,
-                    unsafe &seen,
+                    &seen,
                     0,
                     Speller::fid_of(unsafe (d as *Decl)),
                 )
@@ -759,14 +759,7 @@ extend InterfaceEmitter {
             var names: [string]
             var acc:   [u8]
             var seen:  [*Decl]
-            self._edge_names(
-                self._edge_decl(e),
-                fid,
-                unsafe &names,
-                unsafe &acc,
-                unsafe &seen,
-                0,
-            )
+            self._edge_names(self._edge_decl(e), fid, &names, &acc, &seen, 0)
 
             var bs = self._spell->_type(e->base)
             for var k: usize = 0; k < names.size(); ++k {
@@ -808,9 +801,9 @@ extend InterfaceEmitter {
     priv fn _edge_names(self,
                         b:     *Decl?,
                         fid:   u32,
-                        names: unsafe *[string],
-                        acc:   unsafe *[u8],
-                        seen:  unsafe *[*Decl],
+                        names: *[string],
+                        acc:   *[u8],
+                        seen:  *[*Decl],
                         depth: u32) {
         if b == &null || depth > 64 || !isa<Declarations::ClassDecl>(b) {
             return
@@ -935,7 +928,7 @@ extend InterfaceEmitter {
     priv fn _base_method_named(self,
                                b:        *Decl?,
                                const nm: string,
-                               seen:     unsafe *[*Decl],
+                               seen:     *[*Decl],
                                depth:    u32,
                                fid:      u32) -> u8 {
         if b == &null || depth > 64 || !isa<Declarations::ClassDecl>(b) {

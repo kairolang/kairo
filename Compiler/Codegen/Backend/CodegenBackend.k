@@ -705,7 +705,7 @@ pub class CodegenRun {
 
         var fp_open:  [string]
         var fp_close: [string]
-        self.be->header_fp_pragmas(unsafe &fp_open, unsafe &fp_close)
+        self.be->header_fp_pragmas(&fp_open, &fp_close)
         for var i: usize = 0; i < sets.size(); ++i {
             var unsafe *s = sets[i]
             if s->ok && s->pch->Data.size() > 0 { // a set writes no PCH of its own.

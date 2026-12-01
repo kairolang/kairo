@@ -655,7 +655,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         var why: u8 = 1
         for var i: usize = 0; i < users.size(); ++i {
             var seen: [*Decl]
-            if !self._derives(users[i], owner, unsafe &seen, 0) {
+            if !self._derives(users[i], owner, &seen, 0) {
                 continue
             }
 
@@ -703,7 +703,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
 
         var seen: [*Decl]
-        return self._derives(from, user, unsafe &seen, 0)
+        return self._derives(from, user, &seen, 0)
     }
 
     priv fn _is_instance_member(self, d: *Decl) -> bool {
@@ -915,7 +915,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     }
 
     /// `d` reaches `base` through `derives` edges, by pattern entity.
-    priv fn _derives(self, d: *Decl?, base: *Decl?, seen: unsafe *[*Decl], depth: u32) -> bool {
+    priv fn _derives(self, d: *Decl?, base: *Decl?, seen: *[*Decl], depth: u32) -> bool {
         if d == &null || depth > DERIVES_WALK_DEPTH_MAX || !isa<ClassDecl>(d) {
             return false
         }
@@ -993,7 +993,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         var seen: [*Decl]
         var path: [DerivesStep]
-        if !self._path(from, owner, unsafe &path, unsafe &seen, 0) {
+        if !self._path(from, owner, &path, &seen, 0) {
             return
         }
 
@@ -1016,7 +1016,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                 }
 
                 var s2: [*Decl]
-                if ev == prot_edge && self._derives(users[k], holder, unsafe &s2, 0) {
+                if ev == prot_edge && self._derives(users[k], holder, &s2, 0) {
                     ok = true
                 }
             }
@@ -1077,8 +1077,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     priv fn _path(self,
                   d:     *Decl?,
                   base:  *Decl,
-                  path:  unsafe *[DerivesStep],
-                  seen:  unsafe *[*Decl],
+                  path:  *[DerivesStep],
+                  seen:  *[*Decl],
                   depth: u32) -> bool {
         if d == &null || depth > DERIVES_WALK_DEPTH_MAX || !isa<ClassDecl>(d) {
             return false
@@ -1108,7 +1108,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             // declares (a class deriving the bound) is reached by the same
             // edge as the bound's own.
             var below: [*Decl]
-            if self._tu.param_edge(e) != &null && self._derives(base, bd, unsafe &below, 0) {
+            if self._tu.param_edge(e) != &null && self._derives(base, bd, &below, 0) {
                 return true
             }
 
@@ -1238,7 +1238,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         var *tgt?         = if (rd != &null) => (self._rep(rd)) else => &null
         var seen: [*Decl]
-        if tgt == &null || tgt == owner || !self._derives(tgt, owner, unsafe &seen, 0) {
+        if tgt == &null || tgt == owner || !self._derives(tgt, owner, &seen, 0) {
             return
         }
 
@@ -1275,7 +1275,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         var users = self._use_classes()
         for var i: usize = 0; i < users.size(); ++i {
             var seen: [*Decl]
-            if self._derives(users[i], owner, unsafe &seen, 0) {
+            if self._derives(users[i], owner, &seen, 0) {
                 un = f"'{self._tu.decl_name(users[i])}'"
                 break
             }

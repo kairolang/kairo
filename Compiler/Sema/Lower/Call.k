@@ -267,7 +267,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         for var i: usize = 0; i < self._slots.size(); ++i {
-            var unsafe *s = unsafe &self._slots[i]
+            var *s = &self._slots[i]
             if s->carrier != n || s->spliced {
                 continue
             }

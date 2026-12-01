@@ -195,13 +195,13 @@ pub class InterfaceComposition {
         var ok                 = true
         if id->derives_expr != &null {
             var leaf: usize = 0
-            ok = self._eval(id, id->derives_expr, unsafe &leaf, &out)
+            ok = self._eval(id, id->derives_expr, &leaf, &out)
         }
 
         if ok {
             var own: [Requirement]
-            self._own(id, unsafe &own)
-            ok = self._union(id, unsafe &out, &own, id->derives_end)
+            self._own(id, &own)
+            ok = self._union(id, &out, &own, id->derives_end)
         }
 
         if ok && out.size() == 0 && !self._has_undecided_eval_if(id) {
@@ -241,7 +241,7 @@ pub class InterfaceComposition {
     priv fn _eval(self,
                   id:         *InterfaceDecl,
                   e:          *Expr?,
-                  leaf:       unsafe *usize,
+                  leaf:       *usize,
                   @inout out: [Requirement]) -> bool {
         var *b? = dyn_cast_if_present<BinaryOperatorExpr>(e)
         if b != &null {
@@ -257,7 +257,7 @@ pub class InterfaceComposition {
 
             var k = b->op_token.kind
             if k == TokenKind::OpPlus {
-                if !self._union(id, unsafe &l, &r, b->op_token.range) {
+                if !self._union(id, &l, &r, b->op_token.range) {
                     return false
                 }
 
@@ -346,7 +346,7 @@ pub class InterfaceComposition {
     /// reported at `at`.
     priv fn _union(self,
                    id:       *InterfaceDecl,
-                   l:        unsafe *[Requirement],
+                   l:        *[Requirement],
                    @inout r: [Requirement],
                    at:       SourceRange) -> bool {
         var ok = true
@@ -442,9 +442,9 @@ pub class InterfaceComposition {
         // The bounds of both, as one requires-style conjunction: no list, no
         // new predicate form (D9). A bound both already state is not repeated.
         var add: [*ConstraintExpr]
-        constraint_conjuncts(b->bounds, unsafe &add)
+        constraint_conjuncts(b->bounds, &add)
         var have: [*ConstraintExpr]
-        constraint_conjuncts(a->bounds, unsafe &have)
+        constraint_conjuncts(a->bounds, &have)
         for var i: usize = 0; i < add.size(); ++i {
             if self._has_bound(have, add[i]) {
                 continue
@@ -481,9 +481,9 @@ pub class InterfaceComposition {
         }
 
         var mine: [*ConstraintExpr]
-        constraint_conjuncts(a->bounds, unsafe &mine)
+        constraint_conjuncts(a->bounds, &mine)
         var theirs: [*ConstraintExpr]
-        constraint_conjuncts(b->bounds, unsafe &theirs)
+        constraint_conjuncts(b->bounds, &theirs)
         var kept: *Expr? = null
         for var i: usize = 0; i < mine.size(); ++i {
             if !self._has_bound(theirs, mine[i]) {
@@ -528,7 +528,7 @@ pub class InterfaceComposition {
     }
 
     /// `id`'s own members, each its own requirement.
-    priv fn _own(self, id: *InterfaceDecl, out: unsafe *[Requirement]) {
+    priv fn _own(self, id: *InterfaceDecl, out: *[Requirement]) {
         var unsafe *me = self._self_instance(id)
         for var i: usize = 0; i < id->methods.size(); ++i {
             var *m = id->methods[i]
@@ -684,11 +684,11 @@ pub class InterfaceComposition {
 
         var ca: [*ConstraintExpr]
         var cb: [*ConstraintExpr]
-        if !constraint_conjuncts(fa->requires_clause, unsafe &ca) { // a value predicate: identical only to itself.
+        if !constraint_conjuncts(fa->requires_clause, &ca) { // a value predicate: identical only to itself.
             return false
         }
 
-        if !constraint_conjuncts(fb->requires_clause, unsafe &cb) {
+        if !constraint_conjuncts(fb->requires_clause, &cb) {
             return false
         }
 
@@ -903,7 +903,7 @@ pub class InterfaceComposition {
         if isa<TypeAliasDecl>(r->decl) {
             var s                     = "type " + self._name(r->decl)
             var cs: [*ConstraintExpr]
-            constraint_conjuncts(r->bounds, unsafe &cs)
+            constraint_conjuncts(r->bounds, &cs)
             for var i: usize = 0; i < cs.size(); ++i {
                 s += if (i == 0) => (" impl ") else => ", "
                 s += self._type_text(id, r, cs[i]->rhs)

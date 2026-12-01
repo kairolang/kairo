@@ -274,7 +274,7 @@ extend EmitPlan {
             var ms: [*Decl]
             Speller::member_specs_of(
                 unsafe (m as *Decl),
-                unsafe &ms,
+                &ms,
                 self._cg->instances,
             )
 

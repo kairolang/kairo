@@ -165,7 +165,7 @@ extend Speller {
 
     /// The member specializations of class method `m0` the build knows
     /// (InstantiationRegistry::register_fn_spec), in registration order.
-    static fn member_specs_of(m0: *Decl, out: unsafe *[*Decl], reg: unsafe *InstantiationRegistry) {
+    static fn member_specs_of(m0: *Decl, out: *[*Decl], reg: unsafe *InstantiationRegistry) {
         var *m? = Speller::rep(m0)
         if m == &null || reg == &null {
             return
@@ -218,7 +218,7 @@ extend Speller {
     /// instance is the specialization's body, so no explicit instantiation
     /// of the primary is written for it.
     static fn fn_spec_for(prim: *Decl?,
-                          args: unsafe *[unsafe *Type],
+                          args: *[unsafe *Type],
                           reg:  unsafe *InstantiationRegistry = &null) -> *Decl? {
         var specs: [*Decl]
         Speller::fn_specs_of(prim, unsafe &specs, reg)

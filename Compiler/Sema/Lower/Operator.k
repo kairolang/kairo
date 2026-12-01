@@ -301,7 +301,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                 n->op_token,
                 f,
                 n->op_via_free,
-                unsafe &args,
+                &args,
                 n->op_instance,
             )
 
@@ -327,7 +327,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             n->op_token,
             f,
             n->op_via_free,
-            unsafe &args,
+            &args,
             n->op_instance,
         )
     }
@@ -360,7 +360,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             n->op_token,
             f,
             n->op_via_free,
-            unsafe &args,
+            &args,
             n->op_instance,
         )
     }
@@ -413,7 +413,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                 n->op_token,
                 f,
                 n->op_via_free,
-                unsafe &args,
+                &args,
                 n->op_instance,
             )
         }
@@ -633,7 +633,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         }
 
         var stmts        = self.list_builder<*Stmt>()
-        var *t           = self.synth.bind(at, "ecast", ut, v, unsafe &stmts)
+        var *t           = self.synth.bind(at, "ecast", ut, v, &stmts)
         var miss: *Expr? = null
         if dense {
             miss = self.synth.bool_binary(
@@ -739,7 +739,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         }
 
         var stmts = self.list_builder<*Stmt>()
-        var *s    = self.synth.bind(at, "dcs", st, n->operand, unsafe &stmts)
+        var *s    = self.synth.bind(at, "dcs", st, n->operand, &stmts)
 
         var *dc = TypeCastExpr::create(
             self.ctx,
@@ -753,7 +753,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         dc->type_          = dt
         dc->value_category = Expr::ValueCategory::RValue
         dc->dynamic_only   = true
-        var *d = self.synth.bind(at, "dcd", dt, dc, unsafe &stmts)
+        var *d = self.synth.bind(at, "dcd", dt, dc, &stmts)
 
         var *nd = UnaryOperatorExpr::create(
             self.ctx,
@@ -893,7 +893,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             self.synth.punct(n->op_token.range, TokenKind::OpEqualEqual),
             f,
             n->op_via_free,
-            unsafe &args,
+            &args,
             n->op_instance,
         )
 
@@ -923,7 +923,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             self.synth.punct(n->op_token.range, TokenKind::OpLessEqualGreater),
             f,
             n->op_via_free,
-            unsafe &args,
+            &args,
             n->op_instance,
         )
 
@@ -994,7 +994,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             ),
             f,
             n->op_via_free,
-            unsafe &args,
+            &args,
             n->op_instance,
         )
 
@@ -1046,7 +1046,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                 base_tok,
                 f,
                 n->op_via_free,
-                unsafe &args,
+                &args,
                 n->op_instance,
             )
 
@@ -1087,7 +1087,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             base_tok,
             f,
             n->op_via_free,
-            unsafe &args,
+            &args,
             n->op_instance,
         )
 
@@ -1134,7 +1134,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                   _op:      Token,
                   f:        *FunctionDecl,
                   via_free: bool,
-                  args:     unsafe *[*Expr],
+                  args:     *[*Expr],
                   inst:     *InstanceEntry?) -> *Expr {
         var toks = self.list_builder<Token>()
         toks.push(_op)

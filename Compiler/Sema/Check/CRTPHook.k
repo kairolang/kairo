@@ -230,7 +230,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         }
 
         var bases: [*ClassDecl]
-        self._bases(n, n, unsafe &bases, 0)
+        self._bases(n, n, &bases, 0)
 
         if bases.is_empty() {
             return true
@@ -238,9 +238,9 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
         // The dyn methods C can call: its own and every base's.
         var dyns: [string]
-        self._dyn_names(n, unsafe &dyns)
+        self._dyn_names(n, &dyns)
         for var i: usize = 0; i < bases.size(); ++i {
-            self._dyn_names(bases[i], unsafe &dyns)
+            self._dyn_names(bases[i], &dyns)
         }
 
         if dyns.is_empty() {
@@ -278,7 +278,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     /// or a type parameter (a mixin passing its own along). A non-generic
     /// base is kept too: it may declare the hook a generic base above it
     /// calls.
-    priv fn _bases(self, root: *ClassDecl, cd: *ClassDecl?, out: unsafe *[*ClassDecl], depth: u32) {
+    priv fn _bases(self, root: *ClassDecl, cd: *ClassDecl?, out: *[*ClassDecl], depth: u32) {
         if cd == &null || depth > 32 {
             return
         }
@@ -350,7 +350,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     /// # dyn methods and hooks
 
     /// The names of `cd`'s dyn methods, added to `out`.
-    priv fn _dyn_names(self, cd: *ClassDecl, out: unsafe *[string]) {
+    priv fn _dyn_names(self, cd: *ClassDecl, out: *[string]) {
         if cd->generic_params.size() == 0 {
             return
         }

@@ -5676,7 +5676,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                                   dc:      *DeclContext,
                                   fields:  FrozenList<*Declarations::FieldDecl>,
                                   methods: FrozenList<*Declarations::FunctionDecl>,
-                                  out:     unsafe *[*Decl]) {
+                                  out:     *[*Decl]) {
         for var i: usize = 0; i < fields.size(); ++i {
             out->push(unsafe (fields[i] as *Decl))
         }
@@ -5756,7 +5756,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             sd,
             sd->fields,
             sd->methods, // operators and constructors
-            unsafe &members,
+            &members,
         )
 
         self._dump_members(sd, members, is_last)
@@ -5777,7 +5777,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._inherit_list("impl", cd->implements)
         self.p.newline()
         var members: [*Decl]
-        self._collect_type_members(cd, cd->fields, cd->methods, unsafe &members)
+        self._collect_type_members(cd, cd->fields, cd->methods, &members)
 
         self._dump_members(cd, members, is_last)
     }
@@ -5792,12 +5792,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.newline()
         var empty_fields: FrozenList<*Declarations::FieldDecl>
         var members:      [*Decl]
-        self._collect_type_members(
-            id,
-            empty_fields,
-            id->methods,
-            unsafe &members,
-        )
+        self._collect_type_members(id, empty_fields, id->methods, &members)
 
         self._dump_members(id, members, is_last)
     }
@@ -5813,12 +5808,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.newline()
         var empty_fields: FrozenList<*Declarations::FieldDecl>
         var members:      [*Decl]
-        self._collect_type_members(
-            ed,
-            empty_fields,
-            ed->methods,
-            unsafe &members,
-        )
+        self._collect_type_members(ed, empty_fields, ed->methods, &members)
 
         self._dump_members(ed, members, is_last)
     }
@@ -5837,7 +5827,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             ud,
             ud->fields,
             ud->methods, // operators and constructors
-            unsafe &members,
+            &members,
         )
 
         self._dump_members(ud, members, is_last)

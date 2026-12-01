@@ -202,7 +202,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         var stmts = self.list_builder<*Stmt>()
-        var opd   = self._operand(n->lhs, unsafe &stmts, "coal")
+        var opd   = self._operand(n->lhs, &stmts, "coal")
         var *ie = self._select(
             n->range,
             unwrap!(opd.#test),
@@ -211,7 +211,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             n->type_,
         )
 
-        return self._wrap(n, opd, unsafe &stmts, ie)
+        return self._wrap(n, opd, &stmts, ie)
     }
 
     /// # `===`
@@ -239,21 +239,9 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         var stmts          = self.list_builder<*Stmt>()
         var tests: [*Expr]
         var bound          = false
-        var *lv = self._identity_side(
-            n->lhs,
-            deref,
-            unsafe &stmts,
-            &tests,
-            unsafe &bound,
-        )
+        var *lv = self._identity_side(n->lhs, deref, &stmts, &tests, &bound)
 
-        var *rv = self._identity_side(
-            n->rhs,
-            deref,
-            unsafe &stmts,
-            &tests,
-            unsafe &bound,
-        )
+        var *rv = self._identity_side(n->rhs, deref, &stmts, &tests, &bound)
 
         var *eq = BinaryOperatorExpr::create(
             self.ctx,
@@ -291,9 +279,9 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     priv fn _identity_side(self,
                            e:            *Expr,
                            deref:        bool,
-                           stmts:        unsafe *ListBuilder<*Stmt>,
+                           stmts:        *ListBuilder<*Stmt>,
                            @inout tests: [*Expr],
-                           bound:        unsafe *bool) -> *Expr {
+                           bound:        *bool) -> *Expr {
         var *v = e
         if self.tu.nullable_inner(self.tu.as_value(e->type_)) != &null {
             var opd = self._operand(e, stmts, "coal")
@@ -374,7 +362,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         var        stmts = self.list_builder<*Stmt>()
-        var        opd   = self._operand(n->scrutinee, unsafe &stmts, "coal")
+        var        opd   = self._operand(n->scrutinee, &stmts, "coal")
         var unsafe *arm0 = n->cases.get(0)
         var        *none = self._take_null_arm(arm0, n->range)
         n->scrutinee = unwrap!(opd.value)
@@ -422,12 +410,12 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         var stmts = self.list_builder<*Stmt>()
-        var opd   = self._operand(unwrap!(n->scrutinee), unsafe &stmts, "coal")
+        var opd   = self._operand(unwrap!(n->scrutinee), &stmts, "coal")
         var *a0?  = arm0->expression
         arm0->expression = &null
         n->scrutinee     = opd.value
         var *ie = self._select(n->range, unwrap!(opd.#test), (n), a0, n->type_)
-        return self._wrap(n, opd, unsafe &stmts, ie)
+        return self._wrap(n, opd, &stmts, ie)
     }
 
     /// The scrutinee of a match with a null arm is typed `T`: a place
@@ -544,7 +532,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
                 "safe",
                 self.tu.as_value(unwrap!(c->base)->type_),
                 c->base,
-                unsafe &stmts,
+                &stmts,
             )
         }
 
@@ -739,13 +727,13 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         n->null_lift = false
         var stmts = self.list_builder<*Stmt>()
-        var opd   = self._operand(n->operand, unsafe &stmts, "cast")
+        var opd   = self._operand(n->operand, &stmts, "cast")
         n->operand = unwrap!(opd.value)
         var *none = NullLiteralExpr::create(self.ctx, n->range, false)
         none->type_          = n->type_
         none->value_category = Expr::ValueCategory::RValue
         var *ie = self._select(n->range, unwrap!(opd.#test), out, none, n->type_)
-        return self._wrap(out, opd, unsafe &stmts, ie)
+        return self._wrap(out, opd, &stmts, ie)
     }
 
     /// # `unwrap!`
@@ -773,7 +761,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         var unsafe *inner = self._inner(self.tu.as_value(n->operand->type_))
         var        stmts  = self.list_builder<*Stmt>()
-        var        opd    = self._operand(n->operand, unsafe &stmts, "unwrap")
+        var        opd    = self._operand(n->operand, &stmts, "unwrap")
         stmts.push(self._abort_unless(n, unwrap!(opd.#test)))
 
         if opd.decl == &null {
@@ -816,7 +804,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// local first and its value moved out.
     priv fn _operand(self,
                      e:          *Expr,
-                     stmts:      unsafe *ListBuilder<*Stmt>,
+                     stmts:      *ListBuilder<*Stmt>,
                      const hint: string) -> CoalesceOperand {
         var        out    = CoalesceOperand{}
         var unsafe *nt    = self.tu.as_value(e->type_)
@@ -948,7 +936,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     priv fn _wrap(self,
                   orig:  *Expr,
                   opd:   CoalesceOperand,
-                  stmts: unsafe *ListBuilder<*Stmt>,
+                  stmts: *ListBuilder<*Stmt>,
                   e:     *Expr) -> *Expr {
         if opd.decl == &null {
             e->expr_flags = orig->expr_flags

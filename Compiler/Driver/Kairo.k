@@ -92,9 +92,7 @@ import std::io
 ///
 /// ### Returns
 /// true if timing should be armed.
-priv fn _scan_timing_flags(argc:      i32,
-                           argv:      unsafe *(unsafe *c_char),
-                           trace_out: unsafe *bool) -> bool {
+priv fn _scan_timing_flags(argc: i32, argv: unsafe *(unsafe *c_char), trace_out: *bool) -> bool {
     var on = false
     *trace_out = false
 
@@ -150,7 +148,7 @@ priv fn _time_print_to(const path: string) -> bool {
 
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     var want_tt = false
-    var want_tp = _scan_timing_flags(argc, argv, unsafe &want_tt)
+    var want_tp = _scan_timing_flags(argc, argv, &want_tt)
     if want_tp {
         time_enable(true, want_tt)
     }

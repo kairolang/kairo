@@ -750,7 +750,7 @@ extend CompilerInstance {
         }
 
         var missing_plugins: [string]
-        for *a in FlagTranslator::codegen(&*self.invocation(), bcfg.triple, ClangSpelling::CC1, unsafe &missing_plugins) {
+        for *a in FlagTranslator::codegen(&*self.invocation(), bcfg.triple, ClangSpelling::CC1, &missing_plugins) {
             bcfg.extra_cc1.push(a->copy())
         }
 

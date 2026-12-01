@@ -123,7 +123,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
             // below would leave a literal in codegen.
             var bytes: [u8]
             self._collect(n, unsafe &bytes)
-            return self._udl_call(n, unsafe &bytes)
+            return self._udl_call(n, &bytes)
         }
 
         if n->type_ == &null || !self.tu.is_string(n->type_) { // a minted byte literal.
@@ -157,18 +157,18 @@ pub class StringLowering derives ASTWriter<StringLowering> {
                 canon_unqual(self.tu.pointee(ct)),
                 BuiltinKind::CChar,
             ) {
-                return self.synth.bytes_literal(n->range, unsafe &bytes, ct)
+                return self.synth.bytes_literal(n->range, &bytes, ct)
             }
 
             return self.synth.cast_to(
                 n->range,
-                self.synth.bytes_literal(n->range, unsafe &bytes, pu8),
+                self.synth.bytes_literal(n->range, &bytes, pu8),
                 ct,
                 CastMode::Unsafe,
             )
         }
 
-        var *lit  = self.synth.bytes_literal(n->range, unsafe &bytes, pu8)
+        var *lit  = self.synth.bytes_literal(n->range, &bytes, pu8)
         var *data = lit
         if self.sc->well_known->two_word() {
             // The two-word string reads a literal's codepoint count from the
@@ -233,7 +233,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
         args.push(
             self.synth.cast_to(
                 n->range,
-                self.synth.bytes_literal(n->range, unsafe &bytes, pu8),
+                self.synth.bytes_literal(n->range, &bytes, pu8),
                 pu8,
                 CastMode::Unsafe,
             ),
@@ -259,7 +259,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
     /// `operator""_x(<bytes>, <len>)`: C++'s own explicit spelling of what
     /// `"..."_x` means, so the emitter needs nothing new. The first parameter
     /// is the C string (`const char *`), cast as a C string argument is.
-    priv fn _udl_call(self, n: *StringLiteralExpr, bytes: unsafe *[u8]) -> *Expr {
+    priv fn _udl_call(self, n: *StringLiteralExpr, bytes: *[u8]) -> *Expr {
         var *f = cast<FunctionDecl>(unwrap!(n->udl_op))
         var unsafe *u8t = self.sc->types->qualified(
             self.sc->builtin(BuiltinKind::U8),
@@ -292,7 +292,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
             ),
         )
 
-        return self.synth.free_call(n->range, n->udl_op, unsafe &args, n->type_)
+        return self.synth.free_call(n->range, n->udl_op, &args, n->type_)
     }
 
     /// The literal's decoded bytes: its own body, then every chained part.

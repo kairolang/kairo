@@ -736,7 +736,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     /// paths, and never by this file's own unit, which may not.
     fn transform_extension_decl(self, n: *Declarations::ExtensionDecl) -> [*Decl] {
         var leaves: [*Expr]
-        self._conjuncts(n->requires_clause, unsafe &leaves)
+        self._conjuncts(n->requires_clause, &leaves)
         var gates: [*CallExpr]
         var rest:  usize       = 0
         var bad                = false
@@ -872,7 +872,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     }
 
     /// The operands of `e`'s `&&` tree, parentheses dropped.
-    priv fn _conjuncts(self, e: *Expr?, out: unsafe *[*Expr]) {
+    priv fn _conjuncts(self, e: *Expr?, out: *[*Expr]) {
         var *x? = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner

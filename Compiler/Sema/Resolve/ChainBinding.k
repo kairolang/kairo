@@ -443,7 +443,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         ga.report = false
         var args: [unsafe *Type]
         if !ga.check_arity(unwrap!(canon), "", gps, gargs->size(), range)
-            || !ga.collect(canon, gps, *gargs, true, unsafe &args) {
+            || !ga.collect(canon, gps, *gargs, true, &args) {
             a.kind = AnchorKind::NeedsInference
             return a
         }

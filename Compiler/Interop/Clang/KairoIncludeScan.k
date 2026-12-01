@@ -102,7 +102,7 @@ pub class KairoIncludeScan {
             }
 
             var angled = false
-            var name = self._include_name(text, unsafe &dirs[i], unsafe &angled)
+            var name   = self._include_name(text, &dirs[i], &angled)
             if name.is_empty() {
                 continue
             }
@@ -143,8 +143,8 @@ pub class KairoIncludeScan {
     /// says which), or "" for a macro-spelled one.
     priv fn _include_name(self,
                           text:   llvm::StringRef,
-                          d:      unsafe *clang::dependency_directives_scan::Directive,
-                          angled: unsafe *bool) -> string {
+                          d:      *clang::dependency_directives_scan::Directive,
+                          angled: *bool) -> string {
         for var t: usize = 0; t < d->Tokens.size(); ++t {
             var tk = d->Tokens[t]
             if tk.Kind != clang::tok::header_name {

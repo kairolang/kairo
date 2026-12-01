@@ -215,8 +215,8 @@ pub class <T> ArenaList {
         // Move out, then destroy the slot: a copy would leave the original
         // alive and never destroyed, and a move-only T (IntData and the other
         // Immediate payloads own a pointer) cannot be copied at all.
-        var unsafe *slot = unsafe &chunk->base[chunk->count]
-        var        val   = std::move(*slot)
+        var *slot = &chunk->base[chunk->count]
+        var val   = std::move(*slot)
         eval if !is_trivially_destructible!(T) {
             __builtin_destruct_at<T>(unsafe (slot as *T))
         }

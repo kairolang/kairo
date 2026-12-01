@@ -606,7 +606,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     priv fn _check_structural(self, n: *Declarations::GenericParamDecl, rd: *Decl) {
         var why        = ""
         var at: *Decl? = null
-        self._structural(rd, unsafe &why, unsafe &at, 0)
+        self._structural(rd, &why, &at, 0)
         if why.size() == 0 {
             return
         }
@@ -629,7 +629,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     /// The first reason `rd` is not structural, into `why` / `at`.
-    priv fn _structural(self, rd: *Decl, why: unsafe *string, at: unsafe *(*Decl?), depth: u32) {
+    priv fn _structural(self, rd: *Decl, why: *string, at: *(*Decl?), depth: u32) {
         if depth > (8 as u32) {
             return
         }
@@ -2182,7 +2182,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     /// `seeds` and every item they read, transitively, into `out`.
-    priv fn _closure(self, seeds: unsafe *[*Decl], out: unsafe *[*Decl]) {
+    priv fn _closure(self, seeds: *[*Decl], out: *[*Decl]) {
         for var i: usize = 0; i < seeds->size(); ++i {
             self._add_once(&*out, (*seeds)[i])
         }
@@ -2209,7 +2209,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     /// The items computed values in `t` name (a declaration's type).
-    priv fn _type_items(self, t: unsafe *Type, out: unsafe *[*Decl]) {
+    priv fn _type_items(self, t: unsafe *Type, out: *[*Decl]) {
         var n = EvalNeeds(unsafe &self.tu)
         n.rec_type(t, SourceRange::invalid())
         if t != &null && t->canonical != &null {
@@ -2284,13 +2284,13 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// The records `r` needs complete before its definition: by-value
     /// fields and bases, and what the items its types name need.
-    priv fn _rec_edges(self, r: *Decl, out: unsafe *[*Decl]) {
+    priv fn _rec_edges(self, r: *Decl, out: *[*Decl]) {
         var ts: [unsafe *Type]
         var ws: [SourceRange]
         self._member_types(r, &ts, &ws)
         var seeds: [*Decl]
         for var i: usize = 0; i < ts.size(); ++i {
-            self._type_items(ts[i], unsafe &seeds)
+            self._type_items(ts[i], &seeds)
         }
 
         // Method signatures name their types; only fields and bases lay
@@ -2327,7 +2327,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         var cl: [*Decl]
-        self._closure(unsafe &seeds, unsafe &cl)
+        self._closure(&seeds, &cl)
         for var k: usize = 0; k < cl.size(); ++k {
             for var i: usize = 0; i < self._nd.size(); ++i {
                 if self._nd[i].key == cl[k] && self._nd[i].kind == EvalNeedKind::Record {
@@ -2355,7 +2355,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         var es: [*Decl]
-        self._rec_edges(from, unsafe &es)
+        self._rec_edges(from, &es)
         for var i: usize = 0; i < es.size(); ++i {
             if self._rec_reaches(es[i], goal, seen) {
                 return true
@@ -2373,7 +2373,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         var recs: [*Decl]
         var vars: [*Declarations::VariableDecl]
-        self._own_decls(tu, unsafe &recs, unsafe &vars)
+        self._own_decls(tu, &recs, &vars)
         for var i: usize = 0; i < recs.size(); ++i {
             self._check_record(recs[i])
         }
@@ -2385,8 +2385,8 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     priv fn _own_decls(self,
                        dc:   *DeclContext?,
-                       recs: unsafe *[*Decl],
-                       vars: unsafe *[*Declarations::VariableDecl]) {
+                       recs: *[*Decl],
+                       vars: *[*Declarations::VariableDecl]) {
         if dc == &null {
             return
         }
@@ -2443,7 +2443,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
                 if rdc != &null {
                     var nested: [*Declarations::VariableDecl]
-                    self._own_decls(rdc, recs, unsafe &nested)
+                    self._own_decls(rdc, recs, &nested)
                 }
 
                 continue
@@ -2471,10 +2471,10 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         self._member_types(r, &ts, &ws)
         for var t: usize = 0; t < ts.size(); ++t {
             var seeds: [*Decl]
-            self._type_items(ts[t], unsafe &seeds)
+            self._type_items(ts[t], &seeds)
             if self._check_seeds(
                 r,
-                unsafe &seeds,
+                &seeds,
                 ws[t],
                 "this type has a value C++ computes",
             ) {
@@ -2486,7 +2486,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // (InterfaceEmitter::_record_def's static_asserts), after the items
         // they name (EmitPlan::_decl_type_items): the same order problem.
         var vps: [*Expr]
-        EvalUsageChecking::_value_preds(decl_requires_clause(r), unsafe &vps)
+        EvalUsageChecking::_value_preds(decl_requires_clause(r), &vps)
         for var i: usize = 0; i < vps.size(); ++i {
             var n = EvalNeeds(unsafe &self.tu)
             n.dispatch_expr(vps[i])
@@ -2497,7 +2497,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
             if self._check_seeds(
                 r,
-                unsafe &seeds,
+                &seeds,
                 vps[i]->range,
                 "this requires predicate is a value C++ computes",
             ) {
@@ -2508,7 +2508,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// The VALUE conjuncts of requires clause `e` (not `T impl I` / `T
     /// derives B`), as _check_requires splits them.
-    priv static fn _value_preds(e: *Expr?, out: unsafe *[*Expr]) {
+    priv static fn _value_preds(e: *Expr?, out: *[*Expr]) {
         if e == &null || e->is_poisoned() {
             return
         }
@@ -2532,7 +2532,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// complete (or a record that reaches `r`); reported when they do.
     priv fn _check_seeds(self,
                          r:          *Decl,
-                         seeds:      unsafe *[*Decl],
+                         seeds:      *[*Decl],
                          at:         SourceRange,
                          const what: string) -> bool {
         if seeds->size() == 0 {
@@ -2540,7 +2540,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         var cl: [*Decl]
-        self._closure(seeds, unsafe &cl)
+        self._closure(seeds, &cl)
         // The first item needing r, or a record that reaches r.
         for var k: usize = 0; k < cl.size(); ++k {
             for var i: usize = 0; i < self._nd.size(); ++i {
@@ -2582,7 +2582,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         seen->push(unwrap!(from))
         var es: [*Decl]
-        self._rec_edges(unwrap!(from), unsafe &es)
+        self._rec_edges(unwrap!(from), &es)
         for var i: usize = 0; i < es.size(); ++i {
             if es[i] == goal {
                 return true
@@ -2647,7 +2647,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         var cl: [*Decl]
-        self._closure(unsafe &seeds, unsafe &cl)
+        self._closure(&seeds, &cl)
         var *me = unsafe (v as *Decl)
         var hit = false
         for var i: usize = 0; i < cl.size(); ++i {

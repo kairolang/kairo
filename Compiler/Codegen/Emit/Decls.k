@@ -637,7 +637,7 @@ extend EmitIR {
         var specs: [*Decl]
         Speller::member_specs_of(
             unsafe (f as *Decl),
-            unsafe &specs,
+            &specs,
             self._cg->instances,
         )
 
@@ -1107,7 +1107,7 @@ extend EmitIR {
         // template. EvalUsageChecking already refused a run-time one.
         var vps: [*Expr]
         if !self._req_in_head && !self._spell.fn_preds_in_head(f) {
-            Speller::value_predicates(f->requires_clause, unsafe &vps)
+            Speller::value_predicates(f->requires_clause, &vps)
         }
 
         for var i: usize = 0; i < vps.size(); ++i {

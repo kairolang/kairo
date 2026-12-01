@@ -1086,7 +1086,7 @@ pub fn generator_push_form(f0: *FunctionDecl?, reg: unsafe *InstantiationRegistr
     }
 
     var specs: [*Decl]
-    Speller::member_specs_of(d, unsafe &specs, reg)
+    Speller::member_specs_of(d, &specs, reg)
     if !specs.is_empty() {
         return false
     }

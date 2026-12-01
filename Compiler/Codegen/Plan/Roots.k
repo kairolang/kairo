@@ -693,7 +693,7 @@ extend EmitPlan {
         }
 
         for var i: usize = 0; i < pick.size(); ++i {
-            self._place_eval_var(i, unsafe &pick, unsafe &state, unsafe &out)
+            self._place_eval_var(i, &pick, &state, &out)
         }
 
         return out
@@ -701,9 +701,9 @@ extend EmitPlan {
 
     priv fn _place_eval_var(self,
                             i:     usize,
-                            pick:  unsafe *[*Declarations::VariableDecl],
-                            state: unsafe *[u8],
-                            out:   unsafe *[*Declarations::VariableDecl]) {
+                            pick:  *[*Declarations::VariableDecl],
+                            state: *[u8],
+                            out:   *[*Declarations::VariableDecl]) {
         if (*state)[i] != (0 as u8) {
             return
         }
@@ -725,7 +725,7 @@ extend EmitPlan {
         self._early_close(
             Slice<const *Decl>(seeds.data(), seeds.size()),
             0,
-            unsafe &refs,
+            &refs,
         )
 
         for var r: usize = 0; r < refs.size(); ++r {

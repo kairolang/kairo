@@ -229,7 +229,7 @@ pub class GenericArgs {
                gps:      FrozenList<*GenericParamDecl>,
                gargs:    FrozenList<ChainType::GenericArg>,
                stand_in: bool,
-               out:      unsafe *[unsafe *Type]) -> bool {
+               out:      *[unsafe *Type]) -> bool {
         var total                      = gps.size()
         var slots:      [unsafe *Type]
         var filled:     [u8]

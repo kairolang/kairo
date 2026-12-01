@@ -180,10 +180,7 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
 
             var args: [unsafe *Type]
             args.push(n->inner)
-            var unsafe *r = self.sc->lang_record(
-                WellKnownType::Null,
-                unsafe &args,
-            )
+            var unsafe *r = self.sc->lang_record(WellKnownType::Null, &args)
 
             self.sc->types->set_nullable_lowered(n, r)
         }

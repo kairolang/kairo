@@ -518,9 +518,9 @@ pub class HeaderSet {
     /// --print-stats: the live instance's file buffers (heap-read and mmapped),
     /// SourceManager tables and Preprocessor, in bytes; zeros when released.
     pub fn other_bytes(self,
-                       malloc_buf: unsafe *usize,
-                       mmap_buf:   unsafe *usize,
-                       sm_tab:     unsafe *usize,
+                       malloc_buf: *usize,
+                       mmap_buf:   *usize,
+                       sm_tab:     *usize,
                        pp:         unsafe *usize) {
         if self._ci == &null {
             return
@@ -649,8 +649,8 @@ pub class HeaderSet {
     }
 
     /// Hold this around any clang::Sema call from sema (M2's RequireCompleteType).
-    pub fn sema_lock(self) -> unsafe *kairo::std::RecursiveMutex {
-        return unsafe &self._sema_mu
+    pub fn sema_lock(self) -> *kairo::std::RecursiveMutex {
+        return &self._sema_mu
     }
 
     /// Is `name` a macro once the set's headers are read: a predefined one
@@ -692,7 +692,7 @@ pub class HeaderSet {
         }
 
         var        slock = kairo::std::LockGuard(self._sema_mu)
-        var unsafe *a    = unsafe &self._ci->getASTContext()
+        var        *a    = &self._ci->getASTContext()
         var unsafe *tu   = unsafe (a->getTranslationUnitDecl() as unsafe *clang::DeclContext)
         var res = tu->lookup(
             clang::DeclarationName(unsafe &a->Idents.get(kairo::sref(name))),
@@ -1013,7 +1013,7 @@ pub class HeaderSet {
         // other line here: the adapter maps clang's line numbers through it.
         var fp_open:  [string]
         var fp_close: [string]
-        be->header_fp_pragmas(unsafe &fp_open, unsafe &fp_close)
+        be->header_fp_pragmas(&fp_open, &fp_close)
         for *l in fp_open {
             self._main.push_str(*l)
             self._main.push_str("\n")
