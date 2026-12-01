@@ -2,10 +2,10 @@
 // object is SC368E, with a note at the class's attribute. In a method:
 // returning a copy of a field or the field itself, storing into another
 // object. From outside the class's methods (a free function, another
-// object's method, an outer arena object's method reaching an inner
-// object's field, a derived class): a call of a method that is not const
+// object's method, a derived class): a call of a method that is not const
 // on an owning field, an assignment to it or to an owning element of it,
-// and a move out of it.
+// and a move out of it. An outer object's method growing an inner one's
+// field is fine: both use Arenas, and the inner one dies in that arena.
 import builtin::base::alloc::*
 import inputs::counting_arenas::*
 
@@ -34,7 +34,7 @@ class Log {
     }
 
     fn inner_grows(self) {
-        self.inner.text.push_str("the inner object's arena is not open ..........")
+        self.inner.text.push_str("one allocator, the inner object lives in the arena")
     }
 }
 
@@ -75,8 +75,6 @@ fn main() -> i32 { return 0 }
 // CHECK: arena_escape_class_errors.k:12:1: note [SC368N]: each 'Log' allocates in an arena of its own from here
 // CHECK: arena_escape_class_errors.k:33:9: error [SC368E]: the field 'items' of 'Log' holds memory from the object's arena, which is open only in the methods of 'Log': here it is changed by 'push', which is not 'const'
 // CHECK: arena_escape_class_errors.k:12:1: note [SC368N]: each 'Log' allocates in an arena of its own from here
-// CHECK: arena_escape_class_errors.k:37:9: error [SC368E]: the field 'text' of 'Note' holds memory from the object's arena, which is open only in the methods of 'Note': here it is changed by 'push_str', which is not 'const'
-// CHECK: arena_escape_class_errors.k:41:1: note [SC368N]: each 'Note' allocates in an arena of its own from here
 // CHECK: arena_escape_class_errors.k:48:9: error [SC368E]: the field 'items' of 'Log' holds memory from the object's arena, which is open only in the methods of 'Log': here it is changed by 'push', which is not 'const'
 // CHECK: arena_escape_class_errors.k:12:1: note [SC368N]: each 'Log' allocates in an arena of its own from here
 // CHECK: arena_escape_class_errors.k:53:5: error [SC368E]: the field 'items' of 'Log' holds memory from the object's arena, which is open only in the methods of 'Log': here it is changed by 'push', which is not 'const'

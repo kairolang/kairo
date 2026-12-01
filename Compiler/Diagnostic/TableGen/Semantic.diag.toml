@@ -7482,7 +7482,22 @@ group = "allocation"
       on a field that owns memory, assigning to it, writing an element of it
       through an operator that is not `const` (a map's `op []=` inserts the
       key; a vector element store is rejected the same way), or moving it,
-      or a part of it, out.
+      or a part of it, out;
+    - inside an allocator scope, changing a value that owns memory and
+      outlives the scope (a variable declared before the scope opened, a
+      parameter, `self`, a static): calling a method on it that is not
+      `const`, writing an element of it or applying a compound assignment
+      through an operator that is not `const`, or passing it to an `@inout`
+      parameter. An empty container takes its first block from the scope in
+      effect, so the value would point into the scope's memory once the
+      scope closes.
+
+    A use of an arena class's field from outside its methods is fine when the
+    innermost scope serves the allocator the class declares and the object
+    itself dies inside that scope: a local declared after the scope opened,
+    or `self` in a method of an arena class with that allocator. The block
+    comes from the scope and goes back to it before the scope closes. A move
+    out of the field is still an error.
 
     A value whose destructor is trivial is fine, and so is an object of an
     arena class itself: its memory stays in its own arena, which moves with
@@ -7514,22 +7529,41 @@ group = "allocation"
         var s = l->text.copy()       // fine: copied by the caller
         l->text.push_str("more")     // error: grown with the arena closed
     }
+
+    @set_scoped_allocator(Arena)
+    class Doc {
+        pub var words: [string]
+    }
+
+    fn fill() {
+        var names: [string] = []
+        {
+            var s = AllocatorScope<Arena>()
+            names.push("first")      // error: names outlives the scope
+            var d = Doc()
+            d.words.push("one")      // fine: same allocator, d dies in the scope
+            var local: [string] = []
+            local.push("two")        // fine: declared inside the scope
+        }
+    }
     ```
 
     The check follows these shapes within one function, and a pointer local
-    to what its initializer points at. A value passed into a call, used or
-    captured in a closure, raised by a callee, or reached through a pointer
-    local assigned after its declaration is not followed, and neither is an
-    empty container declared outside a scope and grown inside it, which
-    takes its first block from the scope. The rule goes by type, so a value
-    that was not built in the scope is reported too when it leaves: a
-    by-value parameter, or a local declared before the scope, returned from
-    inside it.
+    to what its initializer points at. A value passed into a call, raised by
+    a callee, or reached through a pointer parameter or a pointer local
+    assigned after its declaration is not followed, nor a closure's body
+    except for changes to an outer value made in a closure written inside a
+    scope. A type that depends on a generic parameter is not judged. The
+    rule goes by type, so a value that was not built in the scope is
+    reported too when it leaves: a by-value parameter, or a local declared
+    before the scope, returned from inside it.
 
     ## how to fix
 
     build the value that leaves after the scope closes, from plain results
-    computed inside it. From an arena object, return a pointer to the field
+    computed inside it. Grow an outer container before the scope opens or
+    after it closes, or build a new one inside the scope and copy what is
+    kept out of it. From an arena object, return a pointer to the field
     (`*const T`), or copy the field outside the object's methods: in the
     caller, or in a static method or free function that takes the object,
     which opens no arena. A field moved out is given `.copy()` (the fix-it).
@@ -7538,4 +7572,4 @@ group = "allocation"
     """
 
     [SC368.N]
-    explain = "Points at the scope the value was allocated in, or at the attribute that gives each object its arena."
+    explain = "Points at the scope the value was allocated in, at the attribute that gives each object its arena, or at the declaration of a value that outlives the scope."
