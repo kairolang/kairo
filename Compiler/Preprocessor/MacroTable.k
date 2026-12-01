@@ -81,7 +81,7 @@ pub class MacroTable {
     /// inner tables and _by_fid are keyed `sym/fid as u64` (clear of
     /// DenseMap's two reserved keys) and are iterated only to count or free.
     priv var _global: {ModulePath: llvm::DenseMap<u64, *MacroEntry>}
-    priv var _by_fid: llvm::DenseMap<u64, cxx::std::vector<*MacroEntry>> ///< owns; each vector in insertion order
+    priv var _by_fid: llvm::DenseMap<u64, [*MacroEntry]> ///< owns; each vector in insertion order
 
     /// register at collection point. false = duplicate (scope, name).
     fn register_macro(self, entry: *MacroEntry) -> bool {
@@ -102,7 +102,8 @@ pub class MacroTable {
             self._global.insert(entry->scope.copy(), m)
         }
 
-        self._by_fid[entry->source_fid as u64].push_back(entry)
+        var of_fid: *[*MacroEntry] = &self._by_fid[entry->source_fid as u64]
+        of_fid->push(entry)
         return true
     }
 

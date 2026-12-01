@@ -47,7 +47,7 @@ pub class ForeignRegistry {
     priv var _spec_of: llvm::DenseMap<*Decl, unsafe *void> ///< see note_spec().
     priv var _ns_head: llvm::StringMap<*ModuleDecl>        ///< see link_namespace().
     /// opaque type -> flat (ASTContext, QualType opaque ptr) pairs; see note_opaque_qt().
-    priv var _opaque_qt: llvm::DenseMap<unsafe *void, cxx::std::vector<unsafe *void>>
+    priv var _opaque_qt: llvm::DenseMap<unsafe *void, [unsafe *void]>
 
     /// The build's lang items, for the one Kairo type both directions of the
     /// mapping treat specially: `T?`, which is `::builtin::Null<T>` to
@@ -231,10 +231,7 @@ pub class ForeignRegistry {
         }
 
         var lock = kairo::std::LockGuard(self._mu)
-        var r = self._opaque_qt.try_emplace(
-            opaque,
-            cxx::std::vector<unsafe *void>(),
-        )
+        var r    = self._opaque_qt.try_emplace(opaque, Vector<unsafe *void>())
 
         var *row = &r.first->second
         for var i: usize = 0; i + 1 < row->size(); i += 2 {
@@ -243,8 +240,8 @@ pub class ForeignRegistry {
             }
         }
 
-        row->push_back(cctx)
-        row->push_back(qt)
+        row->push(cctx)
+        row->push(qt)
     }
 
     fn opaque_qt(self, opaque: unsafe *void, cctx: unsafe *void) -> unsafe *void {

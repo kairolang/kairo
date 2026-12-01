@@ -107,6 +107,7 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceRange::SourceRange
+import Memory::SmallList::push_small
 import Sema::Expand::DeclaredQuery::DeclaredQuery
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
@@ -204,14 +205,14 @@ pub class MemberLookup {
     // themselves on first use, so a lookup can never answer from an index
     // nobody built (Conversion and FnPurityCheck missed every
     // extension operator).
-    priv var _ext_by_decl: llvm::DenseMap<u64, cxx::std::vector<*Declarations::ExtensionDecl>>
+    priv var _ext_by_decl: llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>
     /// canonical non-record type -> extensions targeting it.
-    priv var _ext_by_type: llvm::DenseMap<u64, cxx::std::vector<*Declarations::ExtensionDecl>>
+    priv var _ext_by_type: llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>
     /// The same two indexes for the extensions this TU does NOT see
     /// (extension_visible): never answered by a lookup, only read by
     /// hidden_extension for the "import it to use it" note.
-    priv var _hidden_by_decl: llvm::DenseMap<u64, cxx::std::vector<*Declarations::ExtensionDecl>>
-    priv var _hidden_by_type: llvm::DenseMap<u64, cxx::std::vector<*Declarations::ExtensionDecl>>
+    priv var _hidden_by_decl: llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>
+    priv var _hidden_by_type: llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>
     /// Unseen extensions whose target T has not resolved yet (their file is
     /// checked after this one): matched by the target's spelled leaf, so
     /// the note does not depend on check order either.
@@ -324,16 +325,22 @@ pub class MemberLookup {
                 var *key_decl? = cast<RecordType>(c)->decl
                 var key = (if (key_decl != null) => (unwrap!(key_decl) as usize) else => (0 as usize)) as u64
                 if seen {
-                    self._ext_by_decl[key].push_back(e)
+                    var list: *[*Declarations::ExtensionDecl] = &self._ext_by_decl[key]
+                    push_small(list, e)
                 } else {
-                    self._hidden_by_decl[key].push_back(e)
+                    var list: *[*Declarations::ExtensionDecl] = &self._hidden_by_decl[key]
+                    push_small(list, e)
                 }
             } else if seen {
                 // `extend i32 { }`, `extend [u8] { }`: one exact canonical
                 // (a nullable of a record: its primary, _type_key).
-                self._ext_by_type[MemberLookup::_type_key(c)].push_back(e)
+                var tk = MemberLookup::_type_key(c)
+                var list: *[*Declarations::ExtensionDecl] = &self._ext_by_type[tk]
+                push_small(list, e)
             } else {
-                self._hidden_by_type[MemberLookup::_type_key(c)].push_back(e)
+                var tk = MemberLookup::_type_key(c)
+                var list: *[*Declarations::ExtensionDecl] = &self._hidden_by_type[tk]
+                push_small(list, e)
             }
 
             return
@@ -348,8 +355,7 @@ pub class MemberLookup {
         }
     }
 
-    pub fn extensions_of_decl(self,
-                              d: *Decl?) -> unsafe *cxx::std::vector<*Declarations::ExtensionDecl> {
+    pub fn extensions_of_decl(self, d: *Decl?) -> unsafe *[*Declarations::ExtensionDecl] {
         self.index_extensions()
         var it = self._ext_by_decl.find((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64)
         if it == self._ext_by_decl.end() {
@@ -387,8 +393,7 @@ pub class MemberLookup {
 
     /// The `extend` blocks of non-record canonical `c` this TU sees (the
     /// language server lists a primitive's statics from them), or null.
-    pub fn extensions_of_type(self,
-                              c: unsafe *Type) -> unsafe *cxx::std::vector<*Declarations::ExtensionDecl> {
+    pub fn extensions_of_type(self, c: unsafe *Type) -> unsafe *[*Declarations::ExtensionDecl] {
         self.index_extensions()
         var it = self._ext_by_type.find(MemberLookup::_type_key(c))
         if it == self._ext_by_type.end() {
@@ -1269,7 +1274,7 @@ pub class MemberLookup {
     }
 
     priv fn _append_from_extensions(self,
-                                    const exts:     cxx::std::vector<*Declarations::ExtensionDecl>,
+                                    const exts:     [*Declarations::ExtensionDecl],
                                     name:           DeclName,
                                     const spelling: string,
                                     out:            unsafe *[*Decl]) {

@@ -344,7 +344,7 @@ pub class HeaderSet {
     priv var _node_of:      llvm::StringMap<u32>
     priv var _node_out:     [[u32]]
     priv var _node_path:    [string]
-    priv var _closure_memo: llvm::StringMap<cxx::std::vector<u32>> ///< spelled header -> closure_kfids' answer.
+    priv var _closure_memo: llvm::StringMap<[u32]> ///< spelled header -> closure_kfids' answer.
 
     fn HeaderSet(self) {
         self.pch = cxx::std::make_shared<clang::PCHBuffer>()
@@ -870,7 +870,7 @@ pub class HeaderSet {
     /// _attach_ffi_edges stamps on an ffi import. Empty when the spelling
     /// never resolved. Every TU sharing this set imports the same headers,
     /// so it is memoized per spelling (driver thread only, after index()).
-    pub fn closure_kfids(self, const spelled: string) -> unsafe *cxx::std::vector<u32> {
+    pub fn closure_kfids(self, const spelled: string) -> unsafe *[u32] {
         var it = self._closure_memo.find(kairo::sref(spelled))
         if it != self._closure_memo.end() {
             return unsafe &it->second
@@ -882,9 +882,9 @@ pub class HeaderSet {
         // is the one with the fewest directories before the spelling. The
         // walk is LIFO with children pushed in include order.
         self._build_path_index()
-        var ks   = cxx::std::vector<u32>()
-        var root = u32::MAX
-        var mit  = self._node_of.find(kairo::sref(""))
+        var ks:  [u32]
+        var root       = u32::MAX
+        var mit        = self._node_of.find(kairo::sref(""))
         if mit != self._node_of.end() {
             var *direct = &self._node_out[mit->second as usize]
             for var k: usize = 0; k < direct->size(); ++k {
@@ -919,7 +919,7 @@ pub class HeaderSet {
                 seen[p] = 1
                 var k = self.kfid_of_path(self._node_path[p])
                 if k != 0 {
-                    ks.push_back(k)
+                    ks.push(k)
                 }
 
                 for var j: usize = 0; j < self._node_out[p].size(); ++j {
@@ -928,7 +928,8 @@ pub class HeaderSet {
             }
         }
 
-        var unsafe *slot = unsafe &self._closure_memo[kairo::sref(spelled)]
+        var memo_key               = kairo::sref(spelled)
+        var slot:    unsafe *[u32] = unsafe &self._closure_memo[memo_key]
         *slot = ks
         return slot
     }

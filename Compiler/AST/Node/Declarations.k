@@ -2424,7 +2424,7 @@ pub class ImportDecl derives Decl, FFILinkage<ImportDecl> {
     /// ffi only: the fid of every header in the imported header's transitive
     /// include closure, the header itself first. What phase I folds
     /// (Compiler/Spec/Interop.md#ffi-imports). Written by the driver next to resolved_fid.
-    pub var ffi_closure_fids: cxx::std::vector<u32>
+    pub var ffi_closure_fids: [u32]
 
     /// ImportDecl and MacroDecl are PP-stage nodes: the preprocessor consumes
     /// them out of the token stream into tu->imports / tu->macros, which live

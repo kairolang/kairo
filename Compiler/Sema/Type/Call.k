@@ -2633,7 +2633,7 @@ pub class <T: type> CallTyping {
         var scan                = BindingWriteScan(vd)
         var fd:  *FunctionDecl? = null
         if !global {
-            var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
+            var frames: *[TyperFrame] = &self.dyn()->frames
             for var k: usize = frames->size(); k > 0; --k {
                 if (*frames)[k - 1].fn_decl != &null {
                     fd = (*frames)[k - 1].fn_decl

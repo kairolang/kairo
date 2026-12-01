@@ -2613,7 +2613,7 @@ pub class FrontendAction {
                     unwrap!(id)->resolved_fid = k
                 }
 
-                unwrap!(id)->ffi_closure_fids.push_back(k)
+                unwrap!(id)->ffi_closure_fids.push(k)
                 var e = ImportEdge{}
                 e.target_fid = k
                 e.decl       = id

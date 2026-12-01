@@ -35,6 +35,7 @@ import AST::Context::DepLog::{
 import AST::Context::SymbolTable::OverloadCell
 import AST::Node::Base::Decl
 import AST::Node::Declarations::ImportDecl
+import Memory::SmallList::push_small
 
 /// The visibility FACT carried on an overlay target the fact I records
 /// and N reads to emit "exists but priv/prot" access errors. I never
@@ -97,14 +98,8 @@ pub class OverlayEntry {
     fn OverlayEntry(self) { }
 
     pub fn add_target(self, t: OverlayTarget) {
-        // Most entries keep one target, and a vector's first block holds
-        // four: the first target gets a block of its own size.
-        if self.targets.is_empty() {
-            self.targets = Vector<OverlayTarget>::filled(1, t)
-            return
-        }
-
-        self.targets.push(t)
+        // Most entries keep one target.
+        push_small(&self.targets, t)
     }
 
     /// Number of DISTINCT non-function entities held. Two or more is the

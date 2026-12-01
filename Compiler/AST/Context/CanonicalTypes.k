@@ -118,6 +118,7 @@ import AST::Node::Types::{
 import AST::ParamMode::ParamMode
 import Location::SourceRange::SourceRange
 import Memory::ArenaAllocator::ArenaAllocator
+import Memory::SmallList::push_small
 import Native::Thread::sema_mint_rank
 import Support::EvalHash::{
     GOLDEN_RATIO_MIX,
@@ -168,7 +169,7 @@ pub class CanonicalTypeStore {
     priv var _nullptr_t: unsafe *Type            = &null ///< see nullptr_t()
 
     /// Indexed by BuiltinKind; COUNT slots, filled eagerly in init().
-    priv var _builtins: cxx::std::vector<unsafe *Type>
+    priv var _builtins: [unsafe *Type]
 
     /// bucket hash -> candidate nodes. One table for every uniqued kind: the
     /// hash already folds in the TypeKind, so cross-kind collisions are as rare
@@ -177,7 +178,7 @@ pub class CanonicalTypeStore {
     /// DenseMap's reserved ~0 / ~0-1. Buckets compare structurally, so the
     /// folded collision costs a comparison, never correctness. Bucket
     /// pointers from _bucket are used only before the _insert that follows.
-    priv var _table: llvm::DenseMap<u64, cxx::std::vector<unsafe *Type>>
+    priv var _table: llvm::DenseMap<u64, [unsafe *Type]>
 
     /// Interned `T?`s with no record yet (lowered still null). Every TU's
     /// NullableTypeLowering asks for the unlowered ones, and nullables()
@@ -190,7 +191,7 @@ pub class CanonicalTypeStore {
     /// nullables() drops the lowered ones as it goes. It lets nullables()
     /// visit only the buckets holding one instead of the whole table (the
     /// count above stays nonzero while any later TU's `T?` waits).
-    priv var _pending_nullables: cxx::std::vector<unsafe *NullableType>
+    priv var _pending_nullables: [unsafe *NullableType]
 
     /// Pointer width in bits, for usize/isize. Set by init(); 64 until then.
     priv var _ptr_bits: usize = 64
@@ -299,7 +300,7 @@ pub class CanonicalTypeStore {
             // case for primitives.
             var unsafe *ty = unsafe (bt as unsafe *Type)
             ty->canonical = ty
-            self._builtins.push_back(ty)
+            self._builtins.push(ty)
         }
 
         self._ready = true
@@ -1369,10 +1370,11 @@ pub class CanonicalTypeStore {
     }
 
     priv fn _insert(self, h: u64, ty: unsafe *Type) {
-        self._table[CanonicalTypeStore::_key(h)].push_back(ty)
+        var bucket: *[unsafe *Type] = &self._table[CanonicalTypeStore::_key(h)]
+        push_small(bucket, ty)
     }
 
-    priv fn _bucket(self, h: u64) -> unsafe *cxx::std::vector<unsafe *Type> {
+    priv fn _bucket(self, h: u64) -> unsafe *[unsafe *Type] {
         var it = self._table.find(CanonicalTypeStore::_key(h))
         if it == self._table.end() {
             return &null
@@ -1464,7 +1466,7 @@ pub class CanonicalTypeStore {
                 Self::_seen(n)
                 ty = unsafe (n as unsafe *Type)
                 self._unlowered_nullables += 1
-                self._pending_nullables.push_back(n)
+                self._pending_nullables.push(n)
             } case TypeKind::VectorType {
                 var unsafe *n = self._alloc<VectorType>()
                 n->element = child
@@ -1836,9 +1838,9 @@ pub class CanonicalTypeStore {
     /// its bucket array in address order), each read front to back. That
     /// visits a few buckets instead of every canonical per TU.
     pub fn nullables(self) -> [unsafe *NullableType] {
-        var out: [unsafe *NullableType]
-        var lock                        = kairo::std::LockGuard(self._mu)
-        var keep             = cxx::std::vector<unsafe *NullableType>()
+        var out:     [unsafe *NullableType]
+        var lock                            = kairo::std::LockGuard(self._mu)
+        var keep:    [unsafe *NullableType]
         var buckets: [usize]
         for var i: usize = 0; i < self._pending_nullables.size(); ++i {
             var unsafe *n = self._pending_nullables[i]
@@ -1846,7 +1848,7 @@ pub class CanonicalTypeStore {
                 continue
             }
 
-            keep.push_back(n)
+            keep.push(n)
             var h = canon_hash_u64(0, (TypeKind::NullableType as u8))
             h = canon_hash_ptr(h, unsafe (n->inner as unsafe *void))
             h = canon_hash_u64(h, 0)
@@ -1863,7 +1865,7 @@ pub class CanonicalTypeStore {
                 continue
             }
 
-            var unsafe *b = unsafe (buckets[i] as unsafe *cxx::std::vector<unsafe *Type>)
+            var unsafe *b = unsafe (buckets[i] as unsafe *[unsafe *Type])
             for var j: usize = 0; j < b->size(); ++j {
                 var unsafe *c = (*b)[j]
                 if c->kind == TypeKind::NullableType {
@@ -2077,26 +2079,20 @@ pub class CanonicalTypeStore {
         }
 
         for var it = self._table.begin(); it != self._table.end(); ++it {
-            var b = cxx::std::vector<unsafe *Type>()
-            for var k: usize = 0; k < it->second.size(); ++k {
-                if !gone->contains(it->second[k] as usize as u64) {
-                    b.push_back(it->second[k])
-                }
-            }
-
-            if b.size() != it->second.size() {
-                it->second = b
-            }
+            var list: *[unsafe *Type] = &it->second
+            list->retain(
+                fn (x: *const unsafe *Type) |gone| -> bool {
+                    return !gone->contains(*x as usize as u64)
+                },
+            )
         }
 
-        var keep = cxx::std::vector<unsafe *NullableType>()
-        for var i: usize = 0; i < self._pending_nullables.size(); ++i {
-            if !gone->contains(self._pending_nullables[i] as usize as u64) {
-                keep.push_back(self._pending_nullables[i])
-            }
-        }
+        self._pending_nullables.retain(
+            fn (x: *const unsafe *NullableType) |gone| -> bool {
+                return !gone->contains(*x as usize as u64)
+            },
+        )
 
-        self._pending_nullables = keep
         for var i: usize = 0; i < all.size(); ++i {
             var unsafe *c = all[i]
             if !gone->contains(c as usize as u64) {

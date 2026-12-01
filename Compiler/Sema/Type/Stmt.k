@@ -248,8 +248,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var clauses: [*ConstraintExpr] = self.dyn()->tu.enter_body(unwrap!(f))
 
         fr.outer_clauses = clauses
-        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
-        frames->push_back(fr)
+        var frames: *[TyperFrame] = &self.dyn()->frames
+        frames->push(fr)
         self.dyn()->flow.enter() // a body starts knowing nothing about any nullable.
     }
 
@@ -262,8 +262,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             fr.declared = self._effect_inner(c->return_type, declared)
         }
 
-        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
-        frames->push_back(fr)
+        var frames: *[TyperFrame] = &self.dyn()->frames
+        frames->push(fr)
         // A closure may run anywhere: what it captures is Maybe inside it
         // (Compiler/Spec/Nullables.md#aliases-and-closures), which a fresh state says.
         self.dyn()->flow.enter(c)
@@ -291,8 +291,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn pop_frame(self) {
-        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
-        if !frames->empty() {
+        var frames: *[TyperFrame] = &self.dyn()->frames
+        if !frames->is_empty() {
             var unsafe *fr = unsafe &(*frames)[frames->size() - 1]
             // A closure's frame took no copy: it reads its function's.
             if fr->closure == &null {
@@ -302,14 +302,14 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 self.dyn()->tu.leave_body(std::move(fr->outer_clauses))
             }
 
-            frames->pop_back()
+            frames->truncate(frames->size() - 1)
             self.dyn()->flow.leave()
         }
     }
 
     fn cur_frame(self) -> unsafe *TyperFrame {
-        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
-        if frames->empty() {
+        var frames: *[TyperFrame] = &self.dyn()->frames
+        if frames->is_empty() {
             return &null
         }
 
@@ -3827,7 +3827,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
         }
 
-        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
+        var frames: *[TyperFrame] = &self.dyn()->frames
         for var i: usize = 0; i < frames->size(); ++i {
             if (*frames)[i].fn_decl == f {
                 return

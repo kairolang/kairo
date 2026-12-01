@@ -374,8 +374,8 @@ pub class ExprTyper
 
     /// ## scope state
 
-    pub var frames:       cxx::std::vector<TyperFrame>
-    pub var unsafe_depth: u32                          = 0
+    pub var frames:       [TyperFrame]
+    pub var unsafe_depth: u32          = 0
     /// Generators typed ahead of the walk, for a `for *x` above them
     /// (StmtTyping::type_generator_early): the walk skips each. `early_now`
     /// is the one being typed that way, which its own traversal must not skip.

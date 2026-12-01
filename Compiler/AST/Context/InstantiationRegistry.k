@@ -141,6 +141,7 @@ import AST::Node::Types::{
 }
 import Location::SourceRange::SourceRange
 import Memory::ArenaAllocator::ArenaAllocator
+import Memory::SmallList::push_small
 import Native::Thread::{
     sema_fill_record,
     sema_mint_counter,
@@ -324,8 +325,8 @@ pub class InstanceEntry {
     /// ConformanceRow::seen_by. Writer: add_rows; `rows_done` says some TU
     /// checked it, so an instance with no bound and one not yet checked are
     /// told apart.
-    pub var rows:      cxx::std::vector<unsafe *ConformanceRow>
-    pub var rows_done: bool                                     = false
+    pub var rows:      [unsafe *ConformanceRow]
+    pub var rows_done: bool                     = false
     /// Its bounds failed where it first became live (reported there, once
     /// per build): a later TU's use reports nothing again (Compiler/Spec/Generics.md#instance-diagnostics).
     pub var failed: bool = false
@@ -468,18 +469,18 @@ pub class InstantiationRegistry {
     /// Keys are _hash's, which keeps clear of DenseMap's reserved values.
     /// Its order means nothing (hashes of pointers), so nothing iterates
     /// it for output: collect() reads _order instead.
-    priv var _table: llvm::DenseMap<u64, cxx::std::vector<*InstanceEntry>>
+    priv var _table: llvm::DenseMap<u64, [*InstanceEntry]>
     /// primary -> its partial specializations, in registration order. The
     /// lists live in _partials_arena: partials_of() hands one out, and a
     /// DenseMap rehash would move it.
-    priv var _partials:       llvm::DenseMap<u64, unsafe *cxx::std::vector<*Decl>>
-    priv var _partials_arena: llvm::SpecificBumpPtrAllocator<cxx::std::vector<*Decl>>
+    priv var _partials:       llvm::DenseMap<u64, unsafe *[*Decl]>
+    priv var _partials_arena: llvm::SpecificBumpPtrAllocator<[*Decl]>
     /// A generic function's full specializations written in another module
     /// than the primary (RedeclMerge::_pair_spec), keyed by the primary's
     /// representative. One written beside its primary is found in the
     /// primary's scope and is not here. Same lifetime rule as _partials.
-    priv var _fn_specs:       llvm::DenseMap<u64, unsafe *cxx::std::vector<*Decl>>
-    priv var _fn_specs_arena: llvm::SpecificBumpPtrAllocator<cxx::std::vector<*Decl>>
+    priv var _fn_specs:       llvm::DenseMap<u64, unsafe *[*Decl]>
+    priv var _fn_specs_arena: llvm::SpecificBumpPtrAllocator<[*Decl]>
     /// implicit node -> the entry it was minted for. An implicit node's own
     /// `spec_args` stay EMPTY (they are the user-written `<...>` of an
     /// explicit spec, and every printer reads them that way), so this is how
@@ -487,19 +488,19 @@ pub class InstantiationRegistry {
     priv var _by_node: llvm::DenseMap<u64, *InstanceEntry>
     /// The conformance table: hash of (conformer, interface) -> rows. Same
     /// arena and lock as the instances; rows are immutable once added.
-    priv var _rows: llvm::DenseMap<u64, cxx::std::vector<unsafe *ConformanceRow>>
+    priv var _rows: llvm::DenseMap<u64, [unsafe *ConformanceRow]>
     /// The same rows keyed by their conformer alone (canonical, unqualified):
     /// a reader that knows the interface by its DECL, not its type, finds
     /// them here (rows_of: EmitPlan's std::hash adapter, which has the Hash
     /// lang item's decl but no canonical interface type to probe with).
-    priv var _rows_by_conformer: llvm::DenseMap<u64, cxx::std::vector<unsafe *ConformanceRow>>
+    priv var _rows_by_conformer: llvm::DenseMap<u64, [unsafe *ConformanceRow]>
     /// DECLARED rows (`class X impl I`, `extend X impl I`), keyed by the
     /// declaring decl's address: the rows EmitPlan admits where that decl is
     /// emitted, with no Kairo instance to reach them (Compiler/Spec/Witnesses.md#emission). A
     /// row here is also in `_rows` (the same identity a use finds), since
     /// `ConformanceRow::declared` is first-writer and a use may build the
     /// row before the declaration is checked.
-    priv var _declared: llvm::DenseMap<u64, cxx::std::vector<unsafe *ConformanceRow>>
+    priv var _declared: llvm::DenseMap<u64, [unsafe *ConformanceRow]>
     /// THE worklist (Compiler/Spec/Generics.md#m1-enumeration): every entry, in mint order. Every mint (
     /// T and X naming one, Deduction::substitute, ConformanceChecking's
     /// reach, the lang records, CallLowering's thunks, foreign) goes
@@ -596,7 +597,8 @@ pub class InstantiationRegistry {
 
         var *e = self._new_entry(primary, *args, node, false, fid, kr, ks)
 
-        self._table[h].push_back(e)
+        var bucket: *[*InstanceEntry] = &self._table[h]
+        push_small(bucket, e)
         self._by_node[node as usize as u64] = e
         self._select_into(e)
         return e
@@ -635,7 +637,8 @@ pub class InstantiationRegistry {
         }
 
         var *e = self._new_entry(primary, *args, spec, true, fid, kr, ks)
-        self._table[h].push_back(e)
+        var bucket: *[*InstanceEntry] = &self._table[h]
+        push_small(bucket, e)
         return e
     }
 
@@ -666,14 +669,12 @@ pub class InstantiationRegistry {
         var unsafe **slot = unsafe &self._partials[primary as usize as u64]
         if *slot == &null {
             var unsafe *v = self._partials_arena.Allocate(1)
-            __builtin_construct_at<cxx::std::vector<*Decl>>(
-                unsafe (v as unsafe *u8),
-            )
+            __builtin_construct_at<[*Decl]>(unsafe (v as unsafe *u8))
 
             *slot = v
         }
 
-        (*slot)->push_back(spec)
+        (*slot)->push(spec)
         for var it = self._table.begin(); it != self._table.end(); ++it {
             for var i: usize = 0; i < it->second.size(); ++i {
                 var *e = it->second[i]
@@ -697,9 +698,7 @@ pub class InstantiationRegistry {
         var unsafe **slot = unsafe &self._fn_specs[primary as usize as u64]
         if *slot == &null {
             var unsafe *v = self._fn_specs_arena.Allocate(1)
-            __builtin_construct_at<cxx::std::vector<*Decl>>(
-                unsafe (v as unsafe *u8),
-            )
+            __builtin_construct_at<[*Decl]>(unsafe (v as unsafe *u8))
 
             *slot = v
         }
@@ -710,7 +709,7 @@ pub class InstantiationRegistry {
             }
         }
 
-        (*slot)->push_back(spec)
+        (*slot)->push(spec)
     }
 
     /// Every specialization register_fn_spec recorded for `primary`, in
@@ -731,7 +730,7 @@ pub class InstantiationRegistry {
         }
     }
 
-    pub fn partials_of(self, primary: *Decl) -> unsafe *cxx::std::vector<*Decl> {
+    pub fn partials_of(self, primary: *Decl) -> unsafe *[*Decl] {
         var rlock = kairo::std::SharedLock(self._mu)
         var it    = self._partials.find(primary as usize as u64)
         if it == self._partials.end() {
@@ -1437,10 +1436,12 @@ pub class InstantiationRegistry {
         }
 
         var unsafe *row = self._row_copy(r)
-        self._rows[self._row_hash(r->conformer, r->iface)].push_back(row)
-        self._rows_by_conformer[self._conformer_hash(r->conformer)].push_back(
-            row,
-        )
+        var rk = self._row_hash(r->conformer, r->iface)
+        var ck                              = self._conformer_hash(r->conformer)
+        var same: *[unsafe *ConformanceRow] = &self._rows[rk]
+        push_small(same, row)
+        var by_conformer: *[unsafe *ConformanceRow] = &self._rows_by_conformer[ck]
+        push_small(by_conformer, row)
 
         return row
     }
@@ -1569,15 +1570,15 @@ pub class InstantiationRegistry {
             return
         }
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *l   = unsafe &self._declared[by as usize as u64]
+        var lock                           = kairo::std::LockGuard(self._mu)
+        var l:   *[unsafe *ConformanceRow] = &self._declared[by as usize as u64]
         for var i: usize = 0; i < l->size(); ++i {
             if (*l)[i] == row {
                 return
             }
         }
 
-        l->push_back(row)
+        push_small(l, row)
     }
 
     /// The rows `by` declared, in declaration order, appended to `out`.
@@ -1653,7 +1654,7 @@ pub class InstantiationRegistry {
             }
 
             if !have {
-                e->rows.push_back(r)
+                push_small(&e->rows, r)
             }
         }
 
@@ -1810,18 +1811,13 @@ pub class InstantiationRegistry {
     }
 
     priv fn _rows_filter(self,
-                         l:    unsafe *cxx::std::vector<unsafe *ConformanceRow>,
+                         l:    unsafe *[unsafe *ConformanceRow],
                          rows: unsafe *llvm::DenseSet<u64>) {
-        var b = cxx::std::vector<unsafe *ConformanceRow>()
-        for var k: usize = 0; k < l->size(); ++k {
-            if !rows->contains((*l)[k] as usize as u64) {
-                b.push_back((*l)[k])
-            }
-        }
-
-        if b.size() != l->size() {
-            *l = b
-        }
+        l->retain(
+            fn (x: *const unsafe *ConformanceRow) |rows| -> bool {
+                return !rows->contains(*x as usize as u64)
+            },
+        )
     }
 
     /// takes out of the conformance tables every row that names
@@ -2090,16 +2086,13 @@ pub class InstantiationRegistry {
 
         self._order = kept
         for var it = self._table.begin(); it != self._table.end(); ++it {
-            var b = cxx::std::vector<*InstanceEntry>()
-            for var k: usize = 0; k < it->second.size(); ++k {
-                if !gone.contains(it->second[k] as usize as u64) {
-                    b.push_back(it->second[k])
-                }
-            }
-
-            if b.size() != it->second.size() {
-                it->second = b
-            }
+            var list: *[*InstanceEntry] = &it->second
+            var *set                    = &gone
+            list->retain(
+                fn (x: *const *InstanceEntry) |set| -> bool {
+                    return !set->contains(*x as usize as u64)
+                },
+            )
         }
     }
 

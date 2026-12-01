@@ -580,8 +580,8 @@ pub class <T: type> OperatorTyping {
     /// enclosing function (an out-of-line body's is its owner's), else the TU.
     priv fn _use_site_scope(self) -> *DeclContext {
         // typed: a generic base's body resolves members by name
-        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
-        var n                                     = frames->size()
+        var frames: *[TyperFrame] = &self.dyn()->frames
+        var n                     = frames->size()
         for var i: usize = 0; i < n; ++i {
             var *fr = &(*frames)[n - 1 - i]
             // A typed local: the cast below must see a FunctionDecl. A cast
