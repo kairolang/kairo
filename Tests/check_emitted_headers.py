@@ -8,10 +8,13 @@ as the first and only include of its own C++ translation unit.
 `KAIRO ARGS... --type-check-only --emit-headers DIR <every .k file>` writes
 the headers, the files in sorted order, each root's in turn. Every `.k`
 file under each SRC maps to `DIR/PREFIX/<path>.hh` (`module.k`
-to `DIR/PREFIX.hh`). A file with no header fails the check unless it is
-named by --no-header (as `PREFIX/<path>.k`): a file that declares nothing
-C++ can name gets none, and the list keeps that visible. A named file that
-does get a header fails too, so the list stays exact. Each header is then
+to `DIR/PREFIX.hh`). A file of comments and plain imports only declares
+nothing, gets no header and needs no entry; one that does get a header
+fails. Any other file with no header fails unless it is named by
+--no-header (as `PREFIX/<path>.k`): a file whose declarations C++ cannot
+name gets none, and the list keeps that visible. A named file that does
+get a header fails too, and so does a named file that declares nothing, so
+the list stays exact. Each header is then
 compiled with `CLANG ARGS... -fsyntax-only -I DIR <tu>`, where the TU is
 `#include "<header>"` alone, so a header that compiles only after another
 one fails here. Exit status 0 when every check passes.
@@ -20,9 +23,24 @@ one fails here. Exit status 0 when every check passes.
 import argparse
 import concurrent.futures
 import os
+import re
 import subprocess
 import sys
 import tempfile
+
+
+_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+_IMPORT = re.compile(r"^[ \t]*import[ \t]+[^\n{]*(\{[^}]*\})?[ \t]*$", re.M)
+
+
+def declares_nothing(path):
+    """True for a file of comments, blank lines and plain `import`s only: a
+    module that declares nothing yet (a new module's skeleton) gets no header
+    and needs no --no-header entry. A `pub import`, a `module` line or any
+    declaration makes the file count, so a header it lacks is still caught."""
+    with open(path, encoding="utf-8") as src:
+        text = _COMMENT.sub("", src.read())
+    return not _IMPORT.sub("", text).strip()
 
 
 def main():
@@ -53,6 +71,7 @@ def main():
 
     problems = []
     headers = []
+    bare = []
     for spec in args.root:
         prefix, src = spec.split("=", 1)
         for dirpath, _, files in os.walk(src):
@@ -64,7 +83,15 @@ def main():
                 stem = prefix if rel == "module.k" else prefix + "/" + rel[:-2]
                 hh = stem + ".hh"
                 have = os.path.isfile(os.path.join(args.headers, hh))
-                if name in args.no_header:
+                empty = declares_nothing(os.path.join(dirpath, f))
+                if empty:
+                    if name in args.no_header:
+                        problems.append("%s: declares nothing, so --no-header for it is redundant" % name)
+                    elif have:
+                        problems.append("%s: declares nothing but has a header (%s)" % (name, hh))
+                    else:
+                        bare.append(name)
+                elif name in args.no_header:
                     if have:
                         problems.append("%s: has a header (%s) but is listed by --no-header" % (name, hh))
                 elif not have:
@@ -93,6 +120,7 @@ def main():
 
     for p in problems:
         print("FAIL " + p)
+    print("%d file(s) declare nothing and have no header" % len(bare))
     print("checked %d header(s), %d problem(s)" % (len(headers), len(problems)))
     return 1 if problems else 0
 
