@@ -25,7 +25,7 @@ class Log {
     }
 
     fn into(self, other: *Log) {
-        var s = "into another object ...............................".to_owned()
+        var s = "into another object ...............................".copy()
         other->text = s
     }
 

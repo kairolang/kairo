@@ -108,14 +108,17 @@ pub enum ScopeGuardKind derives u8 {
     Arena,
 }
 
-pub fn scope_guard_kind(sc: unsafe *SemaContext,
+pub fn scope_guard_kind(sc: *SemaContext,
                         tu: unsafe *TypeUtil,
                         v:  unsafe *VariableDecl) -> ScopeGuardKind {
     var t: unsafe *Type = &null
     if v->type_ != &null && v->type_->canonical != &null {
         t = v->type_->canonical
-    } else if v->init != &null {
-        t = v->init->type_
+    } else {
+        var *vi? = v->init
+        if vi != &null {
+            t = vi->type_
+        }
     }
 
     var unsafe *u = canon_unqual(t)

@@ -34,7 +34,7 @@ static kept: string = ""
 
 @set_scoped_allocator(Bump)
 fn ret_local() -> string {
-    var s = "built in the scope ................................".to_owned()
+    var s = "built in the scope ................................".copy()
     return s
 }
 
@@ -53,19 +53,19 @@ fn raise(k: i32) panic -> i32 {
 
 @set_scoped_allocator(Bump)
 fn to_static() {
-    var s = "to a static ......................................".to_owned()
+    var s = "to a static ......................................".copy()
     kept = s
 }
 
 @set_scoped_allocator(Bump)
 fn through_param(out: *string) {
-    var s = "through a parameter ...............................".to_owned()
+    var s = "through a parameter ...............................".copy()
     *out = s
 }
 
 @set_scoped_allocator(Bump)
 fn static_local() -> usize {
-    var s = "a static local's initializer ......................".to_owned()
+    var s = "a static local's initializer ......................".copy()
     static once: string = s
     return once.size()
 }
@@ -73,7 +73,7 @@ fn static_local() -> usize {
 fn outer_local() -> usize {
     var outer = ""
     @set_scoped_allocator(Bump) {
-        var s = "to an outer local ..................................".to_owned()
+        var s = "to an outer local ..................................".copy()
         outer = s
     }
     return outer.size()
@@ -83,7 +83,7 @@ fn outer_local() -> usize {
 fn inner_block() -> usize {
     var outer = ""
     @set_scoped_allocator(Bump) {
-        var s = "an inner scope's value in the outer scope's local ..".to_owned()
+        var s = "an inner scope's value in the outer scope's local ..".copy()
         outer = s
     }
     return outer.size()
@@ -92,33 +92,33 @@ fn inner_block() -> usize {
 fn hand_written() -> string {
     var early = ""
     var g = AllocatorScope<Bump>()
-    var s = "after a hand-written scope ........................".to_owned()
+    var s = "after a hand-written scope ........................".copy()
     early = s.copy()
     return s
 }
 
 @set_scoped_allocator(Bump)
 fn ret_nullable() -> string? {
-    var s = "a nullable ........................................".to_owned()
+    var s = "a nullable ........................................".copy()
     return s
 }
 
 @set_scoped_allocator(Bump)
 fn ret_tuple() -> (string, i32) {
-    var t = ("a tuple ...........................................".to_owned(), 1)
+    var t = ("a tuple ...........................................".copy(), 1)
     return t
 }
 
 @set_scoped_allocator(Bump)
 fn ret_vector() -> [string] {
     var v: [string] = []
-    v.push("a vector ..........................................".to_owned())
+    v.push("a vector ..........................................".copy())
     return v
 }
 
 @set_scoped_allocator(Bump)
 fn ret_enum() -> Shape {
-    var e = Shape::Named { s: "an enum payload ...................................".to_owned() }
+    var e = Shape::Named { s: "an enum payload ...................................".copy() }
     return e
 }
 

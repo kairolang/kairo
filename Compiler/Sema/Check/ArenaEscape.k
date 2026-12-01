@@ -159,7 +159,7 @@ struct ArenaFieldUse {
 }
 
 pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
-    pub var  sc:  unsafe *SemaContext
+    pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
 
     /// Block nesting inside the current function body (the body is 1).
@@ -171,15 +171,19 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// The function whose body is walked; null outside every body.
     priv var _fn: unsafe *FunctionDecl = &null
 
-    fn ArenaEscapeCheck(self, sc: unsafe *SemaContext) {
+    fn ArenaEscapeCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
     }
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        var unsafe *tu = self.sc->tu
-        if tu == &null || tu->program == &null {
+        var *tu? = self.sc->tu
+        if tu == &null {
+            return
+        }
+
+        if tu->program == &null {
             return
         }
 
@@ -211,7 +215,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         self._fn     = n
 
         if n->body_block != &null {
-            self.dyn()->traverse_block(n->body_block)
+            self.dyn()->traverse_block(unwrap!(n->body_block))
         }
 
         self._depth  = s_depth
@@ -226,13 +230,13 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         return false
     }
 
-    fn traverse_compound_stmt(self, n: unsafe *CompoundStmt) -> unsafe *CompoundStmt {
+    fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
         if n == &null {
             return n
         }
 
         self._depth += 1
-        var unsafe *out = RecursiveASTVisitor<ArenaEscapeCheck>::traverse_compound_stmt(
+        var *out = RecursiveASTVisitor<ArenaEscapeCheck>::traverse_compound_stmt(
             self,
             n,
         )
@@ -301,7 +305,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
     /// # values leaving a scope
 
-    fn visit_return_stmt(self, n: unsafe *ReturnStmt) -> bool {
+    fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
         if n != &null && self._scopes.size() > 0 && self._owned_value(n->value) {
             self._report_scope(n->value, "is returned from " + self._where())
         }
@@ -309,7 +313,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         return true
     }
 
-    fn visit_panic_stmt(self, n: unsafe *PanicStmt) -> bool {
+    fn visit_panic_stmt(self, n: *PanicStmt) -> bool {
         if n != &null && self._scopes.size() > 0 && self._owned_value(n->payload) {
             self._report_scope(n->payload, "is raised out of " + self._where())
         }
@@ -317,7 +321,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         return true
     }
 
-    fn visit_assign_operator_expr(self, n: unsafe *AssignOperatorExpr) -> bool {
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
         if n == &null || n->lhs == &null {
             return true
         }
@@ -368,7 +372,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
     /// A method that is not `const`, called on such a field (or a part of
     /// it): it may grow, replace or free the field's blocks.
-    fn visit_call_expr(self, n: unsafe *CallExpr) -> bool {
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
         if n == &null {
             return true
         }
@@ -378,8 +382,13 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             return true
         }
 
-        var unsafe *ch = dyn_cast<ChainExpr>(self._tu.strip_parens(n->callee))
-        if ch == &null || ch->steps.size() == 0 {
+        var *callee? = self._tu.strip_parens(n->callee)
+        if callee == &null || !isa<ChainExpr>(callee) {
+            return true
+        }
+
+        var *ch = cast<ChainExpr>(callee)
+        if ch->steps.size() == 0 {
             return true
         }
 
@@ -402,7 +411,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
     /// A move out of such a field, or of a part of it, takes its blocks out
     /// of the object.
-    fn visit_chain_expr(self, n: unsafe *ChainExpr) -> bool {
+    fn visit_chain_expr(self, n: *ChainExpr) -> bool {
         if n == &null || n->steps.size() == 0 {
             return true
         }
@@ -420,7 +429,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
                 how = "a part of it is moved out"
             }
 
-            self._report_field(hit, how, unsafe (n as unsafe *Expr))
+            self._report_field(hit, how, n)
         }
 
         return true
@@ -432,15 +441,18 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// its bytes are read-only data, never allocated or freed. An f-string
     /// builds its text, and a suffixed literal calls its operator, so
     /// either may allocate.
-    priv fn _owned_value(self, e: unsafe *Expr) -> bool {
+    priv fn _owned_value(self, e: *Expr?) -> bool {
         if e == &null {
             return false
         }
 
-        var unsafe *lit = dyn_cast<StringLiteralExpr>(self._tu.strip_parens(e))
-        if lit != &null
-            && !lit->string_kind.has(StringLiteralExpr::StringKind::Format)
-            && lit->udl_op == &null {
+        var *bare? = self._tu.strip_parens(e)
+        if bare != &null
+            && isa<StringLiteralExpr>(bare)
+            && !cast<StringLiteralExpr>(bare)->string_kind.has(
+                StringLiteralExpr::StringKind::Format,
+            )
+            && cast<StringLiteralExpr>(bare)->udl_op == &null {
             return false
         }
 
@@ -484,11 +496,16 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// The record (pattern) `f` is a member of, through an `extend` too;
     /// null for a free function.
     priv fn _record_of(self, f: unsafe *FunctionDecl) -> unsafe *Decl {
-        if f == &null || f->semantic_dc == &null {
+        if f == &null {
             return &null
         }
 
-        var unsafe *o = f->semantic_dc->owner_decl()
+        var *dc? = f->semantic_dc
+        if dc == &null {
+            return &null
+        }
+
+        var unsafe *o = dc->owner_decl()
         if o == &null {
             return &null
         }
@@ -516,11 +533,12 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
     /// The arena record (pattern) that declares field `fd`, or null.
     priv fn _arena_owner(self, fd: unsafe *FieldDecl) -> unsafe *Decl {
-        if fd->semantic_dc == &null {
+        var *dc? = fd->semantic_dc
+        if dc == &null {
             return &null
         }
 
-        var unsafe *o = fd->semantic_dc->owner_decl()
+        var unsafe *o = dc->owner_decl()
         if o == &null || !self._is_arena_record(o) {
             return &null
         }
@@ -543,9 +561,13 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// `base` reaches the object whose arena is open: `self` in a method
     /// of `rec` with its arena open, or the source of a `@move`
     /// constructor of `rec`, which took that object's arena first.
-    priv fn _inside(self, base_in: unsafe *Expr, rec: unsafe *Decl) -> bool {
-        var unsafe *b = self._tu.strip_parens(base_in)
-        if b == &null || !isa<NamedIdentExpr>(b) || self._fn == &null {
+    priv fn _inside(self, base_in: *Expr?, rec: unsafe *Decl) -> bool {
+        var *b? = self._tu.strip_parens(base_in)
+        if b == &null || self._fn == &null {
+            return false
+        }
+
+        if !isa<NamedIdentExpr>(b) {
             return false
         }
 
@@ -568,7 +590,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
     /// The first step of `ch` below `upto` that names an owning field of
     /// an arena record from outside that record's arena.
-    priv fn _field_in_chain(self, ch: unsafe *ChainExpr, upto: usize) -> ArenaFieldUse {
+    priv fn _field_in_chain(self, ch: *ChainExpr, upto: usize) -> ArenaFieldUse {
         for var i: usize = 0; i < upto; ++i {
             var unsafe *st = ch->steps.get(i)
             var unsafe *fd = dyn_cast<FieldDecl>(st->resolved_decl)
@@ -594,9 +616,10 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
                 continue
             }
 
-            var at = st->range
-            if ch->base != &null {
-                at = ch->base->range | st->range
+            var at   = st->range
+            var *cb? = ch->base
+            if cb != &null {
+                at = cb->range | st->range
             }
 
             return ArenaFieldUse {
@@ -612,49 +635,56 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
     /// The operator of subscript place `e` when it is a method that is not
     /// `const` (`op []=`), or null.
-    priv fn _mutating_subscript(self, e_in: unsafe *Expr) -> unsafe *Decl {
-        var unsafe *sub = dyn_cast<SubscriptExpr>(self._tu.strip_parens(e_in))
-        if sub == &null {
+    priv fn _mutating_subscript(self, e_in: *Expr?) -> unsafe *Decl {
+        var *bare? = self._tu.strip_parens(e_in)
+        if bare == &null || !isa<SubscriptExpr>(bare) {
             return &null
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(sub->resolved_op)
+        var unsafe *sop = cast<SubscriptExpr>(bare)->resolved_op
+        var unsafe *f   = dyn_cast<FunctionDecl>(sop)
         if f == &null || !f->is_method() || f->is_const() {
             return &null
         }
 
-        return sub->resolved_op
+        return sop
     }
 
     /// What pointer local `d` was initialized to point at: for
     /// `var p = &x` the place `x` (`place` set), for `var p = q` the
     /// pointer expression `q`; null for anything else. Only the
     /// initializer is followed: a pointer local assigned later is not.
-    priv fn _pointer_target(self, d: unsafe *Decl, place: *bool) -> unsafe *Expr {
+    priv fn _pointer_target(self, d: unsafe *Decl, place: *bool) -> *Expr? {
         *place = false
         var unsafe *v = dyn_cast<VariableDecl>(d)
         if v == &null || v->init == &null || is_global_storage(v) {
-            return &null
+            return null
         }
 
         var t: unsafe *Type = &null
         if v->type_ != &null && v->type_->canonical != &null {
             t = v->type_->canonical
         } else {
-            t = v->init->type_
+            var *vi? = v->init
+            if vi != &null {
+                t = vi->type_
+            }
         }
 
         if t == &null || self._tu.pointee(t) == &null {
-            return &null
+            return null
         }
 
-        var unsafe *init = self._tu.strip_parens(v->init)
-        var unsafe *u    = dyn_cast<UnaryOperatorExpr>(init)
-        if u != &null
-            && u->op_token.kind == TokenKind::OpAmp
-            && u->fix == UnaryOperatorExpr::Fix::Prefix {
+        var *init? = self._tu.strip_parens(v->init)
+        if init == &null {
+            return null
+        }
+
+        if isa<UnaryOperatorExpr>(init)
+            && cast<UnaryOperatorExpr>(init)->op_token.kind == TokenKind::OpAmp
+            && cast<UnaryOperatorExpr>(init)->fix == UnaryOperatorExpr::Fix::Prefix {
             *place = true
-            return u->operand
+            return cast<UnaryOperatorExpr>(init)->operand
         }
 
         return init
@@ -663,15 +693,15 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// The first owning field of an arena record from outside its arena on
     /// the way down to place `e`'s root: through member steps, indexing
     /// and parentheses.
-    priv fn _outside_field(self, e_in: unsafe *Expr) -> ArenaFieldUse {
-        var unsafe *e = self._tu.strip_parens(e_in)
+    priv fn _outside_field(self, e_in: *Expr?) -> ArenaFieldUse {
+        var *e? = self._tu.strip_parens(e_in)
         if e == &null {
             return ArenaFieldUse {}
         }
 
         if isa<ChainExpr>(e) {
-            var unsafe *ch = cast<ChainExpr>(e)
-            var        hit = self._field_in_chain(ch, ch->steps.size())
+            var *ch = cast<ChainExpr>(e)
+            var hit = self._field_in_chain(ch, ch->steps.size())
             if hit.field != &null {
                 return hit
             }
@@ -688,7 +718,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         }
 
         if isa<UnaryOperatorExpr>(e) {
-            var unsafe *u = cast<UnaryOperatorExpr>(e)
+            var *u = cast<UnaryOperatorExpr>(e)
             if u->op_token.kind == TokenKind::OpStar && u->fix == UnaryOperatorExpr::Fix::Prefix {
                 return self._outside_field(u->operand)
             }
@@ -700,7 +730,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         // error lands on the use.
         if isa<NamedIdentExpr>(e) {
             var place = false
-            var unsafe *to = self._pointer_target(
+            var *to? = self._pointer_target(
                 cast<NamedIdentExpr>(e)->resolved_decl,
                 &place,
             )
@@ -728,8 +758,8 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// open scope: the phrase for the error, or "" when the target dies
     /// with the scope, belongs to the object whose arena is open, or cannot
     /// be told.
-    priv fn _outlives(self, target: unsafe *Expr) -> string {
-        var unsafe *e = self._tu.strip_parens(target)
+    priv fn _outlives(self, target: *Expr?) -> string {
+        var *e? = self._tu.strip_parens(target)
         if e == &null {
             return ""
         }
@@ -761,7 +791,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         }
 
         if isa<ChainExpr>(e) {
-            var unsafe *ch = cast<ChainExpr>(e)
+            var *ch = cast<ChainExpr>(e)
             if ch->steps.size() > 0 {
                 var unsafe *sd = ch->steps.get(ch->steps.size() - 1)->resolved_decl
                 var unsafe *sv = dyn_cast<VariableDecl>(sd)
@@ -782,7 +812,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         }
 
         if isa<UnaryOperatorExpr>(e) {
-            var unsafe *u = cast<UnaryOperatorExpr>(e)
+            var *u = cast<UnaryOperatorExpr>(e)
             if u->op_token.kind == TokenKind::OpStar && u->fix == UnaryOperatorExpr::Fix::Prefix {
                 return self._base_outlives(u->operand)
             }
@@ -794,8 +824,8 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// A store through `base` outlives the innermost scope when `base`
     /// does: a parameter (`self` too, unless the scope is that object's
     /// own arena), a static, or a local declared before the scope opened.
-    priv fn _base_outlives(self, base_in: unsafe *Expr) -> string {
-        var unsafe *b = self._tu.strip_parens(base_in)
+    priv fn _base_outlives(self, base_in: *Expr?) -> string {
+        var *b? = self._tu.strip_parens(base_in)
         if b == &null {
             return ""
         }
@@ -836,8 +866,8 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
         // A pointer local declared in the scope: the store lands where its
         // initializer points.
-        var        place = false
-        var unsafe *to   = self._pointer_target(d, &place)
+        var place = false
+        var *to?  = self._pointer_target(d, &place)
         if to == &null {
             return ""
         }
@@ -879,7 +909,11 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
     /// `what`: the rest of "this value of it <what>", against the innermost
     /// open scope.
-    priv fn _report_scope(self, at_e: unsafe *Expr, const what: string) {
+    priv fn _report_scope(self, at_e: *Expr?, const what: string) {
+        if at_e == &null || at_e->type_ == &null {
+            return
+        }
+
         var top = self._top()
         var tn  = self._tu.str(canon_unqual(at_e->type_->canonical))
         var msg = f"'{tn}' owns memory, and this value of it " + what
@@ -914,10 +948,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// `moved`: the place moved out, given an insert of `.copy()` when its
     /// type copies itself; the copy is made with the allocator in effect
     /// where the place is read.
-    priv fn _report_field(self,
-                          const hit: ArenaFieldUse,
-                          const how: string,
-                          moved:     unsafe *Expr = &null) {
+    priv fn _report_field(self, const hit: ArenaFieldUse, const how: string, moved: *Expr? = null) {
         var fname = self._tu.decl_name(unsafe (hit.field as unsafe *Decl))
         var rn    = self._tu.decl_name(hit.record)
         var b = self.sc->diag->report(

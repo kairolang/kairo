@@ -33,7 +33,7 @@ class Log {
         var *p = &self.items
         p->push(1)
         var *t = &self.text
-        *t = "kept by the object .................................".to_owned()
+        *t = "kept by the object .................................".copy()
     }
 }
 
@@ -61,7 +61,7 @@ fn outer_alias() -> usize {
     var outer = ""
     @set_scoped_allocator(Bump) {
         var *p = &outer
-        *p = "through a pointer to an outer local ..................".to_owned()
+        *p = "through a pointer to an outer local ..................".copy()
     }
     return outer.size()
 }
@@ -69,14 +69,14 @@ fn outer_alias() -> usize {
 @set_scoped_allocator(Bump)
 fn param_alias(out: *string) {
     var *p = out
-    *p = "through a pointer copied from a parameter ............".to_owned()
+    *p = "through a pointer copied from a parameter ............".copy()
 }
 
 @set_scoped_allocator(Bump)
 fn inner_alias() -> usize {
     var s = ""
     var *p = &s
-    *p = "a local of the scope, through a pointer ..............".to_owned()
+    *p = "a local of the scope, through a pointer ..............".copy()
     return s.size()
 }
 
