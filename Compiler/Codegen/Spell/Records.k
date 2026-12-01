@@ -95,7 +95,7 @@ extend Speller {
     /// (InstantiationRegistry::register_fn_spec), after the scope's own.
     static fn fn_specs_of(prim0: *Decl?,
                           out:   unsafe *[*Decl],
-                          reg:   unsafe *InstantiationRegistry = &null) {
+                          reg:   *InstantiationRegistry? = null) {
         var *prim? = Speller::rep(prim0)
         if prim == &null || !isa<Declarations::FunctionDecl>(prim) || prim->semantic_dc == &null {
             return
@@ -165,7 +165,7 @@ extend Speller {
 
     /// The member specializations of class method `m0` the build knows
     /// (InstantiationRegistry::register_fn_spec), in registration order.
-    static fn member_specs_of(m0: *Decl, out: *[*Decl], reg: unsafe *InstantiationRegistry) {
+    static fn member_specs_of(m0: *Decl, out: *[*Decl], reg: *InstantiationRegistry?) {
         var *m? = Speller::rep(m0)
         if m == &null || reg == &null {
             return
@@ -219,7 +219,7 @@ extend Speller {
     /// of the primary is written for it.
     static fn fn_spec_for(prim: *Decl?,
                           args: *[*Type],
-                          reg:  unsafe *InstantiationRegistry = &null) -> *Decl? {
+                          reg:  *InstantiationRegistry? = null) -> *Decl? {
         var specs: [*Decl]
         Speller::fn_specs_of(prim, unsafe &specs, reg)
         for var i: usize = 0; i < specs.size(); ++i {
@@ -507,7 +507,7 @@ extend Speller {
 
         // An instance shell names its PRIMARY plus the registry's args.
         if DeclFacts::decl_is_instance(d) {
-            var *e? = self._cg->instances->entry_of(d)
+            var *e? = unwrap!(self._cg->instances)->entry_of(d)
             if e == &null {
                 self._ice(
                     d->range,

@@ -1114,7 +1114,7 @@ pub fn null_scan_returns_value(d: *Decl?) -> bool {
 }
 
 /// Every decl `cell` holds returns no nullable.
-pub fn null_scan_cell_returns_value(cell: unsafe *OverloadCell) -> bool {
+pub fn null_scan_cell_returns_value(cell: *OverloadCell?) -> bool {
     if cell == &null || cell->size() == 0 {
         return false
     }
@@ -1144,7 +1144,7 @@ pub fn null_scan_no_inout(d: *Decl?) -> bool {
     return true
 }
 
-pub fn null_scan_cell_no_inout(cell: unsafe *OverloadCell) -> bool {
+pub fn null_scan_cell_no_inout(cell: *OverloadCell?) -> bool {
     if cell == &null || cell->size() == 0 {
         return false
     }
@@ -1172,7 +1172,7 @@ pub fn null_scan_const_method(d: *Decl?) -> bool {
     return f->is_const() || f->params[0]->is_const
 }
 
-pub fn null_scan_cell_const(cell: unsafe *OverloadCell) -> bool {
+pub fn null_scan_cell_const(cell: *OverloadCell?) -> bool {
     if cell == &null || cell->size() == 0 {
         return false
     }
@@ -1991,9 +1991,9 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return false
         }
 
-        var cell: unsafe *OverloadCell = &null
-        var one:  *Decl?               = null
-        var recv                       = false
+        var cell: *OverloadCell? = null
+        var one:  *Decl?         = null
+        var recv                 = false
         if isa<NamedIdentExpr>(callee) {
             one  = cast<NamedIdentExpr>(callee)->resolved_decl
             cell = cast<NamedIdentExpr>(callee)->candidate_cell

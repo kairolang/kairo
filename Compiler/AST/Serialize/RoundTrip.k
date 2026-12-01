@@ -230,7 +230,7 @@ pub class ASTRoundTrip {
         }
 
         var *c2 = ASTRoundTrip::_fresh_context(tu->ctx)
-        var ok  = ASTRoundTrip::_verify_in(tu, c2, unsafe &w, psym, gs, &err)
+        var ok  = ASTRoundTrip::_verify_in(tu, c2, &w, psym, gs, &err)
         ASTRoundTrip::_drop_context(c2)
 
         // 5. a reader refuses what is not its own: another version, another
@@ -337,7 +337,7 @@ pub class ASTRoundTrip {
 
     priv static fn _verify_in(tu:         *TranslationUnit,
                               c2:         *ASTContext,
-                              w:          unsafe *ASTBinWriter,
+                              w:          *ASTBinWriter,
                               psym:       *PreprocessorSymbolTable?,
                               gs:         *GlobalDisambigTable,
                               @inout err: string) -> bool {

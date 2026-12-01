@@ -90,10 +90,10 @@ pub enum DeclContextKind derives u8 {
 /// Mixed into concrete decl nodes (ClassDecl, FunctionDecl, etc).
 pub class DeclContext {
     pub var dc_kind:    DeclContextKind
-    pub var dc_parent:  *DeclContext?        // lexical parent scope
-    pub var dc_owner:   *Decl?               // the Decl that owns this context (null for TU)
-    pub var dc_decls:   ArenaList<*Decl>     // owned decls, in source order (parser ordering)
-    pub var dc_scope:   unsafe *DisambigNode // hoisted scope node for lookup; populated by indexer
+    pub var dc_parent:  *DeclContext?    // lexical parent scope
+    pub var dc_owner:   *Decl?           // the Decl that owns this context (null for TU)
+    pub var dc_decls:   ArenaList<*Decl> // owned decls, in source order (parser ordering)
+    pub var dc_scope:   *DisambigNode?   // hoisted scope node for lookup; populated by indexer
     pub var dc_symbols: *SymbolTable?
 
     pub fn init_dc(self,
@@ -112,7 +112,7 @@ pub class DeclContext {
     /// Wire the hoisted scope node in after the index pass. The indexer
     /// owns population of the DisambigNode; the parser links it here so
     /// lookup_local() can delegate.
-    pub fn set_scope(self, scope: unsafe *DisambigNode) {
+    pub fn set_scope(self, scope: *DisambigNode) {
         self.dc_scope = scope
     }
 
@@ -175,7 +175,7 @@ pub class DeclContext {
     /// Sema-facing lookup in THIS scope only. Null if the table isn't built
     /// or the name is absent. Unqualified lookup are NameResolutions job built
     /// on this primitive.
-    pub fn lookup_symbol(self, name: DeclName) -> unsafe *OverloadCell {
+    pub fn lookup_symbol(self, name: DeclName) -> *OverloadCell? {
         if self.dc_symbols == &null {
             return &null
         }
@@ -183,7 +183,7 @@ pub class DeclContext {
         return self.dc_symbols->lookup(name)
     }
 
-    pub fn lookup_symbol_ident(self, imm: u32) -> unsafe *OverloadCell {
+    pub fn lookup_symbol_ident(self, imm: u32) -> *OverloadCell? {
         if self.dc_symbols == &null {
             return &null
         }

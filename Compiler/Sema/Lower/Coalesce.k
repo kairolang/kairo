@@ -357,14 +357,18 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         if self._proven_scrutinee(n->scrutinee) {
-            self._take_null_arm(n->cases.get(0), n->range)
+            self._take_null_arm(
+                unsafe (n->cases.get(0) as *MatchCase),
+                n->range,
+            )
+
             return out
         }
 
         var        stmts = self.list_builder<*Stmt>()
         var        opd   = self._operand(n->scrutinee, &stmts, "coal")
         var unsafe *arm0 = n->cases.get(0)
-        var        *none = self._take_null_arm(arm0, n->range)
+        var *none = self._take_null_arm(unsafe (arm0 as *MatchCase), n->range)
         n->scrutinee = unwrap!(opd.value)
 
         var *some = CompoundStmt::create(self.ctx, n->range)
@@ -401,7 +405,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         var unsafe *arm0 = n->cases.get(0)
         if self._proven_scrutinee(unwrap!(n->scrutinee)) {
-            self._take_null_arm(arm0, n->range)
+            self._take_null_arm(unsafe (arm0 as *MatchCase), n->range)
             return out
         }
 
@@ -428,7 +432,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// Arm 0's code as a block of its own, the arm left empty: one node is
     /// never reachable from two places, or every later pass would rewrite
     /// it twice.
-    priv fn _take_null_arm(self, arm0: unsafe *MatchCase, at: SourceRange) -> *CompoundStmt {
+    priv fn _take_null_arm(self, arm0: *MatchCase, at: SourceRange) -> *CompoundStmt {
         var *blk? = arm0->body
         if blk == &null {
             blk = CompoundStmt::create(self.ctx, arm0->range)

@@ -14,8 +14,8 @@
 ///     replace the hook but spells a parameter differently is a second
 ///     overload, and `self.dyn()->hook(x)` keeps picking the base's:
 ///
-///         // base:    fn traverse_match_case(self, mc: unsafe *MatchCase)
-///         // derived: fn traverse_match_case(self, mc: *MatchCase?)
+///         // base:    fn traverse_match_case(self, mc: *MatchCase)
+///         // derived: fn traverse_match_case(self, mc: *MatchCase)
 ///
 ///     The trigger, precisely:
 ///

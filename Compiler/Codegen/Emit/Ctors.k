@@ -358,7 +358,7 @@ extend EmitIR {
 
     /// The chain step names a field of a base of the record whose split
     /// constructor is being emitted.
-    prot fn _base_field_step(self, st: unsafe *ChainExpr::Step) -> bool {
+    prot fn _base_field_step(self, st: *ChainExpr::Step?) -> bool {
         var *f? = if (st != &null) => (dyn_cast_if_present<FieldDecl>(
                       st->resolved_decl,
                   ))

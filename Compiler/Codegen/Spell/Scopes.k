@@ -580,7 +580,7 @@ extend Speller {
     fn ext_scope_name(self, x: *Declarations::ExtensionDecl) -> string {
         var base = self._ext_scope_base(x)
         if x->gate != &null {
-            return base + "__if__" + x->gate->scope
+            return base + "__if__" + unwrap!(x->gate)->scope
         }
 
         return base

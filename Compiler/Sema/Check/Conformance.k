@@ -315,7 +315,7 @@ struct ImplBlocker {
     pub var iface: *Type?           = null
     /// The rows of the conjuncts that hold, for the instance the member
     /// is emitted with.
-    pub var rows: [unsafe *ConformanceRow]
+    pub var rows: [*ConformanceRow]
 }
 
 /// Whether a member `f` of a bounded `extend` block does not exist for a
@@ -818,7 +818,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            var unsafe *row = self.conforms(x, iface)
+            var *row? = self.conforms(x, iface)
             if row != &null && row->ok {
                 self._push_closure(
                     row,
@@ -1314,7 +1314,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     continue
                 }
 
-                var unsafe *row = self.conforms(x, iface)
+                var *row? = self.conforms(x, iface)
                 if row == &null || row->ok {
                     continue
                 }
@@ -1344,13 +1344,21 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             var edges = decl_implements(d)
             for var i: usize = 0; i < edges.size(); ++i {
-                self._check_declared(d, self._self_type(d), edges.get(i))
+                self._check_declared(
+                    d,
+                    self._self_type(d),
+                    unsafe (edges.get(i) as *Declarations::InheritEdge?),
+                )
             }
         } else if isa<Declarations::ExtensionDecl>(d) {
             var *x = cast<Declarations::ExtensionDecl>(d)
             var *t? = if (x->target != &null) => (self._canon(x->target)) else => &null
             for var i: usize = 0; i < x->implements.size(); ++i {
-                self._check_declared(d, t, x->implements.get(i))
+                self._check_declared(
+                    d,
+                    t,
+                    unsafe (x->implements.get(i) as *Declarations::InheritEdge?),
+                )
             }
         } else if isa<Declarations::InterfaceDecl>(d) {
             self._check_assoc_defaults(cast<Declarations::InterfaceDecl>(d))
@@ -1384,7 +1392,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 || e->base == &null
                 || e->base->is_poisoned()
                 || e->base->canonical == &null
-                || self.tu.param_edge(e) != &null {
+                || self.tu.param_edge(unsafe (e as *Declarations::InheritEdge?)) != &null {
                 continue
             }
 
@@ -1452,8 +1460,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var seen_one = false
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e  = cd->derives_list.get(i)
-            var        *g? = self.tu.param_edge(e)
+            var unsafe *e = cd->derives_list.get(i)
+            var *g? = self.tu.param_edge(
+                unsafe (e as *Declarations::InheritEdge?),
+            )
+
             if g == &null {
                 continue
             }
@@ -1699,7 +1710,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var unsafe *edge = cd->derives_list.get(i)
-            var        *g?   = self.tu.param_edge(edge)
+            var *g? = self.tu.param_edge(
+                unsafe (edge as *Declarations::InheritEdge?),
+            )
+
             if g == &null || g->is_pack || (g->param_index as usize) >= e->args.size() {
                 continue
             }
@@ -1831,7 +1845,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 } else if unwrap!(dflt)->is_dependent() {
                     continue
                 } else {
-                    var unsafe *row = self.conforms(unwrap!(dflt), iface)
+                    var *row? = self.conforms(unwrap!(dflt), iface)
                     ok = row != &null && row->ok
                 }
 
@@ -1936,7 +1950,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// the partial specialization's. A row that does not hold is an error
     /// at the `impl` clause (_report_declared), whether or not anything
     /// uses the conformance (classes.mdx, Interfaces).
-    priv fn _check_declared(self, by: *Decl, x: *Type?, edge: unsafe *Declarations::InheritEdge) {
+    priv fn _check_declared(self, by: *Decl, x: *Type?, edge: *Declarations::InheritEdge?) {
         if x == &null || edge == &null || edge->base == &null {
             return
         }
@@ -1958,7 +1972,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return
         }
 
-        var unsafe *row = self.conforms(c, iface, by)
+        var *row? = self.conforms(c, iface, by)
         if row == &null {
             return
         }
@@ -1993,11 +2007,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// (a concept, which clang checks) are not reported here.
     priv fn _report_declared(self,
                              by:    *Decl,
-                             edge:  unsafe *Declarations::InheritEdge,
+                             edge:  *Declarations::InheritEdge,
                              x:     *Type,
                              iface: *Type,
                              idecl: *Declarations::InterfaceDecl,
-                             row:   unsafe *ConformanceRow) {
+                             row:   *ConformanceRow) {
         if decl_is_instance(by)
             || decl_is_imported(by)
             || decl_is_imported(unsafe (idecl as *Decl))
@@ -2492,7 +2506,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             iface = self.sc->types->record(idecl, unsafe &empty)
         }
 
-        var unsafe *row = self.conforms(x, iface)
+        var *row? = self.conforms(x, iface)
         if row == &null || !row->ok {
             self._report(c->range, &null, x, iface, row)
             return
@@ -2524,7 +2538,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             unsafe &empty,
         )
 
-        var unsafe *row = self.conforms(x, iface)
+        var *row? = self.conforms(x, iface)
         if row == &null || !row->ok {
             self._report(c->range, &null, x, iface, row)
             c->poison()
@@ -2696,8 +2710,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var *name = cast<NamedIdentExpr>(e)
             d  = name->resolved_decl
             gl = unsafe &name->generic_args
-            if d == &null && name->candidate_cell != &null && name->candidate_cell->size() == 1 {
-                d = name->candidate_cell->get(0)
+            if d == &null && name->candidate_cell != &null && unwrap!(name->candidate_cell)->size() == 1 {
+                d = unwrap!(name->candidate_cell)->get(0)
             }
         } else if e->kind == ExprKind::ChainExpr {
             // `m::pick<i32>`: ChainBinding binds the last step, as one decl
@@ -2710,8 +2724,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var unsafe *st = ch->steps.get(ch->steps.size() - 1)
             d  = st->resolved_decl
             gl = unsafe &st->generic_args
-            if d == &null && st->candidate_cell != &null && st->candidate_cell->size() == 1 {
-                d = st->candidate_cell->get(0)
+            if d == &null && st->candidate_cell != &null && unwrap!(st->candidate_cell)->size() == 1 {
+                d = unwrap!(st->candidate_cell)->get(0)
             }
 
             if d == &null && st->name != &null {
@@ -2796,7 +2810,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _check_bounds(self, e: *InstanceEntry) -> bool {
         self._check_selection(e)
         self._check_dynamic_layout(e)
-        var rows: [unsafe *ConformanceRow]
+        var rows: [*ConformanceRow]
         var ok = self._bound_rows(e, e->use_at, e, unsafe &rows)
         if !ok {
             rows.clear()
@@ -3452,7 +3466,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         self._rechecked.push(e)
-        var rows: [unsafe *ConformanceRow]
+        var rows: [*ConformanceRow]
         if self._bound_rows(e, at, &null, unsafe &rows) {
             self.sc->instances->add_rows(e, unsafe &rows)
         }
@@ -3465,7 +3479,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                         e:     *InstanceEntry,
                         at:    SourceRange,
                         chain: *InstanceEntry?,
-                        rows:  unsafe *[unsafe *ConformanceRow]) -> bool {
+                        rows:  unsafe *[*ConformanceRow]) -> bool {
         var *prim? = e->primary
         var ok     = true
         if prim != &null {
@@ -3485,7 +3499,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     continue
                 }
 
-                var unsafe *row = self.conforms(x, iface)
+                var *row? = self.conforms(x, iface)
                 if row == &null || !row->ok {
                     self._report(at, b, x, iface, row, chain)
                     ok = false
@@ -3612,7 +3626,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             unsafe &empty,
         )
 
-        var unsafe *row = self.conforms(x, iface)
+        var *row? = self.conforms(x, iface)
         if row != &null && row->ok {
             return true
         }
@@ -3633,7 +3647,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                             prim:  *Decl,
                             at:    SourceRange,
                             chain: *InstanceEntry?,
-                            rows:  unsafe *[unsafe *ConformanceRow]) -> bool {
+                            rows:  unsafe *[*ConformanceRow]) -> bool {
         var *xd? = decl_extension_of(prim)
         if xd == &null {
             return true
@@ -3661,7 +3675,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            var unsafe *row = self.conforms(x, iface)
+            var *row? = self.conforms(x, iface)
             if row == &null || !row->ok {
                 self._report(at, b, x, iface, row, chain)
                 ok = false
@@ -4273,7 +4287,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // C++ concept, which sees every member, calls met: undecided, so
         // Kairo never selects an overload C++ would not. A call this leaves
         // tied is reported as the hidden member (report_hidden_tie).
-        var unsafe *row = self.conforms(x, rhs)
+        var *row? = self.conforms(x, rhs)
         if row != &null && !row->ok && row->hidden != &null {
             return out
         }
@@ -4447,7 +4461,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return false
         }
 
-        var unsafe *row = self.conforms(x, r)
+        var *row? = self.conforms(x, r)
         if row == &null || row->ok || row->hidden == &null {
             return false
         }
@@ -4971,7 +4985,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// `: it has no 'copy'`, naming the first requirement of `iface` that
     /// `x` does not meet (a transfer requirement by its category), or "".
     priv fn _missing_text(self, x: *Type, iface: *Type?) -> string {
-        var unsafe *row = self.conforms(x, iface)
+        var *row? = self.conforms(x, iface)
         if row == &null || row->ok {
             return ""
         }
@@ -5376,7 +5390,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// instance live. A chain longer than --cmax-generic-depth is an error
     /// (_too_deep), never a silent stop.
     fn discover(self) {
-        var unsafe *reg = self.sc->instances
+        var *reg = self.sc->instances
         if reg == &null {
             return
         }
@@ -5893,9 +5907,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// requirement `x` does not meet is the bound's failure, reported at
     /// `at` like the bound's own. False when one was reported.
     priv fn _push_closure(self,
-                          row:        unsafe *ConformanceRow,
+                          row:        *ConformanceRow,
                           x:          *Type,
-                          @inout out: [unsafe *ConformanceRow],
+                          @inout out: [*ConformanceRow],
                           at:         SourceRange,
                           b:          *ConstraintExpr) -> bool {
         for var i: usize = 0; i < out.size(); ++i {
@@ -5931,8 +5945,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// the same witness). A row that is not ok is never recorded either: it
     /// was one TU's view (or one moment's: the extension index skips a TU
     /// whose types have not been resolved yet), not a fact of the program.
-    fn conforms(self, x: *Type, iface: *Type?, declared: *Decl? = null) -> unsafe *ConformanceRow {
-        var unsafe *hit = self.sc->instances->row_find(x, iface)
+    fn conforms(self, x: *Type, iface: *Type?, declared: *Decl? = null) -> *ConformanceRow? {
+        var *hit? = self.sc->instances->row_find(x, iface)
         if hit != &null && self._usable(hit) {
             return hit
         }
@@ -5963,8 +5977,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var ats:   [*Type?]
         var cnt:   [usize]
         var eas:   [*Type]
-        var arows: [unsafe *ConformanceRow]
-        var brows: [unsafe *ConformanceRow]
+        var arows: [*ConformanceRow]
+        var brows: [*ConformanceRow]
         for var i: usize = 0; i < decls.size(); ++i {
             var *m?          = dyn_cast<Declarations::FunctionDecl>(decls[i])
             var w:   *Decl?  = null
@@ -6043,14 +6057,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 row.clash = hit
             }
 
-            return self.sc->instances->row_detached(unsafe &row)
+            return self.sc->instances->row_detached(&row)
         }
 
         if !row.ok {
-            return self.sc->instances->row_detached(unsafe &row)
+            return self.sc->instances->row_detached(&row)
         }
 
-        row.covered_by = self._covering(x, iface, unsafe &row)
+        row.covered_by = self._covering(x, iface, &row)
         if !x->is_dependent() {
             for var i: usize = 0; i < row.witnesses.size(); ++i {
                 var *wf? = dyn_cast_if_present<Declarations::FunctionDecl>(
@@ -6065,7 +6079,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         row.bound_rows = self._view(&brows)
         row.seen_by.push(self.sc->ctx->fid)
-        return self.sc->instances->row_add(unsafe &row)
+        return self.sc->instances->row_add(&row)
     }
 
     /// A view of `v`'s elements, valid while `v` lives and does not grow.
@@ -6091,7 +6105,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// an extension member is in this TU's extension-visible set (an own
     /// member is visible wherever its type is). Remembered on the row
     /// (seen_by), so a second ask is one lookup.
-    priv fn _usable(self, row: unsafe *ConformanceRow) -> bool {
+    priv fn _usable(self, row: *ConformanceRow) -> bool {
         var fid = self.sc->ctx->fid
         if self.sc->instances->row_visible_in(row, fid) {
             return true
@@ -6311,10 +6325,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// `row`'s. Then its partial specialization is `row`'s witness, and a
     /// full one would only repeat it. Null otherwise: a non-instance, an
     /// explicit specialization's own members, a conformance only structural.
-    priv fn _covering(self,
-                      x:     *Type,
-                      iface: *Type?,
-                      row:   unsafe *ConformanceRow) -> unsafe *ConformanceRow {
+    priv fn _covering(self, x: *Type, iface: *Type?, row: *ConformanceRow) -> *ConformanceRow? {
         if !isa<RecordType>(x) || x->is_dependent() {
             return &null
         }
@@ -6331,7 +6342,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var edges = decl_implements(pat)
         for var i: usize = 0; i < edges.size(); ++i {
-            var unsafe *g = self._covers(
+            var *g? = self._covers(
                 pat,
                 self._self_type(pat),
                 edges.get(i)->base,
@@ -6365,7 +6376,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             for var k: usize = 0; k < e->implements.size(); ++k {
-                var unsafe *g = self._covers(
+                var *g? = self._covers(
                     unsafe (e as *Decl),
                     self._canon(e->target),
                     e->implements.get(k)->base,
@@ -6391,7 +6402,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     base:  *Type?,
                     x:     *Type,
                     iface: *Type?,
-                    row:   unsafe *ConformanceRow) -> unsafe *ConformanceRow {
+                    row:   *ConformanceRow) -> *ConformanceRow? {
         if gx == &null || base == &null || !gx->is_dependent() {
             return &null
         }
@@ -6414,7 +6425,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // The table's generic row whoever can see it: coverage decides which
         // C++ specialization is THE witness, a program-wide fact (D7), not a
         // per-TU one.
-        var unsafe *g = self.sc->instances->row_find(gx, bi)
+        var *g? = self.sc->instances->row_find(gx, bi)
         if g == &null {
             g = self.conforms(gx, bi, by)
         }
@@ -6608,7 +6619,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _extension_bound_rows(self,
                                   f:    *Declarations::FunctionDecl,
                                   x:    *Type?,
-                                  out:  unsafe *[unsafe *ConformanceRow],
+                                  out:  unsafe *[*ConformanceRow],
                                   fail: unsafe *ImplBlocker) -> *ConstraintExpr? {
         var *ext? = decl_extension_of(unsafe (f as *Decl))
         if ext == &null || x == &null || x->is_dependent() {
@@ -6659,7 +6670,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            var unsafe *row = self.conforms(arg, iface)
+            var *row? = self.conforms(arg, iface)
             if row == &null || !row->ok {
                 if fail != &null {
                     fail->x     = arg
@@ -7090,7 +7101,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                               ta:          *Declarations::TypeAliasDecl,
                               x:           *Type,
                               iface:       *Type?,
-                              @inout rows: [unsafe *ConformanceRow]) -> bool {
+                              @inout rows: [*ConformanceRow]) -> bool {
         if t->is_dependent() && ta->generic_params.size() > 0 {
             return true
         }
@@ -7111,7 +7122,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            var unsafe *r = self.conforms(unwrap!(canon_unqual(t)), bt)
+            var *r? = self.conforms(unwrap!(canon_unqual(t)), bt)
             if r != &null && !r->ok {
                 return false
             }
@@ -7162,8 +7173,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         if dc != &null {
             var cell = self.sc->lookup.in_context(dc, DeclName::ctor())
             if cell.found() {
-                for var i: usize = 0; i < cell.cell->size(); ++i {
-                    cands.push(cell.cell->get(i))
+                for var i: usize = 0; i < unwrap!(cell.cell)->size(); ++i {
+                    cands.push(unwrap!(cell.cell)->get(i))
                 }
             }
         }
@@ -7708,7 +7719,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     b:     *ConstraintExpr?,
                     x:     *Type,
                     iface: *Type?,
-                    row:   unsafe *ConformanceRow,
+                    row:   *ConformanceRow?,
                     e:     *InstanceEntry? = null) {
         var xs                                    = self.tu.str(x)
         var is                                    = self.tu.str(iface)
@@ -7719,7 +7730,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var decls: [*Decl]
             var srcs:  [*Type]
             self._reqs(
-                cast<Declarations::InterfaceDecl>(unwrap!(row->iface_decl)),
+                cast<Declarations::InterfaceDecl>(unwrap!(unwrap!(row)->iface_decl)),
                 row->iface,
                 &decls,
                 &srcs,
@@ -7763,7 +7774,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         if areq != &null {
             var an    = self.tu.decl_name(unsafe (areq as *Decl))
             var dd    = Deduction(self.sc, &null)
-            var *sup? = dd.assoc_witness(x, row->iface, areq)
+            var *sup? = dd.assoc_witness(x, unwrap!(row)->iface, areq)
             if sup != &null && !isa_and_present<AssocType>(canon_unqual(sup)) {
                 // Supplied, but not meeting the associated type's own bounds.
                 var ss = self.tu.str(sup)
@@ -7901,7 +7912,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 )
             }
 
-            if areq->aliased != &null && row->declared == &null {
+            if areq->aliased != &null && unwrap!(row)->declared == &null {
                 ad.note(
                     areq->range.start,
                     f"'{an}' has a default, but a default applies only to a type that declares 'impl {is}'",
@@ -7928,8 +7939,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var ctor = self._ctor_spelling(
                 req,
                 x,
-                row->iface,
-                cast<Declarations::InterfaceDecl>(unwrap!(row->iface_decl)),
+                unwrap!(row)->iface,
+                cast<Declarations::InterfaceDecl>(unwrap!(unwrap!(row)->iface_decl)),
             )
 
             msg      = f"'{xs}' does not conform to '{is}': no constructor '{ctor}'"
@@ -7943,9 +7954,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             if req->transfer == Declarations::TransferKind::Move {
                 msg = f"'{xs}' does not conform to '{is}': '{xs}' is neither COPY nor MOVE"
             }
-        } else if missing.size() > 0 && row->hidden != &null && self._sees(row->hidden) {
+        } else if missing.size() > 0 && unwrap!(row)->hidden != &null && self._sees(unwrap!(row)->hidden) {
             // Hidden by its visibility, not by an import (_witness_access_ok).
-            var *hr? = row->hidden
+            var *hr? = unwrap!(row)->hidden
             var *hf  = cast<Declarations::FunctionDecl>(unwrap!(hr))
             var hn   = self._req_name(hf)
             var b2 = self.sc->diag->report(
@@ -7982,7 +7993,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             b2.emit()
             return
-        } else if missing.size() > 0 && row->hidden != &null {
+        } else if missing.size() > 0 && unwrap!(row)->hidden != &null {
             msg = f"'{xs}' does not conform to '{is}' here: '{missing}' is implemented by an extension this file does not import"
         } else if missing.size() > 0 {
             msg = f"'{xs}' does not conform to '{is}': no member '{missing}' with the requirement's signature"
@@ -7999,7 +8010,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         if req != &null {
             d.note(req->range.start, req_note)->child_first(req->range)
             var copy_req = self._is_copy_requirement(
-                cast<Declarations::InterfaceDecl>(unwrap!(row->iface_decl)),
+                cast<Declarations::InterfaceDecl>(unwrap!(unwrap!(row)->iface_decl)),
                 req,
             )
 
@@ -8019,24 +8030,24 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        var *hx? = if (row->hidden != &null) => (decl_extension_of(row->hidden)) else => &null
+        var *hx? = if (unwrap!(row)->hidden != &null) => (decl_extension_of(unwrap!(row)->hidden)) else => &null
         if missing.size() > 0 && hx != &null && hx->gate != &null {
             // A conditional extension: what is missing is a declaration of
             // the path its clause asks about, not an import of its file.
             var need = ""
-            for var gi: usize = 0; gi < hx->gate->paths.size(); ++gi {
+            for var gi: usize = 0; gi < unwrap!(hx->gate)->paths.size(); ++gi {
                 if gi > 0 {
                     need += "', '"
                 }
 
-                need += hx->gate->paths[gi]
+                need += unwrap!(hx->gate)->paths[gi]
             }
 
             d.note(
                 unwrap!(row->hidden)->range.start,
                 f"this extension member implements it only in a file that declares '{need}'; this file does not",
             )->child_first(unwrap!(row->hidden)->range)
-        } else if missing.size() > 0 && row->hidden != &null {
+        } else if missing.size() > 0 && unwrap!(row)->hidden != &null {
             d.note(
                 unwrap!(row->hidden)->range.start,
                 "this extension member implements it, in a file this one does not import; import its module here to use the conformance",
@@ -8140,9 +8151,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                           b:        *ConstraintExpr?,
                           const xs: string,
                           const is: string,
-                          row:      unsafe *ConformanceRow,
+                          row:      *ConformanceRow,
                           e:        *InstanceEntry?) {
-        var unsafe *other = row->clash
+        var *other? = row->clash
         var d = self.sc->diag->report(
             DiagID::SC163E,
             at.start,
@@ -8156,9 +8167,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             )
         }
 
-        for var i: usize = 0; i < row->witnesses.size() && i < other->witnesses.size(); ++i {
+        for var i: usize = 0; i < row->witnesses.size() && i < unwrap!(other)->witnesses.size(); ++i {
             var *mine?   = row->witnesses[i]
-            var *theirs? = other->witnesses[i]
+            var *theirs? = unwrap!(other)->witnesses[i]
             if mine == &null || theirs == &null || self._entity(mine) == self._entity(theirs) {
                 continue
             }

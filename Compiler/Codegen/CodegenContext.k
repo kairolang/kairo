@@ -97,9 +97,9 @@ pub class CodegenContext {
     pub var psym: *PreprocessorSymbolTable?
     /// The build's instance registry: tier 3 of the plan, and the args a
     /// shell node does not carry itself.
-    pub var instances: unsafe *InstantiationRegistry
+    pub var instances: *InstantiationRegistry?
     pub var opts:      EmitOptions
-    pub var phase:     CodegenPhase                  = CodegenPhase::Ready
+    pub var phase:     CodegenPhase            = CodegenPhase::Ready
     /// The plan found an `unsafe *T` to an arithmetic T (EmitPlan::
     /// needs_may_alias), so the preamble defines LowerTargets::may_alias and
     /// the Speller spells the pointee through it. Written by EmitPlan::run.
@@ -123,7 +123,7 @@ pub class CodegenContext {
                           ctx:       *ASTContext,
                           sink:      *EmitSink?,
                           psym:      *PreprocessorSymbolTable?,
-                          instances: unsafe *InstantiationRegistry) {
+                          instances: *InstantiationRegistry?) {
         self.ctx       = ctx
         self.tu        = ctx->tu
         self.sink      = sink

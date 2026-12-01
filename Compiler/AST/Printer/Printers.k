@@ -103,11 +103,11 @@ pub class DeclPrinter {
 }
 
 pub class PatternPrinter {
-    static fn print(pat: unsafe *AstPattern, ctx: *ASTContext) -> string {
+    static fn print(pat: *AstPattern, ctx: *ASTContext) -> string {
         return PatternPrinter::print(pat, ctx, PrintOptions::diag())
     }
 
-    static fn print(pat: unsafe *AstPattern, ctx: *ASTContext, opts: PrintOptions) -> string {
+    static fn print(pat: *AstPattern, ctx: *ASTContext, opts: PrintOptions) -> string {
         var d = AstDumper(ctx, opts)
         if opts.is_debug() {
             d.dump_pattern(pat, true)
@@ -165,8 +165,8 @@ pub class ASTPrinter {
             return d.p.out.copy()
         }
 
-        var unsafe *prog = tu->program
-        var        n     = prog->items.size()
+        var *prog = tu->program
+        var n     = prog->items.size()
         for var i: usize = 0; i < n; ++i {
             var unsafe *item = prog->items.get(i)
             if item == &null {

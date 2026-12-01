@@ -74,8 +74,8 @@ pub class NamedIdentExpr derives Expr {
     ///   failure:         both null, node poisoned, one diagnostic (N(b)).
     /// One-writer rule: N writes these; inference promotes cell -> decl;
     /// nobody else touches them.
-    pub var resolved_decl:  *Decl?               = null
-    pub var candidate_cell: unsafe *OverloadCell = &null
+    pub var resolved_decl:  *Decl?         = null
+    pub var candidate_cell: *OverloadCell? = null
 
     /// The EnumVariantDecl this name builds: a payload-less ADT variant named
     /// bare as a value (`None` inside its enum), which is a construction. Null
@@ -240,7 +240,7 @@ pub class ChainExpr derives Expr {
         /// deferred overload set for this step: points INTO the frozen
         /// SymbolTable when overload resolution needs type info to pick.
         /// Same three-state contract as NamedIdentExpr::candidate_cell.
-        pub var candidate_cell: unsafe *OverloadCell = &null
+        pub var candidate_cell: *OverloadCell? = null
 
         /// The step's `T?` when the field path up to and including this
         /// step is a narrowed read (Compiler/Spec/Nullables.md#narrowed-reads, as on NamedIdentExpr):

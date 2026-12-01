@@ -2907,7 +2907,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// in `var y: i64 = elem`: the value the binder takes (the element, or
     /// its address for `*x`, or the nullable for `x?`) converts to it
     /// implicitly, and SC041E reports one that does not.
-    priv fn _bind_one(self, b: unsafe *Statements::Binding, t: *Type?, const_elem: bool = false) {
+    priv fn _bind_one(self, b: *Statements::Binding?, t: *Type?, const_elem: bool = false) {
         if b == &null || b->is_discard || b->decl == &null {
             return
         }
@@ -2924,7 +2924,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// Write `vd`, the declaration of binder `b`, the type of the value it
     /// takes (`shaped`, null when unknown), or the type written on it, which
     /// that value must convert to.
-    priv fn _type_binder(self, b: unsafe *Statements::Binding, vd: *VariableDecl, shaped: *Type?) {
+    priv fn _type_binder(self, b: *Statements::Binding, vd: *VariableDecl, shaped: *Type?) {
         if b->type_ == &null {
             if shaped != &null {
                 vd->type_ = shaped
@@ -2986,10 +2986,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// The type a binder takes from element type `t` before any written
     /// type applies: `*x` the element's address (to const when the element
     /// is reached read-only), `x?` the nullable.
-    priv fn _shape_binder(self,
-                          b:          unsafe *Statements::Binding,
-                          t:          *Type,
-                          const_elem: bool) -> *Type? {
+    priv fn _shape_binder(self, b: *Statements::Binding, t: *Type, const_elem: bool) -> *Type? {
         var *shaped? = canon_unqual(t)
         if b->shorthand.has(Statements::BindingShorthand::Pointer) {
             // An element reached through a `const T&` (a std::set's iterator)
@@ -3018,7 +3015,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                        at:         *Expr,
                        const_elem: bool = false) {
         if list->size() == 1 {
-            self._bind_one(list->get(0), t, const_elem)
+            self._bind_one(
+                unsafe (list->get(0) as *Statements::Binding?),
+                t,
+                const_elem,
+            )
+
             return
         }
 
@@ -3137,7 +3139,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             )
 
             if vd != &null {
-                self._type_binder(n->bindings.get(0), unwrap!(vd), canon_unqual(elem))
+                self._type_binder(unsafe (n->bindings.get(0) as *Statements::Binding), unwrap!(vd), canon_unqual(elem))
             }
         } else {
             self._bind_list(
@@ -3430,7 +3432,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     priv fn _whole_tuple_binder(self,
                                 n:        *Statements::RangedForStmt,
                                 f:        *FunctionDecl,
-                                b:        unsafe *Statements::Binding,
+                                b:        *Statements::Binding,
                                 elem:     *Type,
                                 arity:    usize,
                                 by_const: bool) {
@@ -3483,7 +3485,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     priv fn _check_iter_binder(self,
                                n:        *Statements::RangedForStmt,
                                f:        *FunctionDecl,
-                               b:        unsafe *Statements::Binding,
+                               b:        *Statements::Binding,
                                elem:     *Type,
                                form:     Statements::IterYield,
                                by_const: bool,
@@ -3593,9 +3595,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// is the `for` keyword (after `eval`, on an eval loop) and blanks,
     /// however many. False when that text is not the file's own, which only
     /// withholds a fix-it.
-    priv fn _bare_for_header(self,
-                             n: *Statements::RangedForStmt,
-                             b: unsafe *Statements::Binding) -> bool {
+    priv fn _bare_for_header(self, n: *Statements::RangedForStmt, b: *Statements::Binding) -> bool {
         var text = self.dyn()->sc->ctx->get_spelling(
             SourceRange(n->range.start, b->range.start),
         )
@@ -3665,7 +3665,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         )
 
         if n->bindings.size() == 1 {
-            self._bind_one(n->bindings.get(0), tt, by_const)
+            self._bind_one(
+                unsafe (n->bindings.get(0) as *Statements::Binding?),
+                tt,
+                by_const,
+            )
+
             return
         }
 
@@ -4059,7 +4064,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 }
             }
 
-            self._bind_one(b, ft)
+            self._bind_one(unsafe (b as *Statements::Binding?), ft)
         }
 
         return n

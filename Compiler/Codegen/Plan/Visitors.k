@@ -1026,7 +1026,7 @@ priv fn _push_param(p: *ParamDecl) -> bool {
 /// conditional extension block; one with a pack, or a parameter the push
 /// form cannot take as the coroutine does (_push_param); one whose body
 /// cannot be written twice (GenBodyScan).
-pub fn generator_push_form(f0: *FunctionDecl?, reg: unsafe *InstantiationRegistry) -> bool {
+pub fn generator_push_form(f0: *FunctionDecl?, reg: *InstantiationRegistry?) -> bool {
     if f0 == &null {
         return false
     }

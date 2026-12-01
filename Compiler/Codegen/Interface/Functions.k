@@ -940,7 +940,7 @@ extend InterfaceEmitter {
             return -1
         }
 
-        var unsafe *ps = self._cg->instances->partials_of(unwrap!(primary))
+        var unsafe *ps = unwrap!(self._cg->instances)->partials_of(unwrap!(primary))
         if ps == &null {
             return -1
         }

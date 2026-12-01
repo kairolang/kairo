@@ -255,14 +255,14 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             if st->resolved_decl != &null { // idempotent re-run.
                 a = self._anchor_after(
                     st->resolved_decl,
-                    st,
-                    self._through_of(a, st),
+                    unsafe (st as *ChainExpr::Step?),
+                    self._through_of(a, unsafe (st as *ChainExpr::Step?)),
                 )
 
                 continue
             }
 
-            a = self._bind_step(n, st, a)
+            a = self._bind_step(n, unsafe (st as *ChainExpr::Step), a)
         }
 
         if a.kind == AnchorKind::Dependent {
@@ -296,10 +296,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 // not an overload set N failed to collapse: the canonicals are
                 // distinct decls but the SCOPE is the union of their tables.
                 // Anything else in the cell is a real overload set.
-                var unsafe *cell   = id->candidate_cell
-                var        all_mod = cell->size() > 0
-                for var i: usize = 0; i < cell->size(); ++i {
-                    if !isa_and_present<Declarations::ModuleDecl>(cell->get(i)) {
+                var *cell?  = id->candidate_cell
+                var all_mod = unwrap!(cell)->size() > 0
+                for var i: usize = 0; i < unwrap!(cell)->size(); ++i {
+                    if !isa_and_present<Declarations::ModuleDecl>(unwrap!(cell)->get(i)) {
                         all_mod = false
                         break
                     }
@@ -314,9 +314,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 // Each candidate's whole ring, once: two reopenings of one
                 // ring would otherwise contribute it twice.
                 var have = llvm::DenseSet<u64>()
-                for var i: usize = 0; i < cell->size(); ++i {
+                for var i: usize = 0; i < unwrap!(cell)->size(); ++i {
                     NameLookup::module_scopes_once(
-                        cell->get(i),
+                        unwrap!(cell)->get(i),
                         &have,
                         &a.scopes,
                     )
@@ -471,7 +471,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// The anchor a bound decl provides for the NEXT step.
     priv fn _anchor_after(self,
                           d:       *Decl?,
-                          st:      unsafe *ChainExpr::Step,
+                          st:      *ChainExpr::Step?,
                           through: *Type? = null) -> Anchor {
         var a = Anchor()
         if d == &null {
@@ -717,7 +717,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// What a step's member is read through: the receiver's type for `.` /
     /// `->`, the type itself for `::` on a type.
-    priv fn _through_of(self, const a: Anchor, st: unsafe *ChainExpr::Step) -> *Type? {
+    priv fn _through_of(self, const a: Anchor, st: *ChainExpr::Step?) -> *Type? {
         if st != &null
             && st->access_kind == ChainExpr::AccessKind::ColonColon
             && a.kind == AnchorKind::Type {
@@ -830,7 +830,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// Bind one `::`/`.` step against `a`, exactly as run() would.
     /// PRE: prepare() has been called on this instance.
-    fn bind_step(self, chain: *ChainExpr, st: unsafe *ChainExpr::Step, a: Anchor) -> Anchor {
+    fn bind_step(self, chain: *ChainExpr, st: *ChainExpr::Step, a: Anchor) -> Anchor {
         self._from_typer = true
         var r = self._bind_step(chain, st, a)
         self._from_typer = false
@@ -866,7 +866,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// # One step
 
-    priv fn _bind_step(self, chain: *ChainExpr, st: unsafe *ChainExpr::Step, a: Anchor) -> Anchor {
+    priv fn _bind_step(self, chain: *ChainExpr, st: *ChainExpr::Step, a: Anchor) -> Anchor {
         var at  = st->range
         var loc = st->range.start.id
         if st->name != &null {
@@ -941,14 +941,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             if a.kind == AnchorKind::Module {
                 // Search every scope the anchor denotes and union the hits.
                 var cands:  [*Decl]
-                var nhit:   usize                = 0
-                var frozen: unsafe *OverloadCell = &null
+                var nhit:   usize          = 0
+                var frozen: *OverloadCell? = null
                 for var si: usize = 0; si < a.scopes.size(); ++si {
-                    var unsafe *cell = self.ml.in_scope(
-                        a.scopes[si],
-                        name,
-                        spelled,
-                    )
+                    var *cell? = self.ml.in_scope(a.scopes[si], name, spelled)
 
                     if cell == &null {
                         continue
@@ -985,7 +981,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     // are part of its surface too, and they live in its
                     // OVERLAY rather than that table (Compiler/Spec/Imports.md#re-exports).
                     for var si: usize = 0; si < a.scopes.size(); ++si {
-                        var unsafe *rx = self.ml.reexport_lookup(
+                        var *rx? = self.ml.reexport_lookup(
                             a.scopes[si],
                             spelled,
                         )
@@ -1287,7 +1283,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// The object a `.` / `->` step on `a` reads is const: `a`'s own cv,
     /// read through a C++ reference, or its pointee's after an arrow.
-    priv fn _object_const(self, const a: Anchor, st: unsafe *ChainExpr::Step) -> bool {
+    priv fn _object_const(self, const a: Anchor, st: *ChainExpr::Step) -> bool {
         var *t? = a.ty
         if st->access_kind == ChainExpr::AccessKind::Arrow
             || st->access_kind == ChainExpr::AccessKind::QuestionArrow {
@@ -1305,7 +1301,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// A conversion of the receiver is written for `x.m` and for `p->m`
     /// on a pointer. A `?.` / `?->` step, and `->` through a record's
     /// `op ->`, keep the plain miss.
-    priv fn _hop_separator(self, const a: Anchor, st: unsafe *ChainExpr::Step) -> bool {
+    priv fn _hop_separator(self, const a: Anchor, st: *ChainExpr::Step) -> bool {
         if st->access_kind == ChainExpr::AccessKind::Dot {
             return true
         }
@@ -1324,7 +1320,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// typer's anchor carries for every receiver: the declared-type walk
     /// leaves the step for it, as it leaves a nullable's.
     priv fn _bind_hop(self,
-                      st:            unsafe *ChainExpr::Step,
+                      st:            *ChainExpr::Step,
                       loc:           u32,
                       at:            SourceRange,
                       const a:       Anchor,
@@ -1428,7 +1424,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// the next anchor in `out` when either view declares the name; false
     /// leaves the miss to the caller.
     priv fn _bind_array_view(self,
-                             st:            unsafe *ChainExpr::Step,
+                             st:            *ChainExpr::Step,
                              loc:           u32,
                              at:            SourceRange,
                              const a:       Anchor,
@@ -1555,7 +1551,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// a dot on a pointer); _bind_step diagnoses those. Shared with the
     /// idempotent re-run in traverse_chain_expr so the receiver a field is
     /// read through cannot differ between the first bind and the re-run.
-    priv fn _receiver_of(self, const a: Anchor, st: unsafe *ChainExpr::Step) -> *Type? {
+    priv fn _receiver_of(self, const a: Anchor, st: *ChainExpr::Step?) -> *Type? {
         if a.kind != AnchorKind::Value || st == &null {
             return &null
         }
@@ -1608,7 +1604,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// Not through `?.`, which ExtensionLowering takes no requirement call
     /// through. Nothing without the lang item.
     priv fn _copyable_member(self,
-                             st:            unsafe *ChainExpr::Step,
+                             st:            *ChainExpr::Step,
                              ty:            *Type?,
                              const spelled: string,
                              name:          DeclName,
@@ -1668,7 +1664,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// `st` is bound to the Copyable lang item's `copy`: on a bounded
     /// parameter through its bound, on any other type by _copyable_member.
     /// CallTyping asks: `p.copy()` on a pointer has the pointer as `Self`.
-    fn binds_lang_copy(self, st: unsafe *ChainExpr::Step) -> bool {
+    fn binds_lang_copy(self, st: *ChainExpr::Step?) -> bool {
         if st == &null || st->resolved_decl == &null || unwrap!(st->resolved_decl)->semantic_dc == &null {
             return false
         }
@@ -1685,14 +1681,14 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// `st` is bound to a member an `extend T?` declares: a member of the
     /// nullable itself, so a `.` on it reads no value. MemberTyping
     /// asks before it narrows a nullable receiver or reports it unchecked.
-    fn binds_nullable_member(self, st: unsafe *ChainExpr::Step) -> bool {
+    fn binds_nullable_member(self, st: *ChainExpr::Step?) -> bool {
         if st == &null {
             return false
         }
 
         var *d? = st->resolved_decl
-        if d == &null && st->candidate_cell != &null && st->candidate_cell->size() > 0 {
-            d = st->candidate_cell->get(0)
+        if d == &null && st->candidate_cell != &null && unwrap!(st->candidate_cell)->size() > 0 {
+            d = unwrap!(st->candidate_cell)->get(0)
         }
 
         if d == &null
@@ -1715,10 +1711,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// `st`: is the step a member of `extend T?`? A step this binder left
     /// unbound (a field path, `h.n.f()`) is bound here first, on the
     /// nullable, when such an extension declares the name.
-    fn nullable_member_step(self,
-                            chain: *ChainExpr,
-                            st:    unsafe *ChainExpr::Step,
-                            cur:   *Type?) -> bool {
+    fn nullable_member_step(self, chain: *ChainExpr, st: *ChainExpr::Step?, cur: *Type?) -> bool {
         if st == &null || cur == &null {
             return false
         }
@@ -1753,7 +1746,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// `Null<T>` (lang item), so that spelling peels too. `?.` on a
     /// non-nullable proceeds as-is here; MemberTyping reports it (SC001E,
     /// Compiler/Spec/Nullables.md#safe-access).
-    priv fn _peel_maybe(self, t: *Type?, st: unsafe *ChainExpr::Step) -> *Type? {
+    priv fn _peel_maybe(self, t: *Type?, st: *ChainExpr::Step) -> *Type? {
         var maybe = st->access_kind == ChainExpr::AccessKind::QuestionDot
             || st->access_kind == ChainExpr::AccessKind::QuestionArrow
         if !maybe || t == &null {
@@ -1784,17 +1777,17 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     ///   mixed / >1 non-fn   -> ambiguous: two distinct entities under one
     ///                          name reached through different bases.
     priv fn _commit(self,
-                    st:      unsafe *ChainExpr::Step,
+                    st:      *ChainExpr::Step,
                     loc:     u32,
                     cands:   unsafe *[*Decl],
                     owner:   *Decl?,
-                    frozen:  unsafe *OverloadCell,
+                    frozen:  *OverloadCell?,
                     through: *Type? = null) -> Anchor {
         // C++ tag hiding between header decls (`struct timezone` beside
         // `extern long timezone`): an aliased ffi import unions every
         // closure header's scope, so the two can meet in one step. The set
         // shrinks, so the frozen cell no longer is it.
-        var unsafe *exact = frozen
+        var *exact? = frozen
         if ffi_hide_tags(cands) {
             exact = &null
         }
@@ -1931,13 +1924,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         // Overload set. Reuse the frozen cell when it is exactly the set;
         // otherwise union into a sema-owned cell (dies with sema_alloc).
-        var cell: unsafe *OverloadCell = &null
+        var cell: *OverloadCell? = null
         if exact != &null && exact->size() == n {
             cell = exact
         } else {
-            cell = self.sc->ctx->alloc_init_sema_cleanup<OverloadCell>()
+            cell = unsafe (self.sc->ctx->alloc_init_sema_cleanup<OverloadCell>() as *OverloadCell?)
             for var i: usize = 0; i < n; ++i {
-                cell->append((*cands)[i])
+                unwrap!(cell)->append((*cands)[i])
             }
         }
 
@@ -2366,7 +2359,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     }
 
     /// One step whose left side is dependent.
-    priv fn _bind_dependent_step(self, st: unsafe *ChainExpr::Step, a: Anchor) -> Anchor {
+    priv fn _bind_dependent_step(self, st: *ChainExpr::Step, a: Anchor) -> Anchor {
         var at  = st->range
         var loc = st->range.start.id
         if st->name != &null {
@@ -2526,7 +2519,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// The member `st` names among bounds `b` (a parameter's, or an
     /// associated type's own), `pname` spelling what they bound.
     priv fn _bind_through_bounds(self,
-                                 st:          unsafe *ChainExpr::Step,
+                                 st:          *ChainExpr::Step,
                                  const a:     Anchor,
                                  b:           unsafe *Self::ParamBounds,
                                  const pname: string,
@@ -2783,12 +2776,12 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 sm->get_fid(e->range.start) as u32,
             ) {
             var need = ""
-            for var i: usize = 0; i < e->gate->paths.size(); ++i {
+            for var i: usize = 0; i < unwrap!(e->gate)->paths.size(); ++i {
                 if i > 0 {
                     need += "', '"
                 }
 
-                need += e->gate->paths[i]
+                need += unwrap!(e->gate)->paths[i]
             }
 
             b.note(
@@ -2883,7 +2876,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return
         }
 
-        var unsafe *cell = self.ml.in_scope(
+        var *cell? = self.ml.in_scope(
             NameLookup::context_of(prim),
             name,
             spelled,
@@ -3094,8 +3087,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return
         }
 
-        for var i: usize = 0; i < cell.cell->size(); ++i {
-            var *d? = cell.cell->get(i)
+        for var i: usize = 0; i < unwrap!(cell.cell)->size(); ++i {
+            var *d? = unwrap!(cell.cell)->get(i)
             if d != &null && isa<Declarations::FunctionDecl>(d) {
                 out.push(d)
             }

@@ -130,7 +130,7 @@ pub class <T: type> PatternTyping {
 
     /// # entry
 
-    fn type_pattern(self, p: unsafe *AstPattern, scrutinee: *Type?) {
+    fn type_pattern(self, p: *AstPattern?, scrutinee: *Type?) {
         if p == &null {
             return
         }
@@ -179,7 +179,7 @@ pub class <T: type> PatternTyping {
             case PatternKind::BindingPattern {
                 self._type_binder(cast<BindingPattern>(p), st)
             } case PatternKind::LiteralPattern {
-                var unsafe *l = cast<LiteralPattern>(p)
+                var *l = cast<LiteralPattern>(p)
                 if l->value != &null {
                     self.dyn()->type_of(l->value, st)
                     if st != &null {
@@ -195,9 +195,9 @@ pub class <T: type> PatternTyping {
             } case PatternKind::RangePattern {
                 self._type_range(cast<RangePattern>(p), st)
             } case PatternKind::TupleDestructurePattern {
-                var unsafe *tp   = cast<TupleDestructurePattern>(p)
-                var        have  = st != &null && self.dyn()->tu.is_tuple(st)
-                var        elems = self.dyn()->tu.tuple_elems(st)
+                var *tp   = cast<TupleDestructurePattern>(p)
+                var have  = st != &null && self.dyn()->tu.is_tuple(st)
+                var elems = self.dyn()->tu.tuple_elems(st)
                 if st != &null && !have && !st->is_dependent() {
                     self.dyn()->sc->diag->report(
                         DiagID::SC041E,
@@ -224,13 +224,13 @@ pub class <T: type> PatternTyping {
                     )
                 }
             } case PatternKind::AlternationPattern {
-                var unsafe *a = cast<AlternationPattern>(p)
+                var *a = cast<AlternationPattern>(p)
                 for var i: usize = 0; i < a->alternatives.size(); ++i {
                     self.type_pattern(a->alternatives[i], st)
                 }
             } case PatternKind::SlicePattern {
-                var unsafe *s           = cast<SlicePattern>(p)
-                var        elem: *Type? = self.dyn()->tu.container_elem(st)
+                var *s           = cast<SlicePattern>(p)
+                var elem: *Type? = self.dyn()->tu.container_elem(st)
                 for var i: usize = 0; i < s->prefix.size(); ++i {
                     self.type_pattern(s->prefix[i], elem)
                 }
@@ -243,7 +243,7 @@ pub class <T: type> PatternTyping {
                     self.type_pattern(s->rest_binding, st)
                 }
             } case PatternKind::ConstructorPattern {
-                var unsafe *c = cast<ConstructorPattern>(p)
+                var *c = cast<ConstructorPattern>(p)
                 self._type_ctor(
                     p,
                     c->head,
@@ -254,7 +254,7 @@ pub class <T: type> PatternTyping {
                     st,
                 )
             } case PatternKind::UnresolvedConstructorPattern {
-                var unsafe *c = cast<UnresolvedConstructorPattern>(p)
+                var *c = cast<UnresolvedConstructorPattern>(p)
                 self._type_ctor(
                     p,
                     c->head,
@@ -285,7 +285,7 @@ pub class <T: type> PatternTyping {
     /// An ADT that declares no `op ==` compares by variant only: `case K`
     /// would take every value of K's variant whatever its payload, so it is
     /// refused rather than widened.
-    priv fn _type_eq_test(self, p: unsafe *AstPattern, value: *Expr?, st: *Type?) {
+    priv fn _type_eq_test(self, p: *AstPattern, value: *Expr?, st: *Type?) {
         if p->is_poisoned()
             || value == &null
             || value->is_poisoned()
@@ -359,7 +359,7 @@ pub class <T: type> PatternTyping {
 
     /// # binders
 
-    priv fn _type_binder(self, b: unsafe *BindingPattern, st: *Type?) {
+    priv fn _type_binder(self, b: *BindingPattern, st: *Type?) {
         var *vd? = dyn_cast_if_present<VariableDecl>(b->decl)
         if vd == &null {
             return
@@ -440,8 +440,8 @@ pub class <T: type> PatternTyping {
 
     /// # ranges
 
-    priv fn _type_range(self, r: unsafe *RangePattern, st: *Type?) {
-        var unsafe *p = unsafe (r as unsafe *AstPattern)
+    priv fn _type_range(self, r: *RangePattern, st: *Type?) {
+        var *p = unsafe (r as *AstPattern)
         var is_char = st != &null && self.dyn()->tu.is_builtin(st, BuiltinKind::Char)
         if st != &null && !st->is_dependent() && !self.dyn()->tu.is_integer(st) && !is_char {
             self.dyn()->sc->diag->report(
@@ -562,12 +562,12 @@ pub class <T: type> PatternTyping {
     /// # constructor heads
 
     priv fn _type_ctor(self,
-                       p:          unsafe *AstPattern,
+                       p:          *AstPattern,
                        head:       *Expr?,
                        is_dotted:  bool,
                        dotted:     Token,
                        has_parens: bool,
-                       subs:       FrozenList<unsafe *AstPattern>,
+                       subs:       FrozenList<*AstPattern>,
                        st:         *Type?) {
         var ps = PatternSpace(self.dyn()->sc)
 
@@ -779,11 +779,11 @@ pub class <T: type> PatternTyping {
 
     /// Names first, then positions; see the file header.
     priv fn _map_payload(self,
-                         p:           unsafe *AstPattern,
+                         p:           *AstPattern,
                          rd:          *Decl?,
                          const owner: string,
                          has_parens:  bool,
-                         subs:        FrozenList<unsafe *AstPattern>,
+                         subs:        FrozenList<*AstPattern>,
                          st:          *Type,
                          ps:          *PatternSpace) {
         var fields: [*FieldDecl] = ps->fields_of_resolved(rd)
@@ -830,15 +830,15 @@ pub class <T: type> PatternTyping {
         }
 
         for var i: usize = 0; i < subs.size(); ++i {
-            var unsafe *sp = subs[i]
+            var *sp = subs[i]
             if sp == &null {
                 continue
             }
 
             var idx: i32 = -1
             if sp->kind == PatternKind::BindingPattern {
-                var unsafe *bp  = cast<BindingPattern>(sp)
-                var        want = self.dyn()->sc->ctx->get_spelling(bp->name)
+                var *bp  = cast<BindingPattern>(sp)
+                var want = self.dyn()->sc->ctx->get_spelling(bp->name)
                 for var k: usize = 0; k < fields.size(); ++k {
                     if self.dyn()->tu.decl_name(fields[k]) == want {
                         idx = (k as i32)
@@ -907,10 +907,10 @@ pub class <T: type> PatternTyping {
     /// a binder of a pack field names as its type (`.Err(var e: f64)`), or
     /// the only one; -1 after reporting why there is none.
     priv fn _pat_pick_element(self,
-                              p:           unsafe *AstPattern,
+                              p:           *AstPattern,
                               v:           *EnumVariantDecl,
                               const owner: string,
-                              subs:        FrozenList<unsafe *AstPattern>,
+                              subs:        FrozenList<*AstPattern>,
                               st:          *Type,
                               ve:          *VariadicEnum,
                               pes:         unsafe *[*Type]) -> i32 {
@@ -940,10 +940,10 @@ pub class <T: type> PatternTyping {
             return -1
         }
 
-        var pick:  i32                    = -1
-        var named: unsafe *BindingPattern = &null // a binder of a pack field, typed or not.
+        var pick:  i32              = -1
+        var named: *BindingPattern? = null // a binder of a pack field, typed or not.
         for var i: usize = 0; i < subs.size(); ++i {
-            var unsafe *bp = dyn_cast<BindingPattern>(subs[i])
+            var *bp? = dyn_cast<BindingPattern>(subs[i])
             if bp == &null {
                 continue
             }
@@ -1033,7 +1033,7 @@ pub class <T: type> PatternTyping {
         return -1
     }
 
-    priv fn _type_subs_unknown(self, subs: FrozenList<unsafe *AstPattern>) {
+    priv fn _type_subs_unknown(self, subs: FrozenList<*AstPattern>) {
         for var i: usize = 0; i < subs.size(); ++i {
             self.type_pattern(subs[i], &null)
         }

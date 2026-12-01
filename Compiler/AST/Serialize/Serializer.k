@@ -143,7 +143,13 @@ fn hook_alloc(ar: *ASTArchive, cat: u8) -> unsafe *void {
     }
 
     if cat == CAT_PATTERN {
-        return unsafe (pattern_alloc(ar) as unsafe *void)
+        var p: *AstPattern? = pattern_alloc(ar)
+        if p? {
+            var made: *AstPattern = p
+            return unsafe (made as unsafe *void)
+        }
+
+        return &null
     }
 
     return &null
@@ -159,7 +165,7 @@ fn hook_io(ar: *ASTArchive, cat: u8, p: unsafe *void) {
     } else if cat == CAT_TYPE {
         type_io(ar, unsafe (p as unsafe *Type as *Type))
     } else if cat == CAT_PATTERN {
-        pattern_io(ar, unsafe (p as unsafe *AstPattern))
+        pattern_io(ar, unsafe (p as unsafe *AstPattern as *AstPattern))
     }
 }
 
@@ -263,8 +269,8 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
     ar->decl_arena_list(&tu->dc_decls)
 
     // The program: its top-level items, in source order.
-    var unsafe *prog       = tu->program
-    var        have: usize = 0
+    var *prog       = tu->program
+    var have: usize = 0
     if prog != &null {
         have = prog->items.size()
     }
@@ -273,7 +279,7 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
     ar->flag(&has_prog)
     if has_prog {
         if ar->reading() {
-            prog        = ar->ctx->alloc_init<Program>(ar->ctx->fid, ar->ctx)
+            prog = unsafe (ar->ctx->alloc_init<Program>(ar->ctx->fid, ar->ctx) as *Program)
             tu->program = prog
         }
 
@@ -469,7 +475,7 @@ pub class ASTBinWriter {
             return false
         }
 
-        var unsafe *tree = ar->tree_bytes()
+        var *tree = ar->tree_bytes()
 
         self.out.clear()
         self.out.put_u32le(AST_MAGIC)

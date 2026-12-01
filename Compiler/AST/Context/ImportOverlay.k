@@ -63,12 +63,12 @@ pub enum OverlayTargetKind derives u8 {
 /// The pointers come first and the byte-sized fields last, so a target is
 /// 32 bytes, not 48: an entry holds one in a block of its own.
 pub class OverlayTarget {
-    pub var cell:    unsafe *OverloadCell = &null ///< set iff kind == FunctionSet.
-    pub var decl:    *Decl?               = null ///< set for Type/ModuleHandle.
-    pub var origin:  *ImportDecl?         = null ///< the source import.
-    pub var src_fid: u32                  = 0 ///< source module fid (for dumps/diagnostics).
-    pub var kind:    OverlayTargetKind    = OverlayTargetKind::Type
-    pub var vis:     OverlayVisibility    = OverlayVisibility::Public
+    pub var cell:    *OverloadCell?    = null ///< set iff kind == FunctionSet.
+    pub var decl:    *Decl?            = null ///< set for Type/ModuleHandle.
+    pub var origin:  *ImportDecl?      = null ///< the source import.
+    pub var src_fid: u32               = 0 ///< source module fid (for dumps/diagnostics).
+    pub var kind:    OverlayTargetKind = OverlayTargetKind::Type
+    pub var vis:     OverlayVisibility = OverlayVisibility::Public
     /// A C/C++ tag hidden by an imported ordinary name under the same key
     /// (`struct timezone` beside `extern long timezone`). Kept for dumps,
     /// left out of `merged` and of the ambiguity count. One writer: I.
@@ -205,18 +205,18 @@ pub class ImportOverlay {
     /// u32(-1) is both "no ident" and DenseMap<u32>'s empty key, which
     /// asserts even on a find. Entries live in _arena; entry_for() hands
     /// out pointers that _fold_reexports holds across later entry_for()s.
-    priv var _entries: llvm::MapVector<u64, unsafe *OverlayEntry>
+    priv var _entries: llvm::MapVector<u64, *OverlayEntry>
     priv var _arena:   llvm::SpecificBumpPtrAllocator<OverlayEntry>
     priv var _state:   OverlayState                                 = OverlayState::Building
     /// Null unless --dump-import-uses is set (FrontendAction::_sema).
-    pub var uses: unsafe *ImportUseLog = &null
+    pub var uses: *ImportUseLog? = null
 
     fn ImportOverlay(self) {
         self._state = OverlayState::Building
     }
 
     /// Get-or-create the entry for this-TU imm `key`. Write path (I only).
-    pub fn entry_for(self, key: u32) -> unsafe *OverlayEntry {
+    pub fn entry_for(self, key: u32) -> *OverlayEntry {
         eval if defined!(DEBUG) {
             if self._state == OverlayState::Frozen {
                 kairo::std::ice_fail(
@@ -229,7 +229,7 @@ pub class ImportOverlay {
         if *slot == &null {
             var unsafe *e = self._arena.Allocate(1)
             __builtin_construct_at<OverlayEntry>(unsafe (e as unsafe *u8))
-            *slot = e
+            *slot = unsafe (e as *OverlayEntry)
         }
 
         return *slot
@@ -309,14 +309,14 @@ pub class ImportOverlay {
     /// The unioned candidate cell for this-TU imm `key`, or null if the name
     /// was never imported. Returns the entry's `merged` view so the caller
     /// stays cell-shaped; ambiguity was already diagnosed in I.
-    pub fn lookup_ident(self, key: u32) -> unsafe *OverloadCell {
+    pub fn lookup_ident(self, key: u32) -> *OverloadCell? {
         self._dep_note(key)
         var unsafe *it = self._entries.find(key as u64)
         if it == self._entries.end() {
             return &null
         }
 
-        return unsafe &it->second->merged
+        return &it->second->merged
     }
 
     /// A read of this overlay by key, hit or miss, goes into the dependency
@@ -335,7 +335,7 @@ pub class ImportOverlay {
 
     /// The full entry (targets + visibility facts) for a key, or null. N reads
     /// this for access diagnostics; dumps read it for --print-imports.
-    pub fn entry(self, key: u32) -> unsafe *OverlayEntry {
+    pub fn entry(self, key: u32) -> *OverlayEntry? {
         self._dep_note(key)
         var unsafe *it = self._entries.find(key as u64)
         if it == self._entries.end() {
@@ -349,7 +349,7 @@ pub class ImportOverlay {
 
     pub class Row {
         pub var key:   u32
-        pub var entry: unsafe *OverlayEntry
+        pub var entry: *OverlayEntry
     }
 
     pub fn collect_rows(self, @inout out: [Self::Row]) {

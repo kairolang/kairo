@@ -124,7 +124,7 @@ pub struct Elem {
     var stmt:    *Stmt?            = null
     var expr:    *Expr?            = null
     var variant: *EnumVariantDecl? = null
-    var mcase:   unsafe *MatchCase = &null
+    var mcase:   *MatchCase?       = null
 }
 
 pub struct ListOut {
@@ -585,7 +585,7 @@ pub class Formatter {
         return self._text(self.base, self.base + self.size)
     }
 
-    fn run(self, prog: unsafe *Program) -> string {
+    fn run(self, prog: *Program) -> string {
         var els: [Elem]
         for var i: usize = 0; i < prog->items.size(); ++i {
             var unsafe *item = prog->items.get(i)
@@ -3053,7 +3053,11 @@ pub class Formatter {
             }
 
             els.push(
-                Elem { start: mc->range.start.raw(), end: mc->range.end.raw(), mcase: mc },
+                Elem {
+                    start: mc->range.start.raw(),
+                    end:   mc->range.end.raw(),
+                    mcase: unsafe (mc as *MatchCase?),
+                },
             )
         }
 
@@ -3083,7 +3087,7 @@ pub class Formatter {
         )
     }
 
-    priv fn _case(self, mc: unsafe *MatchCase, st: u32, en: u32) -> Doc {
+    priv fn _case(self, mc: *MatchCase, st: u32, en: u32) -> Doc {
         if mc->body == &null {
             if mc->expression != &null && self._case_grid_applies(mc) {
                 var v = self._case_value(mc, st)
@@ -3105,7 +3109,7 @@ pub class Formatter {
         return self._hb(st, mc->body)
     }
 
-    priv fn _case_grid_applies(self, mc: unsafe *MatchCase) -> bool {
+    priv fn _case_grid_applies(self, mc: *MatchCase) -> bool {
         return rules().case_grid && !mc->is_default && mc->patterns.size() > case_grid_min()
     }
 
@@ -3114,7 +3118,7 @@ pub class Formatter {
     /// `b` (a `where` guard) as written. Nothing when the header is not
     /// exactly `case p, p, ...`: a comment, a macro, a multi-line pattern, or
     /// anything but one `,` between two patterns.
-    priv fn _case_head(self, mc: unsafe *MatchCase, st: u32, b: u32) -> Doc {
+    priv fn _case_head(self, mc: *MatchCase, st: u32, b: u32) -> Doc {
         var kc = self._sig_after(st)
         if self._kind_at(kc) != TokenKind::KwCase
             || self._comment_in(st, b)
@@ -3128,7 +3132,7 @@ pub class Formatter {
         var prev        = self.toks[kc].end
         var first       = true
         for var i: usize = 0; i < n; ++i {
-            var unsafe *p = mc->patterns[i]
+            var *p = mc->patterns[i]
             if p == &null || p->range.is_invalid() {
                 return Doc::nothing()
             }
@@ -3184,7 +3188,7 @@ pub class Formatter {
     /// A value arm `case p => v` laid out: the header (a grid under rule
     /// 6) up to the `=>`, then the value from the tree. Nothing when the
     /// arm is not exactly that.
-    priv fn _case_value(self, mc: unsafe *MatchCase, st: u32) -> Doc {
+    priv fn _case_value(self, mc: *MatchCase, st: u32) -> Doc {
         var *v? = mc->expression
         if v == &null {
             return Doc::nothing()
@@ -5107,7 +5111,7 @@ pub class Formatter {
                 return self._ev(x)
             }
 
-            var d = self._case_value(mc, st)
+            var d = self._case_value(unsafe (mc as *MatchCase), st)
             if d.is_empty() {
                 return self._ev(x)
             }

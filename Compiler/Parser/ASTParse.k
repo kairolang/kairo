@@ -496,7 +496,7 @@ pub class ASTParse
             self.ctx,
         )
 
-        self.tu->program = program
+        self.tu->program = unsafe (program as *Program)
         self.scope.push(ScopeKind::Block, self.tu)
 
         var warn_count_base = self.diag->warn_count()
@@ -525,7 +525,11 @@ pub class ASTParse
             // attribute of what follows it: taken here, before the routing
             // below could stamp it on the next declaration.
             if self._global_alloc_ahead() {
-                self._parse_global_allocator(program, &annot)
+                self._parse_global_allocator(
+                    unsafe (program as *Program),
+                    &annot,
+                )
+
                 while self._is_terminator_tok(self._current) {
                     self.advance_raw()
                 }
@@ -580,11 +584,14 @@ pub class ASTParse
             var errs_before = self.diag->error_count()
             self._top_item_failed = false
             var ok = if self._routes_to_decl(k) => (self._parse_top_decl(
-                         program,
+                         unsafe (program as *Program),
                          &annot,
                          k,
                      ))
-                     else => self._parse_top_stmt(program, &annot)
+                     else => self._parse_top_stmt(
+                         unsafe (program as *Program),
+                         &annot,
+                     )
 
             // An item that failed with no error said about it (a null from
             // the production, or a recovery node) dropped the rest of the
@@ -908,7 +915,7 @@ pub class ASTParse
     /// ### Returns
     /// false to stop the top-level loop (fatal or unroutable).
     priv fn _parse_top_decl(self,
-                            program: unsafe *Program,
+                            program: *Program,
                             annot:   *Self::PendingAnnotations,
                             k:       TokenKind) -> bool {
         var at   = self.c_idx
@@ -948,9 +955,7 @@ pub class ASTParse
     ///
     /// ### Returns
     /// false to stop the top-level loop (null).
-    priv fn _parse_top_stmt(self,
-                            program: unsafe *Program,
-                            annot:   *Self::PendingAnnotations) -> bool {
+    priv fn _parse_top_stmt(self, program: *Program, annot: *Self::PendingAnnotations) -> bool {
         var *s? = self.parse_stmt()
         if s == &null {
             return false
@@ -1018,12 +1023,12 @@ pub class ASTParse
     /// type is an indexer/parser disagreement; we stay silent here and
     /// let sema's resolve-or-error path surface it with context.
     priv fn _wire_scopes(self) {
-        var unsafe *root = self.ctx->hoisted->root()
+        var *root = self.ctx->hoisted->root()
         self.tu->set_scope(root)
         self._wire_dc_children(unsafe (self.tu as *DeclContext), root)
     }
 
-    priv fn _wire_dc_children(self, dc: *DeclContext, node: unsafe *DisambigNode) {
+    priv fn _wire_dc_children(self, dc: *DeclContext, node: *DisambigNode) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i { // FIXME
             var *d = *dc->dc_decls.get(i) // FIXME
             if d == &null {
@@ -1065,7 +1070,7 @@ pub class ASTParse
                 continue // fns/vars: no trie children; ScopeStack covers bodies
             }
 
-            var unsafe *child = node->get_child(
+            var *child? = node->get_child(
                 self.ctx->hoisted->intern_tok(name_tok),
             )
 
@@ -1116,7 +1121,7 @@ pub class ASTParse
         self._collect_symbols(tu_dc, tu_dc, u32::MAX)
 
         // top-level DeclStmt-wrapped decls (script-style `var x = 5`).
-        var unsafe *prog = self.tu->program
+        var *prog = self.tu->program
         if prog != &null {
             for var i: usize = 0; i < prog->items.size(); ++i {
                 var unsafe *item = prog->items.get(i)
@@ -3060,9 +3065,7 @@ pub class ASTParse
     /// (CompilerInstance::_reject_second_global_allocator, and kld
     /// for objects built apart). `annot` is what stood before it:
     /// nothing there has a declaration to apply to.
-    priv fn _parse_global_allocator(self,
-                                    program: unsafe *Program,
-                                    annot:   *Self::PendingAnnotations) {
+    priv fn _parse_global_allocator(self, program: *Program, annot: *Self::PendingAnnotations) {
         var at = self._current->range
         self.advance() // `@`
         self.advance() // `set_global_allocator`

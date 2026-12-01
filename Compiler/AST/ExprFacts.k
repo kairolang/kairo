@@ -161,8 +161,8 @@ pub fn callee_expr_decl(callee: *Expr,
         if ni->resolved_decl == &null
             && opts.has(CalleeOpt::CandidateCell)
             && ni->candidate_cell != &null
-            && ni->candidate_cell->size() == 1 {
-            return ni->candidate_cell->get(0)
+            && unwrap!(ni->candidate_cell)->size() == 1 {
+            return unwrap!(ni->candidate_cell)->get(0)
         }
 
         return ni->resolved_decl

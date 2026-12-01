@@ -337,7 +337,7 @@ extend Speller {
         var *r  = cast<RecordType>(c)
         var *d? = r->decl
         if DeclFacts::decl_is_instance(d) {
-            var *e? = self._cg->instances->entry_of(d)
+            var *e? = unwrap!(self._cg->instances)->entry_of(d)
             if e == &null {
                 self._ice(
                     unwrap!(d)->range,

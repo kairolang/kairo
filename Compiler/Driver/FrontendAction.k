@@ -1112,7 +1112,7 @@ pub class FrontendAction {
                     hs = view->shared
                 }
 
-                self._ci->header_index()->index(hs)
+                unwrap!(self._ci->header_index())->index(hs)
                 // The set's build-time clang diagnostics, buffered on the pool
                 // thread (HeaderSet::diag_buf): into the engine now the build
                 // has joined. A set shared by several TUs drains once.
@@ -1181,8 +1181,8 @@ pub class FrontendAction {
         // mutex; it is normally long done by now. Timed apart from init so a
         // stall reads as what it is.
         {
-            var        *be? = self._ci->backend()
-            var unsafe *bi  = self._ci->builtins()
+            var *be? = self._ci->backend()
+            var *bi? = self._ci->builtins()
             if be != &null && bi != &null {
                 {
                     var _tj = TimeRegion("BuiltinStartupJoin")
@@ -1206,9 +1206,9 @@ pub class FrontendAction {
                 bi->init(
                     be->oracle(),
                     self._ci->sm(),
-                    self._ci->header_index(),
+                    unwrap!(self._ci->header_index()),
                     self._global_scope,
-                    self._ci->foreign_registry(),
+                    unwrap!(self._ci->foreign_registry()),
                 )
             }
         }
@@ -1769,7 +1769,7 @@ pub class FrontendAction {
                     hs = view->shared
                 }
 
-                self._ci->header_index()->index(hs)
+                unwrap!(self._ci->header_index())->index(hs)
                 hs->drain_diags(self._ci->diag(), self._ci->sm())
                 self._attach_ffi_edges(htu, hctx, hs, view)
                 htu->header_set = unsafe (hs as unsafe *void)
@@ -1832,12 +1832,12 @@ pub class FrontendAction {
 
         var groups = ImportGroups()
         groups.build(order, self._global_scope)
-        var effects: EffectTable
-        var ngroups = ((groups.starts.size() - 1) as u64)
-        var unsafe *reg                        = self._global_scope->instances()
-        var        rank_base                   = reg->reserve_ranks(ngroups)
-        var        relive:    [*InstanceEntry]
-        var        relive_at: [SourceRange]
+        var effects:   EffectTable
+        var ngroups                     = ((groups.starts.size() - 1) as u64)
+        var *reg                        = self._global_scope->instances()
+        var rank_base                   = reg->reserve_ranks(ngroups)
+        var relive:    [*InstanceEntry]
+        var relive_at: [SourceRange]
         reg->relive_log = unsafe &relive
         reg->relive_at  = unsafe &relive_at
         for var g: usize = 0; g + 1 < groups.starts.size(); ++g {
@@ -1930,7 +1930,7 @@ pub class FrontendAction {
         // A C++ stand-in a re-read record adopted keeps the layout clang
         // was given the first time: the record's interface hash, which is
         // its layout, has to be the one it had.
-        var unsafe *freg = self._ci->foreign_registry()
+        var *freg? = self._ci->foreign_registry()
         if freg != &null && freg->adopted.size() > 0 {
             var new_i           = llvm::StringMap<u32>()
             var new_v: [string]
@@ -2158,9 +2158,9 @@ pub class FrontendAction {
     /// file holds an old tree) and tier_finish / refresh accepted the
     /// result.
     pub fn sweep_retired(self, dead: unsafe *kairo::AddrRanges) -> string {
-        var        shells = llvm::DenseSet<u64>()
-        var        types  = llvm::DenseSet<u64>()
-        var unsafe *reg   = self._global_scope->instances()
+        var shells = llvm::DenseSet<u64>()
+        var types  = llvm::DenseSet<u64>()
+        var *reg   = self._global_scope->instances()
         reg->dead_shells(&shells)
         var nt = self._global_scope->types()->sweep(
             dead,
@@ -2195,9 +2195,9 @@ pub class FrontendAction {
         }
 
         dead.seal()
-        var        shells = llvm::DenseSet<u64>()
-        var        types  = llvm::DenseSet<u64>()
-        var unsafe *reg   = self._global_scope->instances()
+        var shells = llvm::DenseSet<u64>()
+        var types  = llvm::DenseSet<u64>()
+        var *reg   = self._global_scope->instances()
         reg->dead_shells(&shells)
         self._global_scope->types()->sweep(
             unsafe &dead,
@@ -3442,9 +3442,9 @@ pub class FrontendAction {
             return self._fatal(DiagID::I006F, "clang backend not ready")
         }
 
-        var        *fe    = &self._ci->invocation()->frontend
-        var        *psym  = unwrap!(self._ci->pp())->get_symbol_table()
-        var unsafe *insts = self._global_scope->instances()
+        var *fe    = &self._ci->invocation()->frontend
+        var *psym  = unwrap!(self._ci->pp())->get_symbol_table()
+        var *insts = self._global_scope->instances()
 
         // One object per Kairo TU with something to define. Foreign fids are C++
         // headers: clang parsed them, nothing is emitted for them.
@@ -3480,8 +3480,8 @@ pub class FrontendAction {
         // workers run them. Run serially, one plan per TU on this thread,
         // they took seconds on a large graph. Verdicts are read back in order.
         {
-            var        *psym0 = unwrap!(self._ci->pp())->get_symbol_table()
-            var unsafe *inst0 = self._global_scope->instances()
+            var *psym0 = unwrap!(self._ci->pp())->get_symbol_table()
+            var *inst0 = self._global_scope->instances()
             for var f: u32 in cand {
                 var *sctx? = self._global_scope->get_context(f)
                 if sctx == &null || sctx->tu == &null {
@@ -4923,7 +4923,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var unsafe *ov = tu->import_overlay
+            var *ov? = tu->import_overlay
             if ov == &null {
                 io::println(f"fid {fid}: (no overlay)")
                 continue
@@ -5018,7 +5018,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var unsafe *ov = tu->import_overlay
+            var *ov? = tu->import_overlay
             if ov == &null || ov->uses == &null {
                 continue
             }
@@ -5083,29 +5083,29 @@ pub class FrontendAction {
             o += "], \"names\": ["
 
             // Group the log by key, first-hit order.
-            var        order: [u32]
-            var        slot           = llvm::DenseMap<u64, u64>()
-            var        sites: [[u32]]
-            var unsafe *log           = ov->uses
-            for var k: usize = 0; k < log->keys.size(); ++k {
-                var key       = log->keys[k] as u64
+            var order: [u32]
+            var slot           = llvm::DenseMap<u64, u64>()
+            var sites: [[u32]]
+            var *log?          = ov->uses
+            for var k: usize = 0; k < unwrap!(log)->keys.size(); ++k {
+                var key       = unwrap!(log)->keys[k] as u64
                 var it        = slot.find(key)
                 var at: usize = 0
                 if it == slot.end() {
                     at        = order.size()
                     slot[key] = at as u64
-                    order.push(log->keys[k])
+                    order.push(unwrap!(log)->keys[k])
                     sites.push(Vector<u32>())
                 } else {
                     at = it->second as usize
                 }
 
-                sites[at].push(log->ats[k])
+                sites[at].push(unwrap!(log)->ats[k])
             }
 
             var first_name = true
             for var n: usize = 0; n < order.size(); ++n {
-                var unsafe *entry = ov->entry(order[n])
+                var *entry? = ov->entry(order[n])
                 if entry == &null {
                     continue
                 }
@@ -5243,7 +5243,7 @@ pub class FrontendAction {
         for var fid: u32 in self._fids {
             var *c? = self._global_scope->get_context(fid)
             if c != &null && c->tu != &null && unwrap!(c->tu)->import_overlay != &null {
-                overlays[unwrap!(c->tu)->import_overlay as usize as u64] = unwrap!(c->tu)
+                overlays[unwrap!(unwrap!(c->tu)->import_overlay) as usize as u64] = unwrap!(c->tu)
             }
         }
 
@@ -5501,7 +5501,7 @@ pub class FrontendAction {
             var entries: [SymbolTable::Entry]
             unwrap!(tbl)->collect_entries(&entries)
             for var ei: usize = 0; ei < entries.size(); ++ei {
-                var unsafe *cell = entries[ei].cell
+                var *cell = entries[ei].cell
                 if cell == &null {
                     continue
                 }

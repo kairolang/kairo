@@ -473,7 +473,7 @@ pub class MemberLookup {
             return
         }
 
-        var unsafe *cell = self.in_scope(e, name, self._spell(name))
+        var *cell? = self.in_scope(e, name, self._spell(name))
 
         if cell == &null {
             return
@@ -543,10 +543,7 @@ pub class MemberLookup {
     /// it is a silent WRONG answer whenever the two interners happen to
     /// agree on an index. `spelling` is the escape hatch: for a foreign scope
     /// the name is re-interned into that TU's imm space and probed there.
-    fn in_scope(self,
-                dc:             *DeclContext?,
-                name:           DeclName,
-                const spelling: string) -> unsafe *OverloadCell {
+    fn in_scope(self, dc: *DeclContext?, name: DeclName, const spelling: string) -> *OverloadCell? {
         if dc == &null {
             return &null
         }
@@ -603,7 +600,7 @@ pub class MemberLookup {
     /// import that re-exports to this TU (VisibilityFacts::reexports_to): a
     /// PRIVATE import edge in the source is never surface (wall 1), and a
     /// `prot` one only for files of the source's module.
-    fn reexport_lookup(self, scope: *DeclContext?, const spelling: string) -> unsafe *OverloadCell {
+    fn reexport_lookup(self, scope: *DeclContext?, const spelling: string) -> *OverloadCell? {
         if scope == &null {
             return &null
         }
@@ -627,7 +624,7 @@ pub class MemberLookup {
             return &null
         }
 
-        var unsafe *entry = tu->import_overlay->entry(key)
+        var *entry? = unwrap!(tu->import_overlay)->entry(key)
         if entry == &null {
             return &null
         }
@@ -652,7 +649,7 @@ pub class MemberLookup {
             return &null
         }
 
-        return tu->import_overlay->lookup_ident(key)
+        return unwrap!(tu->import_overlay)->lookup_ident(key)
     }
 
     /// Own table -> extensions -> bases. `seen` dedups the DAG so a virtual
@@ -724,7 +721,7 @@ pub class MemberLookup {
         var own_hit    = false
         var before_own = out->size()
         if dc != &null {
-            var unsafe *cell = self.in_scope(dc, name, spelling)
+            var *cell? = self.in_scope(dc, name, spelling)
             if cell != &null {
                 self._append_cell(cell, &*out)
                 own_hit = cell->size() > 0
@@ -822,7 +819,7 @@ pub class MemberLookup {
             var *cd = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
                 self._walk_edge(
-                    cd->derives_list.get(i),
+                    unsafe (cd->derives_list.get(i) as *Declarations::InheritEdge?),
                     name,
                     spelling,
                     out,
@@ -842,7 +839,7 @@ pub class MemberLookup {
             var *id = cast<Declarations::InterfaceDecl>(d)
             for var i: usize = 0; i < id->derives_list.size(); ++i {
                 self._walk_edge(
-                    id->derives_list.get(i),
+                    unsafe (id->derives_list.get(i) as *Declarations::InheritEdge?),
                     name,
                     spelling,
                     out,
@@ -900,7 +897,7 @@ pub class MemberLookup {
             alt = unsafe (unwrap!(sc->tu)->header_set as unsafe *HeaderSet)
         }
 
-        return sc->foreign->fill(d, sc->diag, fid, alt)
+        return unwrap!(sc->foreign)->fill(d, sc->diag, fid, alt)
     }
 
     /// True when the C++ headers `sc`'s file imports failed to compile.
@@ -1029,7 +1026,7 @@ pub class MemberLookup {
                       skip:           unsafe *[*Decl],
                       out:            unsafe *[*Decl]) {
         for var s: usize = 0; s < scopes->size(); ++s {
-            var unsafe *cell = self.in_scope((*scopes)[s], name, spelling)
+            var *cell? = self.in_scope((*scopes)[s], name, spelling)
             if cell == &null {
                 continue
             }
@@ -1224,7 +1221,7 @@ pub class MemberLookup {
     }
 
     priv fn _walk_edge(self,
-                       e:              unsafe *Declarations::InheritEdge,
+                       e:              *Declarations::InheritEdge?,
                        name:           DeclName,
                        const spelling: string,
                        out:            unsafe *[*Decl],
@@ -1283,9 +1280,9 @@ pub class MemberLookup {
                                     const spelling: string,
                                     out:            unsafe *[*Decl]) {
         for var i: usize = 0; i < exts.size(); ++i {
-            var        *e    = (exts)[i]
-            var        *dc   = e
-            var unsafe *cell = self.in_scope(dc, name, spelling)
+            var *e     = (exts)[i]
+            var *dc    = e
+            var *cell? = self.in_scope(dc, name, spelling)
             if cell != &null {
                 self._append_cell(cell, &*out)
             }
@@ -1321,7 +1318,7 @@ pub class MemberLookup {
         return ctx->get_spelling(decl_name_tok(d)) == spelling
     }
 
-    priv fn _append_cell(self, cell: unsafe *OverloadCell, @inout out: [*Decl]) {
+    priv fn _append_cell(self, cell: *OverloadCell, @inout out: [*Decl]) {
         for var i: usize = 0; i < cell->size(); ++i {
             var *d? = cell->get(i)
             if d == &null {
@@ -1462,7 +1459,7 @@ pub class MemberLookup {
             return false
         }
 
-        var unsafe *entry = tu->import_overlay->entry(imm)
+        var *entry? = unwrap!(tu->import_overlay)->entry(imm)
         if entry == &null || !entry->is_ambiguous() {
             return false
         }

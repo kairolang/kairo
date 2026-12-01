@@ -203,20 +203,20 @@ pub class ConformanceRow {
     /// by the interface reaches members through the associated type, and
     /// those spell the bound's witness at the supplied type, so EmitPlan
     /// admits them wherever it admits this row.
-    pub var assoc_rows: FrozenList<unsafe *ConformanceRow>
+    pub var assoc_rows: FrozenList<*ConformanceRow>
     /// The rows the bounds of a witness's extension rest on at this row's
     /// arguments (`extend <I impl DoubleEnded> Filter<I> impl DoubleEnded`
     /// met by `Filter<Map<S, U>>`: `Map<S, U> impl DoubleEnded`). The
     /// specialization's forwarders call the extension's members there, and
     /// C++ checks their bounds where the forwarder is written, so EmitPlan
     /// admits them wherever it admits this row.
-    pub var bound_rows: FrozenList<unsafe *ConformanceRow>
+    pub var bound_rows: FrozenList<*ConformanceRow>
     /// A concrete row that a GENERIC declared row (`extend <E> Wrap<E> impl
     /// I`, conformer over its own parameters) covers: same witnesses, its
     /// conformer and interface at this row's arguments, or null. EmitPlan
     /// admits that row's partial specialization in place of a full one.
-    pub var covered_by: unsafe *ConformanceRow = &null
-    pub var ok:         bool                   = false
+    pub var covered_by: *ConformanceRow? = null
+    pub var ok:         bool             = false
     /// The TUs (fids) this row is USABLE in, as far as any has asked: its
     /// implementing decls are in that TU's transitive import set, the
     /// extension-visibility rule (Compiler/Spec/Generics.md#partial-selection, Visibility; Compiler/Spec/Generics.md
@@ -232,8 +232,8 @@ pub class ConformanceRow {
     /// cannot see it (the reason it is not ok), `clash` the table's row when
     /// the match found a DIFFERENT implementation that this TU can see: one
     /// conformance with two implementations, which C++ cannot hold (ODR).
-    pub var hidden: *Decl?                 = null
-    pub var clash:  unsafe *ConformanceRow = &null
+    pub var hidden: *Decl?           = null
+    pub var clash:  *ConformanceRow? = null
     pub fn ConformanceRow(self) { }
 
     /// Witness `i`'s extension arguments, appended to `out`.
@@ -327,8 +327,8 @@ pub class InstanceEntry {
     /// ConformanceRow::seen_by. Writer: add_rows; `rows_done` says some TU
     /// checked it, so an instance with no bound and one not yet checked are
     /// told apart.
-    pub var rows:      [unsafe *ConformanceRow]
-    pub var rows_done: bool                     = false
+    pub var rows:      [*ConformanceRow]
+    pub var rows_done: bool              = false
     /// Its bounds failed where it first became live (reported there, once
     /// per build): a later TU's use reports nothing again (Compiler/Spec/Generics.md#instance-diagnostics).
     pub var failed: bool = false
@@ -490,19 +490,19 @@ pub class InstantiationRegistry {
     priv var _by_node: llvm::DenseMap<u64, *InstanceEntry>
     /// The conformance table: hash of (conformer, interface) -> rows. Same
     /// arena and lock as the instances; rows are immutable once added.
-    priv var _rows: llvm::DenseMap<u64, [unsafe *ConformanceRow]>
+    priv var _rows: llvm::DenseMap<u64, [*ConformanceRow]>
     /// The same rows keyed by their conformer alone (canonical, unqualified):
     /// a reader that knows the interface by its DECL, not its type, finds
     /// them here (rows_of: EmitPlan's std::hash adapter, which has the Hash
     /// lang item's decl but no canonical interface type to probe with).
-    priv var _rows_by_conformer: llvm::DenseMap<u64, [unsafe *ConformanceRow]>
+    priv var _rows_by_conformer: llvm::DenseMap<u64, [*ConformanceRow]>
     /// DECLARED rows (`class X impl I`, `extend X impl I`), keyed by the
     /// declaring decl's address: the rows EmitPlan admits where that decl is
     /// emitted, with no Kairo instance to reach them (Compiler/Spec/Witnesses.md#emission). A
     /// row here is also in `_rows` (the same identity a use finds), since
     /// `ConformanceRow::declared` is first-writer and a use may build the
     /// row before the declaration is checked.
-    priv var _declared: llvm::DenseMap<u64, [unsafe *ConformanceRow]>
+    priv var _declared: llvm::DenseMap<u64, [*ConformanceRow]>
     /// THE worklist (Compiler/Spec/Generics.md#m1-enumeration): every entry, in mint order. Every mint (
     /// T and X naming one, Deduction::substitute, ConformanceChecking's
     /// reach, the lang records, CallLowering's thunks, foreign) goes
@@ -515,7 +515,7 @@ pub class InstantiationRegistry {
     /// replaced trees are freed.
     priv var _dropped: [*InstanceEntry]
     /// The rows sweep_dead took out of the tables and has not cleared yet.
-    priv var _dead_rows: [unsafe *ConformanceRow]
+    priv var _dead_rows: [*ConformanceRow]
     /// When set (FrontendAction::refresh), every mark_live of an entry
     /// that is already live is recorded here with the use that asked: in a
     /// fresh run the FIRST use in the one-thread order owns the entry's
@@ -1437,7 +1437,7 @@ pub class InstantiationRegistry {
     /// # Conformance rows
 
     /// The row for (`conformer`, `iface`), or null if none was recorded.
-    pub fn row_find(self, conformer: *Type, iface: *Type?) -> unsafe *ConformanceRow {
+    pub fn row_find(self, conformer: *Type, iface: *Type?) -> *ConformanceRow? {
         var rlock = kairo::std::SharedLock(self._mu)
         return self._row_probe(conformer, iface)
     }
@@ -1445,23 +1445,23 @@ pub class InstantiationRegistry {
     /// Record `r` (built by the caller, outside the lock) unless a row for
     /// its key already exists; either way returns THE row for the key, so
     /// two TUs that both built one agree on a single identity.
-    pub fn row_add(self, r: unsafe *ConformanceRow) -> unsafe *ConformanceRow {
+    pub fn row_add(self, r: *ConformanceRow?) -> *ConformanceRow? {
         if r == &null {
             return &null
         }
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *hit = self._row_probe(r->conformer, r->iface)
+        var lock  = kairo::std::LockGuard(self._mu)
+        var *hit? = self._row_probe(r->conformer, r->iface)
         if hit != &null {
             return hit
         }
 
-        var unsafe *row = self._row_copy(r)
-        var rk = self._row_hash(r->conformer, r->iface)
-        var ck                              = self._conformer_hash(r->conformer)
-        var same: *[unsafe *ConformanceRow] = &self._rows[rk]
+        var *row                     = self._row_copy(r)
+        var rk                       = self._row_hash(r->conformer, r->iface)
+        var ck                       = self._conformer_hash(r->conformer)
+        var same: *[*ConformanceRow] = &self._rows[rk]
         push_small(same, row)
-        var by_conformer: *[unsafe *ConformanceRow] = &self._rows_by_conformer[ck]
+        var by_conformer: *[*ConformanceRow] = &self._rows_by_conformer[ck]
         push_small(by_conformer, row)
 
         return row
@@ -1469,7 +1469,7 @@ pub class InstantiationRegistry {
 
     /// Every table row whose conformer is `conformer` (canonically, either
     /// side unqualified), in the order they were added, appended to `out`.
-    pub fn rows_of(self, conformer: *Type?, out: unsafe *[unsafe *ConformanceRow]) {
+    pub fn rows_of(self, conformer: *Type?, out: unsafe *[*ConformanceRow]) {
         if conformer == &null || out == &null {
             return
         }
@@ -1491,20 +1491,20 @@ pub class InstantiationRegistry {
     /// A copy of `r` that is NOT recorded: one TU's requirement match that
     /// must not become the table's row (it failed, or it clashes with the
     /// table's; ConformanceRow::hidden / clash). Lives as long as the table.
-    pub fn row_detached(self, r: unsafe *ConformanceRow) -> unsafe *ConformanceRow {
+    pub fn row_detached(self, r: *ConformanceRow?) -> *ConformanceRow? {
         if r == &null {
             return &null
         }
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *row = self._row_copy(r)
+        var lock = kairo::std::LockGuard(self._mu)
+        var *row = self._row_copy(r)
         row->hidden = r->hidden
         row->clash  = r->clash
         return row
     }
 
     /// `row` is usable in TU `fid` (ConformanceRow::seen_by), once.
-    pub fn row_mark_visible(self, row: unsafe *ConformanceRow, fid: u32) {
+    pub fn row_mark_visible(self, row: *ConformanceRow?, fid: u32) {
         if row == &null {
             return
         }
@@ -1520,7 +1520,7 @@ pub class InstantiationRegistry {
     }
 
     /// TU `fid` is already known to be able to use `row`.
-    pub fn row_visible_in(self, row: unsafe *ConformanceRow, fid: u32) -> bool {
+    pub fn row_visible_in(self, row: *ConformanceRow?, fid: u32) -> bool {
         if row == &null {
             return false
         }
@@ -1559,13 +1559,15 @@ pub class InstantiationRegistry {
     }
 
     /// Caller holds the lock.
-    priv fn _row_copy(self, r: unsafe *ConformanceRow) -> unsafe *ConformanceRow {
+    priv fn _row_copy(self, r: *ConformanceRow) -> *ConformanceRow {
         var mem: unsafe *void = self._arena.alloc(
             sizeof(ConformanceRow),
             alignof(ConformanceRow),
         )
 
-        var unsafe *row = kairo::construct_at<ConformanceRow>(mem)
+        var row: *ConformanceRow = unsafe (kairo::construct_at<ConformanceRow>(
+            mem,
+        ) as *ConformanceRow)
         row->conformer     = r->conformer
         row->iface         = r->iface
         row->iface_decl    = r->iface_decl
@@ -1586,13 +1588,13 @@ pub class InstantiationRegistry {
 
     /// Record `row` as declared by `by`. Once per pair: a decl's TU
     /// checks it once, but a re-run must not double the list.
-    pub fn declare_row(self, by: *Decl?, row: unsafe *ConformanceRow) {
+    pub fn declare_row(self, by: *Decl?, row: *ConformanceRow?) {
         if by == &null || row == &null {
             return
         }
 
-        var lock                           = kairo::std::LockGuard(self._mu)
-        var l:   *[unsafe *ConformanceRow] = &self._declared[by as usize as u64]
+        var lock                    = kairo::std::LockGuard(self._mu)
+        var l:   *[*ConformanceRow] = &self._declared[by as usize as u64]
         for var i: usize = 0; i < l->size(); ++i {
             if (*l)[i] == row {
                 return
@@ -1603,7 +1605,7 @@ pub class InstantiationRegistry {
     }
 
     /// The rows `by` declared, in declaration order, appended to `out`.
-    pub fn declared_rows(self, by: *Decl?, out: unsafe *[unsafe *ConformanceRow]) {
+    pub fn declared_rows(self, by: *Decl?, out: unsafe *[*ConformanceRow]) {
         if by == &null || out == &null {
             return
         }
@@ -1658,15 +1660,15 @@ pub class InstantiationRegistry {
     /// a new one after every earlier one, so the order is first-found order
     /// and the same on every run. Never a first-writer: a TU that checks
     /// the instance after another adds what it found, however it differs.
-    pub fn add_rows(self, e: *InstanceEntry?, rows: unsafe *[unsafe *ConformanceRow]) {
+    pub fn add_rows(self, e: *InstanceEntry?, rows: unsafe *[*ConformanceRow]) {
         if e == &null || rows == &null {
             return
         }
 
         var lock = kairo::std::LockGuard(self._mu)
         for var i: usize = 0; i < rows->size(); ++i {
-            var unsafe *r   = (*rows)[i]
-            var        have = false
+            var *r   = (*rows)[i]
+            var have = false
             for var k: usize = 0; k < e->rows.size(); ++k {
                 if e->rows[k] == r {
                     have = true
@@ -1769,7 +1771,7 @@ pub class InstantiationRegistry {
     }
 
     priv fn _row_dead(self,
-                      r:      unsafe *ConformanceRow,
+                      r:      *ConformanceRow,
                       dead:   unsafe *kairo::AddrRanges,
                       types:  unsafe *llvm::DenseSet<u64>,
                       shells: unsafe *llvm::DenseSet<u64>,
@@ -1827,13 +1829,13 @@ pub class InstantiationRegistry {
             }
         }
 
-        return (r->covered_by != &null && rows->contains(r->covered_by as usize as u64))
-            || (r->clash != &null && rows->contains(r->clash as usize as u64))
+        return (r->covered_by != &null && rows->contains(unwrap!(r->covered_by) as usize as u64))
+            || (r->clash != &null && rows->contains(unwrap!(r->clash) as usize as u64))
     }
 
-    priv fn _rows_filter(self, l: *[unsafe *ConformanceRow], rows: *llvm::DenseSet<u64>) {
+    priv fn _rows_filter(self, l: *[*ConformanceRow], rows: *llvm::DenseSet<u64>) {
         l->retain(
-            fn (x: *const unsafe *ConformanceRow) |rows| -> bool {
+            fn (x: *const *ConformanceRow) |rows| -> bool {
                 return !rows->contains(*x as usize as u64)
             },
         )
@@ -1890,8 +1892,8 @@ pub class InstantiationRegistry {
         }
 
         // Every row any list holds, once.
-        var all: [unsafe *ConformanceRow]
-        var seen                          = llvm::DenseSet<u64>()
+        var all: [*ConformanceRow]
+        var seen                   = llvm::DenseSet<u64>()
         for var it = self._rows.begin(); it != self._rows.end(); ++it {
             for var k: usize = 0; k < it->second.size(); ++k {
                 if seen.insert(it->second[k] as usize as u64).second {
@@ -1981,7 +1983,7 @@ pub class InstantiationRegistry {
 
         var nrows = self._dead_rows.size()
         for var i: usize = 0; i < self._dead_rows.size(); ++i {
-            var unsafe *r = self._dead_rows[i]
+            var *r = self._dead_rows[i]
             r->iface_decl = &null
             r->declared   = &null
             r->hidden     = &null
@@ -1989,8 +1991,8 @@ pub class InstantiationRegistry {
             r->clash      = &null
             r->witnesses  = FrozenList<*Decl?>::empty()
             r->reqs       = FrozenList<*Decl>::empty()
-            r->assoc_rows = FrozenList<unsafe *ConformanceRow>::empty()
-            r->bound_rows = FrozenList<unsafe *ConformanceRow>::empty()
+            r->assoc_rows = FrozenList<*ConformanceRow>::empty()
+            r->bound_rows = FrozenList<*ConformanceRow>::empty()
             r->ok         = false
         }
 
@@ -2283,14 +2285,14 @@ pub class InstantiationRegistry {
     }
 
     /// Under the lock (either mode).
-    priv fn _row_probe(self, conformer: *Type?, iface: *Type?) -> unsafe *ConformanceRow {
+    priv fn _row_probe(self, conformer: *Type?, iface: *Type?) -> *ConformanceRow? {
         var it = self._rows.find(self._row_hash(conformer, iface))
         if it == self._rows.end() {
             return &null
         }
 
         for var i: usize = 0; i < it->second.size(); ++i {
-            var unsafe *r = it->second[i]
+            var *r = it->second[i]
             if r->conformer == conformer && r->iface == iface {
                 return r
             }

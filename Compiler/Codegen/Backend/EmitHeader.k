@@ -44,7 +44,7 @@ import Support::FileIO::Path::Path
 pub class EmitCXXHeader {
     priv var _ctx:       *ASTContext
     priv var _psym:      *PreprocessorSymbolTable
-    priv var _instances: unsafe *InstantiationRegistry
+    priv var _instances: *InstantiationRegistry
 
     /// kals' clangd bridge (--emit-headers-line-directives): `#line` before
     /// every emitted line naming the Kairo declaration it comes from, so a
@@ -89,7 +89,7 @@ pub class EmitCXXHeader {
     pub fn EmitCXXHeader(self,
                          ctx:       *ASTContext,
                          psym:      *PreprocessorSymbolTable,
-                         instances: unsafe *InstantiationRegistry) {
+                         instances: *InstantiationRegistry) {
         self._ctx       = ctx
         self._psym      = psym
         self._instances = instances

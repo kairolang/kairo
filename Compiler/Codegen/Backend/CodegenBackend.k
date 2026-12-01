@@ -152,15 +152,15 @@ pub class CodegenBackend derives TokenFiller {
     priv var _ctx:       *ASTContext
     priv var _kfid:      FileID
     priv var _arena:     *ArenaAllocator
-    priv var _ksize:     u32                           = 0
-    priv var _print:     u8                            = 0 ///< bit 0: print-cg, bit 1: print-ir
+    priv var _ksize:     u32                      = 0
+    priv var _print:     u8                       = 0 ///< bit 0: print-cg, bit 1: print-ir
     priv var _path:      string ///< for the printer header
     priv var _sets:      [unsafe *HeaderSet] ///< header sets this TU's graph requested, the implicit PCH's first
-    priv var _merged:    *CodegenPCH?                  = null ///< all of _sets in one PCH; null or !ok -> per-set path
-    priv var _iface:     *InterfacePCH?                = null ///< every TU's interface, chained on _merged; null or !ok -> the whole stream
-    priv var _pre:       *EmitPlan?                    = null ///< this TU's Preamble plan, run ahead (InterfacePCH::plan_all), or null
+    priv var _merged:    *CodegenPCH?             = null ///< all of _sets in one PCH; null or !ok -> per-set path
+    priv var _iface:     *InterfacePCH?           = null ///< every TU's interface, chained on _merged; null or !ok -> the whole stream
+    priv var _pre:       *EmitPlan?               = null ///< this TU's Preamble plan, run ahead (InterfacePCH::plan_all), or null
     priv var _psym:      *PreprocessorSymbolTable ///< module_base segments -> namespace names
-    priv var _instances: unsafe *InstantiationRegistry ///< tier 3 of the plan
+    priv var _instances: *InstantiationRegistry ///< tier 3 of the plan
     // The TU's own clang plumbing (set_clang): never shared with another TU.
     priv var _vfs:     llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem>
     priv var _adapter: unsafe *ClangDiagAdapter
@@ -182,7 +182,7 @@ pub class CodegenBackend derives TokenFiller {
                       arena:     *ArenaAllocator,
                       ksize:     u32,
                       psym:      *PreprocessorSymbolTable,
-                      instances: unsafe *InstantiationRegistry) {
+                      instances: *InstantiationRegistry) {
         self._be        = be
         self._ctx       = ctx
         self._kfid      = kfid
@@ -680,8 +680,8 @@ const CODEGEN_GROUP: u8 = 11
 pub class CodegenRun {
     pub var be:        *ClangBackend
     pub var psym:      *PreprocessorSymbolTable
-    pub var instances: unsafe *InstantiationRegistry
-    pub var merged:    *CodegenPCH?                  = null
+    pub var instances: *InstantiationRegistry
+    pub var merged:    *CodegenPCH?             = null
     pub var mounts:    CodegenMounts
 
     /// Collects every byte the TUs' VFSs will hold, and marks what it found

@@ -461,7 +461,7 @@ extend EmitPlan {
         }
 
         if DeclFacts::decl_is_instance(c) {
-            var *e? = self._cg->instances->entry_of(c)
+            var *e? = unwrap!(self._cg->instances)->entry_of(c)
             if e == &null {
                 return &null
             }
@@ -832,7 +832,7 @@ extend EmitPlan {
         self._admit(d, PlanNeed::Fwd)
     }
 
-    priv fn _admit_cell(self, cell: unsafe *OverloadCell) {
+    priv fn _admit_cell(self, cell: *OverloadCell?) {
         if cell == &null {
             return
         }

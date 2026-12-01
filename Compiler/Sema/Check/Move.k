@@ -2439,7 +2439,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                          const name: string,
                          const pl:   MovePlace,
                          idx:        i32) {
-        var v = self.sc->foreign->cxx_moves_out(
+        var v = unwrap!(self.sc->foreign)->cxx_moves_out(
             f,
             n->cxx_spec,
             n->cxx_spec_set,
@@ -3759,7 +3759,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._arms_start()
                 for var i: usize = 0; i < m->cases.size(); ++i {
                     self._arm_begin()
-                    self._match_case(m->cases.get(i), m->scrutinee, yields)
+                    self._match_case(
+                        unsafe (m->cases.get(i) as *Statements::MatchCase),
+                        m->scrutinee,
+                        yields,
+                    )
+
                     self._arm_end()
                 }
 
@@ -3934,7 +3939,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// One case of a match over `scrut`: its patterns' binders are recorded
     /// against `scrut`, and in a match that yields a value (`value`) an arm
     /// whose value is a binder transfers it out of the match.
-    priv fn _match_case(self, mc: unsafe *Statements::MatchCase, scrut: *Expr?, value: bool) {
+    priv fn _match_case(self, mc: *Statements::MatchCase, scrut: *Expr?, value: bool) {
         var *saved? = self._pattern_scrut
         self._pattern_scrut = scrut
         for var i: usize = 0; i < mc->patterns.size(); ++i {
@@ -4238,7 +4243,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._arms_start()
                 for var i: usize = 0; i < n->cases.size(); ++i {
                     self._arm_begin()
-                    self._match_case(n->cases.get(i), n->scrutinee, false)
+                    self._match_case(
+                        unsafe (n->cases.get(i) as *Statements::MatchCase),
+                        n->scrutinee,
+                        false,
+                    )
+
                     self._arm_end()
                 }
 
@@ -6357,7 +6367,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if n->bindings.size() == 1 {
-            self._for_binder_copy(n, n->bindings.get(0), false)
+            self._for_binder_copy(
+                n,
+                unsafe (n->bindings.get(0) as *Statements::Binding),
+                false,
+            )
+
             return
         }
 
@@ -6377,7 +6392,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 continue
             }
 
-            self._for_binder_copy(n, bn, self._tuple_yield_pointer_part(n, i))
+            self._for_binder_copy(
+                n,
+                unsafe (bn as *Statements::Binding),
+                self._tuple_yield_pointer_part(n, i),
+            )
         }
     }
 
@@ -6401,7 +6420,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// name binds the pointer.
     priv fn _for_binder_copy(self,
                              n:            *Statements::RangedForStmt,
-                             bn:           unsafe *Statements::Binding,
+                             bn:           *Statements::Binding,
                              pointer_part: bool) {
         var *bd? = bn->decl
         if bd == &null || bd->type_ == &null || bd->is_poisoned() {

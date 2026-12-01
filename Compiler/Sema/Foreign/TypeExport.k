@@ -177,9 +177,9 @@ pub class TypeExport {
 
     // Stand-ins for Kairo records (see the file header). All three or none:
     // with any of them null a Kairo record is refused, as it always was.
-    pub var reg:       unsafe *ForeignRegistry       = &null ///< stand-in USR -> the Kairo decl.
-    pub var psym:      *PreprocessorSymbolTable?     = null  ///< Speller's module segments.
-    pub var instances: unsafe *InstantiationRegistry = &null ///< Speller's CodegenContext wants it.
+    pub var reg:       *ForeignRegistry?         = null ///< stand-in USR -> the Kairo decl.
+    pub var psym:      *PreprocessorSymbolTable? = null ///< Speller's module segments.
+    pub var instances: *InstantiationRegistry?   = null ///< Speller's CodegenContext wants it.
     /// The TU a Kairo instance this export names first is homed in
     /// (InstanceEntry::home_fid: EmitPlan writes its explicit instantiation
     /// there). The demanding TU, which the fill knows; -1 falls back to the
@@ -1890,7 +1890,7 @@ pub class TypeExport {
             return clang::QualType()
         }
 
-        self.reg->put((usr).str(), d)
+        unwrap!(self.reg)->put((usr).str(), d)
         return clang::QualType::getFromOpaquePtr(
             (self.cctx->getCanonicalTagType(ed)).getAsOpaquePtr(),
         )
@@ -1958,12 +1958,12 @@ pub class TypeExport {
     /// it, or one a live check orphaned when it re-read `d`'s file, which
     /// `d` now adopts (ForeignRegistry::adopt).
     priv fn _ours(self, usr: llvm::StringRef, d: *Decl?) -> bool {
-        var *have? = self.reg->find(usr)
+        var *have? = unwrap!(self.reg)->find(usr)
         if have == d {
             return true
         }
 
-        return have == &null && self.reg->adopt(usr, unwrap!(d))
+        return have == &null && unwrap!(self.reg)->adopt(usr, unwrap!(d))
     }
 
     priv fn _standin_of(self, d: *Decl?) -> clang::QualType {
@@ -2119,7 +2119,7 @@ pub class TypeExport {
             return clang::QualType()
         }
 
-        self.reg->put((usr).str(), d)
+        unwrap!(self.reg)->put((usr).str(), d)
         return clang::QualType::getFromOpaquePtr(
             (self.cctx->getCanonicalTagType(rd)).getAsOpaquePtr(),
         )
@@ -2385,10 +2385,10 @@ pub class TypeExport {
             return &null
         }
 
-        self.reg->put(usr.str(), prim)
+        unwrap!(self.reg)->put(usr.str(), prim)
         var pusr = TypeImport::usr_of(pat)
         if !pusr.empty() {
-            self.reg->put((pusr).str(), prim)
+            unwrap!(self.reg)->put((pusr).str(), prim)
         }
 
         return ct
@@ -2532,7 +2532,7 @@ pub class TypeExport {
             }
 
             var hf = if (self.home_fid >= 0) => (self.home_fid as u32) else => Speller::fid_of(prim)
-            var *e? = self.instances->instance_for(
+            var *e? = unwrap!(self.instances)->instance_for(
                 prim,
                 unsafe &kargs,
                 hf,
@@ -2541,7 +2541,7 @@ pub class TypeExport {
 
             var usr = TypeImport::usr_of(spec)
             if e != &null && !usr.empty() {
-                self.reg->put(usr.str(), e->decl)
+                unwrap!(self.reg)->put(usr.str(), e->decl)
             }
         }
 

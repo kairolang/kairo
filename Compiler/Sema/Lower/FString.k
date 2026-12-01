@@ -316,7 +316,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             }
 
             args.push(arg)
-            bound += self._max_bytes(h, e)
+            bound += self._max_bytes(unsafe (h as *FormatHole), e)
         }
 
         // 2. The buffer, sized once: the static bound plus every string's len.
@@ -385,7 +385,12 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     ExpressionStmt::create(
                         self.ctx,
                         e->range,
-                        self._deferred_put(buf, args[i], h, e),
+                        self._deferred_put(
+                            buf,
+                            args[i],
+                            unsafe (h as *FormatHole),
+                            e,
+                        ),
                     ),
                 )
 
@@ -427,7 +432,11 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             pargs.push(args[i])
             if h->kind == FormatKind::Ptr {
                 var name: [u8]
-                LowerSynth::push_string(self._ptr_name(h, e), &name)
+                LowerSynth::push_string(
+                    self._ptr_name(unsafe (h as *FormatHole), e),
+                    &name,
+                )
+
                 pargs.push(self._bytes_arg(e->range, &name))
                 pargs.push(
                     self.synth.int_literal(
@@ -474,11 +483,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// (FormatHole::deferred): C++ picks the put at each instance
     /// (LowerTargets::fmt_dyn). The name is what an address print shows: the
     /// type as the body spells it, when it has one.
-    priv fn _deferred_put(self,
-                          buf: *VariableDecl,
-                          arg: *Expr,
-                          h:   unsafe *FormatHole,
-                          e:   *Expr) -> *Expr {
+    priv fn _deferred_put(self, buf: *VariableDecl, arg: *Expr, h: *FormatHole, e: *Expr) -> *Expr {
         var at         = e->range
         var name: [u8]
         var spelled = if (e->type_ == &null) => ("value")
@@ -743,7 +748,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// # the bound
 
     /// The pointee's spelling for `{p}`, the value's for the address form.
-    priv fn _ptr_name(self, h: unsafe *FormatHole, e: *Expr) -> string {
+    priv fn _ptr_name(self, h: *FormatHole, e: *Expr) -> string {
         var *v? = self.tu.as_value(e->type_)
         if h->by_addr {
             return self.tu.str(v)
@@ -754,7 +759,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// The most bytes this hole can print. Wider than any output, never
     /// narrower: the puts still check, but a taken check is a realloc.
-    priv fn _max_bytes(self, h: unsafe *FormatHole, e: *Expr) -> u64 {
+    priv fn _max_bytes(self, h: *FormatHole, e: *Expr) -> u64 {
         var width: u64 = fmt_spec_width(h->spec)
         var prec1: u64 = fmt_spec_prec1(h->spec)
         var fill:  u64 = fmt_spec_fill(h->spec)

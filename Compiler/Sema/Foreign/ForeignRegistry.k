@@ -53,7 +53,7 @@ pub class ForeignRegistry {
     /// mapping treat specially: `T?`, which is `::builtin::Null<T>` to
     /// C++ (nullable_lang). Null until the driver binds it; a `T?` argument
     /// has no phase-A spelling while it is null.
-    pub var  well_known: unsafe *WellKnownDecls                 = &null
+    pub var  well_known: *WellKnownDecls?                       = null
     priv var _orphans:   llvm::StringSet<llvm::MallocAllocator> ///< see forget() and adopt().
     pub var  adopted:    [*Decl]
 

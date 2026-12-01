@@ -29,21 +29,21 @@ import Token::Token::Token
 
 ///  WildcardPattern :  _
 pub class WildcardPattern derives AstPattern {
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *WildcardPattern {
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *WildcardPattern {
         var unsafe *node = ctx->alloc<WildcardPattern>()
         node->kind  = PatternKind::WildcardPattern
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *WildcardPattern)
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *WildcardPattern {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *WildcardPattern {
         var unsafe *node = ctx->alloc<WildcardPattern>()
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::WildcardPattern
         node->range         = range
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *WildcardPattern)
     }
 
     /* OVERRIDE */
@@ -62,24 +62,22 @@ pub class WildcardPattern derives AstPattern {
 pub class LiteralPattern derives AstPattern {
     pub var value: *Expr
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         value: *Expr) -> unsafe *LiteralPattern {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, value: *Expr) -> *LiteralPattern {
         var unsafe *node = ctx->alloc<LiteralPattern>()
         node->kind  = PatternKind::LiteralPattern
         node->range = range
         node->value = value
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *LiteralPattern)
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *LiteralPattern {
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *LiteralPattern {
         var unsafe *node = ctx->alloc<LiteralPattern>()
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::LiteralPattern
         node->range         = range
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *LiteralPattern)
     }
 
     /* OVERRIDE */
@@ -111,7 +109,7 @@ pub class BindingPattern derives AstPattern {
                          range:    SourceRange,
                          name:     Token,
                          is_const: bool,
-                         type_:    *Type?) -> unsafe *BindingPattern {
+                         type_:    *Type?) -> *BindingPattern {
         var unsafe *node = ctx->alloc<BindingPattern>()
         node->kind     = PatternKind::BindingPattern
         node->range    = range
@@ -121,17 +119,17 @@ pub class BindingPattern derives AstPattern {
         node->init_annotations(unsafe &ctx->ast_alloc)
         // `decl` is filled by PatternParse (which can see Declarations.k);
         // this file must not import it.
-        return node
+        return unsafe (node as *BindingPattern)
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *BindingPattern {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *BindingPattern {
         var unsafe *node = ctx->alloc<BindingPattern>()
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::BindingPattern
         node->range         = range
         node->type_         = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *BindingPattern)
     }
 
     /* OVERRIDE */
@@ -147,24 +145,23 @@ pub class BindingPattern derives AstPattern {
 
 ///  TupleDestructurePattern :  (p, p, ...)
 pub class TupleDestructurePattern derives AstPattern {
-    pub var elements: FrozenList<unsafe *AstPattern>
+    pub var elements: FrozenList<*AstPattern>
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *TupleDestructurePattern {
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *TupleDestructurePattern {
         var unsafe *node = ctx->alloc<TupleDestructurePattern>()
         node->kind  = PatternKind::TupleDestructurePattern
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *TupleDestructurePattern)
     }
 
-    pub static fn create_error(ctx:   *ASTContext,
-                               range: SourceRange) -> unsafe *TupleDestructurePattern {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *TupleDestructurePattern {
         var unsafe *node = ctx->alloc<TupleDestructurePattern>()
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::TupleDestructurePattern
         node->range         = range
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *TupleDestructurePattern)
     }
 
     /* OVERRIDE */
@@ -188,11 +185,11 @@ pub class TupleDestructurePattern derives AstPattern {
 ///  payload, empty for a bare `.Variant` or `Foo` with no parens.
 ///  `has_parens` distinguishes `Foo` (nullary path pattern) from `Foo()`.
 pub class ConstructorPattern derives AstPattern {
-    pub var head:        *Expr?                         = null ///< resolved path (ChainExpr / NamedIdentExpr); null when is_dotted.
+    pub var head:        *Expr?                  = null ///< resolved path (ChainExpr / NamedIdentExpr); null when is_dotted.
     pub var dotted_name: Token ///< the `.Ident`; valid when is_dotted.
-    pub var is_dotted:   bool                           = false
-    pub var has_parens:  bool                           = false ///< `Foo()` / `.V()` vs `Foo` / `.V`.
-    pub var subpatterns: FrozenList<unsafe *AstPattern>
+    pub var is_dotted:   bool                    = false
+    pub var has_parens:  bool                    = false ///< `Foo()` / `.V()` vs `Foo` / `.V`.
+    pub var subpatterns: FrozenList<*AstPattern>
 
     pub static fn create(
         ctx:        *ASTContext,
@@ -201,7 +198,7 @@ pub class ConstructorPattern derives AstPattern {
         dotted:     Token,
         is_dotted:  bool,
         has_parens: bool
-    ) -> unsafe *ConstructorPattern {
+    ) -> *ConstructorPattern {
         var unsafe *node = ctx->alloc<ConstructorPattern>()
         node->kind        = PatternKind::ConstructorPattern
         node->range       = range
@@ -210,10 +207,10 @@ pub class ConstructorPattern derives AstPattern {
         node->is_dotted   = is_dotted
         node->has_parens  = has_parens
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *ConstructorPattern)
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ConstructorPattern {
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ConstructorPattern {
         var unsafe *node = ctx->alloc<ConstructorPattern>()
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::ConstructorPattern
@@ -222,7 +219,7 @@ pub class ConstructorPattern derives AstPattern {
         node->is_dotted     = false
         node->has_parens    = false
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *ConstructorPattern)
     }
 
     /* OVERRIDE */
@@ -242,27 +239,26 @@ pub class ConstructorPattern derives AstPattern {
 ///  misses). Distinct kind so sema runs one "resolve-or-error" path instead of
 ///  re-deriving hit vs miss. Never produced for `.Variant`.
 pub class UnresolvedConstructorPattern derives AstPattern {
-    pub var head:        *Expr?                         = null ///< the unresolved path (ChainExpr / NamedIdentExpr).
-    pub var has_parens:  bool                           = false
-    pub var subpatterns: FrozenList<unsafe *AstPattern>
+    pub var head:        *Expr?                  = null ///< the unresolved path (ChainExpr / NamedIdentExpr).
+    pub var has_parens:  bool                    = false
+    pub var subpatterns: FrozenList<*AstPattern>
 
     pub static fn create(
         ctx:        *ASTContext,
         range:      SourceRange,
         head:       *Expr,                        // Expr, not Type
         has_parens: bool
-    ) -> unsafe *UnresolvedConstructorPattern {
+    ) -> *UnresolvedConstructorPattern {
         var unsafe *node = ctx->alloc<UnresolvedConstructorPattern>()
         node->kind       = PatternKind::UnresolvedConstructorPattern
         node->range      = range
         node->head       = head
         node->has_parens = has_parens
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *UnresolvedConstructorPattern)
     }
 
-    static fn create_error(ctx:   *ASTContext,
-                           range: SourceRange) -> unsafe *UnresolvedConstructorPattern {
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *UnresolvedConstructorPattern {
         var unsafe *node = ctx->alloc<UnresolvedConstructorPattern>()
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::UnresolvedConstructorPattern
@@ -270,7 +266,7 @@ pub class UnresolvedConstructorPattern derives AstPattern {
         node->head          = &null
         node->has_parens    = false
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *UnresolvedConstructorPattern)
     }
 
     /* OVERRIDE */
@@ -289,23 +285,23 @@ pub class UnresolvedConstructorPattern derives AstPattern {
 ///  patterns; this node is for `|` inside a single pattern position.
 ///  Reserved so sema and the printer have the kind.)
 pub class AlternationPattern derives AstPattern {
-    pub var alternatives: FrozenList<unsafe *AstPattern>
+    pub var alternatives: FrozenList<*AstPattern>
 
-    static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *AlternationPattern {
+    static fn create(ctx: *ASTContext, range: SourceRange) -> *AlternationPattern {
         var unsafe *node = ctx->alloc<AlternationPattern>()
         node->kind  = PatternKind::AlternationPattern
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *AlternationPattern)
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *AlternationPattern {
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *AlternationPattern {
         var unsafe *node = ctx->alloc<AlternationPattern>()
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::AlternationPattern
         node->range         = range
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *AlternationPattern)
     }
 
     /* OVERRIDE */
@@ -331,7 +327,7 @@ pub class RangePattern derives AstPattern {
                          range:        SourceRange,
                          lo:           *Expr?,
                          hi:           *Expr?,
-                         is_inclusive: bool) -> unsafe *RangePattern {
+                         is_inclusive: bool) -> *RangePattern {
         var unsafe *node = ctx->alloc<RangePattern>()
         node->kind         = PatternKind::RangePattern
         node->range        = range
@@ -339,10 +335,10 @@ pub class RangePattern derives AstPattern {
         node->hi           = hi
         node->is_inclusive = is_inclusive
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *RangePattern)
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *RangePattern {
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *RangePattern {
         var unsafe *node = ctx->alloc<RangePattern>()
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::RangePattern
@@ -350,7 +346,7 @@ pub class RangePattern derives AstPattern {
         node->lo            = &null
         node->hi            = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *RangePattern)
     }
 
     /* OVERRIDE */
@@ -370,25 +366,25 @@ pub class RangePattern derives AstPattern {
 ///  or no rest). Without a rest, all elements live in `prefix` and suffix is
 ///  empty.
 pub class SlicePattern derives AstPattern {
-    pub var prefix:       FrozenList<unsafe *AstPattern>
-    pub var suffix:       FrozenList<unsafe *AstPattern>
-    pub var has_rest:     bool                           = false
-    pub var rest_binding: unsafe *AstPattern             = &null ///< BindingPattern for `..name`; null otherwise.
+    pub var prefix:       FrozenList<*AstPattern>
+    pub var suffix:       FrozenList<*AstPattern>
+    pub var has_rest:     bool                    = false
+    pub var rest_binding: *AstPattern?            = null ///< BindingPattern for `..name`; null otherwise.
 
     pub static fn create(ctx:          *ASTContext,
                          range:        SourceRange,
                          has_rest:     bool,
-                         rest_binding: unsafe *AstPattern) -> unsafe *SlicePattern {
+                         rest_binding: *AstPattern?) -> *SlicePattern {
         var unsafe *node = ctx->alloc<SlicePattern>()
         node->kind         = PatternKind::SlicePattern
         node->range        = range
         node->has_rest     = has_rest
         node->rest_binding = rest_binding
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *SlicePattern)
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *SlicePattern {
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *SlicePattern {
         var unsafe *node = ctx->alloc<SlicePattern>()
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::SlicePattern
@@ -396,7 +392,7 @@ pub class SlicePattern derives AstPattern {
         node->has_rest      = false
         node->rest_binding  = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
-        return node
+        return unsafe (node as *SlicePattern)
     }
 
     /* OVERRIDE */

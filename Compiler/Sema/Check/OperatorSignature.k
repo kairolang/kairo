@@ -470,7 +470,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return &null
         }
 
-        var unsafe *cell = dc->lookup_symbol(DeclName::subscript_set_name())
+        var *cell? = dc->lookup_symbol(DeclName::subscript_set_name())
         if cell == &null || cell->size() == 0 {
             return &null
         }
@@ -558,11 +558,11 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return
         }
 
-        var unsafe *gets = dc->lookup_symbol(
+        var *gets? = dc->lookup_symbol(
             DeclName::op_name(TokenKind::OpLSquare, TokenKind::OpRSquare),
         )
 
-        var unsafe *sets = dc->lookup_symbol(DeclName::subscript_set_name())
+        var *sets? = dc->lookup_symbol(DeclName::subscript_set_name())
         if gets != &null && sets != &null {
             for var i: usize = 0; i < gets->size(); ++i {
                 var *g? = dyn_cast_if_present<FunctionDecl>(gets->get(i))
@@ -624,7 +624,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
                 continue
             }
 
-            var unsafe *bg = bdc->lookup_symbol(
+            var *bg? = bdc->lookup_symbol(
                 DeclName::op_name(TokenKind::OpLSquare, TokenKind::OpRSquare),
             )
 
@@ -712,7 +712,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// _iter_yield_rule), so a pair that differed would change what
     /// `for *x in s` means with the constness of `s`.
     priv fn _iteration_forms(self, dc: *DeclContext) {
-        var unsafe *cell = dc->lookup_symbol(
+        var *cell? = dc->lookup_symbol(
             DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
         )
 
@@ -1068,7 +1068,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         var rows: [SymbolTable::Entry]
         unwrap!(a->dc_symbols)->collect_entries(&rows)
         for var i: usize = 0; i < rows.size(); ++i {
-            var unsafe *cell = rows[i].cell
+            var *cell = rows[i].cell
             if cell == &null || cell->size() == 0 {
                 continue
             }
@@ -1083,7 +1083,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
                 continue
             }
 
-            var unsafe *base = b->lookup_symbol(
+            var *base? = b->lookup_symbol(
                 DeclName::op_name(
                     OperatorFacts::compound_base(k),
                     TokenKind::TkUnknown,
@@ -1134,7 +1134,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return
         }
 
-        var unsafe *cmp = b->lookup_symbol(
+        var *cmp? = b->lookup_symbol(
             DeclName::op_name(
                 TokenKind::OpLessEqualGreater,
                 TokenKind::TkUnknown,
@@ -1153,7 +1153,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         var rows: [SymbolTable::Entry]
         unwrap!(a->dc_symbols)->collect_entries(&rows)
         for var i: usize = 0; i < rows.size(); ++i {
-            var unsafe *cell = rows[i].cell
+            var *cell = rows[i].cell
             if cell == &null || cell->size() == 0 {
                 continue
             }

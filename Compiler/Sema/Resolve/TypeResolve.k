@@ -2630,18 +2630,18 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     if self._arg_depth > 0
                         && n == 1
                         && seg0->generic_args.is_empty()
-                        && r.cell->size() == 1
+                        && unwrap!(r.cell)->size() == 1
                         && (isa_and_present<Declarations::VariableDecl>(
-                            r.cell->get(0),
+                            unwrap!(r.cell)->get(0),
                         )
                             || isa_and_present<Declarations::FieldDecl>(
-                                r.cell->get(0),
+                                unwrap!(r.cell)->get(0),
                             )) {
                         var *at = seg0->name
                         var ce  = ConstEval(self.sc)
-                        var c   = ce.eval_decl(at, r.cell->get(0))
+                        var c   = ce.eval_decl(at, unwrap!(r.cell)->get(0))
                         if c.ok && !c.overflow && ce.const_decl == &null {
-                            seg0->resolved_decl = r.cell->get(0)
+                            seg0->resolved_decl = unwrap!(r.cell)->get(0)
                             ct->canonical = self.sc->types->value_arg(
                                 c.neg,
                                 c.mag,
@@ -2656,10 +2656,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         if !c.ok && !ce.quiet() {
                             self._vx_bad = &null
                             self._vx_fn  = &null
-                            var *vx? = self._vx_name(at, r.cell->get(0))
+                            var *vx? = self._vx_name(at, unwrap!(r.cell)->get(0))
                             if vx != &null {
-                                seg0->resolved_decl = r.cell->get(0)
-                                ct->canonical       = vx
+                                seg0->resolved_decl = unwrap!(r.cell)->get(0)
+                                ct->canonical = vx
                                 return
                             }
                         }
@@ -3049,16 +3049,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             if self._arg_depth > 0
                 && i + 1 == n
                 && seg->generic_args.is_empty()
-                && sr.cell->size() == 1
+                && unwrap!(sr.cell)->size() == 1
                 && isa_and_present<Declarations::EnumVariantDecl>(
-                    sr.cell->get(0),
+                    unwrap!(sr.cell)->get(0),
                 ) {
                 self._vx_bad = &null
                 self._vx_fn  = &null
-                var *vx? = self._vx_name(seg->name, sr.cell->get(0))
+                var *vx? = self._vx_name(seg->name, unwrap!(sr.cell)->get(0))
                 if vx != &null {
-                    seg->resolved_decl = sr.cell->get(0)
-                    ct->canonical      = vx
+                    seg->resolved_decl = unwrap!(sr.cell)->get(0)
+                    ct->canonical = vx
                     return
                 }
 
@@ -3137,8 +3137,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return false
         }
 
-        for var i: usize = 0; i < r.cell->size(); ++i {
-            if r.cell->get(i) != &null && NameLookup::is_specialization(r.cell->get(i)) {
+        for var i: usize = 0; i < unwrap!(r.cell)->size(); ++i {
+            if unwrap!(r.cell)->get(i) != &null && NameLookup::is_specialization(unwrap!(r.cell)->get(i)) {
                 return true
             }
         }
@@ -3940,9 +3940,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         )
 
         if r.found() {
-            for var k: usize = 0; k < r.cell->size(); ++k {
+            for var k: usize = 0; k < unwrap!(r.cell)->size(); ++k {
                 var *ta? = dyn_cast_if_present<Declarations::TypeAliasDecl>(
-                    r.cell->get(k),
+                    unwrap!(r.cell)->get(k),
                 )
 
                 if ta == &null || !ta->is_associated {
@@ -4050,8 +4050,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _pick_type_candidate(self, r: SemaLookupResult, at: *NamedIdentExpr) -> *Decl? {
         var best: *Decl? = null
         var spec: *Decl? = null
-        for var i: usize = 0; i < r.cell->size(); ++i {
-            var *d? = r.cell->get(i)
+        for var i: usize = 0; i < unwrap!(r.cell)->size(); ++i {
+            var *d? = unwrap!(r.cell)->get(i)
             if d == &null {
                 continue
             }
@@ -4149,8 +4149,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        for var i: usize = 0; i < r.cell->size(); ++i {
-            if !isa_and_present<Declarations::ModuleDecl>(r.cell->get(i)) {
+        for var i: usize = 0; i < unwrap!(r.cell)->size(); ++i {
+            if !isa_and_present<Declarations::ModuleDecl>(unwrap!(r.cell)->get(i)) {
                 return
             }
         }
@@ -4161,7 +4161,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // Entries of one ring all expand to the same scopes, so a ring is
         // expanded once per cell: the repeat calls were pure re-walks.
         var heads: [*Decl]
-        for var i: usize = 0; i < r.cell->size(); ++i {
+        for var i: usize = 0; i < unwrap!(r.cell)->size(); ++i {
             var *head = unsafe (cast<Declarations::ModuleDecl>(unwrap!(r.cell->get(i)))->first_decl() as *Declarations::ModuleDecl)
             var done = false
             for var j: usize = 0; j < heads.size(); ++j {
@@ -4176,7 +4176,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
 
             heads.push(head)
-            NameLookup::module_scopes(r.cell->get(i), &out)
+            NameLookup::module_scopes(unwrap!(r.cell)->get(i), &out)
         }
     }
 
@@ -4243,7 +4243,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             var *bc? = canon_unqual(e->base->canonical)
             if of != &null {
-                var *h? = Substitution(self.sc).base_through(of, e)
+                var *h? = Substitution(self.sc).base_through(
+                    of,
+                    unsafe (e as *Declarations::InheritEdge?),
+                )
+
                 if h != &null {
                     bc = canon_unqual(h)
                 }
@@ -4312,11 +4316,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            var *a? = NameLookup::representative(found.cell->get(0))
-            var *b? = NameLookup::representative(hit.cell->get(0))
+            var *a? = NameLookup::representative(unwrap!(found.cell)->get(0))
+            var *b? = NameLookup::representative(unwrap!(hit.cell)->get(0))
             if a != b && self._amb_first == &null && !self._same_member_type(a, b) {
-                self._amb_first       = found.cell->get(0)
-                self._amb_second      = hit.cell->get(0)
+                self._amb_first       = unwrap!(found.cell)->get(0)
+                self._amb_second      = unwrap!(hit.cell)->get(0)
                 self._amb_first_base  = found_bc
                 self._amb_second_base = bc
             }
@@ -4983,7 +4987,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// The C character type `td` is the lang alias of, or COUNT.
     priv fn _c_character_alias(self, td: *Decl) -> BuiltinKind {
-        var unsafe *wk = self.sc->well_known
+        var *wk = self.sc->well_known
         if wk->get(WellKnownType::CChar) == td {
             return BuiltinKind::CChar
         }
@@ -6827,8 +6831,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         if r.found() {
-            for var i: usize = 0; i < r.cell->size(); ++i {
-                var *c? = r.cell->get(i)
+            for var i: usize = 0; i < unwrap!(r.cell)->size(); ++i {
+                var *c? = unwrap!(r.cell)->get(i)
                 if c == &null || c->kind != d->kind {
                     continue
                 }

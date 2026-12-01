@@ -555,7 +555,11 @@ pub class Substitution {
 
         var bases = self._bases_of(NameLookup::representative(body))
         for var i: usize = 0; i < bases.size(); ++i {
-            var *c? = self.base_through(r, bases.get(i))
+            var *c? = self.base_through(
+                r,
+                unsafe (bases.get(i) as *InheritEdge?),
+            )
+
             if c == &null {
                 continue
             }
@@ -1645,7 +1649,11 @@ pub class Substitution {
                     continue
                 }
 
-                var *ai? = self.declaring_iface_of(bs[i], r)
+                var *ai? = self.declaring_iface_of(
+                    bs[i],
+                    unsafe (r as *Requirement),
+                )
+
                 if ai == &null {
                     return &null
                 }
@@ -1662,7 +1670,7 @@ pub class Substitution {
     /// bound itself or a non-generic declarer directly; one inherited from
     /// a generic interface through the requirement's source, read at the
     /// bound's arguments (`IntSource` -> `Source<i32>`).
-    fn declaring_iface_of(self, bound: *Type, r: unsafe *Requirement) -> *Type? {
+    fn declaring_iface_of(self, bound: *Type, r: *Requirement) -> *Type? {
         var *ai? = self.tu.assoc_iface(bound, r->decl)
         if ai != &null {
             return ai
@@ -2246,7 +2254,11 @@ pub class Substitution {
 
         var bases = self._bases_of(NameLookup::representative(body))
         for var i: usize = 0; i < bases.size(); ++i {
-            var *c? = self.base_through(d, bases.get(i))
+            var *c? = self.base_through(
+                d,
+                unsafe (bases.get(i) as *InheritEdge?),
+            )
+
             if c == &null {
                 continue
             }
@@ -2283,7 +2295,11 @@ pub class Substitution {
 
             var bases = self._bases_of(NameLookup::representative(body))
             for var i: usize = 0; i < bases.size(); ++i {
-                var *c? = self.base_through(cur, bases.get(i))
+                var *c? = self.base_through(
+                    cur,
+                    unsafe (bases.get(i) as *InheritEdge?),
+                )
+
                 if c == &null {
                     continue
                 }
@@ -2314,7 +2330,7 @@ pub class Substitution {
     /// A parameter nothing binds (a nested record's enclosing one) leaves
     /// the base as written, which still names the right entity. Null when
     /// the edge is unresolved or names no record.
-    pub fn base_through(self, of: *Type?, e: unsafe *InheritEdge) -> *Type? {
+    pub fn base_through(self, of: *Type?, e: *InheritEdge?) -> *Type? {
         if e == &null || e->base == &null {
             return &null
         }

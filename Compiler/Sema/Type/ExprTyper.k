@@ -1009,8 +1009,8 @@ pub class ExprTyper
         if n->is_deferred() {
             // an overload set as a value: only a callee may read a cell.
             var all_mod = true
-            for var i: usize = 0; i < n->candidate_cell->size(); ++i {
-                if !isa_and_present<ModuleDecl>(n->candidate_cell->get(i)) {
+            for var i: usize = 0; i < unwrap!(n->candidate_cell)->size(); ++i {
+                if !isa_and_present<ModuleDecl>(unwrap!(n->candidate_cell)->get(i)) {
                     all_mod = false
                     break
                 }
@@ -1022,8 +1022,8 @@ pub class ExprTyper
             }
 
             var unsafe *ci = self.new_chain_info_for_ident(n)
-            for var i: usize = 0; i < n->candidate_cell->size(); ++i {
-                ci->callable_cands.push(unwrap!(n->candidate_cell->get(i)))
+            for var i: usize = 0; i < unwrap!(n->candidate_cell)->size(); ++i {
+                ci->callable_cands.push(unwrap!(unwrap!(n->candidate_cell)->get(i)))
             }
 
             return &null
@@ -2612,12 +2612,12 @@ pub class ExprTyper
         }
 
         var *d? = self.tu.record_decl(tu)
-        if self.sc->foreign->cxx_converts(d, src, cat, tu, lit_n) {
+        if unwrap!(self.sc->foreign)->cxx_converts(d, src, cat, tu, lit_n) {
             return f"'{self.tu.str(to)}({self.tu.str(src)})\x27"
         }
 
         var *pd? = self.tu.pattern_of(d)
-        if pd != &null && pd != d && self.sc->foreign->cxx_converts(pd, src, cat, tu, lit_n) {
+        if pd != &null && pd != d && unwrap!(self.sc->foreign)->cxx_converts(pd, src, cat, tu, lit_n) {
             return f"'{self.tu.str(to)}({self.tu.str(src)})\x27"
         }
 

@@ -144,7 +144,7 @@ pub fn panic_id_of(const s: string, bits: i32) -> u32 {
 /// the driver before any Sema pass; PanicSets builds one on the fly.
 pub class PanicTypeIds derives PackSetOrder {
     pub var psym:       *PreprocessorSymbolTable? = null
-    pub var well_known: unsafe *WellKnownDecls    = &null
+    pub var well_known: *WellKnownDecls?          = null
     pub var id_bits:    i32                       = 32
     /// The fixed-width builtin `usize` / `isize` IS in C++ on this target
     /// (size_types), or COUNT where it is a C++ type of its own.
@@ -152,7 +152,7 @@ pub class PanicTypeIds derives PackSetOrder {
     pub var isize_as: BuiltinKind = BuiltinKind::I64
 
     fn PanicTypeIds(self) { }
-    fn PanicTypeIds(self, psym: *PreprocessorSymbolTable?, wk: unsafe *WellKnownDecls, bits: i32) {
+    fn PanicTypeIds(self, psym: *PreprocessorSymbolTable?, wk: *WellKnownDecls, bits: i32) {
         self.psym       = psym
         self.well_known = wk
         self.id_bits    = bits
@@ -504,7 +504,7 @@ pub class PanicSets {
         self.tu = TypeUtil(sc)
         var ps: *PreprocessorSymbolTable? = null
         if sc->foreign != &null {
-            ps = sc->foreign->psym
+            ps = unwrap!(sc->foreign)->psym
         }
 
         self.ids = PanicTypeIds(ps, sc->well_known, sc->opts.test_panic_id_bits)

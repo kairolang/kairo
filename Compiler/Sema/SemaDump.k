@@ -739,8 +739,8 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
                 printed += 1
 
                 for var k: usize = 0; k < order.size(); ++k {
-                    var        i     = order[k]
-                    var unsafe *cell = rows[(i)].cell
+                    var i     = order[k]
+                    var *cell = rows[(i)].cell
                     if cell == &null {
                         continue
                     }
@@ -815,7 +815,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// decl sorts last rather than first: it is the odd one out, and the top
     /// of the list is where the reader starts.
     priv fn _entry_pos(self, rows: [const SymbolTable::Entry;], i: usize) -> u32 {
-        var unsafe *cell = rows[i].cell
+        var *cell = rows[i].cell
         if cell == &null {
             return u32::MAX
         }
@@ -896,7 +896,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             var rows: [SymbolTable::Entry]
             unwrap!(dc->dc_symbols)->collect_entries(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
-                var unsafe *cell = rows[i].cell
+                var *cell = rows[i].cell
                 if cell == &null {
                     continue
                 }
@@ -1238,7 +1238,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             return ""
         }
 
-        var unsafe *lay = decl_layout(d)
+        var *lay? = decl_layout(d)
         if lay == &null || !decl_instantiated(d) {
             return ""
         }
@@ -1533,11 +1533,11 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             self._p.newline()
         } else if n->is_deferred() {
             self._n_deferred += 1
-            var unsafe *cell = n->candidate_cell
+            var *cell? = n->candidate_cell
             self._p.paint(Color::Operator, "-> ")
             self._p.paint(
                 Color::Dim,
-                f"{cell->size()} candidate(s), awaiting overload resolution",
+                f"{unwrap!(cell)->size()} candidate(s), awaiting overload resolution",
             )
 
             if tr != &null {
@@ -1545,9 +1545,9 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             }
 
             self._p.newline()
-            for var i: usize = 0; i < cell->size(); ++i {
+            for var i: usize = 0; i < unwrap!(cell)->size(); ++i {
                 self._p.paint(Color::Tree, "        - ")
-                self._p.put(sema_dump_decl_brief(self.ctx, cell->get(i)))
+                self._p.put(sema_dump_decl_brief(self.ctx, unwrap!(cell)->get(i)))
                 self._p.newline()
             }
         } else {
@@ -1776,7 +1776,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
                 self._p.paint(Color::Operator, "-> ")
                 self._p.paint(
                     Color::Dim,
-                    f"{st->candidate_cell->size()} candidate(s), awaiting overload resolution",
+                    f"{unwrap!(st->candidate_cell)->size()} candidate(s), awaiting overload resolution",
                 )
             } else if unwrap!(st->name)->is_poisoned() {
                 self._n_step_err += 1
@@ -2103,7 +2103,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// `resolved=<Variant|Record|Const> <name>` on a head that names a decl,
     /// `field=<name>` on a payload subpattern. Patterns with neither are
     /// left out; their type is the column's, already on the scrutinee row.
-    fn visit_pattern(self, n: unsafe *AstPattern) -> bool {
+    fn visit_pattern(self, n: *AstPattern) -> bool {
         if !self._expr_mode || n == &null {
             return true
         }

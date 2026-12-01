@@ -39,6 +39,7 @@ ffi "c++" import "vector"
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::SymbolTable::DeclName
+import AST::Context::SymbolTable::OverloadCell
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::decl_is_imported
 import AST::Kind::DeclKind::{
@@ -238,7 +239,7 @@ pub class <T: type> MemberTyping {
 
     /// `st`'s written generic arguments as canonicals, into `out`; false
     /// when one is unresolved (its own error, or dependent past knowing).
-    priv fn _step_type_args(self, st: unsafe *ChainExpr::Step, @inout out: [*Type]) -> bool {
+    priv fn _step_type_args(self, st: *ChainExpr::Step, @inout out: [*Type]) -> bool {
         for var i: usize = 0; i < st->generic_args.size(); ++i {
             var unsafe *g = st->generic_args.get(i)
             if g->ty == &null || g->ty->is_poisoned() || g->ty->canonical == &null {
@@ -254,10 +255,7 @@ pub class <T: type> MemberTyping {
     /// `X::Name` / `X::Name<A>` on dependent head `head` (a bounded
     /// parameter, or an associated type at any depth): the associated type
     /// one of its bounds declares under that name and arity, or null.
-    priv fn _assoc_step(self,
-                        head:       *Type,
-                        st:         unsafe *ChainExpr::Step,
-                        const name: string) -> *Type? {
+    priv fn _assoc_step(self, head: *Type, st: *ChainExpr::Step, const name: string) -> *Type? {
         var *c? = canon_unqual(head)
         if c == &null || (!isa<GenericParamType>(c)) && !isa<AssocType>(c) {
             return &null
@@ -278,7 +276,7 @@ pub class <T: type> MemberTyping {
     /// and nowhere else once this chain is typed. The value-chain twin of
     /// CallTyping::_instance_qualifier.
     priv fn _instance_through(self,
-                              st:       unsafe *ChainExpr::Step,
+                              st:       *ChainExpr::Step,
                               cur_kind: ChainKind,
                               cur_type: *Type?) -> *Type? {
         if cur_kind != ChainKind::Type
@@ -304,7 +302,7 @@ pub class <T: type> MemberTyping {
     /// Through `->` the object is the pointee, an lvalue whatever the
     /// pointer was; a static field named through a type is one too.
     priv static fn _field_category(cur_kind: ChainKind,
-                                   st:       unsafe *ChainExpr::Step,
+                                   st:       *ChainExpr::Step,
                                    obj_cat:  Expr::ValueCategory) -> Expr::ValueCategory {
         if cur_kind != ChainKind::Value
             || st->access_kind == ChainExpr::AccessKind::Arrow
@@ -693,7 +691,7 @@ pub class <T: type> MemberTyping {
 
                 n->value_category = MemberTyping::_field_category( // a field: `t.0 = x` assigns through.
                     cur_kind,
-                    st,
+                    unsafe (st as *ChainExpr::Step),
                     obj_cat,
                 )
 
@@ -765,10 +763,17 @@ pub class <T: type> MemberTyping {
             if d == &null && st->candidate_cell != &null {
                 // `Box<T>::f` names the pattern's overloads; the instance
                 // (or the dependent pattern) is what spells them.
-                st->through = self._instance_through(st, cur_kind, cur_type)
+                st->through = self._instance_through(
+                    unsafe (st as *ChainExpr::Step),
+                    cur_kind,
+                    cur_type,
+                )
+
                 cands->clear()
-                for var j: usize = 0; j < st->candidate_cell->size(); ++j {
-                    cands->push(unwrap!(st->candidate_cell->get(j)))
+                var cell: *OverloadCell = unwrap!(st->candidate_cell)
+                for var j: usize = 0; j < cell->size(); ++j {
+                    var cand: *Decl = unwrap!(cell->get(j))
+                    cands->push(cand)
                 }
 
                 cur_kind = ChainKind::Callable
@@ -801,7 +806,7 @@ pub class <T: type> MemberTyping {
                     var *seen? = if (cur_kind == ChainKind::Value) => (val) else => cur_type
                     n->value_category = MemberTyping::_field_category(
                         cur_kind,
-                        st,
+                        unsafe (st as *ChainExpr::Step),
                         obj_cat,
                     )
 
@@ -816,7 +821,12 @@ pub class <T: type> MemberTyping {
                         cur = self._member_of_object(cur, recv_q)
                     }
 
-                    st->through = self._instance_through(st, cur_kind, cur_type)
+                    st->through = self._instance_through(
+                        unsafe (st as *ChainExpr::Step),
+                        cur_kind,
+                        cur_type,
+                    )
+
                     cur_kind          = ChainKind::Value
                     st->resolved_type = cur
                 } case DeclKind::VariableDecl {
@@ -833,7 +843,12 @@ pub class <T: type> MemberTyping {
                         cur = self.dyn()->sc->types->qualified(cur, QUAL_CONST)
                     }
 
-                    st->through = self._instance_through(st, cur_kind, cur_type)
+                    st->through = self._instance_through(
+                        unsafe (st as *ChainExpr::Step),
+                        cur_kind,
+                        cur_type,
+                    )
+
                     cur_kind          = ChainKind::Value
                     st->resolved_type = cur
                     n->value_category = Expr::ValueCategory::LValue
@@ -890,8 +905,13 @@ pub class <T: type> MemberTyping {
                     // `H<A>::get` / `Self::get` as a value: without it the
                     // member is spelled `H::get`, the template with no
                     // arguments. A call has CallExpr::qualifier too.
-                    st->through = self._instance_through(st, cur_kind, cur_type)
-                    fn_head     = if (cur_kind == ChainKind::Type) => (cur_type) else => &null
+                    st->through = self._instance_through(
+                        unsafe (st as *ChainExpr::Step),
+                        cur_kind,
+                        cur_type,
+                    )
+
+                    fn_head = if (cur_kind == ChainKind::Type) => (cur_type) else => &null
                     cands->clear()
                     cands->push(d)
                     cur_kind = ChainKind::Callable
@@ -929,7 +949,11 @@ pub class <T: type> MemberTyping {
                                 )
 
                                 var sargs: [*Type]
-                                if ai != &null && self._step_type_args(st, &sargs) {
+                                if ai != &null
+                                    && self._step_type_args(
+                                        unsafe (st as *ChainExpr::Step),
+                                        &sargs,
+                                    ) {
                                     at = Substitution(self.dyn()->sc).assoc_type(
                                         ct0,
                                         unwrap!(ai),

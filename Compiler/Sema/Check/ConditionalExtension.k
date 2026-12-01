@@ -65,7 +65,7 @@ import Sema::SemaContext::SemaContext
 pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExtensionCheck> {
     pub var sc: *SemaContext
     /// The gates of the conditional blocks enclosing the walk, innermost last.
-    priv var _in: [unsafe *Declarations::ExtensionGate]
+    priv var _in: [*Declarations::ExtensionGate]
 
     fn ConditionalExtensionCheck(self, sc: *SemaContext) {
         self.sc = sc
@@ -101,7 +101,7 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
             )
         }
 
-        self._in.push(n->gate)
+        self._in.push(unwrap!(n->gate))
         RecursiveASTVisitor<ConditionalExtensionCheck>::traverse_extension_decl(
             self,
             n,
@@ -163,7 +163,7 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
     /// conditional block of this file that the position is not inside.
     priv fn _use(self, d: *Decl?, at: SourceRange) {
         var *x? = decl_extension_of(d)
-        if x == &null || x->gate == &null || x->gate->local {
+        if x == &null || x->gate == &null || unwrap!(x->gate)->local {
             return
         }
 
@@ -172,18 +172,18 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
         }
 
         for var i: usize = 0; i < self._in.size(); ++i {
-            if self._covers(self._in[i], x->gate) {
+            if self._covers(self._in[i], unwrap!(x->gate)) {
                 return
             }
         }
 
         var need = ""
-        for var i: usize = 0; i < x->gate->paths.size(); ++i {
+        for var i: usize = 0; i < unwrap!(x->gate)->paths.size(); ++i {
             if i > 0 {
                 need += "', '"
             }
 
-            need += x->gate->paths[i]
+            need += unwrap!(x->gate)->paths[i]
         }
 
         var b = self.sc->diag->report(
@@ -204,8 +204,8 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
 
     /// Every path `inner` asks about, `outer` asks about too.
     priv fn _covers(self,
-                    outer: unsafe *Declarations::ExtensionGate,
-                    inner: unsafe *Declarations::ExtensionGate) -> bool {
+                    outer: *Declarations::ExtensionGate,
+                    inner: *Declarations::ExtensionGate) -> bool {
         for var i: usize = 0; i < inner->paths.size(); ++i {
             var hit = false
             for var k: usize = 0; k < outer->paths.size(); ++k {

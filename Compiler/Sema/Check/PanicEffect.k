@@ -380,7 +380,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// with its chain. Each row once per TU.
     priv fn _structural_rows(self, e: *InstanceEntry) {
         for var r: usize = 0; r < e->rows.size(); ++r {
-            var unsafe *row = e->rows[r]
+            var *row = e->rows[r]
             if row == &null || row->declared != &null || !row->ok {
                 continue
             }
@@ -1360,10 +1360,10 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return
         }
 
-        var rows: [unsafe *ConformanceRow]
+        var rows: [*ConformanceRow]
         self.sc->instances->declared_rows(by, unsafe &rows)
         for var r: usize = 0; r < rows.size(); ++r {
-            var unsafe *row = rows[r]
+            var *row = rows[r]
             if row == &null {
                 continue
             }

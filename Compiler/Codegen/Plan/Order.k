@@ -636,14 +636,14 @@ extend EmitPlan {
             return false
         }
 
-        if EmitWitness::is_generic_row(who->row) {
+        if EmitWitness::is_generic_row(unwrap!(who->row)) {
             return false
         }
 
         return self._type_names_arg(
-            who->row->conformer,
-            dep->row->conformer,
-            EmitWitness::is_generic_row(dep->row),
+            unwrap!(who->row)->conformer,
+            unwrap!(dep->row)->conformer,
+            EmitWitness::is_generic_row(unwrap!(dep->row)),
             0,
         )
     }

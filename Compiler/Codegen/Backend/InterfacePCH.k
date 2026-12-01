@@ -139,9 +139,9 @@ pub class InterfacePCH {
     priv var _fids:   [FileID]
     priv var _ksizes: [u32]
     priv var _plans:  [*EmitPlan]
-    priv var _psym:   *PreprocessorSymbolTable?     = null
-    priv var _insts:  unsafe *InstantiationRegistry = &null
-    priv var _locmap: unsafe *ClangLocMap           = &null
+    priv var _psym:   *PreprocessorSymbolTable? = null
+    priv var _insts:  *InstantiationRegistry?   = null
+    priv var _locmap: unsafe *ClangLocMap       = &null
     /// The sinks own what their tokens' locations and literals point into:
     /// alive until the parse is over.
     priv var _keep:  [*TokenSink]
@@ -204,7 +204,7 @@ pub class InterfacePCH {
                  header: *CodegenPCH?,
                  mounts: *CodegenMounts,
                  psym:   *PreprocessorSymbolTable,
-                 insts:  unsafe *InstantiationRegistry) {
+                 insts:  *InstantiationRegistry) {
         var _t = TimeRegion("InterfacePCHBuild")
         self.ok = false
         if !be->ready() || self._ctxs.size() == 0 {

@@ -110,7 +110,7 @@ pub class ScopedAllocatorCheck {
     }
 
     /// Attribute `e` on declaration `d`, a decl_target.
-    pub fn check_decl(self, d: *Decl, e: unsafe *AnnotationEntry) {
+    pub fn check_decl(self, d: *Decl, e: *AnnotationEntry) {
         if isa<ExtensionDecl>(d) {
             self._on_extend(cast<ExtensionDecl>(d), e)
             return
@@ -142,18 +142,21 @@ pub class ScopedAllocatorCheck {
     }
 
     /// Attribute `e` on the block statement `s`.
-    pub fn check_block(self, s: *CompoundStmt, e: unsafe *AnnotationEntry) {
+    pub fn check_block(self, s: *CompoundStmt, e: *AnnotationEntry) {
         var args_ok = self._check_args(e)
         if !args_ok {
             return
         }
 
         // One scan per block, against its innermost attribute.
-        var last: unsafe *AnnotationEntry = &null
+        var last: *AnnotationEntry? = null
         for var i: usize = 0; i < s->annotations.size(); ++i {
             var unsafe *a = s->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(self.sc, a) {
-                last = a
+            if ScopedAllocatorExpand::is_attr(
+                self.sc,
+                unsafe (a as *AnnotationEntry?),
+            ) {
+                last = unsafe (a as *AnnotationEntry?)
             }
         }
 
@@ -163,12 +166,15 @@ pub class ScopedAllocatorCheck {
     }
 
     /// `e` is the last `@set_scoped_allocator` written on `d`.
-    priv fn _innermost(self, d: *Decl, e: unsafe *AnnotationEntry) -> bool {
-        var last: unsafe *AnnotationEntry = &null
+    priv fn _innermost(self, d: *Decl, e: *AnnotationEntry) -> bool {
+        var last: *AnnotationEntry? = null
         for var i: usize = 0; i < d->annotations.size(); ++i {
             var unsafe *a = d->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(self.sc, a) {
-                last = a
+            if ScopedAllocatorExpand::is_attr(
+                self.sc,
+                unsafe (a as *AnnotationEntry?),
+            ) {
+                last = unsafe (a as *AnnotationEntry?)
             }
         }
 
@@ -179,7 +185,7 @@ pub class ScopedAllocatorCheck {
 
     /// SC366E unless the attribute has one argument, a type. True when it
     /// has.
-    priv fn _check_args(self, e: unsafe *AnnotationEntry) -> bool {
+    priv fn _check_args(self, e: *AnnotationEntry) -> bool {
         if ScopedAllocatorExpand::allocator_type(self.sc, e) != &null {
             return true
         }
@@ -209,7 +215,7 @@ pub class ScopedAllocatorCheck {
 
     /// # the positions
 
-    priv fn _no_body(self, fd: *FunctionDecl, e: unsafe *AnnotationEntry) {
+    priv fn _no_body(self, fd: *FunctionDecl, e: *AnnotationEntry) {
         var an = LangAttrs::quoted(LangAttrs::set_scoped_allocator())
         var msg = an.copy() + " needs a function body to open the scope in; this function has none"
         if fd->body_kind == FnBodyKind::Expr {
@@ -234,7 +240,7 @@ pub class ScopedAllocatorCheck {
     /// fields: the build has no alloc.k to take ObjectArena from
     /// (`--no-prelude`, a builtins directory without it), and the attribute
     /// would otherwise be accepted and do nothing.
-    priv fn _no_arena_classes(self, d: *Decl, e: unsafe *AnnotationEntry) {
+    priv fn _no_arena_classes(self, d: *Decl, e: *AnnotationEntry) {
         if ScopedAllocatorExpand::record_attr(self.sc, d) != e
             || ScopedAllocatorExpand::arena_field(self.sc->well_known, d, false) != &null {
             return
@@ -254,8 +260,8 @@ pub class ScopedAllocatorCheck {
 
     /// SC366E when `e` is not the use that gives record `d` its arena
     /// (ScopedAllocatorExpand::record_attr): an object owns one.
-    priv fn _second_on_record(self, d: *Decl, e: unsafe *AnnotationEntry) {
-        var unsafe *first = ScopedAllocatorExpand::record_attr(self.sc, d)
+    priv fn _second_on_record(self, d: *Decl, e: *AnnotationEntry) {
+        var *first? = ScopedAllocatorExpand::record_attr(self.sc, d)
         if first == &null || first == e {
             return
         }
@@ -278,7 +284,7 @@ pub class ScopedAllocatorCheck {
         b.emit()
     }
 
-    priv fn _on_extend(self, ext: *ExtensionDecl, e: unsafe *AnnotationEntry) {
+    priv fn _on_extend(self, ext: *ExtensionDecl, e: *AnnotationEntry) {
         var an = LangAttrs::quoted(LangAttrs::set_scoped_allocator())
         var b = self.sc->diag->report(
             DiagID::SC366E,
@@ -323,7 +329,7 @@ pub class ScopedAllocatorCheck {
 
     /// # yield
 
-    priv fn _scan_yields(self, root: *Stmt?, e: unsafe *AnnotationEntry) {
+    priv fn _scan_yields(self, root: *Stmt?, e: *AnnotationEntry) {
         var scan = ScopedYieldScan(self.sc, unwrap!(root), e->range)
         scan.dispatch_stmt(root)
     }

@@ -343,8 +343,8 @@ pub class SemaContext {
     pub var phase: SemaPhase            = SemaPhase::Parsed
     /// The last lowering that started (Sema/Lower/LowerStep.k): written
     /// only by begin_lower / end_lowerings, in the enum's order.
-    priv var _lower:    LowerStep                     = LowerStep::None
-    pub var  instances: unsafe *InstantiationRegistry = &null
+    priv var _lower:    LowerStep              = LowerStep::None
+    pub var  instances: *InstantiationRegistry
     /// Non-null while this TU's front runs on a pool worker (SemaSlot::
     /// run_front): T's once-per-build selection reports are appended here,
     /// a list the group's TUs share, instead of claimed where T meets them
@@ -355,18 +355,18 @@ pub class SemaContext {
     /// trigger). Build-wide, owned by CompilerInstance and wired by the driver
     /// after construction; null when nothing imports C++; every reader
     /// treats null as "cannot fill", which leaves lookup on the pattern.
-    pub var foreign: unsafe *ForeignInstantiate = &null
+    pub var foreign: *ForeignInstantiate? = null
     /// The clang builtins, as the fourth source of unqualified names (N(b),
     /// on a total miss only). Build-wide, owned by CompilerInstance and wired
     /// like `foreign`; null or unready means every builtin misses into R020E.
-    pub var builtins: unsafe *BuiltinImport = &null
+    pub var builtins: *BuiltinImport? = null
 
     /// The build's lang items, OWNED by GlobalDisambigTable and observed here.
     /// Per-TU storage was the bug: every TU re-bound them by unqualified name
     /// from its own root, so a file that never mentioned `Vector` had no handle
     /// and one that declared its own shadowed the real one. Filled once, by the
     /// builtin TU between its N and T.
-    pub var well_known: unsafe *WellKnownDecls = &null
+    pub var well_known: *WellKnownDecls
 
     /// THE shared lookup core (N and T both stand on it; see NameLookup.k
     /// for the four primitives and the LookupResult lifetime law).
@@ -374,7 +374,7 @@ pub class SemaContext {
 
     /// THE canonical type store. Borrowed from GlobalDisambigTable, NOT owned:
     /// canonical identity is build-wide (see CanonicalTypes.k header).
-    pub var types: unsafe *CanonicalTypeStore = &null
+    pub var types: *CanonicalTypeStore
 
     /// THE bound table: requires-clause conformance constraints keyed by the
     /// OWNER decl (function / type / extension), as
@@ -651,9 +651,6 @@ pub class SemaContext {
     /// assigns SemaContext(ctx, g) before scheduling any stage.
     fn SemaContext(self) {
         self.tu               = &null
-        self.types            = &null
-        self.instances        = &null
-        self.well_known       = &null
         self.phase            = SemaPhase::Parsed
         self.error_count_base = 0
     }

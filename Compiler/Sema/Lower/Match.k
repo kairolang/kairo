@@ -415,7 +415,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         self._owns = false
         for var i: usize = 0; i < self._t->binds.size(); ++i {
             var *bd? = dyn_cast_if_present<VariableDecl>(
-                self._t->binds[i].pat->decl,
+                unwrap!(self._t->binds[i].pat)->decl,
             )
 
             if bd != &null && bd->moves_payload {
@@ -782,7 +782,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             var found = false
             for var j: u32 = 0; j < nb.nbind; ++j {
                 var y = self._t->binds[(nb.bind0 + j) as usize]
-                if x.pat->decl == y.pat->decl && x.occ == y.occ {
+                if unwrap!(x.pat)->decl == unwrap!(y.pat)->decl && x.occ == y.occ {
                     found = true
                     break
                 }
@@ -813,7 +813,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             var rep = self._t->nodes[a->rep as usize]
             for var i: u32 = 0; i < rep.nbind; ++i {
                 var b   = self._t->binds[(rep.bind0 + i) as usize]
-                var *vd = cast<VariableDecl>(unwrap!(b.pat->decl))
+                var *vd = cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl))
                 var s   = Slot{}
                 s.arm  = (k as u32)
                 s.decl = vd
@@ -901,7 +901,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var n = self._t->nodes[i as usize]
         for var k: u32 = 0; k < n.nbind; ++k {
             var b   = self._t->binds[(n.bind0 + k) as usize]
-            var *s? = self._slot(arm, cast<VariableDecl>(unwrap!(b.pat->decl)))
+            var *s? = self._slot(arm, cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl)))
             out.push(
                 self._expr_stmt(
                     self._assign(
@@ -945,7 +945,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var rep = self._t->nodes[a->rep as usize]
         for var k: u32 = 0; k < rep.nbind; ++k {
             var b = self._t->binds[(rep.bind0 + k) as usize]
-            if b.pat->decl == vd {
+            if unwrap!(b.pat)->decl == vd {
                 return self._occ(b.occ)
             }
         }
@@ -963,7 +963,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var ro = rep.nbind > 0 && self._arm_reads_only(arm)
         for var k: u32 = 0; k < rep.nbind; ++k {
             var b    = self._t->binds[(rep.bind0 + k) as usize]
-            var *vd  = cast<VariableDecl>(unwrap!(b.pat->decl))
+            var *vd  = cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl))
             var *vt? = self._binder_type(vd)
             vd->init = self._binder_init(arm, vd)
             // `case const v`, and `case var v` of a type that cannot be
@@ -1227,7 +1227,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var rep = self._t->nodes[a->rep as usize]
         for var k: u32 = 0; k < rep.nbind; ++k {
             var b   = self._t->binds[(rep.bind0 + k) as usize]
-            var *vd = cast<VariableDecl>(unwrap!(b.pat->decl))
+            var *vd = cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl))
             var *g = VariableDecl::create(
                 self.ctx,
                 b.pat->range,
@@ -1299,17 +1299,17 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var rep = self._t->nodes[a->rep as usize]
         for var k: u32 = 0; k < rep.nbind; ++k {
             var b = self._t->binds[(rep.bind0 + k) as usize]
-            if b.pat->decl != s->resolved_decl || b.pat->is_const {
+            if unwrap!(b.pat)->decl != s->resolved_decl || unwrap!(b.pat)->is_const {
                 continue
             }
 
             // A borrowing binder holds no value of its own to move.
-            if cast<VariableDecl>(unwrap!(b.pat->decl))->borrows
-                || cast<VariableDecl>(unwrap!(b.pat->decl))->borrow_inst {
+            if cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl))->borrows
+                || cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl))->borrow_inst {
                 return e
             }
 
-            var *vt? = self._binder_type(cast<VariableDecl>(unwrap!(b.pat->decl)))
+            var *vt? = self._binder_type(cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl)))
             if !self._is_class(vt) {
                 return e
             }
@@ -1987,7 +1987,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                     self._enum_case(unwrap!(en), e.index, self._occ_type(occ)),
                 )
             } case CtorKind::Opaque {
-                return self._opaque_cond(occ, e.pat)
+                return self._opaque_cond(occ, unwrap!(e.pat))
             } default {
                 0
             }
@@ -2001,7 +2001,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// An opaque head's test, read off the pattern. Its operands are
     /// literals and constant names (X: SC126E for range bounds), leaves no
     /// later pass rewrites, so reading them on more than one path is safe.
-    priv fn _opaque_cond(self, occ: u32, p: unsafe *AstPattern) -> *Expr {
+    priv fn _opaque_cond(self, occ: u32, p: *AstPattern) -> *Expr {
         var *t? = self._occ_type(occ)
         if t != &null && self.tu.is_string(t) {
             var b: [u8]
@@ -2040,8 +2040,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             case PatternKind::LiteralPattern {
                 return self._eq(self._occ(occ), cast<LiteralPattern>(p)->value)
             } case PatternKind::RangePattern {
-                var unsafe *r        = cast<RangePattern>(p)
-                var        c: *Expr? = null
+                var *r        = cast<RangePattern>(p)
+                var c: *Expr? = null
                 if r->lo != &null {
                     c = self.synth.bool_binary(
                         self._at,
@@ -2096,7 +2096,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// The user `op ==` (or the `op <=>` it derives from) is the call; a
     /// plain enum's builtin `==` stays an operator node. Fresh operands on
     /// every call: a test rendered on two paths is two trees.
-    priv fn _eq_test(self, occ: u32, p: unsafe *AstPattern, typed: *BinaryOperatorExpr) -> *Expr {
+    priv fn _eq_test(self, occ: u32, p: *AstPattern, typed: *BinaryOperatorExpr) -> *Expr {
         var rhs: *Expr? = null
         if p->kind == PatternKind::LiteralPattern {
             rhs = cast<LiteralPattern>(p)->value
@@ -2375,7 +2375,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             )
         }
 
-        var e = self.sc->builtins->resolve(name)
+        var e = unwrap!(self.sc->builtins)->resolve(name)
         if e.decl == &null {
             kairo::std::ice_fail(
                 f"MatchLowering: '{name}' did not resolve as a clang builtin: {e.why}",

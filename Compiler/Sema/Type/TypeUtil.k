@@ -498,7 +498,7 @@ pub class TypeUtil {
             return &null
         }
 
-        var unsafe *cell = dc->lookup_symbol(
+        var *cell? = dc->lookup_symbol(
             DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
         )
 
@@ -963,7 +963,7 @@ pub class TypeUtil {
 
     /// The parameter base edge `e` names, or null when `e` names a record
     /// (or nothing). A pack and a value parameter are no base.
-    fn param_edge(self, e: unsafe *Declarations::InheritEdge) -> *Types::GenericParamType? {
+    fn param_edge(self, e: *Declarations::InheritEdge?) -> *Types::GenericParamType? {
         if e == &null || e->base == &null || e->base->canonical == &null {
             return &null
         }
@@ -1047,7 +1047,7 @@ pub class TypeUtil {
     /// (what stays pure virtual).
     fn param_edge_bases(self,
                         of:            *Type?,
-                        e:             unsafe *Declarations::InheritEdge,
+                        e:             *Declarations::InheritEdge,
                         argument_only: bool = false) -> [*Type] {
         var out: [*Type]
         var *g?          = self.param_edge(e)
@@ -1087,7 +1087,7 @@ pub class TypeUtil {
 
     /// param_edge_bases for a walk that holds declarations: `holder` is
     /// the class whose edge `e` is, an instance of it, or null.
-    fn param_edge_decls(self, holder: *Decl?, e: unsafe *Declarations::InheritEdge) -> [*Decl] {
+    fn param_edge_decls(self, holder: *Decl?, e: *Declarations::InheritEdge) -> [*Decl] {
         var out: [*Decl]
         var *g?          = self.param_edge(e)
         if g == &null {
@@ -1652,7 +1652,12 @@ pub class TypeUtil {
             // an instance over another parameter) so is what it leaves
             // pure, and the walk reports nothing through the edge: an
             // abstract bound does not make every instance abstract.
-            var pbs = self.param_edge_bases(of, e, true)
+            var pbs = self.param_edge_bases(
+                of,
+                unsafe (e as *Declarations::InheritEdge),
+                true,
+            )
+
             for var k: usize = 0; k < pbs.size(); ++k {
                 var *pd? = self.record_decl(pbs[k])
                 if pd != &null {
@@ -1729,7 +1734,11 @@ pub class TypeUtil {
             }
 
             // A parameter base: `inst`'s argument, else the bound's classes.
-            var pds = self.param_edge_decls(inst, e)
+            var pds = self.param_edge_decls(
+                inst,
+                unsafe (e as *Declarations::InheritEdge),
+            )
+
             for var k: usize = 0; k < pds.size(); ++k {
                 if self._poly_walk(
                     NameLookup::representative(pds[k]),
@@ -2141,9 +2150,9 @@ pub class TypeUtil {
             return &null
         }
 
-        for var i: usize = 0; i < cell.cell->size(); ++i {
+        for var i: usize = 0; i < unwrap!(cell.cell)->size(); ++i {
             var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
-                cell.cell->get(i),
+                unwrap!(cell.cell)->get(i),
             )
 
             if f == &null {
@@ -2172,7 +2181,7 @@ pub class TypeUtil {
                 }
             }
 
-            return cell.cell->get(i)
+            return unwrap!(cell.cell)->get(i)
         }
 
         return &null
@@ -2392,13 +2401,13 @@ pub class TypeUtil {
             return cell.first()
         }
 
-        for var i: usize = 0; i < cell.cell->size(); ++i {
+        for var i: usize = 0; i < unwrap!(cell.cell)->size(); ++i {
             var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
-                cell.cell->get(i),
+                unwrap!(cell.cell)->get(i),
             )
 
             if f != &null && f->is_method() {
-                return cell.cell->get(i)
+                return unwrap!(cell.cell)->get(i)
             }
         }
 
@@ -2534,8 +2543,8 @@ pub class TypeUtil {
             return f"'{en_nm}' is an enum with payloads, so no variant is its default"
         }
 
-        var        *xd? = self.record_decl(t)
-        var unsafe *xl  = decl_layout(xd)
+        var *xd? = self.record_decl(t)
+        var *xl? = decl_layout(xd)
         if decl_is_imported(xd) && xl != &null && xl->known && xl->no_default_ctor {
             var xn = self.decl_name(xd)
             return f"'{xn}' has no default constructor"

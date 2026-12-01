@@ -188,7 +188,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, close)
     }
 
-    priv fn _pat_list(self, xs: FrozenList<unsafe *AstPattern>) {
+    priv fn _pat_list(self, xs: FrozenList<*AstPattern>) {
         for var i: usize = 0; i < xs.size(); ++i {
             if i > 0 {
                 self.p.paint(Color::Punct, ", ")
@@ -1215,7 +1215,9 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.put(" ")
             }
 
-            self._src_match_case(e->cases.get(i))
+            self._src_match_case(
+                unsafe (e->cases.get(i) as *Statements::MatchCase),
+            )
         }
 
         self.p.paint(Color::Punct, " }")
@@ -1223,7 +1225,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// Source form of one match case. Expr-form keeps the value in
     /// `expression`; stmt-form keeps it in `body`. We render whichever is set.
-    priv fn _src_match_case(self, mc: unsafe *Statements::MatchCase) {
+    priv fn _src_match_case(self, mc: *Statements::MatchCase) {
         if mc->is_default {
             self.p.paint(Color::Keyword, "default ")
         } else {
@@ -1398,7 +1400,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     //  PATTERNS  source-faithful
 
-    fn src_pattern(self, pat: unsafe *AstPattern) {
+    fn src_pattern(self, pat: *AstPattern?) {
         if pat == &null {
             self.p.paint(Color::Error, "<error>")
             return
@@ -1457,7 +1459,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Error, "<error>")
     }
 
-    priv fn _p_binding(self, pat: unsafe *BindingPattern) {
+    priv fn _p_binding(self, pat: *BindingPattern) {
         self.p.paint(Color::Keyword, (if (pat->is_const) => ("const ") else => "var "))
         self.p.paint(Color::Ident, self.tok(pat->name))
         if pat->type_ != &null {
@@ -1466,13 +1468,13 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _p_tuple(self, pat: unsafe *TupleDestructurePattern) {
+    priv fn _p_tuple(self, pat: *TupleDestructurePattern) {
         self.p.paint(Color::Punct, "(")
         self._pat_list(pat->elements)
         self.p.paint(Color::Punct, ")")
     }
 
-    priv fn _p_ctor(self, pat: unsafe *ConstructorPattern) {
+    priv fn _p_ctor(self, pat: *ConstructorPattern) {
         if pat->is_dotted {
             self.p.paint(Color::Punct, ".")
             self.p.paint(Color::Ident, self.tok(pat->dotted_name))
@@ -1487,7 +1489,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _p_uctor(self, pat: unsafe *UnresolvedConstructorPattern) {
+    priv fn _p_uctor(self, pat: *UnresolvedConstructorPattern) {
         if pat->head != &null {
             self.src_expr(pat->head)
         }
@@ -1499,7 +1501,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _p_alt(self, pat: unsafe *AlternationPattern) {
+    priv fn _p_alt(self, pat: *AlternationPattern) {
         for var i: usize = 0; i < pat->alternatives.size(); ++i {
             if i > 0 {
                 self.p.paint(Color::Operator, " | ")
@@ -1509,7 +1511,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _p_range(self, pat: unsafe *RangePattern) {
+    priv fn _p_range(self, pat: *RangePattern) {
         if pat->lo != &null {
             self.src_expr(pat->lo)
         }
@@ -1520,7 +1522,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _p_slice(self, pat: unsafe *SlicePattern) {
+    priv fn _p_slice(self, pat: *SlicePattern) {
         self.p.paint(Color::Punct, "[")
         var first = true
         for var i: usize = 0; i < pat->prefix.size(); ++i {
@@ -1559,7 +1561,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     //  BINDINGS  shared by destructure / for / context (source path)
 
-    priv fn _src_binding(self, b: unsafe *Statements::Binding) {
+    priv fn _src_binding(self, b: *Statements::Binding) {
         if b->is_explicit {
             self.p.paint(Color::Keyword, (if (b->is_const) => ("const ") else => "var "))
         }
@@ -1592,7 +1594,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.paint(Color::Punct, ", ")
             }
 
-            self._src_binding(bs.get(i))
+            self._src_binding(unsafe (bs.get(i) as *Statements::Binding))
         }
     }
 
@@ -1920,7 +1922,9 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.put(" ")
             }
 
-            self._src_match_case(stmt->cases.get(i))
+            self._src_match_case(
+                unsafe (stmt->cases.get(i) as *Statements::MatchCase),
+            )
         }
 
         self.p.paint(Color::Punct, " }")
@@ -2958,7 +2962,9 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                         self.p.paint(Color::Punct, ", ")
                     }
 
-                    self._import_item(im->items.get(i))
+                    self._import_item(
+                        unsafe (im->items.get(i) as *Declarations::ImportItem),
+                    )
                 }
 
                 self.p.paint(Color::Punct, "}")
@@ -2971,7 +2977,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _import_item(self, it: unsafe *Declarations::ImportItem) {
+    priv fn _import_item(self, it: *Declarations::ImportItem) {
         if it->is_wildcard {
             self.p.paint(Color::Punct, "*")
             return
@@ -3208,7 +3214,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             var        last   = attrs_are_last && i == n - 1
             self._head("Attribute", last)
             self.p.put(" ")
-            self._dump_one_annotation(entry)
+            self._dump_one_annotation(unsafe (entry as *AnnotationEntry))
             self.p.newline()
         }
     }
@@ -3221,7 +3227,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// rhs=value). The call-arg grammar folds `name: val` onto the assign
     /// production. We render those as `label: value` to match source spelling
     /// rather than the stored `=`.
-    priv fn _dump_one_annotation(self, entry: unsafe *AnnotationEntry) {
+    priv fn _dump_one_annotation(self, entry: *AnnotationEntry) {
         if entry->kind == AnnotationKind::Attribute {
             var nm = self.istr(entry->name)
             if self._istr_unresolved() {
@@ -3323,7 +3329,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /* OVERRIDE */
-    fn dispatch_pattern(self, pat: unsafe *AstPattern) -> unsafe *AstPattern {
+    fn dispatch_pattern(self, pat: *AstPattern?) -> *AstPattern? {
         var is_last = self._pending_last
         self.dump_pattern_row(pat, is_last)
         return pat
@@ -3368,7 +3374,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.dyn()->dispatch_type(t)
     }
 
-    priv fn _child_pattern(self, pat: unsafe *AstPattern, is_last: bool) {
+    priv fn _child_pattern(self, pat: *AstPattern, is_last: bool) {
         self._pending_last = is_last
         self.dyn()->dispatch_pattern(pat)
     }
@@ -4454,14 +4460,17 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.enter(is_last)
         self._child_expr(e->scrutinee, e->cases.is_empty())
         for var i: usize = 0; i < e->cases.size(); ++i {
-            self._dump_match_case(e->cases.get(i), i == e->cases.size() - 1)
+            self._dump_match_case(
+                unsafe (e->cases.get(i) as *Statements::MatchCase),
+                i == e->cases.size() - 1,
+            )
         }
 
         self.p.leave()
     }
 
     /// Shared match-case row for expr- and stmt-form match.
-    priv fn _dump_match_case(self, mc: unsafe *Statements::MatchCase, is_last: bool) {
+    priv fn _dump_match_case(self, mc: *Statements::MatchCase, is_last: bool) {
         if mc->is_default {
             self._head("default", is_last)
         } else {
@@ -4686,7 +4695,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     //  PATTERN dump row
 
-    fn dump_pattern_row(self, pat: unsafe *AstPattern, is_last: bool) {
+    fn dump_pattern_row(self, pat: *AstPattern?, is_last: bool) {
         if pat == &null {
             self._head("<null-pat>", is_last)
             self.p.newline()
@@ -5125,7 +5134,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._child_expr(stmt->scrutinee, stmt->cases.is_empty())
         for var i: usize = 0; i < stmt->cases.size(); ++i {
             self._dump_match_case(
-                stmt->cases.get(i),
+                unsafe (stmt->cases.get(i) as *Statements::MatchCase),
                 i == stmt->cases.size() - 1,
             )
         }
@@ -6108,7 +6117,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.dyn()->dispatch_expr(e)
     }
 
-    fn dump_pattern(self, pat: unsafe *AstPattern, is_last: bool) {
+    fn dump_pattern(self, pat: *AstPattern, is_last: bool) {
         self._pending_last = is_last
         self.dyn()->dispatch_pattern(pat)
     }
@@ -6133,7 +6142,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         return self._type_kind_name_of(ty->kind)
     }
 
-    priv fn _pattern_kind_name(self, pat: unsafe *AstPattern) -> string {
+    priv fn _pattern_kind_name(self, pat: *AstPattern) -> string {
         return self._pattern_kind_name_of(pat->kind)
     }
 

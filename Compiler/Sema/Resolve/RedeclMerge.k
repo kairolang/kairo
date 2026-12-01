@@ -589,7 +589,7 @@ pub class RedeclMerge {
             return
         }
 
-        if ea->gate != &null && ea->gate->scope != eb->gate->scope {
+        if ea->gate != &null && unwrap!(ea->gate)->scope != unwrap!(eb->gate)->scope {
             return
         }
 
@@ -637,7 +637,7 @@ pub class RedeclMerge {
                 continue
             }
 
-            var unsafe *cell_a = unwrap!(ea->dc_symbols)->lookup(rows[i].name)
+            var *cell_a? = unwrap!(ea->dc_symbols)->lookup(rows[i].name)
             if cell_a == &null {
                 continue
             }
@@ -846,7 +846,7 @@ pub class RedeclMerge {
     /// many different decls under one name, but the SAME *Decl twice is a
     /// walk bug upstream, and judging it here would report a function as a
     /// redefinition of itself. Same guard, same reason, as N(a).
-    priv fn _fn_group(self, cell: unsafe *OverloadCell) -> [*Declarations::FunctionDecl] {
+    priv fn _fn_group(self, cell: *OverloadCell) -> [*Declarations::FunctionDecl] {
         var out: [*Declarations::FunctionDecl]
         for var i: usize = 0; i < cell->size(); ++i {
             var *d? = cell->get(i)
@@ -1189,7 +1189,7 @@ pub class RedeclMerge {
             return
         }
 
-        var unsafe *cell = tu->import_overlay->lookup_ident(imm)
+        var *cell? = unwrap!(tu->import_overlay)->lookup_ident(imm)
         if cell == &null {
             return
         }
@@ -1835,7 +1835,7 @@ pub class RedeclMerge {
             var ml = MemberLookup(self.sc)
             var nm = if (f->is_operator) => ("op " + OperatorFacts::symbol(f))
                      else => self.sc->ctx->get_spelling(f->name)
-            var unsafe *cell = ml.in_scope(
+            var *cell? = ml.in_scope(
                 home,
                 NameLookup::member_key(self.sc->ctx, f, unwrap!(home)),
                 if (f->is_operator) => ("") else => nm.copy(),

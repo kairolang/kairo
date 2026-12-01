@@ -810,7 +810,7 @@ pub class <D: type> RecursiveASTVisitor {
 
     // MatchCase (MatchStmt / MatchExpr): patterns + optional guard + one of
     // body (stmt form) / expression (expr form). list element -> discard all.
-    fn traverse_match_case(self, mc: unsafe *Statements::MatchCase) {
+    fn traverse_match_case(self, mc: *Statements::MatchCase) {
         for var i: usize = 0; i < mc->patterns.size(); i++ {
             if self.stop {
                 break
@@ -4483,7 +4483,7 @@ pub class <D: type> RecursiveASTVisitor {
 
     /// # PATTERN FAMILY
 
-    fn dispatch_pattern(self, p: unsafe *AstPattern) -> unsafe *AstPattern {
+    fn dispatch_pattern(self, p: *AstPattern?) -> *AstPattern? {
         if p == &null {
             return p
         }
@@ -4728,7 +4728,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_tuple_destructure_pattern(n)
     }
 
-    fn walkup_constructor_pattern(self, n: unsafe *ConstructorPattern) -> bool {
+    fn walkup_constructor_pattern(self, n: *ConstructorPattern) -> bool {
         if self.dyn()->visit_pattern(n) == false {
             return false
         }
@@ -4736,8 +4736,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_constructor_pattern(n)
     }
 
-    fn walkup_unresolved_constructor_pattern(self,
-                                             n: unsafe *UnresolvedConstructorPattern) -> bool {
+    fn walkup_unresolved_constructor_pattern(self, n: *UnresolvedConstructorPattern) -> bool {
         if self.dyn()->visit_pattern(n) == false {
             return false
         }

@@ -271,7 +271,7 @@ pub class InterfaceComposition {
 
             if k == TokenKind::OpMinus {
                 for var i: usize = 0; i < l.size(); ++i {
-                    if self._find(id, unsafe &l[i], &r) == usize::MAX {
+                    if self._find(id, &l[i], &r) == usize::MAX {
                         out.push(l[i])
                     }
                 }
@@ -281,7 +281,7 @@ pub class InterfaceComposition {
 
             // `&`: what both require; an associated type keeps the bounds both state.
             for var i: usize = 0; i < l.size(); ++i {
-                var j = self._find(id, unsafe &l[i], &r)
+                var j = self._find(id, &l[i], &r)
                 if j == usize::MAX {
                     continue
                 }
@@ -352,7 +352,7 @@ pub class InterfaceComposition {
                    at:       SourceRange) -> bool {
         var ok = true
         for var i: usize = 0; i < r.size(); ++i {
-            var j = self._find(id, unsafe &(r)[i], &*l)
+            var j = self._find(id, &(r)[i], &*l)
             if j == usize::MAX {
                 l->push((r)[i])
                 continue
@@ -365,7 +365,12 @@ pub class InterfaceComposition {
             }
 
             if isa<TypeAliasDecl>(a->decl) {
-                if !self._merge_assoc(id, a, b, at) {
+                if !self._merge_assoc(
+                    id,
+                    unsafe (a as *Requirement),
+                    unsafe (b as *Requirement),
+                    at,
+                ) {
                     ok = false
                 }
 
@@ -374,12 +379,12 @@ pub class InterfaceComposition {
 
             var *fa = cast<FunctionDecl>(a->decl)
             var *fb = cast<FunctionDecl>(b->decl)
-            if self._norm(id, a, fa->return_type, &null) != self._norm(
+            if self._norm(
                 id,
-                b,
-                fb->return_type,
-                fa,
-            ) {
+                unsafe (a as *Requirement),
+                fa->return_type,
+                &null,
+            ) != self._norm(id, unsafe (b as *Requirement), fb->return_type, fa) {
                 var nm = self._name(a->decl)
                 var d = self.sc->diag->report(
                     DiagID::SC167E,
@@ -390,11 +395,11 @@ pub class InterfaceComposition {
                 d.first(at)
                 d.note(
                     a->decl->range.start,
-                    f"'{nm}' returning '{self._type_text(id, a, fa->return_type)}' is declared here",
+                    f"'{nm}' returning '{self._type_text(id, unsafe (a as *Requirement), fa->return_type)}' is declared here",
                 )->child_first(a->decl->range)
                 d.note(
                     b->decl->range.start,
-                    f"'{nm}' returning '{self._type_text(id, b, fb->return_type)}' is declared here",
+                    f"'{nm}' returning '{self._type_text(id, unsafe (b as *Requirement), fb->return_type)}' is declared here",
                 )->child_first(b->decl->range)
                 d.emit()
                 ok = false
@@ -408,8 +413,8 @@ pub class InterfaceComposition {
     /// default; two different defaults are a conflict.
     priv fn _merge_assoc(self,
                          id: *InterfaceDecl,
-                         a:  unsafe *Requirement,
-                         b:  unsafe *Requirement,
+                         a:  *Requirement,
+                         b:  *Requirement,
                          at: SourceRange) -> bool {
         var *da? = self._canon(a->default_ty)
         var *db? = self._canon(b->default_ty)
@@ -564,12 +569,9 @@ pub class InterfaceComposition {
     /// # identity (D3)
 
     /// The index in `pool` of a requirement identical to `a`, or usize(-1).
-    priv fn _find(self,
-                  id:          *InterfaceDecl,
-                  a:           unsafe *Requirement,
-                  @inout pool: [Requirement]) -> usize {
+    priv fn _find(self, id: *InterfaceDecl, a: *Requirement, @inout pool: [Requirement]) -> usize {
         for var i: usize = 0; i < pool.size(); ++i {
-            if self._same(id, a, unsafe &(pool)[i]) {
+            if self._same(id, a, &(pool)[i]) {
                 return i
             }
         }
@@ -577,10 +579,7 @@ pub class InterfaceComposition {
         return usize::MAX
     }
 
-    priv fn _same(self,
-                  id: *InterfaceDecl,
-                  a:  unsafe *Requirement,
-                  b:  unsafe *Requirement) -> bool {
+    priv fn _same(self, id: *InterfaceDecl, a: *Requirement, b: *Requirement) -> bool {
         if a->decl == b->decl {
             return self._through_same(a, b)
         }
@@ -664,15 +663,12 @@ pub class InterfaceComposition {
 
     /// The same decl through two leaves is one requirement only through the
     /// same instance: `Container<i32> + Container<string>` keeps both `get`s.
-    priv fn _through_same(self, a: unsafe *Requirement, b: unsafe *Requirement) -> bool {
+    priv fn _through_same(self, a: *Requirement, b: *Requirement) -> bool {
         return self._canon(a->source) == self._canon(b->source)
     }
 
     /// Trap A: the own generic parameters' bounds, as sets per parameter.
-    priv fn _same_bounds(self,
-                         id: *InterfaceDecl,
-                         a:  unsafe *Requirement,
-                         b:  unsafe *Requirement) -> bool {
+    priv fn _same_bounds(self, id: *InterfaceDecl, a: *Requirement, b: *Requirement) -> bool {
         var *fa = cast<FunctionDecl>(a->decl)
         var *fb = cast<FunctionDecl>(b->decl)
         if fa->requires_clause == &null && fb->requires_clause == &null {
@@ -712,9 +708,9 @@ pub class InterfaceComposition {
 
     priv fn _same_conjunct(self,
                            id: *InterfaceDecl,
-                           a:  unsafe *Requirement,
+                           a:  *Requirement,
                            x:  *ConstraintExpr,
-                           b:  unsafe *Requirement,
+                           b:  *Requirement,
                            y:  *ConstraintExpr,
                            fa: *FunctionDecl) -> bool {
         if x->is_derives() != y->is_derives() {
@@ -763,7 +759,7 @@ pub class InterfaceComposition {
     /// generic parameters bound to other's by position. Canonical, cv dropped.
     priv fn _norm(self,
                   id:    *InterfaceDecl,
-                  r:     unsafe *Requirement,
+                  r:     *Requirement,
                   t:     *Type?,
                   other: *FunctionDecl?) -> *Type? {
         var *c? = self._canon(t)
@@ -886,7 +882,7 @@ pub class InterfaceComposition {
                 continue
             }
 
-            body += "    " + self._spell(id, r) + "\n"
+            body += "    " + self._spell(id, unsafe (r as *Requirement)) + "\n"
         }
 
         if body.size() == 0 {
@@ -896,7 +892,7 @@ pub class InterfaceComposition {
         return "{\n" + body + "}"
     }
 
-    priv fn _spell(self, id: *InterfaceDecl, r: unsafe *Requirement) -> string {
+    priv fn _spell(self, id: *InterfaceDecl, r: *Requirement) -> string {
         if isa<TypeAliasDecl>(r->decl) {
             var s                     = "type " + self._name(r->decl)
             var cs: [*ConstraintExpr]
@@ -964,7 +960,7 @@ pub class InterfaceComposition {
 
     /// `t` as the source interface's arguments make it, its bare `Self`
     /// spelled `Self`.
-    priv fn _type_text(self, id: *InterfaceDecl, r: unsafe *Requirement, t: *Type?) -> string {
+    priv fn _type_text(self, id: *InterfaceDecl, r: *Requirement, t: *Type?) -> string {
         if t == &null {
             return "void"
         }
@@ -998,7 +994,7 @@ pub class InterfaceComposition {
     }
 
     /// A written type with no canonical, spelled from its path segments.
-    priv fn _written(self, r: unsafe *Requirement, t: *Type) -> string {
+    priv fn _written(self, r: *Requirement, t: *Type) -> string {
         var *ct? = dyn_cast<ChainType>(t)
         if ct == &null {
             return "<type>"

@@ -69,7 +69,7 @@ pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
 
     /// Collect every binding name token in `p`. For a nested alternation,
     /// the first alternative stands for the whole (see header).
-    priv fn _collect(self, p: unsafe *AstPattern, out: unsafe *[Token]) {
+    priv fn _collect(self, p: *AstPattern?, out: unsafe *[Token]) {
         if p == &null {
             return
         }
@@ -93,7 +93,7 @@ pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
                     out,
                 )
             } case PatternKind::SlicePattern {
-                var unsafe *n = cast<SlicePattern>(p)
+                var *n = cast<SlicePattern>(p)
                 self._collect_each(n->prefix, out)
                 self._collect_each(n->suffix, out)
 
@@ -101,7 +101,7 @@ pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
                     self._collect(n->rest_binding, out)
                 }
             } case PatternKind::AlternationPattern {
-                var unsafe *n = cast<AlternationPattern>(p)
+                var *n = cast<AlternationPattern>(p)
                 if n->alternatives.size() > 0 {
                     self._collect(*n->alternatives.get(0), out)
                 }
@@ -110,7 +110,7 @@ pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
     }
 
     /// _collect over each pattern of `ps`, in order.
-    priv fn _collect_each(self, const ps: FrozenList<unsafe *AstPattern>, out: unsafe *[Token]) {
+    priv fn _collect_each(self, const ps: FrozenList<*AstPattern>, out: unsafe *[Token]) {
         for var i: usize = 0; i < ps.size(); i++ {
             self._collect(*ps.get(i), out)
         }
@@ -168,11 +168,11 @@ pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
 
     /// The shared core: `alts` are sibling alternatives (an alternation's
     /// list, or a case's pattern list same FrozenList shape, same rules).
-    priv fn _check_alternatives(self, const alts: FrozenList<unsafe *AstPattern>) {
+    priv fn _check_alternatives(self, const alts: FrozenList<*AstPattern>) {
         var first_set: [Token]
 
         for var i: usize = 0; i < alts.size(); i++ {
-            var unsafe *p = *alts.get(i)
+            var *p = *alts.get(i)
             if p == &null {
                 continue
             }

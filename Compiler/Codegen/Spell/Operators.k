@@ -287,10 +287,10 @@ extend Speller {
             dc = f->lexical_dc
         }
 
-        var unsafe *sets = if (dc != &null) => (dc->lookup_symbol(
-                               DeclName::subscript_set_name(),
-                           ))
-                           else => &null
+        var *sets? = if (dc != &null) => (dc->lookup_symbol(
+                         DeclName::subscript_set_name(),
+                     ))
+                     else => &null
         if sets == &null {
             return true
         }

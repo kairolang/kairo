@@ -362,7 +362,7 @@ pub class <T: type> ControlTyping {
     /// # match on a nullable (Compiler/Spec/Nullables.md#match)
 
     /// `p` is the `null` literal pattern.
-    priv fn _null_pattern(self, p: unsafe *AstPattern) -> bool {
+    priv fn _null_pattern(self, p: *AstPattern?) -> bool {
         if p == &null || p->kind != PatternKind::LiteralPattern {
             return false
         }
@@ -371,7 +371,7 @@ pub class <T: type> ControlTyping {
     }
 
     /// `p` is, or has as an alternative, the `null` literal pattern.
-    priv fn _has_null_pattern(self, p: unsafe *AstPattern) -> bool {
+    priv fn _has_null_pattern(self, p: *AstPattern?) -> bool {
         if self._null_pattern(p) {
             return true
         }
@@ -380,7 +380,7 @@ pub class <T: type> ControlTyping {
             return false
         }
 
-        var unsafe *a = cast<AlternationPattern>(p)
+        var *a = cast<AlternationPattern>(p)
         for var i: usize = 0; i < a->alternatives.size(); ++i {
             if self._has_null_pattern(a->alternatives[i]) {
                 return true
@@ -392,14 +392,14 @@ pub class <T: type> ControlTyping {
 
     /// `mc` is `case null` alone and unguarded: the one form of the arm
     /// that answers null.
-    priv fn _lone_null_arm(self, mc: unsafe *MatchCase) -> bool {
+    priv fn _lone_null_arm(self, mc: *MatchCase) -> bool {
         return !mc->is_default
             && mc->patterns.size() == 1
             && self._null_pattern(mc->patterns[0])
             && mc->guard == &null
     }
 
-    priv fn _arm_has_null(self, mc: unsafe *MatchCase) -> bool {
+    priv fn _arm_has_null(self, mc: *MatchCase) -> bool {
         for var j: usize = 0; j < mc->patterns.size(); ++j {
             if self._has_null_pattern(mc->patterns[j]) {
                 return true
@@ -438,7 +438,7 @@ pub class <T: type> ControlTyping {
         }
 
         var unsafe *first = cases->get(0)
-        if self._lone_null_arm(first) {
+        if self._lone_null_arm(unsafe (first as *MatchCase)) {
             return true
         }
 
@@ -452,7 +452,7 @@ pub class <T: type> ControlTyping {
         b.first(scrutinee->range)
         var late: usize = cases->size()
         for var i: usize = 0; i < cases->size(); ++i {
-            if self._arm_has_null(cases->get(i)) {
+            if self._arm_has_null(unsafe (cases->get(i) as *MatchCase)) {
                 late = i
                 break
             }
@@ -521,7 +521,8 @@ pub class <T: type> ControlTyping {
 
         for var i: usize = 0; i < cases->size(); ++i {
             var unsafe *mc = cases->get(i)
-            if self._arm_has_null(mc) && (i > 0 || !self._lone_null_arm(mc)) {
+            if self._arm_has_null(unsafe (mc as *MatchCase))
+                && (i > 0 || !self._lone_null_arm(unsafe (mc as *MatchCase))) {
                 return st
             }
         }
@@ -534,7 +535,7 @@ pub class <T: type> ControlTyping {
     /// and never reached. PatternChecking and PatternCompilation skip its
     /// row as they skip any null arm's; CoalesceLowering empties it.
     fn match_proven_null_arm(self, cases: *FrozenList<MatchCase>) -> bool {
-        return cases->size() > 0 && self._lone_null_arm(cases->get(0))
+        return cases->size() > 0 && self._lone_null_arm(unsafe (cases->get(0) as *MatchCase))
     }
 
     /// Arm `i` is the `case null` of a match on a proven place (`st` is
@@ -569,7 +570,7 @@ pub class <T: type> ControlTyping {
     fn match_arm_enter(self,
                        null_arm:  bool,
                        scrutinee: *Expr,
-                       mc:        unsafe *MatchCase,
+                       mc:        *MatchCase,
                        i:         usize,
                        st:        *Type?,
                        entry:     *NullEnv) -> *Type? {
@@ -587,7 +588,7 @@ pub class <T: type> ControlTyping {
         if self._arm_has_null(mc) {
             if null_arm && i > 0 && self.dyn()->tu.nullable_inner(inner) == &null {
                 for var j: usize = 0; j < mc->patterns.size(); ++j {
-                    var unsafe *p = mc->patterns[j]
+                    var *p = mc->patterns[j]
                     if !self._has_null_pattern(p) {
                         continue
                     }
@@ -633,7 +634,7 @@ pub class <T: type> ControlTyping {
     }
 
     /// A `where` guard: bool, and its true set refines the arm (3.6).
-    fn match_guard(self, mc: unsafe *MatchCase) {
+    fn match_guard(self, mc: *MatchCase) {
         if mc->guard == &null {
             return
         }
@@ -679,7 +680,7 @@ pub class <T: type> ControlTyping {
         return st
     }
 
-    priv fn _enum_head_type(self, p: unsafe *AstPattern) -> *Type? {
+    priv fn _enum_head_type(self, p: *AstPattern?) -> *Type? {
         if p == &null {
             return &null
         }
@@ -687,7 +688,7 @@ pub class <T: type> ControlTyping {
         var t: *Type? = null
         match p->kind {
             case PatternKind::AlternationPattern {
-                var unsafe *a = cast<AlternationPattern>(p)
+                var *a = cast<AlternationPattern>(p)
                 for var i: usize = 0; i < a->alternatives.size(); ++i {
                     t = self._enum_head_type(a->alternatives[i])
                     if t != &null {
@@ -697,12 +698,12 @@ pub class <T: type> ControlTyping {
 
                 return &null
             } case PatternKind::LiteralPattern {
-                var unsafe *l = cast<LiteralPattern>(p)
+                var *l = cast<LiteralPattern>(p)
                 if l->value != &null {
                     t = self.dyn()->type_of(l->value, &null)
                 }
             } case PatternKind::ConstructorPattern {
-                var unsafe *c = cast<ConstructorPattern>(p)
+                var *c = cast<ConstructorPattern>(p)
                 if !c->is_dotted {
                     t = self.type_head(c->head)
                 }
@@ -778,7 +779,7 @@ pub class <T: type> ControlTyping {
                 self.dyn()->type_pattern(mc->patterns[j], col)
             }
 
-            self.match_guard(mc)
+            self.match_guard(unsafe (mc as *MatchCase))
             if mc->expression != &null {
                 var t: *Type? = self.dyn()->type_of(
                     mc->expression,

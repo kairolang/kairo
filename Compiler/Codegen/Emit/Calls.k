@@ -287,7 +287,9 @@ extend EmitIR {
             if self._dependent_member_call(n) {
                 if self._dependent_arg_member(n) {
                     var *dch = cast<ChainExpr>(n->callee)
-                    self._arg_dep_step = dch->steps.get(dch->steps.size() - 1)
+                    self._arg_dep_step = unsafe (dch->steps.get(
+                        dch->steps.size() - 1,
+                    ) as *ChainExpr::Step?)
                 }
 
                 // A C++ member left to each instance cannot return a
@@ -319,10 +321,10 @@ extend EmitIR {
             )
         }
 
-        var *ch?                          = dyn_cast<ChainExpr>(n->callee)
-        var last: unsafe *ChainExpr::Step = &null
+        var *ch?                    = dyn_cast<ChainExpr>(n->callee)
+        var last: *ChainExpr::Step? = null
         if ch != &null && ch->steps.size() > 0 {
-            last = ch->steps.get(ch->steps.size() - 1)
+            last = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step?)
         }
 
         if last != &null && self._is_extension_member(last->resolved_decl) {
@@ -787,10 +789,7 @@ extend EmitIR {
     /// dependent (`self` in a generic record, a `where` dispatcher's
     /// candidate call), where C++ would read the `<` as less-than; it is
     /// allowed, and inert, on a known one.
-    priv fn _generic_member_callee(self,
-                                   ch:       *ChainExpr,
-                                   last:     unsafe *ChainExpr::Step,
-                                   const ta: string) {
+    priv fn _generic_member_callee(self, ch: *ChainExpr, last: *ChainExpr::Step, const ta: string) {
         var is_ptr    = self._chain_prefix(ch, ch->steps.size() - 1)
         var sep_arrow = is_ptr || last->access_kind == ChainExpr::AccessKind::Arrow // `op ->`, as _chain_prefix
         self._cg->out()->spell(
@@ -846,7 +845,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *last = ch->steps.get(ch->steps.size() - 1)
+        var *last = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step)
         if last->resolved_decl != &null || last->candidate_cell == &null {
             return false
         }
@@ -873,7 +872,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *last = ch->steps.get(ch->steps.size() - 1)
+        var *last = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step)
         if last->resolved_decl != &null {
             return false
         }
@@ -959,15 +958,15 @@ extend EmitIR {
             return ""
         }
 
-        var cell: unsafe *OverloadCell = &null
-        var *ni?                       = dyn_cast<NamedIdentExpr>(c)
+        var cell: *OverloadCell? = null
+        var *ni?                 = dyn_cast<NamedIdentExpr>(c)
         if ni != &null && ni->resolved_decl == &null {
             cell = ni->candidate_cell
         }
 
         var *ch? = dyn_cast<ChainExpr>(c)
         if ch != &null && ch->steps.size() > 0 {
-            var unsafe *last = ch->steps.get(ch->steps.size() - 1)
+            var *last = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step)
             if last->resolved_decl == &null {
                 cell = last->candidate_cell
             }
@@ -1012,8 +1011,8 @@ extend EmitIR {
             return ""
         }
 
-        var unsafe *cell = ni->candidate_cell
-        if cell->size() == 0 {
+        var *cell? = ni->candidate_cell
+        if unwrap!(cell)->size() == 0 {
             return ""
         }
 
@@ -1030,8 +1029,8 @@ extend EmitIR {
         }
 
         var name = ""
-        for var i: usize = 0; i < cell->size(); ++i {
-            var *d? = cell->get(i)
+        for var i: usize = 0; i < unwrap!(cell)->size(); ++i {
+            var *d? = unwrap!(cell)->get(i)
             if d == &null || !isa<FunctionDecl>(d) {
                 return ""
             }
@@ -1919,7 +1918,7 @@ extend EmitIR {
 
         var *ch? = dyn_cast<ChainExpr>(c)
         if ch != &null && ch->steps.size() > 0 {
-            var unsafe *last = ch->steps.get(ch->steps.size() - 1)
+            var *last = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step)
             if last->resolved_decl == &null && last->candidate_cell != &null {
                 // Left to each instance: spelled as written below.
                 if self._dependent_step(ch, last) {

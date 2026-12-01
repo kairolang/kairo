@@ -127,7 +127,7 @@ pub class ImportResolution {
     /// reads it before the overlay is frozen, or through _reexported_cell,
     /// and both flush first (_flush_merged).
     priv var _merge_set:  llvm::DenseSet<u64>
-    priv var _merge_list: [unsafe *OverlayEntry]
+    priv var _merge_list: [*OverlayEntry]
 
     pub fn ImportResolution(self, sc: *SemaContext) {
         self.sc = sc
@@ -141,10 +141,10 @@ pub class ImportResolution {
             return true
         }
 
-        var unsafe *overlay = self.sc->ctx->alloc_init_pp_cleanup<ImportOverlay>()
+        var overlay: *ImportOverlay = unsafe (self.sc->ctx->alloc_init_pp_cleanup<ImportOverlay>() as *ImportOverlay)
         tu->import_overlay = overlay
         if self.sc->opts.log_import_uses {
-            overlay->uses = self.sc->ctx->alloc_init_pp_cleanup<ImportUseLog>()
+            overlay->uses = unsafe (self.sc->ctx->alloc_init_pp_cleanup<ImportUseLog>() as *ImportUseLog?)
         }
 
         // Every top-level `std` opening reachable through this TU's ffi
@@ -204,8 +204,8 @@ pub class ImportResolution {
             return false
         }
 
-        var unsafe *overlay = tu->import_overlay
-        var        before   = overlay->target_count()
+        var *overlay? = tu->import_overlay
+        var before    = unwrap!(overlay)->target_count()
         // A TU whose I ran and nothing after it: the driver's lockstep
         // calls this for every TU of the cycle right after the group's I,
         // and only then (a group it resumes past I is not refolded:
@@ -227,7 +227,7 @@ pub class ImportResolution {
 
         self.sc->ctx->refold_rounds += 1
 
-        overlay->begin_refold()
+        unwrap!(overlay)->begin_refold()
         for var i: usize = 0; i < tu->imports.size(); ++i {
             var unsafe **slot = tu->imports.at(i)
             if slot == &null {
@@ -256,14 +256,11 @@ pub class ImportResolution {
         }
 
         self._flush_merged()
-        overlay->end_refold()
-        return overlay->target_count() > before
+        unwrap!(overlay)->end_refold()
+        return unwrap!(overlay)->target_count() > before
     }
 
-    priv fn _resolve_one(self,
-                         id:             *ImportDecl,
-                         overlay:        unsafe *ImportOverlay,
-                         @inout cxx_std: [*Decl]) {
+    priv fn _resolve_one(self, id: *ImportDecl, overlay: *ImportOverlay, @inout cxx_std: [*Decl]) {
         // ffi: clang parsed the header set and Sema/Foreign indexed it into
         // one Kairo TU per header BEFORE sema; the driver stamped the closure
         // (the header and everything it transitively includes) onto the node.
@@ -349,10 +346,10 @@ pub class ImportResolution {
     /// in the source's module (VisibilityFacts::reexports_to).
     priv fn _fold_reexports(self,
                             id:      *ImportDecl,
-                            overlay: unsafe *ImportOverlay,
+                            overlay: *ImportOverlay?,
                             src_tu:  *TranslationUnit,
                             fid:     u32) {
-        var unsafe *src_overlay = src_tu->import_overlay
+        var *src_overlay? = src_tu->import_overlay
         if src_overlay == &null {
             return
         }
@@ -370,7 +367,7 @@ pub class ImportResolution {
         var rows: [ImportOverlay::Row]
         src_overlay->collect_rows(&rows)
         for var r: usize = 0; r < rows.size(); ++r {
-            var unsafe *e = rows[r].entry
+            var *e = rows[r].entry
             if e == &null {
                 continue
             }
@@ -402,14 +399,14 @@ pub class ImportResolution {
                 // DAG spent minutes here rebuilding entries thousands of
                 // targets long.
                 t.origin = id
-                self._add(overlay, spelling, t)
+                self._add(unwrap!(overlay), spelling, t)
             }
         }
     }
 
     priv fn _fold_plain(self,
                         id:      *ImportDecl,
-                        overlay: unsafe *ImportOverlay,
+                        overlay: *ImportOverlay,
                         src_tu:  *TranslationUnit,
                         fid:     u32) {
         // The bound name is the alias (`as m`) or the last path segment. It
@@ -452,7 +449,7 @@ pub class ImportResolution {
     /// for this TU, so an alias as an INTERMEDIATE segment is an error.
     priv fn _fold_symbol_path(self,
                               id:       *ImportDecl,
-                              overlay:  unsafe *ImportOverlay,
+                              overlay:  *ImportOverlay,
                               src_tu:   *TranslationUnit,
                               src_syms: *SymbolTable,
                               src_imms: *ImmediateTable,
@@ -467,9 +464,9 @@ pub class ImportResolution {
         }
 
         var prev_name = self.sc->ctx->get_spelling(id->path_segments[start - 1])
-        var first                          = true
-        var last_name                      = prev_name.copy()
-        var cell:     unsafe *OverloadCell = &null
+        var first                    = true
+        var last_name                = prev_name.copy()
+        var cell:     *OverloadCell? = null
 
         for var i: usize = start; i < id->path_segments.size(); ++i {
             var tok  = id->path_segments[i]
@@ -503,7 +500,7 @@ pub class ImportResolution {
             return
         }
 
-        self._fold_cell(id, overlay, visible, cell, fid)
+        self._fold_cell(id, overlay, visible, unwrap!(cell), fid)
     }
 
     /// One segment of a symbol path inside an already-resolved source file.
@@ -515,14 +512,14 @@ pub class ImportResolution {
     /// Returns null after reporting. R015E is the sole home for every miss
     /// on this path (Compiler/Spec/Imports.md#import-resolution).
     priv fn _walk_segment(self,
-                          prev:            unsafe *OverloadCell,
+                          prev:            *OverloadCell?,
                           const prev_name: string,
                           prev_is_module:  bool,
                           src_syms:        *SymbolTable,
                           src_imms:        *ImmediateTable,
                           const name:      string,
                           at:              SourceRange,
-                          src_tu:          *TranslationUnit) -> unsafe *OverloadCell {
+                          src_tu:          *TranslationUnit) -> *OverloadCell? {
         var disp  = if (prev_is_module) => (f"module '{prev_name}'") else => f"'{prev_name}'"
         var *syms = src_syms
 
@@ -557,7 +554,7 @@ pub class ImportResolution {
             syms = unwrap!(dc->dc_symbols)
         }
 
-        var unsafe *cell = SymbolTable::lookup_foreign(syms, src_imms, name)
+        var *cell? = SymbolTable::lookup_foreign(syms, src_imms, name)
         if cell == &null && prev == &null {
             // Top level of the source FILE: its pub/prot imports are part of
             // its surface (two walls). They live in its overlay, not its
@@ -614,7 +611,7 @@ pub class ImportResolution {
     priv fn _reexported_cell(self,
                              src_tu:     *TranslationUnit?,
                              src_imms:   *ImmediateTable,
-                             const name: string) -> unsafe *OverloadCell {
+                             const name: string) -> *OverloadCell? {
         if src_tu == &null || src_tu->import_overlay == &null {
             return &null
         }
@@ -628,7 +625,7 @@ pub class ImportResolution {
             return &null
         }
 
-        var unsafe *entry = src_tu->import_overlay->entry(key)
+        var *entry? = unwrap!(src_tu->import_overlay)->entry(key)
         if entry == &null {
             return &null
         }
@@ -636,7 +633,7 @@ pub class ImportResolution {
         for var i: usize = 0; i < entry->targets.size(); ++i {
             var *o? = dyn_cast_if_present<ImportDecl>(entry->targets[i].origin)
             if o != &null && reexports_to(o, src_tu, self.sc->tu) {
-                return unsafe &entry->merged
+                return &entry->merged
             }
         }
 
@@ -645,7 +642,7 @@ pub class ImportResolution {
 
     priv fn _fold_selective(self,
                             id:       *ImportDecl,
-                            overlay:  unsafe *ImportOverlay,
+                            overlay:  *ImportOverlay,
                             src_syms: *SymbolTable,
                             src_imms: *ImmediateTable,
                             fid:      u32,
@@ -674,9 +671,9 @@ pub class ImportResolution {
             // A multi-segment item (`import foo::{x::Y}`) walks exactly the
             // same way a symbol-path import does; a single-segment item is
             // that walk with one step.
-            var prev_name                      = self._module_display_name(id)
-            var first                          = true
-            var cell:     unsafe *OverloadCell = &null
+            var prev_name                = self._module_display_name(id)
+            var first                    = true
+            var cell:     *OverloadCell? = null
             for var s: usize = 0; s < it.sub_path.size(); ++s {
                 var tok = it.sub_path[s]
                 var nm  = self.sc->ctx->get_spelling(tok)
@@ -709,7 +706,7 @@ pub class ImportResolution {
 
     priv fn _fold_wildcard(self,
                            id:       *ImportDecl,
-                           overlay:  unsafe *ImportOverlay,
+                           overlay:  *ImportOverlay,
                            src_syms: *SymbolTable,
                            fid:      u32) {
         self._fold_all_cells(id, overlay, src_syms, fid, false)
@@ -724,7 +721,7 @@ pub class ImportResolution {
     ///   skip it for `import kairo::std::*`.
     priv fn _fold_all_cells(self,
                             id:       *ImportDecl,
-                            overlay:  unsafe *ImportOverlay,
+                            overlay:  *ImportOverlay,
                             src_syms: *SymbolTable,
                             fid:      u32,
                             skip_std: bool) {
@@ -776,9 +773,9 @@ pub class ImportResolution {
 
     priv fn _fold_cell(self,
                        id:            *ImportDecl,
-                       overlay:       unsafe *ImportOverlay,
+                       overlay:       *ImportOverlay,
                        const visible: string,
-                       cell:          unsafe *OverloadCell,
+                       cell:          *OverloadCell,
                        fid:           u32) {
         var t = OverlayTarget{}
         t.origin  = id
@@ -810,11 +807,11 @@ pub class ImportResolution {
     /// One target per distinct entity of a mixed header cell; its functions
     /// (if any) as one function set in a cell of their own.
     priv fn _fold_ffi_cell(self,
-                           overlay:       unsafe *ImportOverlay,
+                           overlay:       *ImportOverlay,
                            const visible: string,
-                           cell:          unsafe *OverloadCell,
+                           cell:          *OverloadCell,
                            proto:         OverlayTarget) {
-        var fns:  unsafe *OverloadCell = &null
+        var fns:  *OverloadCell? = null
         var seen: [*Decl]
         for var i: usize = 0; i < cell->size(); ++i {
             var *d? = cell->get(i)
@@ -824,10 +821,10 @@ pub class ImportResolution {
 
             if isa<FunctionDecl>(d) {
                 if fns == &null {
-                    fns = self.sc->ctx->alloc_init_cleanup<OverloadCell>()
+                    fns = unsafe (self.sc->ctx->alloc_init_cleanup<OverloadCell>() as *OverloadCell?)
                 }
 
-                fns->append(d)
+                unwrap!(fns)->append(d)
                 continue
             }
 
@@ -865,7 +862,7 @@ pub class ImportResolution {
         }
     }
 
-    priv fn _is_ffi_cell(self, cell: unsafe *OverloadCell) -> bool {
+    priv fn _is_ffi_cell(self, cell: *OverloadCell) -> bool {
         for var i: usize = 0; i < cell->size(); ++i {
             if !decl_is_ffi(cell->get(i)) {
                 return false
@@ -881,10 +878,7 @@ pub class ImportResolution {
     /// reopened-module shape ChainBinding's multi-scope Module anchor already
     /// searches (§4.3). Bare `ffi import "h"`: every name of every header in
     /// the closure, unqualified, as the `#include` it stands for would.
-    priv fn _resolve_ffi(self,
-                         id:             *ImportDecl,
-                         overlay:        unsafe *ImportOverlay,
-                         @inout cxx_std: [*Decl]) {
+    priv fn _resolve_ffi(self, id: *ImportDecl, overlay: *ImportOverlay, @inout cxx_std: [*Decl]) {
         var alias: string = ""
         if id->has_alias {
             alias = self.sc->ctx->get_spelling(id->alias)
@@ -1038,7 +1032,7 @@ pub class ImportResolution {
 
                     if pass == 0 {
                         for var k: usize = 0; k < hidden_keys.size(); ++k {
-                            var unsafe *c = SymbolTable::lookup_foreign(
+                            var *c? = SymbolTable::lookup_foreign(
                                 hsyms,
                                 imms,
                                 hidden_keys[k],
@@ -1052,7 +1046,7 @@ pub class ImportResolution {
                         continue
                     }
 
-                    var unsafe *c = SymbolTable::lookup_foreign(hsyms, imms, nm)
+                    var *c? = SymbolTable::lookup_foreign(hsyms, imms, nm)
                     if c == &null {
                         continue
                     }
@@ -1088,11 +1082,7 @@ pub class ImportResolution {
             return
         }
 
-        var unsafe *cell = SymbolTable::lookup_foreign(
-            syms,
-            imms,
-            cxx_std_name(),
-        )
+        var *cell? = SymbolTable::lookup_foreign(syms, imms, cxx_std_name())
 
         if cell == &null {
             return
@@ -1136,10 +1126,7 @@ pub class ImportResolution {
     /// holds foreign decls by REFERENCE, never copies, and is frozen before
     /// anything can read it: the same shape OverlayEntry::merged already
     /// has, so hard invariant #2 stands.
-    priv fn _bind_cxx(self,
-                      overlay:        unsafe *ImportOverlay,
-                      const std_mods: [*Decl],
-                      origin:         *ImportDecl) {
+    priv fn _bind_cxx(self, overlay: *ImportOverlay, const std_mods: [*Decl], origin: *ImportDecl) {
         var at = origin->range
 
         // Both halves of a synthesized token belong to THIS file: the imm in
@@ -1184,7 +1171,7 @@ pub class ImportResolution {
     /// merged cell would list it twice, and a variable has no redeclaration
     /// ring to collapse that on: ExprTyper reads two candidates as an
     /// overload set and never promotes it (EmitIR: unpromoted overload set).
-    priv fn _is_same_ffi_var(self, entry: unsafe *OverlayEntry, t: OverlayTarget) -> bool {
+    priv fn _is_same_ffi_var(self, entry: *OverlayEntry, t: OverlayTarget) -> bool {
         if t.kind != OverlayTargetKind::Type || t.decl == &null {
             return false
         }
@@ -1221,7 +1208,7 @@ pub class ImportResolution {
     /// target, rebuild the merged candidate cell, and diagnose a fresh
     /// non-function collision exactly once (R016; a header-only collision
     /// is marked lazy instead, Compiler/Spec/Interop.md#ffi-imports).
-    priv fn _add(self, overlay: unsafe *ImportOverlay, const visible: string, t: OverlayTarget) {
+    priv fn _add(self, overlay: *ImportOverlay, const visible: string, t: OverlayTarget) {
         var key: u32 = 0
         if self._cur_src == u64::MAX {
             key = self.sc->imm_table()->intern_ident_copy(visible)
@@ -1235,7 +1222,7 @@ pub class ImportResolution {
             }
         }
 
-        var unsafe *entry = overlay->entry_for(key)
+        var *entry = overlay->entry_for(key)
         // A fixpoint round re-folds what an earlier round already folded.
         if overlay->is_refolding() {
             for var i: usize = 0; i < entry->targets.size(); ++i {
@@ -1378,7 +1365,7 @@ pub class ImportResolution {
     /// The ImportDecl an eager R016E is reported at: `t`'s own unless that
     /// is the synthesized prelude import, then the first written import
     /// among the entry's targets. Null when neither exists.
-    priv fn _blame_import(self, entry: unsafe *OverlayEntry, t: OverlayTarget) -> *ImportDecl? {
+    priv fn _blame_import(self, entry: *OverlayEntry, t: OverlayTarget) -> *ImportDecl? {
         var *d? = dyn_cast_if_present<ImportDecl>(t.origin)
         if d != &null && !d->is_prelude {
             return d
@@ -1398,7 +1385,7 @@ pub class ImportResolution {
     /// imported ordinary name (another Type target, or an imported function
     /// set), and a `typedef struct X X` beside its own tag (one entity).
     /// Recomputed from scratch on every add; targets only ever accumulate.
-    priv fn _apply_hiding(self, entry: unsafe *OverlayEntry) {
+    priv fn _apply_hiding(self, entry: *OverlayEntry) {
         var n = entry->targets.size()
         for var i: usize = 0; i < n; ++i {
             var *ti = &entry->targets[i]
@@ -1439,8 +1426,8 @@ pub class ImportResolution {
                 if o->kind == OverlayTargetKind::FunctionSet {
                     if decl_is_ffi_tag(d)
                         && o->cell != &null
-                        && o->cell->size() > 0
-                        && decl_is_ffi(o->cell->get(0)) {
+                        && unwrap!(o->cell)->size() > 0
+                        && decl_is_ffi(unwrap!(o->cell)->get(0)) {
                         ti->hidden = true
                         break
                     }
@@ -1476,7 +1463,7 @@ pub class ImportResolution {
     /// import the user wrote wrong: reported eagerly, it killed the whole
     /// header over a name nothing used. Docs (c-cpp-calling, R016E)
     /// put a foreign collision at the use, so it goes there.
-    priv fn _collision_is_ffi_only(self, entry: unsafe *OverlayEntry) -> bool {
+    priv fn _collision_is_ffi_only(self, entry: *OverlayEntry) -> bool {
         var any_ffi     = false
         var any_prelude = false
         for var i: usize = 0; i < entry->targets.size(); ++i {
@@ -1529,7 +1516,7 @@ pub class ImportResolution {
         return t.vis == OverlayVisibility::Private || t.kind != OverlayTargetKind::FunctionSet
     }
 
-    priv fn _drop_prelude_yielders(self, entry: unsafe *OverlayEntry) {
+    priv fn _drop_prelude_yielders(self, entry: *OverlayEntry) {
         var any = false
         for var i: usize = 0; i < entry->targets.size(); ++i {
             if self._yields_to_imports(entry->targets[i]) {
@@ -1553,7 +1540,7 @@ pub class ImportResolution {
         entry->targets = std::move(keep)
     }
 
-    priv fn _drop_prelude_handles(self, entry: unsafe *OverlayEntry) {
+    priv fn _drop_prelude_handles(self, entry: *OverlayEntry) {
         // Look before copying: almost no entry holds a prelude handle, and
         // copying every target into a fresh vector per _add was the cost.
         var any = false
@@ -1582,7 +1569,7 @@ pub class ImportResolution {
         entry->targets = std::move(keep)
     }
 
-    priv fn _mark_merged(self, entry: unsafe *OverlayEntry) {
+    priv fn _mark_merged(self, entry: *OverlayEntry) {
         if self._merge_set.insert(entry as usize as u64).second {
             self._merge_list.push(entry)
         }
@@ -1600,7 +1587,7 @@ pub class ImportResolution {
         self._merge_set.clear()
     }
 
-    priv fn _rebuild_merged(self, entry: unsafe *OverlayEntry) {
+    priv fn _rebuild_merged(self, entry: *OverlayEntry) {
         // Reset and refill. Rebuild in place by constructing a fresh cell and
         // re-appending each target's decls.
         entry->merged = OverloadCell()
@@ -1674,7 +1661,7 @@ pub class ImportResolution {
 
     /// A cell is a function set iff every decl in it is a FunctionDecl. A mixed
     /// or non-function cell is treated as a (non-unionable) type target.
-    priv fn _is_function_cell(self, cell: unsafe *OverloadCell) -> bool {
+    priv fn _is_function_cell(self, cell: *OverloadCell?) -> bool {
         if cell == &null || cell->size() == 0 {
             return false
         }
@@ -1699,7 +1686,7 @@ pub class ImportResolution {
     /// `import m::*` R047E at its first use in an expression (the same
     /// mistake §2.3 records for module handles); whether the edge re-exports
     /// is answered from `origin` (§4.4), never from this fact.
-    priv fn _cell_vis(self, cell: unsafe *OverloadCell) -> OverlayVisibility {
+    priv fn _cell_vis(self, cell: *OverloadCell) -> OverlayVisibility {
         var *d? = cell->get(0)
         if d != &null {
             if d->is_private() {

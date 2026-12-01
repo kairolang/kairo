@@ -561,7 +561,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         return n
     }
 
-    fn traverse_match_case(self, mc: unsafe *MatchCase) {
+    fn traverse_match_case(self, mc: *MatchCase) {
         if mc == &null {
             return
         }
@@ -572,7 +572,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
                 break
             }
 
-            var unsafe *pat = *mc->patterns.get(i)
+            var *pat = *mc->patterns.get(i)
             // Later alternatives share the first one's binder decls (N), so
             // declaring them again would report one shadow twice.
             if i == 0 {
@@ -626,7 +626,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         self._declare(self._name_imm(vd->name), d, d->range)
     }
 
-    priv fn _declare_pattern_binders(self, p: unsafe *AstPattern) {
+    priv fn _declare_pattern_binders(self, p: *AstPattern?) {
         if p == &null {
             return
         }
@@ -635,22 +635,22 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             case PatternKind::BindingPattern {
                 self._declare_binder_decl(cast<BindingPattern>(p)->decl)
             } case PatternKind::TupleDestructurePattern {
-                var unsafe *n = cast<TupleDestructurePattern>(p)
+                var *n = cast<TupleDestructurePattern>(p)
                 for var i: usize = 0; i < n->elements.size(); ++i {
                     self._declare_pattern_binders(*n->elements.get(i))
                 }
             } case PatternKind::ConstructorPattern {
-                var unsafe *n = cast<ConstructorPattern>(p)
+                var *n = cast<ConstructorPattern>(p)
                 for var i: usize = 0; i < n->subpatterns.size(); ++i {
                     self._declare_pattern_binders(*n->subpatterns.get(i))
                 }
             } case PatternKind::UnresolvedConstructorPattern {
-                var unsafe *n = cast<UnresolvedConstructorPattern>(p)
+                var *n = cast<UnresolvedConstructorPattern>(p)
                 for var i: usize = 0; i < n->subpatterns.size(); ++i {
                     self._declare_pattern_binders(*n->subpatterns.get(i))
                 }
             } case PatternKind::SlicePattern {
-                var unsafe *n = cast<SlicePattern>(p)
+                var *n = cast<SlicePattern>(p)
                 for var i: usize = 0; i < n->prefix.size(); ++i {
                     self._declare_pattern_binders(*n->prefix.get(i))
                 }
@@ -661,7 +661,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
 
                 self._declare_pattern_binders(n->rest_binding)
             } case PatternKind::AlternationPattern {
-                var unsafe *n = cast<AlternationPattern>(p)
+                var *n = cast<AlternationPattern>(p)
                 if n->alternatives.size() > 0 {
                     self._declare_pattern_binders(*n->alternatives.get(0))
                 }

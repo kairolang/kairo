@@ -61,6 +61,7 @@ import AST::Context::DeclContext::{
     DeclContextKind,
 }
 import AST::Context::SymbolTable::DeclName
+import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
@@ -2164,8 +2165,10 @@ pub class <T: type> CallTyping {
 
             if id->is_deferred() {
                 var cands: [*Decl]
-                for var i: usize = 0; i < id->candidate_cell->size(); ++i {
-                    cands.push(unwrap!(id->candidate_cell->get(i)))
+                var cell:  *OverloadCell = unwrap!(id->candidate_cell)
+                for var i: usize = 0; i < cell->size(); ++i {
+                    var cand: *Decl = unwrap!(cell->get(i))
+                    cands.push(cand)
                 }
 
                 self._set_explicit(&id->generic_args)
@@ -2933,7 +2936,7 @@ pub class <T: type> CallTyping {
                              receiver:     *Type?,
                              const name:   string,
                              ident:        *NamedIdentExpr?,
-                             step:         unsafe *ChainExpr::Step,
+                             step:         *ChainExpr::Step?,
                              adl:          bool = false) -> *Type? {
         var args: [ArgInfo]
         // THIS call's (_functor_call), taken before any argument's own call

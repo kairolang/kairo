@@ -993,7 +993,11 @@ pub fn overridden_at(tu:       *TypeUtil,
         todo.push_back(unwrap!(canon_unqual(e->base->canonical)))
         // A base that is the class's type parameter: the virtuals its
         // body overrides are the ones its bound's class declares.
-        var pb = tu->param_edge_bases(&null, e)
+        var pb = tu->param_edge_bases(
+            &null,
+            unsafe (e as *Declarations::InheritEdge),
+        )
+
         for var j: usize = 0; j < pb.size(); ++j {
             *out_open = true
             todo.push_back(unwrap!(canon_unqual(pb[j])))

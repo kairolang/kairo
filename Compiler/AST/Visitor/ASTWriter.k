@@ -497,7 +497,7 @@ pub class <D: type> ASTWriter {
                 continue
             }
 
-            var r = self.dyn()->transform_pattern(orig)
+            var r: *AstPattern? = self.dyn()->transform_pattern(orig)
             if !changed {
                 if r != &null && r == orig {
                     continue
@@ -510,7 +510,8 @@ pub class <D: type> ASTWriter {
             }
 
             if r != &null {
-                buf.push(r)
+                var kept: *AstPattern = unwrap!(r)
+                buf.push(kept)
             }
         }
 
@@ -2585,7 +2586,7 @@ pub class <D: type> ASTWriter {
         return self._one_decl(n)
     }
 
-    fn transform_pattern(self, p: unsafe *AstPattern) -> unsafe *AstPattern {
+    fn transform_pattern(self, p: *AstPattern?) -> *AstPattern? {
         if p == &null {
             return &null
         }

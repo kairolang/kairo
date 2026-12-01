@@ -182,9 +182,9 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return n
         }
 
-        var unsafe *st   = ch->steps.get(ch->steps.size() - 1)
-        var        *f?   = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
-        var        *req? = self._requirement_of(f)
+        var *st = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step)
+        var *f?   = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
+        var *req? = self._requirement_of(f)
         if req != &null {
             if st->access_kind != ChainExpr::AccessKind::ColonColon {
                 self._through_witness(n, ch, st, unwrap!(f), req)
@@ -230,7 +230,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// `Foo::m(a, x)`: `self` is argument zero already, as the object.
     priv fn _qualified(self,
                        n:   *CallExpr,
-                       st:  unsafe *ChainExpr::Step,
+                       st:  *ChainExpr::Step,
                        f:   *FunctionDecl,
                        ext: *ExtensionDecl) {
         n->callee = self._head(st, f)
@@ -257,7 +257,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     priv fn _through_receiver(self,
                               n:   *CallExpr,
                               ch:  *ChainExpr,
-                              st:  unsafe *ChainExpr::Step,
+                              st:  *ChainExpr::Step,
                               f:   *FunctionDecl,
                               ext: *ExtensionDecl) {
         if ch->has_optional_chaining() {
@@ -312,7 +312,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     priv fn _through_witness(self,
                              n:   *CallExpr,
                              ch:  *ChainExpr,
-                             st:  unsafe *ChainExpr::Step,
+                             st:  *ChainExpr::Step,
                              f:   *FunctionDecl,
                              req: *InterfaceDecl) {
         if ch->has_optional_chaining() {
@@ -342,7 +342,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         // the call (_check_copy_call); any other receiver is a bound's.
         n->witness_self = me
         if n->witness_row != &null {
-            n->witness_iface = n->witness_row->iface
+            n->witness_iface = unwrap!(n->witness_row)->iface
         } else {
             n->witness_iface = self._declaring_iface(me, f)
         }
@@ -366,7 +366,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     priv fn _static_witness(self,
                             n:   *CallExpr,
                             ch:  *ChainExpr,
-                            st:  unsafe *ChainExpr::Step,
+                            st:  *ChainExpr::Step,
                             f:   *FunctionDecl,
                             req: *InterfaceDecl) {
         // CallTyping's qualifier, not a witness: a form left unrewritten
@@ -463,7 +463,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// concrete conformer whose row ConformanceChecking put on the call.
     priv fn _qualified_witness(self,
                                n:   *CallExpr,
-                               st:  unsafe *ChainExpr::Step,
+                               st:  *ChainExpr::Step,
                                f:   *FunctionDecl?,
                                req: *InterfaceDecl) {
         if n->args.size() == 0 {
@@ -488,7 +488,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                 n->witness_iface = self._declaring_iface(me, f)
             }
         } else {
-            var unsafe *row = n->witness_row
+            var *row? = n->witness_row
             if row == &null {
                 kairo::std::ice_fail(
                     "ExtensionLowering: a qualified requirement call on a concrete type with no row; ConformanceChecking records it",
@@ -637,7 +637,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// The callee: a name bound to the member. EmitIR spells it
     /// `::module::m<args>` / `::module::operator==` from the decl and the
     /// call's instance; the token only anchors it, and is the step's own.
-    priv fn _head(self, st: unsafe *ChainExpr::Step, f: *FunctionDecl?) -> *Expr {
+    priv fn _head(self, st: *ChainExpr::Step, f: *FunctionDecl?) -> *Expr {
         var tok = Token()
         if st->is_operator() {
             if st->op_tokens.size() == 0 {

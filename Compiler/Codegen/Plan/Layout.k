@@ -68,7 +68,7 @@ extend EmitPlan {
         if r != &null && DeclFacts::decl_is_instance(r) {
             // Laid out by the partial specialization the registry selected for
             // it, when one was: `Store<*i32>` has the partial's fields, not T's.
-            var *e? = self._cg->instances->entry_of(r)
+            var *e? = unwrap!(self._cg->instances)->entry_of(r)
             if e != &null && e->pattern != &null {
                 r = Speller::rep(e->pattern)
             } else {

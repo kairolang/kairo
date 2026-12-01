@@ -502,8 +502,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var *me?          = NameLookup::representative(unsafe (f as *Decl))
         var reps: [*Decl]
         var at            = (0 as usize)
-        for var i: usize = 0; i < cell.cell->size(); ++i {
-            var *r?  = NameLookup::representative(cell.cell->get(i))
+        for var i: usize = 0; i < unwrap!(cell.cell)->size(); ++i {
+            var *r?  = NameLookup::representative(unwrap!(cell.cell)->get(i))
             var seen = false
             for var k: usize = 0; k < reps.size(); ++k {
                 if reps[k] == r {

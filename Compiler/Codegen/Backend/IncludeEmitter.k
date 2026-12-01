@@ -355,7 +355,7 @@ pub class IncludeEmitter {
                 kfid:      FileID,
                 ksize:     u32,
                 psym:      *PreprocessorSymbolTable?,
-                instances: unsafe *InstantiationRegistry,
+                instances: *InstantiationRegistry?,
                 out:       unsafe *[clang::Token],
                 keep:      unsafe *[*TokenSink],
                 lines:     unsafe *[string],

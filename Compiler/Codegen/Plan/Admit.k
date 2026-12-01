@@ -120,7 +120,7 @@ extend EmitPlan {
         }
 
         if DeclFacts::decl_is_instance(c) {
-            var *e? = self._cg->instances->entry_of(c)
+            var *e? = unwrap!(self._cg->instances)->entry_of(c)
             if e == &null && DeclFacts::decl_is_imported(c) { // no registry entry: nothing of ours to name.
                 return
             }
@@ -247,7 +247,7 @@ extend EmitPlan {
             return
         }
 
-        self._cg->instances->specs_of(c, unsafe &specs)
+        unwrap!(self._cg->instances)->specs_of(c, unsafe &specs)
         for var i: usize = 0; i < specs.size(); ++i {
             var *sd? = Speller::rep(specs[i])
             if sd == &null || sd->is_poisoned() {
@@ -983,7 +983,7 @@ extend EmitPlan {
     /// instantiation lays it out.
     priv fn _admit_reached(self, e: *InstanceEntry) {
         var rs: [*InstanceEntry]
-        self._cg->instances->reached_of(e, unsafe &rs)
+        unwrap!(self._cg->instances)->reached_of(e, unsafe &rs)
         for var i: usize = 0; i < rs.size(); ++i {
             var *r = rs[i]
             if isa_and_present<Declarations::FunctionDecl>(r->primary) {

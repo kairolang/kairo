@@ -171,22 +171,22 @@ enum NameRedirect derives u8 {
 
 pub class DeclImport {
     pub var _set:      unsafe *HeaderSet
-    pub var reg:       unsafe *ForeignRegistry
+    pub var reg:       *ForeignRegistry
     pub var ksm:       *SourceManager
-    pub var store:     unsafe *CanonicalTypeStore
-    pub var instances: unsafe *InstantiationRegistry
+    pub var store:     *CanonicalTypeStore
+    pub var instances: *InstantiationRegistry
     pub var cctx:      unsafe *clang::ASTContext
     pub var csm:       unsafe *clang::SourceManager
 
     /// header fid -> target. Owned by HeaderIndex; borrowed here.
-    pub var targets: unsafe *llvm::DenseMap<u32, unsafe *HeaderTarget>
+    pub var targets: unsafe *llvm::DenseMap<u32, *HeaderTarget>
 
     /// ## fill mode (ForeignInstantiate; begin_fill .. end_fill own all of it)
 
-    priv var _mode:        ImportMode           = ImportMode::HeaderWalk
-    priv var _fill_target: unsafe *HeaderTarget = &null ///< Fill: every decl lands here.
-    priv var _fill_scope:  *DeclContext?        = null ///< Fill: the instance shell.
-    priv var _fill_spec:   unsafe *clang::Decl  = &null ///< Fill: the ClassTemplateSpecializationDecl it stands for.
+    priv var _mode:        ImportMode          = ImportMode::HeaderWalk
+    priv var _fill_target: *HeaderTarget?      = null ///< Fill: every decl lands here.
+    priv var _fill_scope:  *DeclContext?       = null ///< Fill: the instance shell.
+    priv var _fill_spec:   unsafe *clang::Decl = &null ///< Fill: the ClassTemplateSpecializationDecl it stands for.
     priv var _fill_scopes: [*DeclContext] ///< Fill: every table the fill created; end_fill freezes them.
     /// VariantFill only (else null): the USR -> decl table for the
     /// members this fill mints. `vector<usize>` and `vector<u64>` are two
@@ -226,7 +226,7 @@ pub class DeclImport {
     /// `_fill_usr`; the caller owns the table and outlives the fill). Once
     /// per importer, before any declare.
     fn begin_fill(self,
-                  target:  unsafe *HeaderTarget,
+                  target:  *HeaderTarget,
                   shell:   *DeclContext?,
                   spec:    unsafe *clang::Decl,
                   own_usr: unsafe *llvm::StringMap<*Decl>) {
@@ -335,7 +335,7 @@ pub class DeclImport {
     /// definition in a file we never entered still lands next to its
     /// declaration. Scopes, tables and bindings follow this; the decl's name
     /// TOKEN does not (_home_at).
-    fn target_of(self, d: unsafe *const clang::Decl) -> unsafe *HeaderTarget {
+    fn target_of(self, d: unsafe *const clang::Decl) -> *HeaderTarget? {
         // Fill mode: an instantiated member carries its PATTERN's location, so
         // the path below would answer with the pattern's header: frozen
         // since HeaderIndex finished it, and the member would be dropped.
@@ -359,7 +359,7 @@ pub class DeclImport {
     /// the second read back whatever sat at that index in the second's table,
     /// and `.size` printed as `cend`. Keys never had the problem; _ident_key
     /// interns through the table's own TU.
-    priv fn _home_at(self, at: SourceRange) -> unsafe *HeaderTarget {
+    priv fn _home_at(self, at: SourceRange) -> *HeaderTarget? {
         if !at.is_valid() {
             return &null
         }
@@ -367,7 +367,7 @@ pub class DeclImport {
         return self._target_for(self.ksm->get_fid(at))
     }
 
-    priv fn _target_for(self, kf: u32) -> unsafe *HeaderTarget {
+    priv fn _target_for(self, kf: u32) -> *HeaderTarget? {
         if kf == 0 {
             return &null
         }
@@ -382,20 +382,16 @@ pub class DeclImport {
 
     /// # tokens
 
-    fn ident(self, t: unsafe *HeaderTarget, const s: string, at: SourceRange) -> Token {
+    fn ident(self, t: *HeaderTarget, const s: string, at: SourceRange) -> Token {
         return self._tok(t, at, TokenKind::LitIdentifier, s)
     }
 
     /// Every token DeclImport makes goes through here, so its text and its
     /// range agree on a TU (_home_at). `t` answers only for a range in no
     /// tracked file, where no TU can read it back by range anyway.
-    priv fn _tok(self,
-                 t:       unsafe *HeaderTarget,
-                 at:      SourceRange,
-                 k:       TokenKind,
-                 const s: string) -> Token {
-        var        *ctx = t->ctx
-        var unsafe *h   = self._home_at(at)
+    priv fn _tok(self, t: *HeaderTarget, at: SourceRange, k: TokenKind, const s: string) -> Token {
+        var *ctx = t->ctx
+        var *h?  = self._home_at(at)
         if h != &null {
             ctx = h->ctx
         }
@@ -419,9 +415,7 @@ pub class DeclImport {
     /// The table a decl in clang context `dc` goes into, on header `t`:
     /// the TU for the global namespace, a ModuleDecl for a namespace, the
     /// record's own context for a member.
-    fn scope_for(self,
-                 t:  unsafe *HeaderTarget,
-                 dc: unsafe *const clang::DeclContext) -> *DeclContext? {
+    fn scope_for(self, t: *HeaderTarget, dc: unsafe *const clang::DeclContext) -> *DeclContext? {
         // Fill mode: the specialization being imported IS the shell. Nothing
         // registered its USR (an implicit specialization is never walked), so
         // the registry probe below would miss it. Records nested in it were
@@ -474,7 +468,7 @@ pub class DeclImport {
         return &null
     }
 
-    fn table_of(self, t: unsafe *HeaderTarget, dc: *DeclContext) -> *SymbolTable? {
+    fn table_of(self, t: *HeaderTarget, dc: *DeclContext) -> *SymbolTable? {
         if dc->dc_symbols == &null {
             eval if defined!(DEBUG) {
                 if self.in_fill() && dc != self._fill_scope && !self._minted_here(dc->dc_owner) {
@@ -512,7 +506,7 @@ pub class DeclImport {
     /// Append `d` under `name` in `dc`'s table unless already there.
     /// A fill writes into a frozen HEADER on purpose: into tables it just
     /// created (the shell's, a nested record's), never one the set froze.
-    fn bind(self, t: unsafe *HeaderTarget, dc: *DeclContext, name: DeclName, d: *Decl) {
+    fn bind(self, t: *HeaderTarget, dc: *DeclContext, name: DeclName, d: *Decl) {
         if t->frozen && (!self.in_fill()) {
             return
         }
@@ -520,7 +514,7 @@ pub class DeclImport {
         var *tbl? = self.table_of(t, dc)
         var *tbl_ = unwrap!(tbl)
 
-        var unsafe *cell = tbl_->lookup(name)
+        var *cell? = tbl_->lookup(name)
         if cell != &null {
             for var i: usize = 0; i < cell->size(); ++i {
                 if cell->get(i) == d {
@@ -551,7 +545,7 @@ pub class DeclImport {
     /// the second is not imported, and the program cannot be compiled as
     /// one C++ translation unit either. Index mode only (driver thread).
     priv fn _conflicting_definition(self,
-                                    t:    unsafe *HeaderTarget,
+                                    t:    *HeaderTarget,
                                     dc:   *DeclContext,
                                     name: DeclName,
                                     d:    *Decl?) {
@@ -615,7 +609,7 @@ pub class DeclImport {
     /// into one redeclaration ring (ForeignRegistry::link_namespace) that
     /// ChainBinding's multi-scope Module anchor and ADL both walk.
     fn namespace_for(self,
-                     t:  unsafe *HeaderTarget,
+                     t:  *HeaderTarget,
                      ns: unsafe *const clang::NamespaceDecl) -> *Declarations::ModuleDecl {
         var q  = self._qual(ns)
         var nq = kairo::sref(q)
@@ -739,7 +733,7 @@ pub class DeclImport {
             return &null
         }
 
-        var unsafe *t = self.target_of(d)
+        var *t? = self.target_of(d)
         if t == &null {
             self.n_skipped += 1
             return &null
@@ -843,7 +837,7 @@ pub class DeclImport {
             return &null
         }
 
-        var unsafe *t = self.target_of(sh)
+        var *t? = self.target_of(sh)
         if t == &null {
             return kd
         }
@@ -913,7 +907,7 @@ pub class DeclImport {
     }
 
     /// The empty Kairo node of the right kind, parented, no slots filled.
-    priv fn _mint(self, t: unsafe *HeaderTarget, nd: unsafe *clang::NamedDecl) -> *Decl? {
+    priv fn _mint(self, t: *HeaderTarget, nd: unsafe *clang::NamedDecl) -> *Decl? {
         var *parent? = self.scope_for(t, nd->getDeclContext())
         if parent == &null { // nowhere to live: see scope_for.
             return &null
@@ -1119,7 +1113,7 @@ pub class DeclImport {
     }
 
     priv fn _mint_record(self,
-                         t:      unsafe *HeaderTarget,
+                         t:      *HeaderTarget,
                          rd:     unsafe *clang::RecordDecl,
                          at:     SourceRange,
                          name:   Token,
@@ -1234,7 +1228,7 @@ pub class DeclImport {
                    d:   unsafe *clang::Decl,
                    nd:  unsafe *clang::NamedDecl,
                    usr: llvm::StringRef,
-                   t:   unsafe *HeaderTarget) {
+                   t:   *HeaderTarget) {
         var sp = self._qual(nd)
         // A hidden friend has no qualified spelling: qualified lookup never
         // finds it, only ADL does. Its bare name is what C++ calls it by.
@@ -1253,10 +1247,7 @@ pub class DeclImport {
     }
 
     /// The name binding: ident key, or ctor / operator key for functions.
-    priv fn _bind_named(self,
-                        t:  unsafe *HeaderTarget,
-                        nd: unsafe *const clang::NamedDecl,
-                        kd: *Decl) {
+    priv fn _bind_named(self, t: *HeaderTarget, nd: unsafe *const clang::NamedDecl, kd: *Decl) {
         // A partial specialization is never the answer to a name: the primary
         // owns it, and partials_of(primary) (M1's pairing, fed by
         // _define_spec's register_partial) is the only reader that wants
@@ -1480,10 +1471,7 @@ pub class DeclImport {
     /// members from the second header, into the first header's decl.
     /// Interning through the walking header would file every such member under a
     /// key no lookup could probe: `v.push_back` would be "no member".
-    priv fn _ident_key(self,
-                       t:       unsafe *HeaderTarget,
-                       dc:      *DeclContext,
-                       const s: string) -> DeclName {
+    priv fn _ident_key(self, t: *HeaderTarget, dc: *DeclContext, const s: string) -> DeclName {
         var *ctx = t->ctx
         var *tu? = NameLookup::tu_of(dc)
         if tu != &null && tu->ctx != &null {
@@ -1600,12 +1588,12 @@ pub class DeclImport {
 
     /// Fill the slots. Idempotent: a second set reaching the same decl sees
     /// the registry hit in declare() and never calls this.
-    fn define(self, d: unsafe *clang::Decl, kd: *Decl?, ti: unsafe *TypeImport) {
+    fn define(self, d: unsafe *clang::Decl, kd: *Decl?, ti: *TypeImport) {
         if d == &null || kd == &null {
             return
         }
 
-        var unsafe *t = self.target_of(d)
+        var *t? = self.target_of(d)
         if t == &null || t->frozen && (!self.in_fill()) {
             return
         }
@@ -1825,20 +1813,20 @@ pub class DeclImport {
     fn define_instance(self,
                        spec:  unsafe *clang::ClassTemplateSpecializationDecl,
                        shell: *Decl?,
-                       ti:    unsafe *TypeImport) {
+                       ti:    *TypeImport) {
         if !self.in_fill() || spec == &null || shell == &null {
             return
         }
 
         ti->tpl_owners.clear() // concrete: no parameter list encloses a specialization.
-        self._define_record(self._fill_target, spec, shell, ti)
+        self._define_record(unwrap!(self._fill_target), spec, shell, ti)
     }
 
     priv fn _define_record_c(self,
-                             t:  unsafe *HeaderTarget,
+                             t:  *HeaderTarget,
                              rd: unsafe *clang::RecordDecl,
                              kd: *Decl,
-                             ti: unsafe *TypeImport) {
+                             ti: *TypeImport) {
         var unsafe *def = rd->getDefinition()
         if def == &null {
             return
@@ -1867,10 +1855,10 @@ pub class DeclImport {
     }
 
     priv fn _define_record(self,
-                           t:  unsafe *HeaderTarget,
+                           t:  *HeaderTarget,
                            rd: unsafe *clang::CXXRecordDecl,
                            kd: *Decl,
-                           ti: unsafe *TypeImport) {
+                           ti: *TypeImport) {
         var unsafe *def = rd->getDefinition()
         if def == &null {
             return
@@ -1953,10 +1941,10 @@ pub class DeclImport {
     }
 
     priv fn _collect_fields(self,
-                            t:          unsafe *HeaderTarget,
+                            t:          *HeaderTarget,
                             def:        unsafe *clang::RecordDecl,
                             @inout out: [*Declarations::FieldDecl],
-                            ti:         unsafe *TypeImport) {
+                            ti:         *TypeImport) {
         for f in def->fields() {
             if f->isAnonymousStructOrUnion() {
                 // Its members were declared into THIS record's scope
@@ -2048,7 +2036,7 @@ pub class DeclImport {
             lay.trivial_for_calls    = true
         }
 
-        var unsafe *dst = decl_layout(kd)
+        var *dst? = decl_layout(kd)
         if dst != &null {
             *dst = lay
         }
@@ -2087,10 +2075,10 @@ pub class DeclImport {
     /// ## templates
 
     priv fn _define_class_template(self,
-                                   t:  unsafe *HeaderTarget,
+                                   t:  *HeaderTarget,
                                    ct: unsafe *clang::ClassTemplateDecl,
                                    kd: *Decl,
-                                   ti: unsafe *TypeImport) {
+                                   ti: *TypeImport) {
         var unsafe *gps = decl_generic_params_slot(kd)
         if gps == &null {
             return
@@ -2112,10 +2100,10 @@ pub class DeclImport {
     /// Explicit (full) and partial specializations register against the
     /// primary exactly as T registers a Kairo `class <> Box<i32>`.
     priv fn _define_spec(self,
-                         t:       unsafe *HeaderTarget,
+                         t:       *HeaderTarget,
                          sp:      unsafe *clang::ClassTemplateSpecializationDecl,
                          kd:      *Decl,
-                         ti:      unsafe *TypeImport,
+                         ti:      *TypeImport,
                          partial: bool) {
         var *prim? = self._find(
             (TypeImport::usr_of(
@@ -2232,10 +2220,10 @@ pub class DeclImport {
     /// `generic_param(owner, index)` in TypeImport and ChainBinding's
     /// `_param_of` agree (the same contract T's _push_frame keeps).
     priv fn _generic_params(self,
-                            t:          unsafe *HeaderTarget,
+                            t:          *HeaderTarget,
                             owner:      *Decl,
                             tpl:        unsafe *const clang::TemplateParameterList,
-                            ti:         unsafe *TypeImport,
+                            ti:         *TypeImport,
                             @inout out: FrozenList<*Declarations::GenericParamDecl>) {
         var gps: [*Declarations::GenericParamDecl]
         for var i: u32 = 0; i < tpl->size(); ++i {
@@ -2310,10 +2298,10 @@ pub class DeclImport {
     /// ## enums
 
     priv fn _define_enum(self,
-                         t:  unsafe *HeaderTarget,
+                         t:  *HeaderTarget,
                          ed: unsafe *clang::EnumDecl,
                          kd: *Decl,
-                         ti: unsafe *TypeImport) {
+                         ti: *TypeImport) {
         var unsafe *def = ed->getDefinition()
         var        *ke  = cast<Declarations::EnumDecl>(kd)
         ke->ffi_scoped_enum = ed->isScoped()
@@ -2348,10 +2336,10 @@ pub class DeclImport {
     /// ## functions
 
     priv fn _define_function(self,
-                             t:   unsafe *HeaderTarget,
+                             t:   *HeaderTarget,
                              fd:  unsafe *clang::FunctionDecl,
                              kd:  *Decl,
-                             ti:  unsafe *TypeImport,
+                             ti:  *TypeImport,
                              tpl: unsafe *const clang::TemplateParameterList) {
         var *kf = cast<Declarations::FunctionDecl>(kd)
         if tpl != &null {

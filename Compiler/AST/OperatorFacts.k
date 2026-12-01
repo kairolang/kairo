@@ -711,11 +711,11 @@ pub fn operator_table() -> *[OperatorRow] {
 }
 
 /// `k`'s row of the operator table, or null when it has none.
-pub fn operator_row(k: TokenKind) -> unsafe *OperatorRow {
+pub fn operator_row(k: TokenKind) -> *OperatorRow? {
     var *t = operator_table()
     for var i: usize = 0; i < t->size(); ++i {
         if (*t)[i].kind == k {
-            return unsafe &(*t)[i]
+            return &(*t)[i]
         }
     }
 
@@ -953,7 +953,7 @@ pub class OperatorFacts {
             return false
         }
 
-        var unsafe *cell = dc->lookup_symbol(DeclName::subscript_set_name())
+        var *cell? = dc->lookup_symbol(DeclName::subscript_set_name())
         if cell == &null || cell->size() == 0 {
             return false
         }
@@ -1020,7 +1020,7 @@ pub class OperatorFacts {
             return false
         }
 
-        var unsafe *cell = dc->lookup_symbol(DeclName::subscript_set_name())
+        var *cell? = dc->lookup_symbol(DeclName::subscript_set_name())
         return cell != &null && cell->size() > 0
     }
 
@@ -1078,14 +1078,14 @@ pub class OperatorFacts {
 
     /// Operators with no operand besides the receiver.
     pub static fn is_unary_only(k: TokenKind) -> bool {
-        var unsafe *r = operator_row(k)
+        var *r? = operator_row(k)
         return r != &null && r->unary_only
     }
 
     /// Comparisons, which must return bool (`in` too, with an operand: see
     /// OperatorSignatureCheck).
     pub static fn returns_bool(k: TokenKind) -> bool {
-        var unsafe *r = operator_row(k)
+        var *r? = operator_row(k)
         return r != &null && r->returns_bool
     }
 
@@ -1093,7 +1093,7 @@ pub class OperatorFacts {
     /// its symbol (`and` is `&&`, `xor_eq` is `^=`). "" for a kind with no
     /// row and for an operator C++ does not spell (`as`, `await`).
     pub static fn cxx_symbol(k: TokenKind) -> string {
-        var unsafe *r = operator_row(k)
+        var *r? = operator_row(k)
         if r == &null {
             return ""
         }
@@ -1199,7 +1199,7 @@ pub class OperatorFacts {
 
     /// The binary operator a compound assignment is built from, or TkUnknown.
     pub static fn compound_base(k: TokenKind) -> TokenKind {
-        var unsafe *r = operator_row(k)
+        var *r? = operator_row(k)
         if r == &null {
             return TokenKind::TkUnknown
         }
@@ -1209,7 +1209,7 @@ pub class OperatorFacts {
 
     /// The compound assignment built from a binary operator, or TkUnknown.
     pub static fn compound_of(k: TokenKind) -> TokenKind {
-        var unsafe *r = operator_row(k)
+        var *r? = operator_row(k)
         if r == &null {
             return TokenKind::TkUnknown
         }

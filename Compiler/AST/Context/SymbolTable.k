@@ -277,9 +277,9 @@ pub class OverloadCell {
 ///   appends, and MapVector's values move as it grows. One arena per
 ///   context, not per table: there is a table per DeclContext.
 pub class SymbolTable {
-    priv var _cells:  llvm::MapVector<u64, unsafe *OverloadCell>
-    priv var _ctx:    *ASTContext ///< arena the cells come from.
-    priv var _frozen: bool                                       = false
+    priv var _cells:  llvm::MapVector<u64, *OverloadCell>
+    priv var _ctx:    *ASTContext                                 ///< arena the cells come from.
+    priv var _frozen: bool                                = false
 
     fn SymbolTable(self, ctx: *ASTContext) {
         self._ctx    = ctx
@@ -303,7 +303,7 @@ pub class SymbolTable {
 
         var unsafe **slot = unsafe &self._cells[name.as_key()]
         if *slot == &null {
-            *slot = self._ctx->alloc<OverloadCell>()
+            *slot = unsafe (self._ctx->alloc<OverloadCell>() as *OverloadCell)
         }
 
         (*slot)->append(unwrap!(d))
@@ -327,7 +327,7 @@ pub class SymbolTable {
     /// (DC parent chain, then import_overlay at TU level) and qualified
     /// lookup (follow decl->dc_symbols per segment) are built on top of
     /// this by NameResolution.
-    pub fn lookup(self, name: DeclName) -> unsafe *OverloadCell {
+    pub fn lookup(self, name: DeclName) -> *OverloadCell? {
         // THE chokepoint of name-level dependency logging: every lookup of
         // every pass, hit or miss, ends in this probe, so logging here needs
         // no cooperation from the forty-odd callers (AST/Context/DepLog.k).
@@ -348,7 +348,7 @@ pub class SymbolTable {
         return it->second
     }
 
-    fn lookup_ident(self, imm: u32) -> unsafe *OverloadCell {
+    fn lookup_ident(self, imm: u32) -> *OverloadCell? {
         return self.lookup(DeclName::ident(imm))
     }
 
@@ -401,7 +401,7 @@ pub class SymbolTable {
     /// the matching OverloadCell in `tbl`, or null (absent/foreign).
     pub static fn lookup_foreign(tbl:            *SymbolTable?,
                                  src_imms:       *ImmediateTable?,
-                                 const spelling: string) -> unsafe *OverloadCell {
+                                 const spelling: string) -> *OverloadCell? {
         if tbl == &null || src_imms == &null {
             return &null
         }
@@ -449,8 +449,8 @@ pub class SymbolTable {
 
     /// A single row, materialized for dumping.
     pub class Entry {
-        pub var name: DeclName             ///< reconstructed key; decode with name.describe(ctx).
-        pub var cell: unsafe *OverloadCell
+        pub var name: DeclName      ///< reconstructed key; decode with name.describe(ctx).
+        pub var cell: *OverloadCell
     }
 
     pub fn collect_entries(self, @inout out: [Self::Entry]) {

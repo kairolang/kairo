@@ -186,7 +186,7 @@ pub class CallExpr derives Expr {
     /// Metric) names no instance to carry its row, so the call carries it.
     /// Written by ConformanceChecking; EmitPlan admits its specialization
     /// from it.
-    pub var witness_row: unsafe *ConformanceRow = &null
+    pub var witness_row: *ConformanceRow? = null
 
     /// A generic callee's arguments when they are still DEPENDENT, so no
     /// instance exists yet (`inner(Wrap<T>{...})` inside `outer<T>`): what

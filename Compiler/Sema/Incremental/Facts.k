@@ -765,7 +765,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         for var i: usize = 0; i < entries.size(); ++i {
             var nm = incr_key_name(self.ctx, entries[i].name)
             names.push(nm.copy())
-            var unsafe *cell = entries[i].cell
+            var *cell = entries[i].cell
             if cell == &null {
                 continue
             }
@@ -1438,7 +1438,7 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
 
         // A hit also reads what it found, under the DECLARED name: the key
         // may be an import alias, which the sources' name sets do not hold.
-        var unsafe *cell = home->import_overlay->lookup_ident(key)
+        var *cell? = unwrap!(home->import_overlay)->lookup_ident(key)
         if cell == &null {
             continue
         }

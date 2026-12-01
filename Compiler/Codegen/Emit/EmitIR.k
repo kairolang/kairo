@@ -236,8 +236,8 @@ pub class EmitIR {
     prot var _agree_duck: bool           = false
     /// The callee step of the call being emitted whose overload only an
     /// instance can pick because an argument is dependent (_dependent_arg_member).
-    prot var _arg_dep_step: unsafe *ChainExpr::Step = &null
-    prot var _cur_ext:      *ExtensionDecl?         = null ///< non-null inside an extension member.
+    prot var _arg_dep_step: *ChainExpr::Step? = null
+    prot var _cur_ext:      *ExtensionDecl?   = null ///< non-null inside an extension member.
     /// The method _body writes went out with its `requires` as a trailing
     /// clause (Speller::member_requires): no static_asserts for it.
     prot var _req_in_head: bool = false

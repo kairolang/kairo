@@ -169,7 +169,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// # what the check shares
 
     /// `e` is a `@set_scoped_allocator` attribute.
-    pub static fn is_attr(sc: *SemaContext, e: unsafe *AnnotationEntry) -> bool {
+    pub static fn is_attr(sc: *SemaContext, e: *AnnotationEntry?) -> bool {
         if e == &null || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
             return false
         }
@@ -184,7 +184,10 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         }
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
-            if ScopedAllocatorExpand::is_attr(sc, n->annotations.get(i)) {
+            if ScopedAllocatorExpand::is_attr(
+                sc,
+                unsafe (n->annotations.get(i) as *AnnotationEntry?),
+            ) {
                 return true
             }
         }
@@ -195,7 +198,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// The allocator type the attribute names: its one positional argument,
     /// read as a type. Null when the arguments are anything else (none,
     /// several, a keyword argument, an expression that is no type).
-    pub static fn allocator_type(sc: *SemaContext, e: unsafe *AnnotationEntry) -> *Type? {
+    pub static fn allocator_type(sc: *SemaContext, e: *AnnotationEntry) -> *Type? {
         if e->args.size() != 1 {
             return &null
         }
@@ -226,16 +229,22 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// The use of the attribute that gives a class or struct its arena:
     /// the first with one type argument. Null when there is none.
-    pub static fn record_attr(sc: *SemaContext, d: *Decl?) -> unsafe *AnnotationEntry {
+    pub static fn record_attr(sc: *SemaContext, d: *Decl?) -> *AnnotationEntry? {
         if d == &null || !d->has_attribute() {
             return &null
         }
 
         for var i: usize = 0; i < d->annotations.size(); ++i {
             var unsafe *e = d->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(sc, e)
-                && ScopedAllocatorExpand::allocator_type(sc, e) != &null {
-                return e
+            if ScopedAllocatorExpand::is_attr(
+                sc,
+                unsafe (e as *AnnotationEntry?),
+            )
+                && ScopedAllocatorExpand::allocator_type(
+                    sc,
+                    unsafe (e as *AnnotationEntry),
+                ) != &null {
+                return unsafe (e as *AnnotationEntry)
             }
         }
 
@@ -246,7 +255,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// (`end` false) or its ObjectArenaEnd<A> (`end` true). Null for a
     /// record without the attribute, and with no alloc.k in the build. Told
     /// by its bound type head, never by name.
-    pub static fn arena_field(well: unsafe *WellKnownDecls, d: *Decl?, end: bool) -> *FieldDecl? {
+    pub static fn arena_field(well: *WellKnownDecls?, d: *Decl?, end: bool) -> *FieldDecl? {
         if well == &null || d == &null {
             return &null
         }
@@ -413,11 +422,14 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             return out
         }
 
-        var guards: [unsafe *AnnotationEntry]
+        var guards: [*AnnotationEntry]
         for var i: usize = 0; i < n->annotations.size(); ++i {
             var unsafe *e = n->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(self.sc, e) {
-                guards.push(e)
+            if ScopedAllocatorExpand::is_attr(
+                self.sc,
+                unsafe (e as *AnnotationEntry?),
+            ) {
+                guards.push(unsafe (e as *AnnotationEntry))
             }
         }
 
@@ -449,12 +461,15 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// A declaration's `@set_scoped_allocator` attributes, in the order
     /// written.
-    priv fn _guards(self, d: *Decl) -> [unsafe *AnnotationEntry] {
-        var out: [unsafe *AnnotationEntry]
+    priv fn _guards(self, d: *Decl) -> [*AnnotationEntry] {
+        var out: [*AnnotationEntry]
         for var i: usize = 0; i < d->annotations.size(); ++i {
             var unsafe *e = d->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(self.sc, e) {
-                out.push(e)
+            if ScopedAllocatorExpand::is_attr(
+                self.sc,
+                unsafe (e as *AnnotationEntry?),
+            ) {
+                out.push(unsafe (e as *AnnotationEntry))
             }
         }
 
@@ -466,10 +481,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// (`body`). An attribute whose arguments are not one type gets none.
     /// A block that already holds the guards (a second Expand over the same
     /// tree) is left as it is.
-    priv fn _prepend(self,
-                     blk:         *CompoundStmt?,
-                     const attrs: [unsafe *AnnotationEntry],
-                     body:        bool) {
+    priv fn _prepend(self, blk: *CompoundStmt?, const attrs: [*AnnotationEntry], body: bool) {
         if blk == &null || attrs.size() == 0 || self._expanded(blk, attrs[0]) {
             return
         }
@@ -506,7 +518,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// One of the block's leading statements (base initializers, then
     /// compiler-made locals) is the guard minted for `e`.
-    priv fn _expanded(self, blk: *CompoundStmt, e: unsafe *AnnotationEntry) -> bool {
+    priv fn _expanded(self, blk: *CompoundStmt, e: *AnnotationEntry) -> bool {
         for var i: usize = 0; i < blk->body.size(); ++i {
             var *s = blk->body[i]
             if ScopedAllocatorExpand::is_base_init_shape(self.sc, s) {
@@ -531,7 +543,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// `var <fresh> = AllocatorScope<A>()` for attribute `e`; null when its
     /// arguments are not one type.
-    priv fn _guard(self, e: unsafe *AnnotationEntry) -> *Stmt? {
+    priv fn _guard(self, e: *AnnotationEntry) -> *Stmt? {
         var *a? = ScopedAllocatorExpand::allocator_type(self.sc, e)
 
         if a == &null {
@@ -581,7 +593,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// them, indices renumbered. Nothing without alloc.k in the build: no
     /// class to name.
     priv fn _add_arena(self, d: *Decl) {
-        var unsafe *e = ScopedAllocatorExpand::record_attr(self.sc, d)
+        var *e? = ScopedAllocatorExpand::record_attr(self.sc, d)
 
         if e == &null || self.sc->well_known == &null {
             return
@@ -648,7 +660,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// lands there; the field itself is at `at`.
     priv fn _field(self,
                    dc:         *DeclContext,
-                   e:          unsafe *AnnotationEntry,
+                   e:          *AnnotationEntry,
                    k:          AllocFn,
                    const name: string,
                    at:         SourceRange) -> *FieldDecl {

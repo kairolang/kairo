@@ -118,10 +118,10 @@ pub class ParentRef {
         return r
     }
 
-    pub static fn from_hoisted(e: unsafe *DisambigEntry) -> ParentRef {
+    pub static fn from_hoisted(e: *DisambigEntry?) -> ParentRef {
         var r = ParentRef()
         r.kind = ParentKind::Hoisted
-        r.ptr  = unsafe (e as unsafe *void)
+        r.ptr  = (if (e != null) => (unsafe (unwrap!(e) as unsafe *void)) else => &null)
         return r
     }
 
@@ -129,7 +129,7 @@ pub class ParentRef {
         return self.kind == ParentKind::None
     }
 
-    fn as_hoisted(self) -> unsafe *DisambigEntry {
+    fn as_hoisted(self) -> *DisambigEntry {
         eval if defined!(DEBUG) {
             if !(self.kind == ParentKind::Hoisted) {
                 kairo::std::ice_fail(
@@ -138,7 +138,7 @@ pub class ParentRef {
             }
         }
 
-        return unsafe (self.ptr as unsafe *DisambigEntry)
+        return unsafe (self.ptr as unsafe *DisambigEntry as *DisambigEntry)
     }
 
     fn as_expr(self) -> *Expr {
@@ -255,7 +255,7 @@ pub class TranslationUnit derives DeclContext {
     pub var ctx:         *ASTContext
     pub var fid:         u32
     pub var module_path: ModulePath
-    pub var program:     unsafe *Program
+    pub var program:     *Program
     pub var imports:     ArenaList<*Decl>
     pub var macros:      ArenaList<*Decl>
     pub var tu_attrs:    ArenaList<*Decl>
@@ -273,7 +273,7 @@ pub class TranslationUnit derives DeclContext {
     pub var scope:          *DisambigTable
     pub var global_scope:   *GlobalDisambigTable
     pub var out_of_line:    ArenaList<*Decl>
-    pub var import_overlay: unsafe *ImportOverlay ///< built by phase I; null until then.
+    pub var import_overlay: *ImportOverlay?      ///< built by phase I; null until then.
     /// What this TU's Sema read of other files, or null: only under
     /// --dump-deps / --dump-interface (SemaContext allocates it).
     pub var dep_log: unsafe *DepLog = &null

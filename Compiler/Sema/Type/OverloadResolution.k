@@ -114,6 +114,7 @@ import AST::Node::Declarations::{
     ClassDecl,
     EnumDecl,
     FunctionDecl,
+    InheritEdge,
     ParamDecl,
     SpecKind,
     TransferKind,
@@ -2174,8 +2175,11 @@ pub class OverloadResolution {
             }
 
             var *c? = canon_unqual(e->base->canonical)
-            if c != &null && self.tu.param_edge(e) != &null {
-                c = Substitution(self.sc).base_through(r, e) // the argument, or its bound's class.
+            if c != &null && self.tu.param_edge(unsafe (e as *InheritEdge?)) != &null {
+                c = Substitution(self.sc).base_through( // the argument, or its bound's class.
+                    r,
+                    unsafe (e as *InheritEdge?),
+                )
             }
 
             if c == &null || !isa<RecordType>(c) {
@@ -2436,8 +2440,12 @@ pub class OverloadResolution {
             // A parameter base: by entity it reaches what its bound names,
             // and every class deriving the bound, which an argument may be
             // (a member such a class declares was found through the edge).
-            if r == &null && self.tu.param_edge(e) != &null {
-                var pb = self.tu.param_edge_bases(&null, e)
+            if r == &null && self.tu.param_edge(unsafe (e as *InheritEdge?)) != &null {
+                var pb = self.tu.param_edge_bases(
+                    &null,
+                    unsafe (e as *InheritEdge),
+                )
+
                 if pb.size() > 0 {
                     r = dyn_cast_if_present<RecordType>(canon_unqual(pb[0]))
                 }
@@ -2798,7 +2806,7 @@ pub class OverloadResolution {
             alt = unwrap!(self.sc->tu)->header_set
         }
 
-        var keep = self.sc->foreign->deduce_call(
+        var keep = unwrap!(self.sc->foreign)->deduce_call(
             f,
             unsafe &self.explicit_args,
             unsafe &tys,
@@ -4838,7 +4846,7 @@ pub class OverloadResolution {
             }
         }
 
-        if self.sc->foreign->cxx_converts(f, src, cat, to, lit_n) {
+        if unwrap!(self.sc->foreign)->cxx_converts(f, src, cat, to, lit_n) {
             return f"'{self.tu.str(to)}({self.tu.str(src)})\x27"
         }
 
@@ -4860,8 +4868,8 @@ pub class OverloadResolution {
             return ""
         }
 
-        for var i: usize = 0; i < cell.cell->size(); ++i {
-            var *k? = dyn_cast_if_present<FunctionDecl>(cell.cell->get(i))
+        for var i: usize = 0; i < unwrap!(cell.cell)->size(); ++i {
+            var *k? = dyn_cast_if_present<FunctionDecl>(unwrap!(cell.cell)->get(i))
             if k == &null
                 || k->is_poisoned()
                 || k->ffi_explicit

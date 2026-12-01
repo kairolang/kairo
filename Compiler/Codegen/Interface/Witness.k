@@ -129,8 +129,8 @@ import Token::TokenKind::TokenKind
 /// null), or one conformance row's specialization. EmitPlan's, like
 /// ExtScope: tier 0 declares a primary, tier 1 defines either kind.
 pub class WitnessPiece {
-    pub var iface: *Decl?                 = null  ///< the InterfaceDecl's representative.
-    pub var row:   unsafe *ConformanceRow = &null ///< null for the primary.
+    pub var iface: *Decl?           = null ///< the InterfaceDecl's representative.
+    pub var row:   *ConformanceRow? = null ///< null for the primary.
     /// Tier-1 decls the definition needs complete: by-value records in a
     /// member signature, and a specialization's conformer.
     pub var deps: [*Decl]
@@ -207,7 +207,7 @@ pub class EmitWitness {
     fn members_with(self,
                     idecl:         *InterfaceDecl,
                     @inout substs: [*InstanceEntry?],
-                    row:           unsafe *ConformanceRow = &null) -> [*FunctionDecl?] {
+                    row:           *ConformanceRow? = null) -> [*FunctionDecl?] {
         var out: [*FunctionDecl?]
         if idecl->compose_state != (ComposeState::Done as u8) {
             for var i: usize = 0; i < idecl->methods.size(); ++i {
@@ -266,21 +266,21 @@ pub class EmitWitness {
     /// the witness member's forwarded-to signature exactly. Decided from
     /// spellings, never by lookup; an imported member is always
     /// specialized, since its C++ type is not Kairo's to compare.
-    fn needs_specialization(self, row: unsafe *ConformanceRow) -> bool {
+    fn needs_specialization(self, row: *ConformanceRow?) -> bool {
         if row == &null || row->conformer == &null {
             return true
         }
 
         // The associated types are the specialization's member types, and
         // the primary declares none (see the file header).
-        if self.has_assoc(cast<InterfaceDecl>(unwrap!(row->iface_decl))) {
+        if self.has_assoc(cast<InterfaceDecl>(unwrap!(unwrap!(row)->iface_decl))) {
             return true
         }
 
         // Nothing to forward: every requirement is a constructor (or an
         // associated type), and the primary is already right, for a
         // builtin conformer too: an empty specialization would be noise.
-        if !self._has_members(cast<InterfaceDecl>(unwrap!(row->iface_decl))) {
+        if !self._has_members(cast<InterfaceDecl>(unwrap!(unwrap!(row)->iface_decl))) {
             return false
         }
 
@@ -293,7 +293,7 @@ pub class EmitWitness {
             return true
         }
 
-        var *idecl                    = cast<InterfaceDecl>(unwrap!(row->iface_decl))
+        var *idecl                    = cast<InterfaceDecl>(unwrap!(unwrap!(row)->iface_decl))
         var *subst?                   = self._subst_of(row->iface)
         var subs:   [*InstanceEntry?]
         var ms                        = self.members_with(idecl, &subs, row)
@@ -498,7 +498,7 @@ pub class EmitWitness {
     /// std_hash). Its operator is defined out of line (_std_hash_def), so
     /// the class needs K declared only.
     priv fn _std_hash_decl(self, p: *WitnessPiece) {
-        var x = self._spell->_type(p->row->conformer)
+        var x = self._spell->_type(unwrap!(p->row)->conformer)
         self._cg->out()->spell(
             self._at(p),
             "template <> struct " + LowerTargets::cxx_std_hash_leaf() + "<" + x + "> { " + LowerTargets::cxx_size_t() + " operator()(const " + x + " & v) const noexcept; };",
@@ -508,10 +508,10 @@ pub class EmitWitness {
     /// Tier 1, inside `namespace std`: the adapter's operator, the Kairo
     /// hash through the witness, the same call a `{K: V}` makes.
     priv fn _std_hash_def(self, p: *WitnessPiece) {
-        var x = self._spell->_type(p->row->conformer)
+        var x = self._spell->_type(unwrap!(p->row)->conformer)
         var w = self._spell->witness_name(p->iface) + self._spell->witness_args(
             x,
-            p->row->iface,
+            unwrap!(p->row)->iface,
         )
 
         // The two-word library's `hash` feeds a Hasher the caller owns: the
@@ -784,16 +784,16 @@ pub class EmitWitness {
     }
 
     priv fn _specialization(self, p: *WitnessPiece) {
-        var unsafe *row    = p->row
-        var        *idecl  = cast<InterfaceDecl>(unwrap!(row->iface_decl))
-        var        at      = self._at(p)
-        var        *subst? = self._subst_of(row->iface)
-        var        x       = self._spell->_type(row->conformer)
+        var *row?   = p->row
+        var *idecl  = cast<InterfaceDecl>(unwrap!(unwrap!(row)->iface_decl))
+        var at      = self._at(p)
+        var *subst? = self._subst_of(unwrap!(row)->iface)
+        var x       = self._spell->_type(unwrap!(row)->conformer)
         self._cg->out()->spell(
             at,
-            self._spec_head(row) + "struct " + self._leaf_witness(
+            self._spec_head(unwrap!(row)) + "struct " + self._leaf_witness(
                 p->iface,
-            ) + self._spell->witness_args(x, row->iface) + " {",
+            ) + self._spell->witness_args(x, unwrap!(row)->iface) + " {",
         )
 
         // A pointer conformer is named through an alias inside: the members
@@ -801,8 +801,8 @@ pub class EmitWitness {
         // `const int *` (a pointer to const) where `const Self` is meant.
         // An array conformer likewise: `const int[2] *` is no type, and
         // `const __kairo_Self *` is the pointer to the array.
-        var is_ptr = isa_and_present<PointerType>(canon_unqual(row->conformer))
-        if is_ptr || isa_and_present<FixedArrayType>(canon_unqual(row->conformer)) {
+        var is_ptr = isa_and_present<PointerType>(canon_unqual(unwrap!(row)->conformer))
+        if is_ptr || isa_and_present<FixedArrayType>(canon_unqual(unwrap!(row)->conformer)) {
             self._cg->out()->spell(
                 at,
                 "using " + LowerTargets::witness_self() + " = " + x + ";",
@@ -823,7 +823,7 @@ pub class EmitWitness {
                     continue
                 }
 
-                var *at_t? = if (i < row->assoc_types.size()) => (row->assoc_types[i]) else => &null
+                var *at_t? = if (i < unwrap!(row)->assoc_types.size()) => (unwrap!(row)->assoc_types[i]) else => &null
                 if at_t == &null {
                     self._ice(
                         Speller::at(unsafe (ta as *Decl)),
@@ -849,7 +849,7 @@ pub class EmitWitness {
             }
 
             var *w? = dyn_cast_if_present<FunctionDecl>(
-                if (i < row->witnesses.size()) => (row->witnesses[i]) else => null,
+                if (i < unwrap!(row)->witnesses.size()) => (unwrap!(row)->witnesses[i]) else => null,
             )
 
             if w == &null {
@@ -882,7 +882,7 @@ pub class EmitWitness {
             }
 
             var ea: [*Type]
-            row->ext_args_of(i, &ea)
+            unwrap!(row)->ext_args_of(i, &ea)
             var call = self._target(
                 w,
                 m,
@@ -929,7 +929,7 @@ pub class EmitWitness {
     /// supplies it (the conformer's `type <K> Map = ...`, or the requirement
     /// for a default), since the row's type is spelled over them. "" for a
     /// plain associated type.
-    priv fn _assoc_head(self, ta: *TypeAliasDecl, row: unsafe *ConformanceRow, i: usize) -> string {
+    priv fn _assoc_head(self, ta: *TypeAliasDecl, row: *ConformanceRow, i: usize) -> string {
         if ta->generic_params.size() == 0 {
             return ""
         }
@@ -1433,7 +1433,7 @@ pub class EmitWitness {
     /// A GENERIC row (§7b.3): a declared conformance whose conformer is
     /// over the declaring decl's own parameters (`extend <E> Wrap<E> impl
     /// I`), one partial specialization for every `Wrap<X>`.
-    static fn is_generic_row(row: unsafe *ConformanceRow) -> bool {
+    static fn is_generic_row(row: *ConformanceRow) -> bool {
         return row->declared != &null && row->conformer != &null && unwrap!(row->conformer)->is_dependent()
     }
 
@@ -1441,7 +1441,7 @@ pub class EmitWitness {
     /// `template <class E> `, interface bounds included: a conditional
     /// conformance's partial specialization matches only the arguments that
     /// meet them, and every other `Wrap<X>` gets the primary.
-    priv fn _spec_head(self, row: unsafe *ConformanceRow) -> string {
+    priv fn _spec_head(self, row: *ConformanceRow) -> string {
         if !EmitWitness::is_generic_row(row) {
             return "template <> "
         }
@@ -1490,7 +1490,7 @@ pub class EmitWitness {
             return &null
         }
 
-        return self._cg->instances->entry_of(d)
+        return unwrap!(self._cg->instances)->entry_of(d)
     }
 
     /// The substitution a requirement inherited through dependent instance

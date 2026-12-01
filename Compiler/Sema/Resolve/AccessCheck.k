@@ -150,10 +150,10 @@ import Support::Tuning::DERIVES_WALK_DEPTH_MAX
 /// One `derives` edge on a path from a class up to a base of it, with the
 /// class that wrote the edge.
 pub class DerivesStep {
-    pub var edge:   unsafe *InheritEdge = &null
-    pub var holder: *Decl?              = null
+    pub var edge:   *InheritEdge? = null
+    pub var holder: *Decl?        = null
     fn DerivesStep(self) { }
-    fn DerivesStep(self, edge: unsafe *InheritEdge, holder: *Decl) {
+    fn DerivesStep(self, edge: *InheritEdge, holder: *Decl) {
         self.edge   = edge
         self.holder = holder
     }
@@ -929,7 +929,10 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         seen->push(d)
         var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var *bd? = self._edge_rep(cd->derives_list.get(i))
+            var *bd? = self._edge_rep(
+                unsafe (cd->derives_list.get(i) as *InheritEdge?),
+            )
+
             if bd == &null {
                 continue
             }
@@ -946,7 +949,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         return false
     }
 
-    priv fn _edge_rep(self, e: unsafe *InheritEdge) -> *Decl? {
+    priv fn _edge_rep(self, e: *InheritEdge?) -> *Decl? {
         if e == &null || e->base == &null || e->base->canonical == &null {
             return &null
         }
@@ -1003,8 +1006,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         var priv_edge = VisibilityKind::Private as u8
         var prot_edge = VisibilityKind::Protected as u8
         for var i: usize = 0; i < path.size(); ++i {
-            var unsafe *e = path[i].edge
-            var        ev = e->visibility
+            var *e? = path[i].edge
+            var ev  = unwrap!(e)->visibility
             if ev != priv_edge && ev != prot_edge { // none and pub are public.
                 continue
             }
@@ -1047,7 +1050,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             b.first(at, "not accessible here")
             b.note(
                 DiagCode(DiagID::SC242N),
-                e->range.start,
+                unwrap!(e)->range.start,
                 f"'{hn}' declares its base '{bn}' '{kw}' here, so the members of '{bn}' are {word} to '{hn}' and its file",
             )->child_first(e->range)
             b.emit()
@@ -1097,12 +1100,12 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var unsafe *e   = cd->derives_list.get(i)
-            var        *bd? = self._edge_rep(e)
+            var        *bd? = self._edge_rep(unsafe (e as *InheritEdge?))
             if bd == &null {
                 continue
             }
 
-            path->push(DerivesStep(e, unwrap!(d)))
+            path->push(DerivesStep(unsafe (e as *InheritEdge), unwrap!(d)))
             if bd == base {
                 return true
             }
@@ -1111,7 +1114,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             // declares (a class deriving the bound) is reached by the same
             // edge as the bound's own.
             var below: [*Decl]
-            if self._tu.param_edge(e) != &null && self._derives(base, bd, &below, 0) {
+            if self._tu.param_edge(unsafe (e as *InheritEdge?)) != &null
+                && self._derives(base, bd, &below, 0) {
                 return true
             }
 

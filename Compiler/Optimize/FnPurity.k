@@ -1833,31 +1833,31 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// A pattern that tests the value for equality with a constant: on a
     /// record, that test is a call of the record's `op ==`, which the
     /// pattern is the only trace of until MatchLowering runs.
-    fn visit_literal_pattern(self, n: unsafe *LiteralPattern) -> bool {
+    fn visit_literal_pattern(self, n: *LiteralPattern) -> bool {
         if self._level != PurityLevel::None && n != &null {
-            self._pattern_eq(unsafe (n as unsafe *AstPattern))
+            self._pattern_eq(unsafe (n as *AstPattern))
         }
 
         return true
     }
 
-    fn visit_constructor_pattern(self, n: unsafe *ConstructorPattern) -> bool {
+    fn visit_constructor_pattern(self, n: *ConstructorPattern) -> bool {
         if self._level != PurityLevel::None
             && n != &null
             && n->resolved_decl != &null
             && isa_and_present<VariableDecl>(n->resolved_decl) {
-            self._pattern_eq(unsafe (n as unsafe *AstPattern))
+            self._pattern_eq(unsafe (n as *AstPattern))
         }
 
         return true
     }
 
-    fn visit_unresolved_constructor_pattern(self, n: unsafe *UnresolvedConstructorPattern) -> bool {
+    fn visit_unresolved_constructor_pattern(self, n: *UnresolvedConstructorPattern) -> bool {
         if self._level != PurityLevel::None
             && n != &null
             && n->resolved_decl != &null
             && isa_and_present<VariableDecl>(n->resolved_decl) {
-            self._pattern_eq(unsafe (n as unsafe *AstPattern))
+            self._pattern_eq(unsafe (n as *AstPattern))
         }
 
         return true
@@ -1866,7 +1866,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// Every `op ==` of the record `p` is tested against: which one C++
     /// picks is overload resolution against the constant, so each must be
     /// one this function may call.
-    priv fn _pattern_eq(self, p: unsafe *AstPattern) {
+    priv fn _pattern_eq(self, p: *AstPattern) {
         var *u? = self._tu.as_value(p->type_)
         if u == &null || !isa<RecordType>(u) {
             return

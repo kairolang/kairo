@@ -413,15 +413,15 @@ pub class GlobalDisambigTable {
         return result
     }
 
-    pub fn types(self) -> unsafe *CanonicalTypeStore {
-        return unsafe &self._types
+    pub fn types(self) -> *CanonicalTypeStore {
+        return &self._types
     }
 
     /// # Lang items
 
     /// The build's lang-item table. Sema reads it through `sc->well_known`.
-    pub fn well_known(self) -> unsafe *WellKnownDecls {
-        return unsafe &self._well_known
+    pub fn well_known(self) -> *WellKnownDecls {
+        return &self._well_known
     }
 
     /// Recorded by the driver from PPResult once the graph is known.
@@ -464,8 +464,8 @@ pub class GlobalDisambigTable {
         return self._by_fid.count(fid) > 0
     }
 
-    pub fn instances(self) -> unsafe *InstantiationRegistry {
-        return unsafe &self._instances
+    pub fn instances(self) -> *InstantiationRegistry {
+        return &self._instances
     }
 
     /// The record a tuple of `arity` is, minted on first use into the
@@ -482,7 +482,7 @@ pub class GlobalDisambigTable {
             arity,
             self.get_context(fid),
             root_dc,
-            unsafe &self._types,
+            &self._types,
         )
     }
 

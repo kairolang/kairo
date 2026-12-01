@@ -1212,7 +1212,7 @@ pub class EnumLayoutQuery {
             }
         }
 
-        var unsafe *lay = decl_layout(d)
+        var *lay? = decl_layout(d)
         if lay == &null || !lay->known || lay->align_bytes == 0 {
             return false
         }

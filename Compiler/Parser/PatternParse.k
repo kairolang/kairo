@@ -90,7 +90,7 @@ pub class <T: type> PatternParse {
         return unsafe ((&self) as *T)
     }
 
-    priv inline fn _error_pattern(self, range: SourceRange) -> unsafe *AstPattern {
+    priv inline fn _error_pattern(self, range: SourceRange) -> *AstPattern {
         return WildcardPattern::create_error(self.dyn()->ctx, range)
     }
 
@@ -98,7 +98,7 @@ pub class <T: type> PatternParse {
 
     /// parses a single pattern. Returns a recovery pattern (never null)
     /// on failure so the surrounding match-arm structure keeps its shape.
-    fn parse_pattern(self) -> unsafe *AstPattern {
+    fn parse_pattern(self) -> *AstPattern {
         if self.dyn()->is_eof() {
             return self._error_pattern(SourceRange::invalid())
         }
@@ -107,13 +107,13 @@ pub class <T: type> PatternParse {
             return self._error_pattern(self.dyn()->current_ptr()->range)
         }
 
-        var unsafe *p = self._parse_pattern_inner()
+        var *p = self._parse_pattern_inner()
 
         self.dyn()->exit_depth()
         return p
     }
 
-    priv fn _parse_pattern_inner(self) -> unsafe *AstPattern {
+    priv fn _parse_pattern_inner(self) -> *AstPattern {
         var cur_ptr = self.dyn()->current_ptr()
         if cur_ptr == &null {
             return self._error_pattern(SourceRange::invalid())
@@ -246,7 +246,7 @@ pub class <T: type> PatternParse {
 
     //  Binding   `var x` | `const x` | `var x: T`
 
-    priv fn _parse_binding_pattern(self) -> unsafe *AstPattern {
+    priv fn _parse_binding_pattern(self) -> *AstPattern {
         var start    = self.dyn()->current_ptr()->range
         var is_const = self.dyn()->check(TokenKind::KwConst)
         self.dyn()->advance()              // consume var/const
@@ -296,7 +296,7 @@ pub class <T: type> PatternParse {
 
     //  Tuple   `(p, p, ...)`
 
-    priv fn _parse_tuple_pattern(self) -> unsafe *AstPattern {
+    priv fn _parse_tuple_pattern(self) -> *AstPattern {
         var start = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
@@ -313,14 +313,14 @@ pub class <T: type> PatternParse {
             ))
         }
 
-        var elems: llvm::SmallVector<unsafe *AstPattern, 8>
+        var elems: llvm::SmallVector<*AstPattern, 8>
 
         while !self.dyn()->is_eof() {
             if self.dyn()->check(TokenKind::OpRParen) {
                 break
             }
 
-            var unsafe *elem = self.parse_pattern()
+            var *elem = self.parse_pattern()
             if is_recovery(elem) {
                 self._sync_pattern_in_parens()
                 if self.dyn()->check(TokenKind::OpComma) {
@@ -366,14 +366,14 @@ pub class <T: type> PatternParse {
 
     //  Slice   `[p, p, ..rest]` | `[p, .., p]` | `[.., p]` | `[p, p]`
 
-    priv fn _parse_slice_pattern(self) -> unsafe *AstPattern {
+    priv fn _parse_slice_pattern(self) -> *AstPattern {
         var start = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `[`
 
-        var prefix:       llvm::SmallVector<unsafe *AstPattern, 8>
-        var suffix:       llvm::SmallVector<unsafe *AstPattern, 8>
-        var seen_rest                                              = false
-        var rest_binding: unsafe *AstPattern                       = &null
+        var prefix:       llvm::SmallVector<*AstPattern, 8>
+        var suffix:       llvm::SmallVector<*AstPattern, 8>
+        var seen_rest                                       = false
+        var rest_binding: *AstPattern?                      = null
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRSquare) {
             // rest element: `..` or `..name`
@@ -412,7 +412,7 @@ pub class <T: type> PatternParse {
                 continue
             }
 
-            var unsafe *elem = self.parse_pattern()
+            var *elem = self.parse_pattern()
             if is_recovery(elem) {
                 self._sync_pattern_in_square()
                 if self.dyn()->check(TokenKind::OpComma) {
@@ -461,7 +461,7 @@ pub class <T: type> PatternParse {
 
     //  Dotted constructor   `.Variant` / `.Variant(...)`
 
-    priv fn _parse_dotted_pattern(self) -> unsafe *AstPattern {
+    priv fn _parse_dotted_pattern(self) -> *AstPattern {
         var start = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `.`
 
@@ -480,8 +480,8 @@ pub class <T: type> PatternParse {
         var variant = self.dyn()->current()
         self.dyn()->advance()
 
-        var has_parens                                          = false
-        var subs:      llvm::SmallVector<unsafe *AstPattern, 8>
+        var has_parens                                   = false
+        var subs:      llvm::SmallVector<*AstPattern, 8>
         if self.dyn()->check(TokenKind::OpLParen) {
             has_parens = true
             self._parse_ctor_payload(&subs)
@@ -527,7 +527,7 @@ pub class <T: type> PatternParse {
 
         // constructor with payload: `lead ( ... )`
         if self.dyn()->check(TokenKind::OpLParen) {
-            var subs: llvm::SmallVector<unsafe *AstPattern, 8>
+            var subs: llvm::SmallVector<*AstPattern, 8>
             self._parse_ctor_payload(&subs)
             return self._build_ctor(start, lead, true, &subs)
         }
@@ -542,7 +542,7 @@ pub class <T: type> PatternParse {
         }
 
         // bare (nullary) path constructor / name
-        var empty: llvm::SmallVector<unsafe *AstPattern, 8>
+        var empty: llvm::SmallVector<*AstPattern, 8>
         return self._build_ctor(start, lead, false, &empty)
     }
 
@@ -624,7 +624,7 @@ pub class <T: type> PatternParse {
                         start:       SourceRange,
                         head:        *Expr,
                         has_parens:  bool,
-                        @inout subs: llvm::SmallVector<unsafe *AstPattern, 8>) -> *AstPattern {
+                        @inout subs: llvm::SmallVector<*AstPattern, 8>) -> *AstPattern {
         if self._head_resolves(head) {
             var node = ConstructorPattern::create(
                 self.dyn()->ctx,
@@ -695,7 +695,7 @@ pub class <T: type> PatternParse {
     //  Constructor payload   `( p (, p)* ,? )`
 
     /// precondition: current is `(`. Consumes through the matching `)`.
-    priv fn _parse_ctor_payload(self, @inout out: llvm::SmallVector<unsafe *AstPattern, 8>) {
+    priv fn _parse_ctor_payload(self, @inout out: llvm::SmallVector<*AstPattern, 8>) {
         var lparen = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
@@ -709,7 +709,7 @@ pub class <T: type> PatternParse {
                 break
             }
 
-            var unsafe *p = self.parse_pattern()
+            var *p = self.parse_pattern()
             if is_recovery(p) {
                 self._sync_pattern_in_parens()
                 if self.dyn()->check(TokenKind::OpComma) {

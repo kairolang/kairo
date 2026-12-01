@@ -1217,17 +1217,17 @@ pub fn decl_fields(d: *Decl?) -> FrozenList<*Declarations::FieldDecl> {
 /// The clang layout facts of a class, struct or union (ForeignLayout;
 /// `known` is false on one not imported or not complete), or null for
 /// every other kind.
-pub fn decl_layout(d: *Decl?) -> unsafe *ForeignLayout {
+pub fn decl_layout(d: *Decl?) -> *ForeignLayout? {
     if isa_and_present<Declarations::ClassDecl>(d) {
-        return unsafe &cast<Declarations::ClassDecl>(unwrap!(d))->layout
+        return &cast<Declarations::ClassDecl>(unwrap!(d))->layout
     }
 
     if isa_and_present<Declarations::StructDecl>(d) {
-        return unsafe &cast<Declarations::StructDecl>(unwrap!(d))->layout
+        return &cast<Declarations::StructDecl>(unwrap!(d))->layout
     }
 
     if isa_and_present<Declarations::UnionDecl>(d) {
-        return unsafe &cast<Declarations::UnionDecl>(unwrap!(d))->layout
+        return &cast<Declarations::UnionDecl>(unwrap!(d))->layout
     }
 
     return &null

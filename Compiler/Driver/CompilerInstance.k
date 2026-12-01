@@ -267,17 +267,17 @@ pub class CompilerInstance {
     prot var _tcm:      *TokenCacheManager
     prot var _pretty:   *PrettyDiagConsumer
     prot var _basic:    *BasicDiagConsumer
-    prot var _cmd:      *Command?                  = null
-    prot var _pp:       *PreProcessor?             = null
-    prot var _imp:      *ImportResolver?           = null
+    prot var _cmd:      *Command?            = null
+    prot var _pp:       *PreProcessor?       = null
+    prot var _imp:      *ImportResolver?     = null
     prot var _g_scope:  *GlobalDisambigTable
-    prot var _backend:  *ClangBackend?             = null ///< shared clang backend; owned
-    priv var _headers:  *HeaderSetCache?           = null ///< phase-A C++ header parses; owned, destroyed BEFORE _backend
-    priv var _hindex:   unsafe *HeaderIndex        = &null ///< header set -> Kairo TUs; owned
-    priv var _freg:     unsafe *ForeignRegistry    = &null ///< USR -> imported decl, build-wide; owned
-    priv var _finst:    unsafe *ForeignInstantiate = &null ///< fills instances of imported templates from clang; owned
-    priv var _ptids:    unsafe *PanicTypeIds       = &null ///< the Panic set order every type formation applies (Compiler/Spec/Panic.md#canonical-sets); owned.
-    priv var _builtins: unsafe *BuiltinImport      = &null ///< clang builtins as foreign decls, build-wide; owned
+    prot var _backend:  *ClangBackend?       = null ///< shared clang backend; owned
+    priv var _headers:  *HeaderSetCache?     = null ///< phase-A C++ header parses; owned, destroyed BEFORE _backend
+    priv var _hindex:   *HeaderIndex?        = null ///< header set -> Kairo TUs; owned
+    priv var _freg:     *ForeignRegistry?    = null ///< USR -> imported decl, build-wide; owned
+    priv var _finst:    *ForeignInstantiate? = null ///< fills instances of imported templates from clang; owned
+    priv var _ptids:    unsafe *PanicTypeIds = &null ///< the Panic set order every type formation applies (Compiler/Spec/Panic.md#canonical-sets); owned.
+    priv var _builtins: *BuiltinImport?      = null ///< clang builtins as foreign decls, build-wide; owned
     /// P001W message/note pairs from _discover_roots and _check_sysroot,
     /// reported by initialize() (_report_root_warnings).
     prot var _root_warnings: [string]
@@ -561,12 +561,12 @@ pub class CompilerInstance {
 
         // Borrows _hindex's target, _freg and the backend's oracle: first out.
         if self._builtins != &null {
-            @destroy unsafe (self._builtins as *BuiltinImport)
+            @destroy self._builtins
             self._builtins = &null
         }
 
         if self._finst != &null {
-            @destroy unsafe (self._finst as *ForeignInstantiate)
+            @destroy self._finst
             self._finst = &null
         } // borrows _hindex.
 
@@ -580,12 +580,12 @@ pub class CompilerInstance {
         }
 
         if self._hindex != &null {
-            @destroy unsafe (self._hindex as *HeaderIndex)
+            @destroy self._hindex
             self._hindex = &null
         }
 
         if self._freg != &null {
-            @destroy unsafe (self._freg as *ForeignRegistry)
+            @destroy self._freg
             self._freg = &null
         }
 
@@ -715,11 +715,11 @@ pub class CompilerInstance {
         return self._headers
     }
 
-    fn header_index(self) -> unsafe *HeaderIndex {
+    fn header_index(self) -> *HeaderIndex? {
         return self._hindex
     }
 
-    fn foreign_instantiate(self) -> unsafe *ForeignInstantiate {
+    fn foreign_instantiate(self) -> *ForeignInstantiate? {
         return self._finst
     }
 
@@ -727,11 +727,11 @@ pub class CompilerInstance {
         return self._ptids
     }
 
-    fn foreign_registry(self) -> unsafe *ForeignRegistry {
+    fn foreign_registry(self) -> *ForeignRegistry? {
         return self._freg
     }
 
-    fn builtins(self) -> unsafe *BuiltinImport {
+    fn builtins(self) -> *BuiltinImport? {
         return self._builtins
     }
 
@@ -1139,27 +1139,27 @@ pub class CompilerInstance {
             self.invocation()->frontend.shared_header_set,
         )
 
-        self._freg = unsafe (@create ForeignRegistry() as unsafe *ForeignRegistry)
+        self._freg = @create ForeignRegistry()
         // `T?` crosses into and out of a header as `::builtin::Null<T>`
         // (TypeExport / TypeImport): both ask the registry for the lang item.
         self._freg->well_known = self._g_scope->well_known()
-        self._hindex = unsafe (@create HeaderIndex(
+        self._hindex = @create HeaderIndex(
             self._sm,
             self._tcm,
             self._diag,
             unwrap!(self._imp),
             &*self.invocation(),
             self._g_scope,
-            self._freg,
-        ) as unsafe *HeaderIndex)
+            unwrap!(self._freg),
+        )
 
-        self._finst = unsafe (@create ForeignInstantiate(
+        self._finst = @create ForeignInstantiate(
             unsafe (self._hindex as *HeaderIndex),
-            self._freg,
+            unwrap!(self._freg),
             self._g_scope->instances(),
-        ) as unsafe *ForeignInstantiate)
+        )
 
-        self._builtins = unsafe (@create BuiltinImport() as unsafe *BuiltinImport) // init()ed on the driver, after header indexing.
+        self._builtins = @create BuiltinImport() // init()ed on the driver, after header indexing.
 
         self._pp = @create PreProcessor(
             self._sm,
@@ -1173,12 +1173,12 @@ pub class CompilerInstance {
             self._headers,
         )
 
-        self._finst->psym = self._pp->get_symbol_table()
+        unwrap!(self._finst)->psym = self._pp->get_symbol_table()
         // Panic<i32, B, A> IS Panic<i32, A, B> wherever a type is formed
         // (Compiler/Spec/Panic.md#canonical-sets): one stateless orderer for the build's type store
         // and registry, before any Sema pass forms one.
         self._ptids = kairo::std::create<PanicTypeIds>(
-            self._finst->psym,
+            unwrap!(self._finst)->psym,
             self._g_scope->well_known(),
             self.invocation()->lang.test_panic_id_bits,
         )

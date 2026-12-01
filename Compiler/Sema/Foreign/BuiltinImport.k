@@ -112,12 +112,12 @@ extend BuiltinEntry {
 pub class BuiltinImport {
     priv var _oracle:    unsafe *BuiltinsSet
     priv var _ksm:       *SourceManager
-    priv var _store:     unsafe *CanonicalTypeStore
-    priv var _instances: unsafe *InstantiationRegistry
-    priv var _reg:       unsafe *ForeignRegistry
+    priv var _store:     *CanonicalTypeStore
+    priv var _instances: *InstantiationRegistry
+    priv var _reg:       *ForeignRegistry
     priv var _ctx:       *ASTContext
     priv var _tu:        *TranslationUnit
-    priv var _fid:       u32                           = 0
+    priv var _fid:       u32                    = 0
     /// The pseudo-header's bytes. load_virtual BORROWS them for the fid's
     /// lifetime, so they live here, set once, never reassigned.
     priv var _text: string
@@ -159,9 +159,9 @@ pub class BuiltinImport {
     pub fn init(self,
                 oracle: unsafe *BuiltinsSet,
                 ksm:    *SourceManager,
-                hidx:   unsafe *HeaderIndex,
+                hidx:   *HeaderIndex,
                 g:      *GlobalDisambigTable,
-                reg:    unsafe *ForeignRegistry) -> bool {
+                reg:    *ForeignRegistry) -> bool {
         if self._ready {
             return true
         }
@@ -204,8 +204,8 @@ pub class BuiltinImport {
             }
         }
 
-        var        fid = self._fid
-        var unsafe *t  = hidx->ensure_target(fid, BuiltinImport::path())
+        var fid = self._fid
+        var *t  = hidx->ensure_target(fid, BuiltinImport::path())
         if t == &null {
             return false
         }

@@ -182,7 +182,7 @@ pub class ParsedUnit {
         return self.ok && self.errors == 0
     }
 
-    fn program(self) -> unsafe *Program {
+    fn program(self) -> *Program? {
         if self.tu == &null {
             return &null
         }

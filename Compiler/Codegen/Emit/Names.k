@@ -232,7 +232,7 @@ extend EmitIR {
     /// the bound's one Sema chose; qualified, the bound's is the one called.
     /// A virtual method stays unqualified so it still dispatches. Empty for
     /// any other step.
-    priv fn _bound_qual(self, st: unsafe *ChainExpr::Step) -> string {
+    priv fn _bound_qual(self, st: *ChainExpr::Step?) -> string {
         if st == &null
             || st->resolved_decl == &null
             || self._cur_ext != &null
@@ -295,13 +295,19 @@ extend EmitIR {
         if k != usize::MAX
             && n->base != &null
             && n->steps.get(k)->resolved_decl == &null
-            && self._dependent_step(n, n->steps.get(k)) {
+            && self._dependent_step(
+                n,
+                unsafe (n->steps.get(k) as *ChainExpr::Step),
+            ) {
             // `T::classof(n)` under `<T: type>`: a static member of a type
             // only the instance knows, written through the parameter. As
             // written, `T::f`, and clang looks it up per instance.
             self.emit(unwrap!(n->base))
             for var j: usize = 0; j <= k; ++j {
-                self._dependent_member_named(n->steps.get(j), "::")
+                self._dependent_member_named(
+                    unsafe (n->steps.get(j) as *ChainExpr::Step),
+                    "::",
+                )
             }
 
             i = k + 1
@@ -315,7 +321,11 @@ extend EmitIR {
                 self._spell._type(self._foreign_dependent_scope(n, k), &null),
             )
 
-            self._dependent_member_named(n->steps.get(k), "::")
+            self._dependent_member_named(
+                unsafe (n->steps.get(k) as *ChainExpr::Step),
+                "::",
+            )
+
             i = k + 1
         } else if k != usize::MAX {
             var unsafe *st = n->steps.get(k)
@@ -407,7 +417,7 @@ extend EmitIR {
             // a base's field, built before S_pre runs, is `this->x`.
             var pre_slot = self._ci_pre
                 && self._base_is_self(unwrap!(n->base))
-                && !(upto > 0 && self._base_field_step(n->steps.get(0)))
+                && !(upto > 0 && self._base_field_step(unsafe (n->steps.get(0) as *ChainExpr::Step?)))
             if pre_slot {
                 if upto == 0 {
                     self._ice(
@@ -509,8 +519,9 @@ extend EmitIR {
                 )
             }
 
-            if st->resolved_decl == &null && self._dependent_step(n, st) {
-                self._dependent_member(st, is_ptr)
+            if st->resolved_decl == &null
+                && self._dependent_step(n, unsafe (st as *ChainExpr::Step)) {
+                self._dependent_member(unsafe (st as *ChainExpr::Step), is_ptr)
                 is_ptr = false
                 continue
             }
@@ -527,7 +538,7 @@ extend EmitIR {
             // calls the class's operator-> for it.
             var sep_arrow = is_ptr || st->access_kind == ChainExpr::AccessKind::Arrow
             var bq = if (j == i && j == 0 && self._base_is_self(unwrap!(n->base))) => (self._bound_qual(
-                         st,
+                         unsafe (st as *ChainExpr::Step?),
                      ))
                      else => ""
             self._cg->out()->spell(
@@ -573,7 +584,7 @@ extend EmitIR {
             return false
         }
 
-        return self._dependent_step(n, st)
+        return self._dependent_step(n, unsafe (st as *ChainExpr::Step))
     }
 
     /// A member step Sema left unbound ON PURPOSE: the chain is dependent
@@ -582,7 +593,7 @@ extend EmitIR {
     /// D1). Anything else unbound still ICEs: a bounded body is Kairo's to
     /// check (D0), and an unbound step there (a bound call's dependent
     /// result, `c.get(1).w`) is a Sema gap, not a request for clang.
-    prot fn _dependent_step(self, n: *ChainExpr, st: unsafe *ChainExpr::Step) -> bool {
+    prot fn _dependent_step(self, n: *ChainExpr, st: *ChainExpr::Step) -> bool {
         if st->name == &null || unwrap!(st->name)->is_poisoned() {
             return false
         }
@@ -619,10 +630,10 @@ extend EmitIR {
 
     /// The receiver of step `st` of `n` is a dependent instance of an
     /// imported class template (or a pointer to one).
-    priv fn _foreign_dependent_receiver(self, n: *ChainExpr, st: unsafe *ChainExpr::Step) -> bool {
+    priv fn _foreign_dependent_receiver(self, n: *ChainExpr, st: *ChainExpr::Step) -> bool {
         var recv: *Type? = if (n->base != &null) => (unwrap!(n->base)->type_) else => &null
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *s0 = n->steps.get(i)
+            var *s0 = unsafe (n->steps.get(i) as *ChainExpr::Step)
             if s0 == st {
                 break
             }
@@ -872,7 +883,7 @@ extend EmitIR {
     /// The separator is the receiver's when its type is known to be a
     /// pointer, else the one the user wrote; past the first unbound step the
     /// type is the instance's, so a later step can only go by the spelling.
-    priv fn _dependent_member(self, st: unsafe *ChainExpr::Step, is_ptr: bool) {
+    priv fn _dependent_member(self, st: *ChainExpr::Step, is_ptr: bool) {
         var arrow = is_ptr || st->access_kind == ChainExpr::AccessKind::Arrow
         self._dependent_member_named(st, (if (arrow) => ("->") else => "."))
     }
@@ -917,7 +928,7 @@ extend EmitIR {
         return c
     }
 
-    priv fn _dependent_member_named(self, st: unsafe *ChainExpr::Step, const sep: string) {
+    priv fn _dependent_member_named(self, st: *ChainExpr::Step, const sep: string) {
         self._cg->out()->spell(st->range, sep)
         if st->name == &null {
             self._ice(st->range, "EmitIR: a dependent member step with no name")

@@ -429,7 +429,7 @@ pub class AstPattern derives Annotation<AstPattern> {
     }
 
     /// Copy sema-owned slots from `other`. See Expr::adopt_sema.
-    fn adopt_sema(self, other: unsafe *AstPattern) {
+    fn adopt_sema(self, other: *AstPattern?) {
         if other == &null {
             return
         }

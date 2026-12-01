@@ -1106,7 +1106,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             // at, so a `*x` binder is that pointer and never the address of
             // the generator's own slot.
             var *pe? = self.tu.pointee(elem)
-            if n->bindings.size() == 1 && self._binds_pointer(n->bindings.get(0)) {
+            if n->bindings.size() == 1
+                && self._binds_pointer(unsafe (n->bindings.get(0) as *Binding?)) {
                 var unsafe *b  = n->bindings.get(0)
                 var        *vd = cast<VariableDecl>(unwrap!(b->decl))
                 vd->init = got
@@ -1304,7 +1305,14 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                   place:  *Expr,
                   stable: bool) {
         if n->bindings.size() == 1 {
-            self._bind_one(n->bindings.get(0), body, at, place, stable)
+            self._bind_one(
+                unsafe (n->bindings.get(0) as *Binding),
+                body,
+                at,
+                place,
+                stable,
+            )
+
             return
         }
 
@@ -1353,7 +1361,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                 elems[i],
             )
 
-            self._bind_one(b, body, at, pi, true)
+            self._bind_one(unsafe (b as *Binding), body, at, pi, true)
         }
     }
 
@@ -1417,21 +1425,27 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             }
 
             if pe == &null {
-                self._bind_one(b, body, at, pi, true)
-            } else if self._binds_pointer(b) {
+                self._bind_one(unsafe (b as *Binding), body, at, pi, true)
+            } else if self._binds_pointer(unsafe (b as *Binding?)) {
                 var *vd = cast<VariableDecl>(unwrap!(b->decl))
                 vd->init = pi
                 body->push(
                     DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)),
                 )
             } else {
-                self._bind_one(b, body, at, self._deref(pi, pe), true)
+                self._bind_one(
+                    unsafe (b as *Binding),
+                    body,
+                    at,
+                    self._deref(pi, pe),
+                    true,
+                )
             }
         }
     }
 
     priv fn _bind_one(self,
-                      b:      unsafe *Binding,
+                      b:      *Binding,
                       body:   unsafe *ListBuilder<*Stmt>,
                       at:     SourceRange,
                       place:  *Expr,
@@ -1538,7 +1552,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     }
 
     /// A named `*x` / `unsafe *x` binder.
-    priv fn _binds_pointer(self, b: unsafe *Binding) -> bool {
+    priv fn _binds_pointer(self, b: *Binding?) -> bool {
         return b != &null
             && !b->is_discard
             && b->decl != &null

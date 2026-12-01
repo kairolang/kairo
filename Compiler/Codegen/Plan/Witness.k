@@ -107,7 +107,7 @@ extend EmitPlan {
     /// `row`'s specialization, when the primary does not serve it (§7b.4):
     /// after the primary, the conformer complete, and every extension scope
     /// it forwards to defined.
-    fn _witness_row(self, row: unsafe *ConformanceRow) {
+    fn _witness_row(self, row: *ConformanceRow?) {
         if row == &null || row->iface_decl == &null {
             return
         }
@@ -155,7 +155,7 @@ extend EmitPlan {
         // definition per conformance. This holds only when it is emitted at all. Were the
         // primary to serve the generic row but not this one, the full one is
         // still the only witness this row has.
-        var unsafe *g = row->covered_by
+        var *g? = row->covered_by
         if g != &null && ew.needs_specialization(g) {
             self._witness_row(g)
             return
@@ -323,9 +323,9 @@ extend EmitPlan {
             return
         }
 
-        var rows: [unsafe *ConformanceRow]
-        self._cg->instances->rows_of(kc, unsafe &rows)
-        var row: unsafe *ConformanceRow = &null
+        var rows: [*ConformanceRow]
+        unwrap!(self._cg->instances)->rows_of(kc, unsafe &rows)
+        var row: *ConformanceRow? = null
         for var i: usize = 0; i < rows.size(); ++i {
             if rows[i]->ok
                 && rows[i]->iface_decl != &null
@@ -375,10 +375,10 @@ extend EmitPlan {
     /// instance ever paired them (§7b.6). A header leaves out a row whose X or
     /// I it does not carry: the host cannot name either.
     fn _witness_declared(self, d: *Decl) {
-        var rows: [unsafe *ConformanceRow]
-        self._cg->instances->declared_rows(d, unsafe &rows)
+        var rows: [*ConformanceRow]
+        unwrap!(self._cg->instances)->declared_rows(d, unsafe &rows)
         for var i: usize = 0; i < rows.size(); ++i {
-            var unsafe *row = rows[i]
+            var *row = rows[i]
             if self._mode != PlanMode::Preamble {
                 if self._hidden(row->iface_decl) {
                     continue

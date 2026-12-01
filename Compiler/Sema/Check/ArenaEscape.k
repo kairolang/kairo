@@ -1228,7 +1228,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     }
 
     priv fn _note_record(self, b: *DiagBuilder, rec: *Decl?) {
-        var unsafe *attr = ScopedAllocatorExpand::record_attr(self.sc, rec)
+        var *attr? = ScopedAllocatorExpand::record_attr(self.sc, rec)
         if attr == &null {
             return
         }

@@ -297,11 +297,11 @@ pub class ShadowHit {
 ///          overloaded-> found, decl == null, cell != null (aliases the
 ///                       FROZEN cell; never a copy)
 pub class NameHit {
-    pub var found:       bool                 = false
-    pub var decl:        *Decl?               = null
-    pub var cell:        unsafe *OverloadCell = &null
-    pub var via_overlay: bool                 = false
-    pub var from_local:  bool                 = false
+    pub var found:       bool           = false
+    pub var decl:        *Decl?         = null
+    pub var cell:        *OverloadCell? = null
+    pub var via_overlay: bool           = false
+    pub var from_local:  bool           = false
 
     /// The TYPE scope that answered, when the answer is a member that a
     /// function body may not name bare (R049). Null for every other hit.
@@ -390,8 +390,7 @@ pub class NameBindingVerifier derives RecursiveASTVisitor<NameBindingVerifier> {
 
     /// A pattern head is an ordinary name use (see the NameResolution
     /// header), so it is held to the same invariant. A dotted head is null.
-    fn traverse_constructor_pattern(self,
-                                    n: unsafe *ConstructorPattern) -> unsafe *ConstructorPattern {
+    fn traverse_constructor_pattern(self, n: *ConstructorPattern) -> *ConstructorPattern {
         if n == &null {
             return n
         }
@@ -407,8 +406,8 @@ pub class NameBindingVerifier derives RecursiveASTVisitor<NameBindingVerifier> {
         return n
     }
 
-    fn traverse_unresolved_constructor_pattern(self, n: unsafe *UnresolvedConstructorPattern)
-            -> unsafe *UnresolvedConstructorPattern {
+    fn traverse_unresolved_constructor_pattern(self, n: *UnresolvedConstructorPattern)
+            -> *UnresolvedConstructorPattern {
         if n == &null {
             return n
         }
@@ -547,7 +546,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             )
         }
 
-        if !tu->import_overlay->is_frozen() {
+        if !unwrap!(tu->import_overlay)->is_frozen() {
             kairo::std::ice_fail(
                 "NameResolution: tu->import_overlay is not frozen (phase I did not finish)",
             )
@@ -726,7 +725,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 var group:  [*Decl]
                 var blocks: usize   = 0
                 for var j: usize = k; j < scopes.size(); ++j {
-                    var unsafe *cell = (scopes)[j]->lookup_symbol(e.name)
+                    var *cell? = (scopes)[j]->lookup_symbol(e.name)
                     if cell == &null {
                         continue
                     }
@@ -980,9 +979,9 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return
         }
 
-        for var i: usize = 0; i < cell.cell->size(); ++i {
+        for var i: usize = 0; i < unwrap!(cell.cell)->size(); ++i {
             var *m? = dyn_cast_if_present<Declarations::FunctionDecl>(
-                cell.cell->get(i),
+                unwrap!(cell.cell)->get(i),
             )
 
             if m == &null {
@@ -1089,8 +1088,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             }
 
             var slot: usize = 0
-            for var j: usize = 0; j < r.cell->size(); ++j {
-                var *d? = r.cell->get(j)
+            for var j: usize = 0; j < unwrap!(r.cell)->size(); ++j {
+                var *d? = unwrap!(r.cell)->get(j)
                 if d != &null {
                     self.sc->well_known->_set_alloc(k, slot, d)
                     slot += 1
@@ -1741,7 +1740,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             var ml  = MemberLookup(self.sc)
             var nm = if (f->is_operator) => ("op " + OperatorFacts::symbol(f))
                      else => self.sc->ctx->get_spelling(f->name)
-            var unsafe *cell = ml.in_scope(
+            var *cell? = ml.in_scope(
                 home,
                 key,
                 if (f->is_operator) => ("") else => nm.copy(),
@@ -1996,7 +1995,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return r
         }
 
-        var unsafe *cell = tu->import_overlay->lookup_ident(imm)
+        var *cell? = unwrap!(tu->import_overlay)->lookup_ident(imm)
         if cell == &null || cell->size() == 0 {
             return r
         }
@@ -2018,7 +2017,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// The one entity a multi-decl cell denotes, or null when it holds a
     /// genuine overload set or a diagnosed conflict. Every entry must be a
     /// chain link, and every entry must agree on the canonical.
-    priv fn _sole_entity(self, cell: unsafe *OverloadCell) -> *Decl? {
+    priv fn _sole_entity(self, cell: *OverloadCell?) -> *Decl? {
         if cell == &null {
             return &null
         }
@@ -2892,7 +2891,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// bindings. The arm is its own scope, so the frame wraps all three.
     /// Only the first alternative declares; the rest share its decls (see
     /// the header).
-    fn traverse_match_case(self, mc: unsafe *MatchCase) {
+    fn traverse_match_case(self, mc: *MatchCase) {
         if mc == &null {
             return
         }
@@ -2910,7 +2909,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 break
             }
 
-            var unsafe *pat = *mc->patterns.get(i)
+            var *pat = *mc->patterns.get(i)
             if i == 0 {
                 self._declare_pattern_binders(pat)
             } else {
@@ -2969,7 +2968,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// A constructor pattern's head is a name use, never a binder; only its
     /// subpatterns can contain binders. In an alternation the first
     /// alternative declares and the rest share its decls.
-    priv fn _declare_pattern_binders(self, p: unsafe *AstPattern) {
+    priv fn _declare_pattern_binders(self, p: *AstPattern?) {
         if p == &null {
             return
         }
@@ -2978,22 +2977,22 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             case PatternKind::BindingPattern {
                 self._declare_binder_decl(cast<BindingPattern>(p)->decl)
             } case PatternKind::TupleDestructurePattern {
-                var unsafe *n = cast<TupleDestructurePattern>(p)
+                var *n = cast<TupleDestructurePattern>(p)
                 for var i: usize = 0; i < n->elements.size(); ++i {
                     self._declare_pattern_binders(*n->elements.get(i))
                 }
             } case PatternKind::ConstructorPattern {
-                var unsafe *n = cast<ConstructorPattern>(p)
+                var *n = cast<ConstructorPattern>(p)
                 for var i: usize = 0; i < n->subpatterns.size(); ++i {
                     self._declare_pattern_binders(*n->subpatterns.get(i))
                 }
             } case PatternKind::UnresolvedConstructorPattern {
-                var unsafe *n = cast<UnresolvedConstructorPattern>(p)
+                var *n = cast<UnresolvedConstructorPattern>(p)
                 for var i: usize = 0; i < n->subpatterns.size(); ++i {
                     self._declare_pattern_binders(*n->subpatterns.get(i))
                 }
             } case PatternKind::SlicePattern {
-                var unsafe *n = cast<SlicePattern>(p)
+                var *n = cast<SlicePattern>(p)
                 for var i: usize = 0; i < n->prefix.size(); ++i {
                     self._declare_pattern_binders(*n->prefix.get(i))
                 }
@@ -3005,7 +3004,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 self._declare_pattern_binders(n->rest_binding)
             } case PatternKind::AlternationPattern {
                 // The first alternative declares; the rest share its decls.
-                var unsafe *n = cast<AlternationPattern>(p)
+                var *n = cast<AlternationPattern>(p)
                 if n->alternatives.size() > 0 {
                     self._declare_pattern_binders(*n->alternatives.get(0))
                 }
@@ -3024,14 +3023,14 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// body sees one binding. A name with no counterpart is SC011E
     /// (PatternBindingCheck); its decl is left alone and NOT declared, or the
     /// body would see a name some paths never bind.
-    priv fn _rebind_pattern_binders(self, p: unsafe *AstPattern) {
+    priv fn _rebind_pattern_binders(self, p: *AstPattern?) {
         if p == &null {
             return
         }
 
         match p->kind {
             case PatternKind::BindingPattern {
-                var unsafe *bp = cast<BindingPattern>(p)
+                var *bp = cast<BindingPattern>(p)
                 var *vd? = dyn_cast_if_present<Declarations::VariableDecl>(
                     bp->decl,
                 )
@@ -3046,22 +3045,22 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                     bp->decl = first
                 }
             } case PatternKind::TupleDestructurePattern {
-                var unsafe *n = cast<TupleDestructurePattern>(p)
+                var *n = cast<TupleDestructurePattern>(p)
                 for var i: usize = 0; i < n->elements.size(); ++i {
                     self._rebind_pattern_binders(*n->elements.get(i))
                 }
             } case PatternKind::ConstructorPattern {
-                var unsafe *n = cast<ConstructorPattern>(p)
+                var *n = cast<ConstructorPattern>(p)
                 for var i: usize = 0; i < n->subpatterns.size(); ++i {
                     self._rebind_pattern_binders(*n->subpatterns.get(i))
                 }
             } case PatternKind::UnresolvedConstructorPattern {
-                var unsafe *n = cast<UnresolvedConstructorPattern>(p)
+                var *n = cast<UnresolvedConstructorPattern>(p)
                 for var i: usize = 0; i < n->subpatterns.size(); ++i {
                     self._rebind_pattern_binders(*n->subpatterns.get(i))
                 }
             } case PatternKind::SlicePattern {
-                var unsafe *n = cast<SlicePattern>(p)
+                var *n = cast<SlicePattern>(p)
                 for var i: usize = 0; i < n->prefix.size(); ++i {
                     self._rebind_pattern_binders(*n->prefix.get(i))
                 }
@@ -3072,7 +3071,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
                 self._rebind_pattern_binders(n->rest_binding)
             } case PatternKind::AlternationPattern {
-                var unsafe *n = cast<AlternationPattern>(p)
+                var *n = cast<AlternationPattern>(p)
                 for var i: usize = 0; i < n->alternatives.size(); ++i {
                     self._rebind_pattern_binders(*n->alternatives.get(i))
                 }
@@ -3133,7 +3132,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// declaration of the same name always wins. True when the use was
     /// handled (bound, or diagnosed and poisoned); false leaves it to R020E.
     priv fn _bind_builtin(self, n: *NamedIdentExpr) -> bool {
-        var unsafe *bi = self.sc->builtins
+        var *bi? = self.sc->builtins
         if bi == &null || !bi->ready() {
             return false
         }
@@ -3690,7 +3689,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return true
         }
 
-        var unsafe *entry = tu->import_overlay->entry(imm)
+        var *entry? = unwrap!(tu->import_overlay)->entry(imm)
         if entry == &null {
             return true
         }
@@ -3706,7 +3705,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             }
 
             if v == OverlayVisibility::Protected
-                && same_module(self._target_tu(unsafe &entry->targets[i]), tu) {
+                && same_module(self._target_tu(&entry->targets[i]), tu) {
                 return true
             }
         }
@@ -3715,7 +3714,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     /// The decl an overlay target stands for: its own, or its cell's first.
-    priv fn _target_decl(self, t: unsafe *OverlayTarget) -> *Decl? {
+    priv fn _target_decl(self, t: *OverlayTarget?) -> *Decl? {
         if t == &null {
             return &null
         }
@@ -3724,14 +3723,14 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return t->decl
         }
 
-        if t->cell != &null && t->cell->size() > 0 {
-            return t->cell->get(0)
+        if t->cell != &null && unwrap!(t->cell)->size() > 0 {
+            return unwrap!(t->cell)->get(0)
         }
 
         return &null
     }
 
-    priv fn _target_tu(self, t: unsafe *OverlayTarget) -> *TranslationUnit? {
+    priv fn _target_tu(self, t: *OverlayTarget) -> *TranslationUnit? {
         var *d? = self._target_decl(t)
         if d == &null {
             return &null
@@ -3746,10 +3745,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// SC272W chained when a `prot` failed for want of a module.k.
     priv fn _report_overlay_access(self, imm: u32, n: *NamedIdentExpr) {
         var        nm        = self.sc->ctx->get_spelling(n->name)
-        var unsafe *entry    = unwrap!(self.sc->tu)->import_overlay->entry(imm)
-        var unsafe *t        = unsafe &entry->targets[0]
-        var        *d?       = self._target_decl(t)
-        var        *home?    = self._target_tu(t)
+        var        *entry?   = unwrap!(unwrap!(self.sc->tu)->import_overlay)->entry(imm)
+        var unsafe *t        = unsafe &unwrap!(entry)->targets[0]
+        var        *d?       = self._target_decl(unsafe (t as *OverlayTarget?))
+        var        *home?    = self._target_tu(unsafe (t as *OverlayTarget))
         var        in_module = !tu_module_dir(home).is_empty()
         var        msg       = f"'{nm}' is imported but is declared private in its module"
         var        written   = VisibilityKind::None
@@ -3943,8 +3942,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// expression before the subpatterns are walked. A dotted head is null:
     /// `.Red` resolves against the scrutinee's enum, in PatternTyping.
 
-    fn traverse_constructor_pattern(self,
-                                    n: unsafe *ConstructorPattern) -> unsafe *ConstructorPattern {
+    fn traverse_constructor_pattern(self, n: *ConstructorPattern) -> *ConstructorPattern {
         if n == &null {
             return n
         }
@@ -3968,8 +3966,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         return n
     }
 
-    fn traverse_unresolved_constructor_pattern(self, n: unsafe *UnresolvedConstructorPattern)
-            -> unsafe *UnresolvedConstructorPattern {
+    fn traverse_unresolved_constructor_pattern(self, n: *UnresolvedConstructorPattern)
+            -> *UnresolvedConstructorPattern {
         if n == &null {
             return n
         }

@@ -220,7 +220,7 @@ extend EmitPlan {
     }
 
     priv fn _collect_own_globals(self) {
-        var unsafe *prog = unwrap!(self._cg->tu)->program
+        var *prog = unwrap!(self._cg->tu)->program
         for var i: usize = 0; i < prog->items.size(); ++i {
             var item = *prog->items.get(i)
             if item.kind != TopLevelKind::Stmt {

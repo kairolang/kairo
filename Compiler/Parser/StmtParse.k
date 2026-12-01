@@ -1009,7 +1009,7 @@ pub class <T: type> StmtParse {
     /// (DeclParse, S058E): `*x: T` states the pointer twice, and the written
     /// type wins; `x?: T` is recovered as `x: T?`.
     priv fn _binding_shorthand_and_type(self,
-                                        b:         unsafe *Statements::Binding,
+                                        b:         *Statements::Binding,
                                         id:        unsafe *Token,
                                         ptr_range: SourceRange,
                                         q_range:   SourceRange) {

@@ -810,7 +810,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var vt = "value_type"
             var im = self.sc->imm_table()->find_ident(vt)
             var r  = self.sc->lookup.in_context(dc, DeclName::ident(im), vt)
-            if r.found() && r.cell->size() == 1 && isa_and_present<TypeAliasDecl>(r.cell->get(0)) {
+            if r.found() && unwrap!(r.cell)->size() == 1 && isa_and_present<TypeAliasDecl>(unwrap!(r.cell)->get(0)) {
                 var *a? = cast<TypeAliasDecl>(unwrap!(r.cell->get(0)))->aliased
                 if a != &null
                     && !a->is_dependent()
@@ -1435,7 +1435,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         // destructor. A deleted transfer leaves no transfer to be trivial:
         // the derived `op =` is deleted with it, and a deleted destructor
         // makes nothing trivially copyable or destroyed.
-        var unsafe *lay = decl_layout(d)
+        var *lay? = decl_layout(d)
         if lay != &null && lay->known {
             f->trivially_copyable = lifecycle_tri(lay->trivially_copyable)
             f->trivial_dtor       = lifecycle_tri(lay->trivial_dtor)
@@ -2072,7 +2072,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                                   sub:        unsafe *Substitution,
                                   const dn:   string,
                                   @inout out: [LifecycleFailure]) {
-        var at   = AttrFacts::find(d, LangAttrs::relocatable())->range
+        var at   = unwrap!(AttrFacts::find(d, LangAttrs::relocatable()))->range
         var head = f"'{LangAttrs::at(LangAttrs::relocatable())}' cannot be applied to '{dn}'"
         if isa_and_present<ClassDecl>(d) {
             var *c = cast<ClassDecl>(unwrap!(d))

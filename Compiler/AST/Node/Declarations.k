@@ -1807,7 +1807,7 @@ pub class ExtensionDecl
     pub var implements: FrozenList<InheritEdge>   ///< `extend X impl Y`.
     /// Non-null on an extension that exists only in the files where the
     /// paths its `requires` clause asks about are declared.
-    pub var gate: unsafe *ExtensionGate = &null
+    pub var gate: *ExtensionGate? = null
 
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,

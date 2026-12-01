@@ -73,10 +73,10 @@ pub class HeaderIndex {
     priv var _res:  *ImportResolver
     priv var _inv:  *CompilerInvocation
     priv var _g:    *GlobalDisambigTable
-    priv var _reg:  unsafe *ForeignRegistry
+    priv var _reg:  *ForeignRegistry
 
     /// header fid -> target, across every set indexed by this compiler.
-    priv var _targets: llvm::DenseMap<u32, unsafe *HeaderTarget> ///< fid -> target; 0 is the invalid fid, never ~0. Iterated only to destroy.
+    priv var _targets: llvm::DenseMap<u32, *HeaderTarget> ///< fid -> target; 0 is the invalid fid, never ~0. Iterated only to destroy.
 
     fn HeaderIndex(self,
                    sm:   *SourceManager,
@@ -85,7 +85,7 @@ pub class HeaderIndex {
                    res:  *ImportResolver,
                    inv:  *CompilerInvocation,
                    g:    *GlobalDisambigTable,
-                   reg:  unsafe *ForeignRegistry) {
+                   reg:  *ForeignRegistry) {
         self._sm   = sm
         self._tcm  = tcm
         self._diag = diag
@@ -106,13 +106,13 @@ pub class HeaderIndex {
         self._g        = other._g
         self._reg      = other._reg
         self._targets  = std::move(other._targets)
-        other._targets = llvm::DenseMap<u32, unsafe *HeaderTarget>()
+        other._targets = llvm::DenseMap<u32, *HeaderTarget>()
     }
 
     fn op finally (self) {
         for var it = self._targets.begin(); it != self._targets.end(); ++it {
             if it->second != &null {
-                @destroy unsafe (it->second as *HeaderTarget)
+                @destroy it->second
             }
         }
 
@@ -124,7 +124,7 @@ pub class HeaderIndex {
         return self._sm
     }
 
-    fn target_for_fid(self, fid: u32) -> unsafe *HeaderTarget {
+    fn target_for_fid(self, fid: u32) -> *HeaderTarget? {
         var it = self._targets.find(fid)
         if it == self._targets.end() {
             return &null
@@ -134,7 +134,7 @@ pub class HeaderIndex {
     }
 
     /// The one way to mint a foreign TU from outside the index.
-    fn ensure_target(self, fid: u32, const path: string) -> unsafe *HeaderTarget {
+    fn ensure_target(self, fid: u32, const path: string) -> *HeaderTarget {
         return self._target(fid, path)
     }
 
@@ -229,7 +229,7 @@ pub class HeaderIndex {
         self._g->types()->init(pbits, i64_long, ldb, lda, wcb, aligns)
 
         // 1. fids + contexts + TUs, in clang's touch order.
-        var fresh: [unsafe *HeaderTarget]
+        var fresh: [*HeaderTarget]
         for var i: usize = 0; i < hs->files.size(); ++i {
             var *f  = &hs->files[i]
             var fid = self._sm->load_file(Path(f->path)) // a known path answers with its existing fid (VFM cache hit).
@@ -239,7 +239,7 @@ pub class HeaderIndex {
 
             f->kfid = fid
             hs->cfid_to_kfid.try_emplace(f->cfid_hash as u64, fid)
-            var unsafe *t = self._target(fid, f->path)
+            var *t = self._target(fid, f->path)
             if !t->frozen {
                 fresh.push(t)
             }
@@ -264,13 +264,13 @@ pub class HeaderIndex {
             di.define(
                 unsafe (pairs[i].0 as unsafe *clang::Decl),
                 pairs[i].1,
-                unsafe &ti,
+                &ti,
             )
         }
 
         // 3. freeze what this set created.
         for var i: usize = 0; i < fresh.size(); ++i {
-            var unsafe *t = fresh[i]
+            var *t = fresh[i]
             for var s: usize = 0; s < t->scopes.size(); ++s {
                 if t->scopes[s]->dc_symbols != &null {
                     unwrap!(t->scopes[s]->dc_symbols)->freeze()
@@ -306,7 +306,7 @@ pub class HeaderIndex {
     /// Get-or-create the target for a header fid. Creating means: an
     /// ImmediateTable for the fid (no lexing: the header is C++, not Kairo),
     /// an ASTContext, a TranslationUnit shell.
-    priv fn _target(self, fid: u32, const path: string) -> unsafe *HeaderTarget {
+    priv fn _target(self, fid: u32, const path: string) -> *HeaderTarget {
         var it = self._targets.find(fid)
         if it != self._targets.end() {
             return it->second
@@ -338,7 +338,7 @@ pub class HeaderIndex {
             ctx->tu        = tu
         }
 
-        var unsafe *t = unsafe (@create HeaderTarget() as unsafe *HeaderTarget)
+        var *t = @create HeaderTarget()
         t->fid = fid
         t->ctx = ctx
         t->tu  = tu
@@ -350,7 +350,7 @@ pub class HeaderIndex {
     /// The synthetic per-file module a plain `ffi import "h" as h` binds:
     /// a ModuleDecl SHARING the TU's table (the A2 model the parser uses
     /// for Kairo files). Named after the header's basename.
-    priv fn _module_self(self, t: unsafe *HeaderTarget) {
+    priv fn _module_self(self, t: *HeaderTarget) {
         if t->tu->module_self != &null {
             return
         }
@@ -436,7 +436,7 @@ pub class HeaderIndex {
                 && kind != clang::Decl::Namespace
                 && kind != clang::Decl::LinkageSpec
                 && kind != clang::Decl::Export {
-                var unsafe *ft = di->target_of(d)
+                var *ft? = di->target_of(d)
                 if ft != &null && ft->frozen {
                     continue
                 }

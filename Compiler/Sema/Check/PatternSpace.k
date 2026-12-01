@@ -163,10 +163,10 @@ pub struct Ctor {
 /// WildcardPattern or a BindingPattern (X has already rejected an ascribed
 /// binder whose type does not match its column).
 pub struct PatRow {
-    var cols:    [unsafe *AstPattern]
-    var arm:     u32                  = 0     ///< index of the MatchCase this row came from.
-    var alt:     u32                  = 0     ///< index of the alternative within the arm.
-    var guarded: bool                 = false
+    var cols:    [*AstPattern?]
+    var arm:     u32            = 0     ///< index of the MatchCase this row came from.
+    var alt:     u32            = 0     ///< index of the alternative within the arm.
+    var guarded: bool           = false
 }
 
 extend PatRow impl Copyable {
@@ -474,7 +474,7 @@ pub class PatternSpace {
     /// # heads
 
     /// A pattern that matches every value of its column.
-    pub fn is_wild(self, p: unsafe *AstPattern) -> bool {
+    pub fn is_wild(self, p: *AstPattern?) -> bool {
         if p == &null {
             return true
         }
@@ -484,17 +484,17 @@ pub class PatternSpace {
 
     /// The constructor `p` tests. Never called on an AlternationPattern
     /// (rows are expanded first) or a wildcard.
-    pub fn ctor_of(self, p: unsafe *AstPattern) -> Ctor {
+    pub fn ctor_of(self, p: *AstPattern?) -> Ctor {
         var c = Ctor{}
         if self.is_wild(p) {
             return c
         }
 
-        var d = self.domain_of(p->type_)
+        var d = self.domain_of(unwrap!(p)->type_)
 
-        match p->kind {
+        match unwrap!(p)->kind {
             case PatternKind::LiteralPattern {
-                var *v = cast<LiteralPattern>(p)->value
+                var *v = cast<LiteralPattern>(unwrap!(p))->value
                 if v != &null && isa_and_present<BooleanLiteralExpr>(self.tu.strip_parens(v)) {
                     c.kind = CtorKind::Bool
                     c.lo = if (cast<BooleanLiteralExpr>(unwrap!(self.tu.strip_parens(v)))->value) => (1)
@@ -515,7 +515,7 @@ pub class PatternSpace {
 
                 return self._opaque(self._expr_key(v))
             } case PatternKind::RangePattern {
-                var unsafe *r = cast<RangePattern>(p)
+                var *r = cast<RangePattern>(unwrap!(p))
                 if d.kind == DomainKind::Int {
                     var lo: u64 = 0
                     var hi: u64 = d.max_key
@@ -545,12 +545,12 @@ pub class PatternSpace {
                 }
 
                 return self._opaque(
-                    f"range:{self.sc->ctx->get_spelling(p->range)}",
+                    f"range:{self.sc->ctx->get_spelling(unwrap!(p)->range)}",
                 )
             } case PatternKind::TupleDestructurePattern {
                 // Positional over the tuple's record: field i is element i.
                 c.kind = CtorKind::Record
-                c.arity = (cast<TupleDestructurePattern>(p)->elements.size() as u32)
+                c.arity = (cast<TupleDestructurePattern>(unwrap!(p))->elements.size() as u32)
                 return c
             } case PatternKind::ConstructorPattern {
                 return self._ctor_from_resolved(p, d)
@@ -563,8 +563,8 @@ pub class PatternSpace {
         }
     }
 
-    priv fn _ctor_from_resolved(self, p: unsafe *AstPattern, d: Domain) -> Ctor {
-        var *rd? = p->resolved_decl
+    priv fn _ctor_from_resolved(self, p: *AstPattern?, d: Domain) -> Ctor {
+        var *rd? = unwrap!(p)->resolved_decl
         if rd == &null {
             return self._opaque(f"pat:{(p as usize as u64)}")
         }
@@ -576,8 +576,8 @@ pub class PatternSpace {
                 if idx >= 0 {
                     // Element k of a pack-expanded variant is its own
                     // constructor, at the variant's position plus k.
-                    if v->is_pack_expansion && p->pack_index >= 0 {
-                        idx += p->pack_index
+                    if v->is_pack_expansion && unwrap!(p)->pack_index >= 0 {
+                        idx += unwrap!(p)->pack_index
                     }
 
                     var c = Ctor{}
@@ -674,8 +674,8 @@ pub class PatternSpace {
 
     /// The `arity` sub-columns of `p` under its own constructor. A field the
     /// pattern does not name is a wildcard (null).
-    pub fn sub_columns(self, p: unsafe *AstPattern, arity: u32) -> [unsafe *AstPattern] {
-        var out: [unsafe *AstPattern]
+    pub fn sub_columns(self, p: *AstPattern?, arity: u32) -> [*AstPattern?] {
+        var out: [*AstPattern?]
         for var i: u32 = 0; i < arity; ++i {
             out.push(&null)
         }
@@ -684,8 +684,8 @@ pub class PatternSpace {
             return out
         }
 
-        if p->kind == PatternKind::TupleDestructurePattern {
-            var unsafe *t = cast<TupleDestructurePattern>(p)
+        if unwrap!(p)->kind == PatternKind::TupleDestructurePattern {
+            var *t = cast<TupleDestructurePattern>(unwrap!(p))
             for var i: usize = 0; i < t->elements.size() && i < (arity as usize); ++i {
                 out[i] = t->elements[i]
             }
@@ -693,18 +693,18 @@ pub class PatternSpace {
             return out
         }
 
-        var subs = create_empty_frozen_list<unsafe *AstPattern>()
-        if p->kind == PatternKind::ConstructorPattern {
-            subs = cast<ConstructorPattern>(p)->subpatterns
-        } else if p->kind == PatternKind::UnresolvedConstructorPattern {
-            subs = cast<UnresolvedConstructorPattern>(p)->subpatterns
+        var subs = create_empty_frozen_list<*AstPattern>()
+        if unwrap!(p)->kind == PatternKind::ConstructorPattern {
+            subs = cast<ConstructorPattern>(unwrap!(p))->subpatterns
+        } else if unwrap!(p)->kind == PatternKind::UnresolvedConstructorPattern {
+            subs = cast<UnresolvedConstructorPattern>(unwrap!(p))->subpatterns
         } else {
             return out
         }
 
-        var fields = self.fields_of_resolved(p->resolved_decl)
+        var fields = self.fields_of_resolved(unwrap!(p)->resolved_decl)
         for var i: usize = 0; i < subs.size(); ++i {
-            var unsafe *sp = subs[i]
+            var *sp = subs[i]
             if sp == &null || sp->field_decl == &null {
                 continue
             }
@@ -760,12 +760,12 @@ pub class PatternSpace {
     priv fn _expand_into(self, r: *PatRow, out: *[PatRow]) {
         if r->cols.size() == 0
             || r->cols[0] == &null
-            || r->cols[0]->kind != PatternKind::AlternationPattern {
+            || unwrap!(r->cols[0])->kind != PatternKind::AlternationPattern {
             out->push((*r).copy())
             return
         }
 
-        var unsafe *a = cast<AlternationPattern>(r->cols[0])
+        var *a = cast<AlternationPattern>(unwrap!(r->cols[0]))
         for var k: usize = 0; k < a->alternatives.size(); ++k {
             var nr = (*r).copy()
             nr.cols[0] = a->alternatives[k]
@@ -778,9 +778,9 @@ pub class PatternSpace {
     fn specialize(self, const rows: [PatRow], const c: Ctor) -> [PatRow] {
         var out: [PatRow]
         for var i: usize = 0; i < rows.size(); ++i {
-            var        *r = &(rows)[i]
-            var unsafe *h = r->cols[0]
-            var        hc = self.ctor_of(h)
+            var *r  = &(rows)[i]
+            var *h? = r->cols[0]
+            var hc  = self.ctor_of(h)
             if !self.covers(hc, c) {
                 continue
             }
@@ -826,13 +826,13 @@ pub class PatternSpace {
     /// The domain of column 0: read off the first head that carries a type.
     fn head_domain(self, const rows: [PatRow]) -> Domain {
         for var i: usize = 0; i < rows.size(); ++i {
-            var unsafe *h = (rows)[i].cols[0]
+            var *h? = (rows)[i].cols[0]
             if self.is_wild(h) {
                 continue
             }
 
-            if h->type_ != &null {
-                return self.domain_of(h->type_)
+            if unwrap!(h)->type_ != &null {
+                return self.domain_of(unwrap!(h)->type_)
             }
         }
 
@@ -846,7 +846,7 @@ pub class PatternSpace {
     fn int_segments(self, const rows: [PatRow], lo: u64, hi: u64) -> [Ctor] {
         var cuts: [u64] // segment starts, beyond `lo`
         for var i: usize = 0; i < rows.size(); ++i {
-            var unsafe *h = (rows)[i].cols[0]
+            var *h? = (rows)[i].cols[0]
             if self.is_wild(h) {
                 continue
             }

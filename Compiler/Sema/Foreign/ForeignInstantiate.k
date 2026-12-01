@@ -221,8 +221,8 @@ pub class ForeignInstantiate {
     priv var _lib:       CxxLibRoots
     priv var _active:    [*Decl] ///< shells mid-fill, outermost first; guarded by `_mu`.
     priv var _hindex:    *HeaderIndex
-    priv var _reg:       unsafe *ForeignRegistry
-    priv var _instances: unsafe *InstantiationRegistry
+    priv var _reg:       *ForeignRegistry
+    priv var _instances: *InstantiationRegistry
     /// Fills that came back Unspelled, guarded by `_mu`. Such a failure is
     /// not sticky (the shell stays Shell): another TU's set may see the
     /// argument's header, so only the same (shell, set) pair is not retried.
@@ -237,8 +237,8 @@ pub class ForeignInstantiate {
 
     fn ForeignInstantiate(self,
                           hindex:    *HeaderIndex,
-                          reg:       unsafe *ForeignRegistry,
-                          instances: unsafe *InstantiationRegistry) {
+                          reg:       *ForeignRegistry,
+                          instances: *InstantiationRegistry) {
         self._hindex    = hindex
         self._reg       = reg
         self._instances = instances
@@ -421,7 +421,7 @@ pub class ForeignInstantiate {
             return FillResult::Failed
         }
 
-        var unsafe *t = self._hindex->target_for_fid(decl_origin_fid(prim))
+        var *t? = self._hindex->target_for_fid(decl_origin_fid(prim))
         if t == &null {
             (*why) = "primary's header has no import target"
             return FillResult::Failed
@@ -493,7 +493,7 @@ pub class ForeignInstantiate {
                      home:  i64,
                      hs:    unsafe *HeaderSet,
                      ct:    unsafe *clang::ClassTemplateDecl,
-                     t:     unsafe *HeaderTarget,
+                     t:     *HeaderTarget,
                      e:     *InstanceEntry,
                      why:   unsafe *string) -> FillResult {
         var unsafe *cctx  = hs->ast()
@@ -713,11 +713,11 @@ pub class ForeignInstantiate {
             di.define(
                 unsafe (pairs[i].0 as unsafe *clang::Decl),
                 pairs[i].1,
-                unsafe &ti,
+                &ti,
             )
         }
 
-        di.define_instance(spec, shell, unsafe &ti)
+        di.define_instance(spec, shell, &ti)
 
         // 5. the shell becomes an imported decl: EmitIR spells it by the
         //    specialization's full name, and the registry maps the spec's
@@ -1172,7 +1172,7 @@ pub class ForeignInstantiate {
                     csema->DeduceReturnType(spec, loc, false)
                 }
 
-                var unsafe *t = self._hindex->target_for_fid(decl_origin_fid(f))
+                var *t? = self._hindex->target_for_fid(decl_origin_fid(f))
                 if t != &null {
                     var ti = self._hindex->type_importer_for(hs, t->ctx, t->fid)
                     ret = ti._import(spec->getReturnType())
@@ -1464,7 +1464,7 @@ pub class ForeignInstantiate {
             return &null
         }
 
-        var unsafe *t = self._hindex->target_for_fid(decl_origin_fid(f))
+        var *t? = self._hindex->target_for_fid(decl_origin_fid(f))
         if t == &null {
             return &null
         }

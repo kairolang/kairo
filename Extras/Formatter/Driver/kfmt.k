@@ -160,8 +160,8 @@ fn tree_dump(const u: Parsed) -> string {
     opts.style = PrintStyle::Debug
     opts.color = false
 
-    var        out:  string = ""
-    var unsafe *prog        = unwrap!(u.tu)->program
+    var out:  string = ""
+    var *prog        = unwrap!(u.tu)->program
     for var i: usize = 0; i < prog->items.size(); ++i {
         var unsafe *item = prog->items.get(i)
         if item == &null {

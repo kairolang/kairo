@@ -114,7 +114,7 @@ pub class TupleRecords {
                arity:   usize,
                ctx:     *ASTContext?,
                root_dc: *DeclContext?,
-               types:   unsafe *CanonicalTypeStore) -> *Decl? {
+               types:   *CanonicalTypeStore?) -> *Decl? {
         if arity < 2 || arity > TUPLE_MAX_ARITY {
             return &null
         }
@@ -166,7 +166,7 @@ pub class TupleRecords {
                   arity:   usize,
                   ctx:     *ASTContext,
                   root_dc: *DeclContext,
-                  types:   unsafe *CanonicalTypeStore) -> *Decl {
+                  types:   *CanonicalTypeStore) -> *Decl {
         // A VALID range in the root file: a decl whose range is invalid
         // reaches the token sink and ICEs there. Byte 0 of the root, the
         // anchor the emitter itself uses for tokens with no bytes of their

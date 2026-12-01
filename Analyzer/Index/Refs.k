@@ -379,7 +379,7 @@ extend IndexWalker {
             return false
         }
 
-        var unsafe *cell = unwrap!(self.sc->tu)->import_overlay->lookup_ident(
+        var *cell? = unwrap!(unwrap!(self.sc->tu)->import_overlay)->lookup_ident(
             self.ast_()->get_ident_imm(bound),
         )
 
@@ -552,7 +552,7 @@ extend IndexWalker {
             return false
         }
 
-        var unsafe *cell = unwrap!(unwrap!(d->semantic_dc)->dc_symbols)->lookup(
+        var *cell? = unwrap!(unwrap!(d->semantic_dc)->dc_symbols)->lookup(
             DeclName::ident(ctx->get_ident_imm(f->name)),
         )
 
@@ -904,9 +904,9 @@ extend IndexWalker {
         // A std::vector because ImportOverlay::collect_rows fills one: the
         // compiler's signature, not a choice made here.
         var all: [ImportOverlay::Row]
-        tu->import_overlay->collect_rows(&all)
+        unwrap!(tu->import_overlay)->collect_rows(&all)
         for var i: usize = 0; i < all.size(); ++i {
-            var unsafe *e = all[i].entry
+            var *e = all[i].entry
             if e == &null {
                 continue
             }
@@ -926,8 +926,8 @@ extend IndexWalker {
                 var d: *Decl? = e->targets[k].decl
                 if (d == &null)
                     && (e->targets[k].cell != &null)
-                    && (e->targets[k].cell->size() > 0) {
-                    d = unwrap!(e->targets[k].cell->get(0))
+                    && (unwrap!(e->targets[k].cell)->size() > 0) {
+                    d = unwrap!(unwrap!(e->targets[k].cell)->get(0))
                 }
 
                 if as_items {

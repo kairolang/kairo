@@ -55,9 +55,9 @@ import Lexer::Immediate::ImmediateTable
 /// One lookup's outcome: the frozen cell + where it was found.
 /// Ephemeral by law (see file header).
 pub class SemaLookupResult {
-    pub var cell:        unsafe *OverloadCell = &null ///< null = not found.
-    pub var found_in:    *DeclContext?        = null  ///< scope that answered.
-    pub var via_overlay: bool                 = false ///< true if the TU import overlay answered.
+    pub var cell:        *OverloadCell? = null  ///< null = not found.
+    pub var found_in:    *DeclContext?  = null  ///< scope that answered.
+    pub var via_overlay: bool           = false ///< true if the TU import overlay answered.
 
     static fn not_found() -> SemaLookupResult {
         var r = SemaLookupResult{}
@@ -70,11 +70,11 @@ pub class SemaLookupResult {
 
     /// Exactly one candidate the common case, bind directly.
     fn single(self) -> bool {
-        return self.found() && self.cell->is_single()
+        return self.found() && unwrap!(self.cell)->is_single()
     }
 
     fn overloaded(self) -> bool {
-        return self.found() && self.cell->is_overloaded()
+        return self.found() && unwrap!(self.cell)->is_overloaded()
     }
 
     fn first(self) -> *Decl? {
@@ -82,7 +82,7 @@ pub class SemaLookupResult {
             return &null
         }
 
-        return self.cell->get(0)
+        return unwrap!(self.cell)->get(0)
     }
 }
 
@@ -146,7 +146,7 @@ pub class NameLookup {
             return SemaLookupResult::not_found()
         }
 
-        var unsafe *cell = self._probe(dc, name, spelling)
+        var *cell? = self._probe(dc, name, spelling)
         if cell == &null {
             return SemaLookupResult::not_found()
         }
@@ -163,7 +163,7 @@ pub class NameLookup {
     priv fn _probe(self,
                    dc:             *DeclContext,
                    name:           DeclName,
-                   const spelling: string) -> unsafe *OverloadCell {
+                   const spelling: string) -> *OverloadCell? {
         if name.kind != DeclNameKind::Identifier {
             return dc->lookup_symbol(name)
         }
@@ -252,10 +252,10 @@ pub class NameLookup {
         }
 
         if home != &null && home->import_overlay != &null && name.is_ident() {
-            var unsafe *cell = home->import_overlay->lookup_ident(name.payload)
+            var *cell? = unwrap!(home->import_overlay)->lookup_ident(name.payload)
             if cell != &null {
-                if home->import_overlay->uses != &null {
-                    home->import_overlay->uses->record(
+                if unwrap!(home->import_overlay)->uses != &null {
+                    unwrap!(unwrap!(home->import_overlay)->uses)->record(
                         name.payload,
                         self.use_at,
                     )

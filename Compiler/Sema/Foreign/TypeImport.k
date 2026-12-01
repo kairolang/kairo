@@ -90,13 +90,13 @@ import Sema::Resolve::NameLookup::NameLookup
 import Support::Ascii::utf8_floor
 
 pub class TypeImport {
-    pub var store:     unsafe *CanonicalTypeStore
-    pub var instances: unsafe *InstantiationRegistry
-    pub var reg:       unsafe *ForeignRegistry
+    pub var store:     *CanonicalTypeStore
+    pub var instances: *InstantiationRegistry
+    pub var reg:       *ForeignRegistry
     pub var cctx:      unsafe *clang::ASTContext ///< the phase-A context.
     pub var kctx:      *ASTContext? ///< for opaque-name interning (any header ctx of the set).
-    pub var fid:       u32                           = 0 ///< home fid for registry entries.
-    pub var n_opaque:  usize                         = 0
+    pub var fid:       u32                       = 0 ///< home fid for registry entries.
+    pub var n_opaque:  usize                     = 0
 
     /// Owners of the template parameter lists in scope at the decl being
     /// defined, outermost first: index = clang template depth. Set by
@@ -130,9 +130,9 @@ pub class TypeImport {
     pub var fill_usr: unsafe *llvm::StringMap<*Decl> = &null
 
     fn TypeImport(self,
-                  store:     unsafe *CanonicalTypeStore,
-                  instances: unsafe *InstantiationRegistry,
-                  reg:       unsafe *ForeignRegistry,
+                  store:     *CanonicalTypeStore,
+                  instances: *InstantiationRegistry,
+                  reg:       *ForeignRegistry,
                   cctx:      unsafe *clang::ASTContext,
                   kctx:      *ASTContext?,
                   fid:       u32) {

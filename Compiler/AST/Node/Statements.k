@@ -1671,10 +1671,10 @@ pub class CompoundStmt derives Stmt {
 ///  (Kairo has no fall-through; comma is the only way to share a body).
 ///
 pub struct MatchCase {
-    pub var patterns:   FrozenList<unsafe *AstPattern> ///< empty when is_default.
-    pub var guard:      *Expr?                         ///< optional `where` guard; null if none.
+    pub var patterns:   FrozenList<*AstPattern> ///< empty when is_default.
+    pub var guard:      *Expr?                  ///< optional `where` guard; null if none.
     pub var body:       *CompoundStmt?
-    pub var expression: *Expr?                         ///< expr only path invalidates the body.
+    pub var expression: *Expr?                  ///< expr only path invalidates the body.
     pub var range:      SourceRange
     pub var is_default: bool
 }

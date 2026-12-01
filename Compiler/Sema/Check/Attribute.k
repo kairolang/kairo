@@ -167,8 +167,8 @@ import Sema::Type::TypeUtil::TypeUtil
 
 /// A `@deprecated` annotation and the declaration that carries it.
 struct Deprecation {
-    pub var entry:   unsafe *AnnotationEntry = &null
-    pub var carrier: *Decl?                  = null
+    pub var entry:   *AnnotationEntry? = null
+    pub var carrier: *Decl?            = null
 }
 
 pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
@@ -220,7 +220,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
     /// # names
 
-    priv fn _spell(self, e: unsafe *AnnotationEntry) -> string {
+    priv fn _spell(self, e: *AnnotationEntry) -> string {
         return self.sc->imm_table()->get_ident(e->name)
     }
 
@@ -320,7 +320,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// A user attribute macro the attribute names: the decl N bound it to
     /// (decl annotations only), else a file-scope `macro @name` of this TU
     /// (a statement's or type's attribute is never bound by N).
-    priv fn _macro_of(self, e: unsafe *AnnotationEntry) -> bool {
+    priv fn _macro_of(self, e: *AnnotationEntry) -> bool {
         if e->resolved_decl != &null {
             var *rd? = e->resolved_decl
             if isa_and_present<ProcedureMacroDecl>(rd) {
@@ -358,7 +358,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// "'@x' <why>", at the attribute, a note at what carries it, and a
     /// fix-it that removes it.
     priv fn _misplaced(self,
-                       e:          unsafe *AnnotationEntry,
+                       e:          *AnnotationEntry,
                        const nm:   string,
                        const why:  string,
                        owner:      SourceRange,
@@ -376,13 +376,13 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.emit()
     }
 
-    priv fn _bad_arg(self, e: unsafe *AnnotationEntry, at: SourceRange, const msg: string) {
+    priv fn _bad_arg(self, e: *AnnotationEntry, at: SourceRange, const msg: string) {
         var b = self.sc->diag->report(DiagID::SC144E, at.start, msg.copy())
         b.first(at)
         b.emit()
     }
 
-    priv fn _unsupported(self, e: unsafe *AnnotationEntry, const msg: string) {
+    priv fn _unsupported(self, e: *AnnotationEntry, const msg: string) {
         var b = self.sc->diag->report(
             DiagID::SC116E,
             e->range.start,
@@ -393,7 +393,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.emit()
     }
 
-    priv fn _unknown(self, e: unsafe *AnnotationEntry, const nm: string) {
+    priv fn _unknown(self, e: *AnnotationEntry, const nm: string) {
         var an = "'@" + nm + "'"
         var b = self.sc->diag->report(
             DiagID::SC145E,
@@ -413,7 +413,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
     /// The common tail of every position: the two reserved forms and the
     /// names nothing knows. True when `e` was one of them (reported).
-    priv fn _reserved_or_unknown(self, e: unsafe *AnnotationEntry, const nm: string) -> bool {
+    priv fn _reserved_or_unknown(self, e: *AnnotationEntry, const nm: string) -> bool {
         if nm == LangAttrs::unreachable() {
             self._unsupported(
                 e,
@@ -442,7 +442,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
     /// # arguments
 
-    priv fn _arg(self, e: unsafe *AnnotationEntry, i: usize) -> *Expr {
+    priv fn _arg(self, e: *AnnotationEntry, i: usize) -> *Expr {
         return e->args[i]
     }
 
@@ -516,7 +516,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return id
     }
 
-    priv fn _check_no_warn(self, e: unsafe *AnnotationEntry, d: *Decl) {
+    priv fn _check_no_warn(self, e: *AnnotationEntry, d: *Decl) {
         if e->args.size() == 0 {
             self._bad_arg(
                 e,
@@ -544,7 +544,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
     }
 
-    priv fn _check_align(self, e: unsafe *AnnotationEntry) {
+    priv fn _check_align(self, e: *AnnotationEntry) {
         if AttrFacts::align_value(e) != 0 {
             return
         }
@@ -564,7 +564,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         )
     }
 
-    priv fn _check_deprecated(self, e: unsafe *AnnotationEntry) {
+    priv fn _check_deprecated(self, e: *AnnotationEntry) {
         if e->args.size() == 0 {
             return
         }
@@ -687,7 +687,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     }
 
     /// SC369E at `at`, with a note at the attribute.
-    priv fn _not_exportable(self, e: unsafe *AnnotationEntry, at: SourceRange, const msg: string) {
+    priv fn _not_exportable(self, e: *AnnotationEntry, at: SourceRange, const msg: string) {
         var b = self.sc->diag->report(DiagID::SC369E, at.start, msg.copy())
         b.first(at)
         b.note(
@@ -698,7 +698,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.emit()
     }
 
-    priv fn _check_export(self, d: *Decl, e: unsafe *AnnotationEntry) {
+    priv fn _check_export(self, d: *Decl, e: *AnnotationEntry) {
         var nm  = LangAttrs::export_fn()
         var *f? = dyn_cast<FunctionDecl>(d)
         if f == &null || !self._is_free_fn(f) {
@@ -985,7 +985,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return isa<ClassDecl>(d) || isa<StructDecl>(d) || isa<UnionDecl>(d)
     }
 
-    priv fn _check_decl_attr(self, d: *Decl, e: unsafe *AnnotationEntry) {
+    priv fn _check_decl_attr(self, d: *Decl, e: *AnnotationEntry) {
         var nm = self._spell(e)
         if self._reserved_or_unknown(e, nm) {
             return
@@ -1163,7 +1163,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// An attribute on a statement (not a declaration statement: those
     /// attributes are the declaration's), an expression or a type.
     priv fn _check_other_attr(self,
-                              e:          unsafe *AnnotationEntry,
+                              e:          *AnnotationEntry,
                               owner:      SourceRange,
                               const what: string,
                               is_if:      bool,
@@ -1251,19 +1251,21 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             }
 
             if self._mode == 1 {
-                self._check_decl_attr(n, e)
+                self._check_decl_attr(n, unsafe (e as *AnnotationEntry))
                 continue
             }
 
             // register_suppressions: the valid codes only; run() reports the rest.
-            if self._spell(e) != LangAttrs::no_warn() {
+            if self._spell(unsafe (e as *AnnotationEntry)) != LangAttrs::no_warn() {
                 continue
             }
 
             for var j: usize = 0; j < e->args.size(); ++j {
                 var why = ""
                 var id = self._warning_code(
-                    self._code_text(self._arg(e, j)),
+                    self._code_text(
+                        self._arg(unsafe (e as *AnnotationEntry), j),
+                    ),
                     &why,
                 )
 
@@ -1294,16 +1296,26 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 continue
             }
 
-            if isa<CompoundStmt>(n) && ScopedAllocatorExpand::is_attr(self.sc, e) {
+            if isa<CompoundStmt>(n)
+                && ScopedAllocatorExpand::is_attr(
+                    self.sc,
+                    unsafe (e as *AnnotationEntry?),
+                ) {
                 ScopedAllocatorCheck(self.sc).check_block(
                     cast<CompoundStmt>(n),
-                    e,
+                    unsafe (e as *AnnotationEntry),
                 )
 
                 continue
             }
 
-            self._check_other_attr(e, n->range, "statement", is_if, true)
+            self._check_other_attr(
+                unsafe (e as *AnnotationEntry),
+                n->range,
+                "statement",
+                is_if,
+                true,
+            )
         }
 
         return true
@@ -1320,7 +1332,13 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 continue
             }
 
-            self._check_other_attr(e, n->range, "expression", false, false)
+            self._check_other_attr(
+                unsafe (e as *AnnotationEntry),
+                n->range,
+                "expression",
+                false,
+                false,
+            )
         }
 
         return true
@@ -1337,7 +1355,13 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 continue
             }
 
-            self._check_other_attr(e, n->range, "type", false, false)
+            self._check_other_attr(
+                unsafe (e as *AnnotationEntry),
+                n->range,
+                "type",
+                false,
+                false,
+            )
         }
 
         return true
@@ -1364,8 +1388,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return Deprecation{}
         }
 
-        var        nm = LangAttrs::deprecated()
-        var unsafe *e = AttrFacts::find(d, nm, self._local_table(d))
+        var nm  = LangAttrs::deprecated()
+        var *e? = AttrFacts::find(d, nm, self._local_table(d))
         if e != &null {
             return Deprecation { entry: e, carrier: d }
         }
@@ -1405,8 +1429,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        var        dep = self._deprecation(d)
-        var unsafe *e  = dep.entry
+        var dep = self._deprecation(d)
+        var *e? = dep.entry
         if e == &null {
             return
         }

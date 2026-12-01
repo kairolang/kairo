@@ -289,7 +289,7 @@ pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
             return true
         }
 
-        var unsafe *cell = n->candidate_cell
+        var *cell? = n->candidate_cell
         if cell == &null {
             return true
         }
@@ -1315,7 +1315,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if self.sc->builtins != &null {
-            return self.sc->builtins->macro_predefined(nm)
+            return unwrap!(self.sc->builtins)->macro_predefined(nm)
         }
 
         return false
@@ -2028,14 +2028,14 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return &null
         }
 
-        return self._one_live(r.cell, nm)
+        return self._one_live(unwrap!(r.cell), nm)
     }
 
     /// The one declaration of `cell` this pass has not discarded. When
     /// every one left sits in a branch of an `eval if` that is not decided
     /// yet, which of them exists is that `eval if`'s to say: null, with
     /// _pending_name set, so the condition waits for it.
-    priv fn _one_live(self, cell: unsafe *OverloadCell, const nm: string) -> *Decl? {
+    priv fn _one_live(self, cell: *OverloadCell, const nm: string) -> *Decl? {
         var hit:    *Decl? = null
         var n:      usize  = 0
         var waiting        = true
@@ -2118,7 +2118,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                     continue
                 }
 
-                var *one? = self._one_live(r.cell, nm)
+                var *one? = self._one_live(unwrap!(r.cell), nm)
                 if one == &null {
                     continue
                 }
@@ -2550,7 +2550,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         old->collect_entries(&es)
         var unsafe *nt = self.ctx->alloc_init_cleanup<SymbolTable>(self.ctx)
         for var i: usize = 0; i < es.size(); ++i {
-            var unsafe *cell = es[i].cell
+            var *cell = es[i].cell
             if cell == &null {
                 continue
             }

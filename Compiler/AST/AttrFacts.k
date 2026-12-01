@@ -72,7 +72,7 @@ pub class AttrFacts {
     /// variable has no semantic_dc): the caller knows the file it is in.
     pub static fn find(d:          *Decl?,
                        const name: string,
-                       local:      *ImmediateTable? = null) -> unsafe *AnnotationEntry {
+                       local:      *ImmediateTable? = null) -> *AnnotationEntry? {
         if d == &null || !d->has_attribute() {
             return &null
         }
@@ -99,7 +99,7 @@ pub class AttrFacts {
         for var i: usize = 0; i < d->annotations.size(); ++i {
             var unsafe *e = d->annotations.get(i)
             if e->kind == AnnotationKind::Attribute && e->name == k {
-                return e
+                return unsafe (e as *AnnotationEntry)
             }
         }
 
@@ -108,7 +108,7 @@ pub class AttrFacts {
 
     /// The N of one `@align(N)`: a single integer literal that is a power
     /// of two no larger than attr_max_align(); 0 for anything else.
-    pub static fn align_value(e: unsafe *AnnotationEntry) -> u64 {
+    pub static fn align_value(e: *AnnotationEntry?) -> u64 {
         if e == &null || e->args.size() != 1 {
             return 0
         }
@@ -182,7 +182,7 @@ pub class AttrFacts {
 
     /// The name of one `@export(name)`: a single plain string literal that
     /// is a C identifier; "" for anything else (AttributeCheck reports it).
-    pub static fn export_value(e: unsafe *AnnotationEntry) -> string {
+    pub static fn export_value(e: *AnnotationEntry?) -> string {
         if e == &null || e->args.size() != 1 {
             return ""
         }

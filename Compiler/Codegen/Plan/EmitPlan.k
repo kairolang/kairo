@@ -417,7 +417,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// specializations. Index-based while the closure runs, as _scopes.
     prot var _witnesses: [WitnessPiece]
     /// Rows whose ConformanceRow::assoc_rows _witness_row has followed.
-    prot var _assoc_seen: [unsafe *ConformanceRow]
+    prot var _assoc_seen: [*ConformanceRow]
 
     /// Memo for param_by_value: (primary, index) -> answer. Pairs, linear
     /// scan; a build has tens of generic primaries, not thousands.
@@ -1015,7 +1015,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 )
 
                 // `I::m(x)` on a concrete x: its row rides on the call.
-                var unsafe *wr = cast<CallExpr>(e)->witness_row
+                var *wr? = cast<CallExpr>(e)->witness_row
                 if wr != &null {
                     self._witness_row(wr)
                 }

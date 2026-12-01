@@ -315,7 +315,7 @@ pub class ASTArchive {
     }
 
     /// The tree stream, once the tree is written.
-    pub fn tree_bytes(self) -> unsafe *ByteWriter {
+    pub fn tree_bytes(self) -> *ByteWriter {
         // Every payload stream pushed for a token was popped into payload_w:
         // one still open would be cut off here, with its bytes lost from
         // both sections.
@@ -328,7 +328,7 @@ pub class ASTArchive {
         }
 
         self.flush_bits()
-        return unsafe &self.ws[0]
+        return &self.ws[0]
     }
 
     /// Points the reader at one section's bytes.
@@ -1769,21 +1769,42 @@ pub class ASTArchive {
         return unsafe (t as unsafe *T)
     }
 
-    pub fn <T: type> pattern(self, @inout p: unsafe *T) {
+    /// A pattern field a valid tree always has (a list element).
+    pub fn <T: type> pattern(self, @inout p: *T) {
         if self.reading() {
-            var unsafe *q = unsafe (self._read_ref(CAT_PATTERN) as unsafe *AstPattern)
-            if q != &null && !self._pattern_is<T>(q) {
-                self.fail("pattern of the wrong class for its field")
-                p = &null
-                return
-            }
-
-            p = unsafe (q as unsafe *T)
+            p = unsafe (self._read_pattern<T>() as *T)
             return
         }
 
-        var q: unsafe *AstPattern = unsafe (p as unsafe *AstPattern)
-        self._write_ref(CAT_PATTERN, unsafe (q as unsafe *void))
+        self._write_ref(CAT_PATTERN, unsafe (p as unsafe *void))
+    }
+
+    /// A pattern field that may be absent (a slice's rest binding).
+    pub fn <T: type> pattern(self, @inout p: *T?) {
+        if self.reading() {
+            p = unsafe (self._read_pattern<T>() as *T?)
+            return
+        }
+
+        var w: unsafe *void = &null
+        if p? {
+            var q: *T = p
+            w = unsafe (q as unsafe *void)
+        }
+
+        self._write_ref(CAT_PATTERN, w)
+    }
+
+    /// AstPattern is the first base of every pattern class, so the address written for a `T`
+    /// and the one read back as a `T` are the AstPattern's own.
+    priv fn <T: type> _read_pattern(self) -> unsafe *T {
+        var unsafe *q = unsafe (self._read_ref(CAT_PATTERN) as unsafe *AstPattern)
+        if q != &null && !self._pattern_is<T>(q) {
+            self.fail("pattern of the wrong class for its field")
+            return &null
+        }
+
+        return unsafe (q as unsafe *T)
     }
 
     /// A pointer to a DeclContext: the TU's, or a scope declaration's (by
@@ -1899,8 +1920,8 @@ pub class ASTArchive {
         }
     }
 
-    pub fn <T: type> pattern_list(self, @inout l: FrozenList<unsafe *T>) {
-        var n = self.list<unsafe *T>(&l)
+    pub fn <T: type> pattern_list(self, @inout l: FrozenList<*T>) {
+        var n = self.list<*T>(&l)
         for var i: usize = 0; i < n; ++i {
             self.pattern<T>(&l.items[i])
         }

@@ -247,7 +247,7 @@ pub class DeclaredQuery {
 
         var cur: [*Decl]
         var r = self.sc->lookup.unqualified(from, DeclName::ident(imm))
-        if !r.found() || !self._live(r.cell, dropped, unsafe &cur) {
+        if !r.found() || !self._live(unwrap!(r.cell), dropped, unsafe &cur) {
             return false
         }
 
@@ -287,7 +287,7 @@ pub class DeclaredQuery {
             var next:   [*Decl]
             var waiting         = false
             for var k: usize = 0; k < scopes.size(); ++k {
-                var unsafe *cell = self._in(scopes[k], segs[i])
+                var *cell? = self._in(scopes[k], segs[i])
                 if cell == &null || cell->size() == 0 {
                     continue
                 }
@@ -381,7 +381,7 @@ pub class DeclaredQuery {
     /// The cell of the name spelled `nm` in the one scope `dc`, whichever
     /// TU owns it: a scope's table is keyed by its own TU's interner, so the
     /// spelling is looked up there.
-    priv fn _in(self, dc: *DeclContext, const nm: string) -> unsafe *OverloadCell {
+    priv fn _in(self, dc: *DeclContext, const nm: string) -> *OverloadCell? {
         var *owner? = NameLookup::tu_of(dc)
         if owner == &null || owner->ctx == &null || owner->ctx->get_imm_table() == &null {
             return &null
@@ -408,7 +408,7 @@ pub class DeclaredQuery {
     /// an undecided `eval if` branch and `dropped` is given (a condition
     /// being folded: `pending` is then set, and it waits).
     priv fn _live(self,
-                  cell:    unsafe *OverloadCell,
+                  cell:    *OverloadCell,
                   dropped: unsafe *[*Decl],
                   out:     unsafe *[*Decl]) -> bool {
         var n:      usize = 0
@@ -493,7 +493,7 @@ pub class DeclaredQuery {
                 continue
             }
 
-            var unsafe *cell = SymbolTable::lookup_foreign(
+            var *cell? = SymbolTable::lookup_foreign(
                 unwrap!(ctx->tu)->symbols(),
                 self.sc->ctx->tcm->get_imm_table_for_fid(fids[i]),
                 head,
@@ -543,7 +543,7 @@ pub class DeclaredQuery {
     /// those declarations, and a file whose `Foo` is another entity is not
     /// a file where the extension's `Foo` is declared.
     fn gate_holds(self, e: *Declarations::ExtensionDecl) -> bool {
-        var unsafe *g = e->gate
+        var *g? = e->gate
         if g == &null {
             return true
         }
@@ -837,7 +837,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         }
 
         if g->paths.size() > 0 {
-            n->gate = g
+            n->gate = unsafe (g as *Declarations::ExtensionGate?)
             for var i: usize = 0; i < n->methods.size(); ++i {
                 var *m = n->methods[i]
                 if m != &null {
@@ -1094,8 +1094,8 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             path += self.ctx->get_spelling(sg->name->name)
         }
 
-        for var i: usize = 0; i < x->gate->paths.size(); ++i {
-            if x->gate->paths[i] == path {
+        for var i: usize = 0; i < unwrap!(x->gate)->paths.size(); ++i {
+            if unwrap!(x->gate)->paths[i] == path {
                 return true
             }
         }

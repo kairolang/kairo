@@ -199,9 +199,9 @@ pub class ConstEval {
             return ArrayExtentCall::None
         }
 
-        var        k     = ch->steps.size() - 1
-        var unsafe *st   = ch->steps.get(k)
-        var        arrow = st->access_kind == ChainExpr::AccessKind::Arrow
+        var k     = ch->steps.size() - 1
+        var *st   = unsafe (ch->steps.get(k) as *ChainExpr::Step)
+        var arrow = st->access_kind == ChainExpr::AccessKind::Arrow
         if st->name == &null
             || st->is_operator()
             || st->is_tuple_index()
@@ -225,7 +225,7 @@ pub class ConstEval {
         }
 
         for var i: usize = 0; i < k; ++i {
-            if !self._field_step(ch->steps.get(i)) {
+            if !self._field_step(unsafe (ch->steps.get(i) as *ChainExpr::Step?)) {
                 return ArrayExtentCall::None
             }
         }
@@ -286,7 +286,9 @@ pub class ConstEval {
             }
 
             for var i: usize = 0; i < ch->steps.size(); ++i {
-                if !self._field_step(ch->steps.get(i)) {
+                if !self._field_step(
+                    unsafe (ch->steps.get(i) as *ChainExpr::Step?),
+                ) {
                     return false
                 }
             }
@@ -326,7 +328,7 @@ pub class ConstEval {
     }
 
     /// A step that reads a field (or a tuple element) of what is before it.
-    priv fn _field_step(self, st: unsafe *ChainExpr::Step) -> bool {
+    priv fn _field_step(self, st: *ChainExpr::Step?) -> bool {
         if st == &null || st->is_operator() || !st->generic_args.is_empty() {
             return false
         }
@@ -388,7 +390,7 @@ pub class ConstEval {
 
     /// The array type `arr` (or an extension of it) declares the member
     /// `st` names.
-    priv fn _array_declares(self, arr: *Type, st: unsafe *ChainExpr::Step) -> bool {
+    priv fn _array_declares(self, arr: *Type, st: *ChainExpr::Step) -> bool {
         var imm = self.sc->ctx->get_ident_imm(unwrap!(st->name)->name)
         if imm == u32::MAX {
             return false
@@ -992,11 +994,11 @@ pub class ConstEval {
                     continue
                 }
 
-                if hit != &null || r.cell->size() != 1 {
+                if hit != &null || unwrap!(r.cell)->size() != 1 {
                     return &null
                 }
 
-                hit = r.cell->get(0)
+                hit = unwrap!(r.cell)->get(0)
             }
 
             d = hit

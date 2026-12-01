@@ -684,7 +684,7 @@ extend InterfaceEmitter {
 
                 var seen: [*Decl]
                 var found = self._base_method_named(
-                    self._edge_decl(e),
+                    self._edge_decl(unsafe (e as *Declarations::InheritEdge)),
                     nm,
                     &seen,
                     0,
@@ -760,7 +760,14 @@ extend InterfaceEmitter {
             var names: [string]
             var acc:   [u8]
             var seen:  [*Decl]
-            self._edge_names(self._edge_decl(e), fid, &names, &acc, &seen, 0)
+            self._edge_names(
+                self._edge_decl(unsafe (e as *Declarations::InheritEdge)),
+                fid,
+                &names,
+                &acc,
+                &seen,
+                0,
+            )
 
             var bs = self._spell->_type(e->base)
             for var k: usize = 0; k < names.size(); ++k {
@@ -884,7 +891,7 @@ extend InterfaceEmitter {
             }
 
             self._edge_names(
-                self._edge_decl(e),
+                self._edge_decl(unsafe (e as *Declarations::InheritEdge)),
                 fid,
                 names,
                 acc,
@@ -896,7 +903,7 @@ extend InterfaceEmitter {
 
     /// The record a base edge names, as the pattern whose members are
     /// declared (an implicit instance's own list may still be empty).
-    priv fn _edge_decl(self, e: unsafe *Declarations::InheritEdge) -> *Decl? {
+    priv fn _edge_decl(self, e: *Declarations::InheritEdge) -> *Decl? {
         if e->base == &null || e->base->canonical == &null {
             return &null
         }
@@ -980,7 +987,7 @@ extend InterfaceEmitter {
             }
 
             var r = self._base_method_named(
-                self._edge_decl(e),
+                self._edge_decl(unsafe (e as *Declarations::InheritEdge)),
                 nm,
                 seen,
                 depth + 1,

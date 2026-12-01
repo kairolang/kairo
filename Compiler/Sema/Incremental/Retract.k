@@ -84,7 +84,7 @@ pub class RetractStats {
 /// before they are detached) out of the registry.
 pub fn retract_instances(gs:         *GlobalDisambigTable,
                          sm:         *SourceManager,
-                         freg:       unsafe *ForeignRegistry,
+                         freg:       *ForeignRegistry?,
                          const fids: [u32]) -> RetractStats {
     var st   = RetractStats()
     var ctxs = llvm::DenseSet<u64>()
@@ -97,10 +97,10 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
         }
     }
 
-    var        tdbg                  = getenv(r"KAIRO_LIVE_DEBUG") != &null
-    var        tm0                   = cxx::std::chrono::steady_clock::now()
-    var unsafe *reg                  = gs->instances()
-    var        all: [*InstanceEntry]
+    var tdbg                  = getenv(r"KAIRO_LIVE_DEBUG") != &null
+    var tm0                   = cxx::std::chrono::steady_clock::now()
+    var *reg                  = gs->instances()
+    var all: [*InstanceEntry]
     reg->collect(&all)
     st.entries = all.size()
 
@@ -420,7 +420,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
 /// default-argument thunks. A hit here is a retraction that
 /// missed something; no hit says nothing about those.
 pub fn verify_retired(gs:            *GlobalDisambigTable,
-                      freg:          unsafe *ForeignRegistry,
+                      freg:          *ForeignRegistry?,
                       const retired: [unsafe *void]) -> usize {
     var dead = llvm::DenseSet<u64>()
     for var i: usize = 0; i < retired.size(); ++i {

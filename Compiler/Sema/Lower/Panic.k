@@ -405,8 +405,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         // requirement's type, and its `requires` test names that exact
         // member pointer type, so a smaller set (even none) cannot change it.
         // A generic interface's at the row's arguments.
-        var row:  unsafe *ConformanceRow = &null
-        var *req?                        = self._requirement_of(f, unsafe &row)
+        var row:  *ConformanceRow? = null
+        var *req?                  = self._requirement_of(f, &row)
         if req != &null {
             var *qr? = self._through(
                 f->range,
@@ -421,7 +421,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 var sub = Substitution(self.sc)
                 qr = self._formed(
                     f->range,
-                    sub.replace_self(qr, row->iface_decl, row->conformer),
+                    sub.replace_self(qr, unwrap!(row)->iface_decl, unwrap!(row)->conformer),
                 )
             }
 
@@ -457,7 +457,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// method meeting two requirements with different sets is not reconciled.
     priv fn _requirement_of(self,
                             f:       *FunctionDecl,
-                            out_row: unsafe * unsafe *ConformanceRow) -> *FunctionDecl? {
+                            out_row: *(*ConformanceRow?)) -> *FunctionDecl? {
         if self.sc->instances == &null {
             return &null
         }
@@ -491,14 +491,14 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
-        var *me?                           = NameLookup::representative(f)
-        var rows: [unsafe *ConformanceRow]
+        var *me?                    = NameLookup::representative(f)
+        var rows: [*ConformanceRow]
         for var i: usize = 0; i < by.size(); ++i {
             self.sc->instances->declared_rows(by[i], unsafe &rows)
         }
 
         for var r: usize = 0; r < rows.size(); ++r {
-            var unsafe *row = rows[r]
+            var *row = rows[r]
             if row == &null {
                 continue
             }
