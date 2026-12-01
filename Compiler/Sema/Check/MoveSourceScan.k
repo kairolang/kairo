@@ -22,14 +22,12 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import AST::ExprFacts::strip_parens
 import AST::Node::Base::{
     Decl,
     Expr,
 }
 import AST::Node::Casting::{
     cast,
-    dyn_cast,
     dyn_cast_if_present,
     isa,
     isa_and_present,
@@ -37,7 +35,6 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::FieldDecl
 import AST::Node::Expressions::{
     AssignOperatorExpr,
-    SubscriptExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -46,41 +43,8 @@ import AST::Node::PrimaryExpressions::{
 }
 import AST::Node::Statements::CompoundStmt
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Sema::Check::ScopePlace::place_root_decl
 import Token::TokenKind::TokenKind
-
-/// The identifier a place expression is rooted at (`x`, `x.a`, `x.a[i]`,
-/// `*x.p`, parentheses allowed); null for anything else.
-fn place_root(e: *Expr) -> *Decl? {
-    var *x? = strip_parens(e)
-    while x != &null {
-        var *ni? = dyn_cast<NamedIdentExpr>(x)
-        if ni != &null {
-            return ni->resolved_decl
-        }
-
-        var *c? = dyn_cast<ChainExpr>(x)
-        if c != &null {
-            x = strip_parens(c->base)
-            continue
-        }
-
-        var *s? = dyn_cast<SubscriptExpr>(x)
-        if s != &null {
-            x = strip_parens(s->base)
-            continue
-        }
-
-        var *u? = dyn_cast<UnaryOperatorExpr>(x)
-        if u != &null {
-            x = strip_parens(u->operand)
-            continue
-        }
-
-        return &null
-    }
-
-    return &null
-}
 
 pub class MoveSourceScan derives RecursiveASTVisitor<MoveSourceScan> {
     pub var target: *Decl? = null
@@ -133,7 +97,7 @@ pub class MoveSourceScan derives RecursiveASTVisitor<MoveSourceScan> {
     }
 
     fn traverse_assign_operator_expr(self, n: *AssignOperatorExpr) -> *AssignOperatorExpr {
-        if place_root(n->lhs) != self.target {
+        if place_root_decl(n->lhs) != self.target {
             return RecursiveASTVisitor<MoveSourceScan>::traverse_assign_operator_expr(
                 self,
                 n,
@@ -146,7 +110,7 @@ pub class MoveSourceScan derives RecursiveASTVisitor<MoveSourceScan> {
 
     /// `&other.f` hands the field to a callee that may write it.
     fn traverse_unary_operator_expr(self, n: *UnaryOperatorExpr) -> *UnaryOperatorExpr {
-        if n->op_token.kind == TokenKind::OpAmp && place_root(n->operand) == self.target {
+        if n->op_token.kind == TokenKind::OpAmp && place_root_decl(n->operand) == self.target {
             ++self.other_uses
             return n
         }

@@ -44,7 +44,6 @@
 
 ffi "c++" import "vector"
 
-import AST::DeclFacts::is_global_storage
 import AST::ExprFacts::callee_decl
 import AST::LangItems::{
     AllocFn,
@@ -90,6 +89,12 @@ import AST::Node::Statements::{
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
+import Sema::Check::ScopePlace::{
+    PlaceHome,
+    PlaceRules,
+    place_home,
+    store_phrase,
+}
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -108,9 +113,7 @@ pub enum ScopeGuardKind derives u8 {
     Arena,
 }
 
-pub fn scope_guard_kind(sc: *SemaContext,
-                        tu: unsafe *TypeUtil,
-                        v:  unsafe *VariableDecl) -> ScopeGuardKind {
+pub fn scope_guard_kind(sc: *SemaContext, tu: *TypeUtil, v: *VariableDecl) -> ScopeGuardKind {
     var t: unsafe *Type = &null
     if v->type_ != &null && v->type_->canonical != &null {
         t = v->type_->canonical
@@ -126,7 +129,7 @@ pub fn scope_guard_kind(sc: *SemaContext,
         return ScopeGuardKind::None
     }
 
-    var unsafe *rd = cast<RecordType>(u)->decl
+    var *rd? = cast<RecordType>(u)->decl
     if rd == &null || sc->g == &null || !sc->g->is_builtin_fid(tu->fid_of(rd)) {
         return ScopeGuardKind::None
     }
@@ -397,127 +400,22 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
 
     /// Where a store to `target` lands, if that outlives the scope at
     /// depth `origin`: the phrase for the warning, or "" when the target
-    /// dies with the scope (or cannot be told).
+    /// dies with the scope (or cannot be told). A store to a parameter
+    /// itself replaces the caller's copy only, which nothing reads after.
     priv fn _outlives(self, target: *Expr?, origin: u32) -> string {
-        if target == &null {
-            return ""
-        }
-
-        var *e? = self._tu.strip_parens(target)
-        if e == &null {
-            return ""
-        }
-
-        if isa<NamedIdentExpr>(e) {
-            var *d? = cast<NamedIdentExpr>(e)->resolved_decl
-            if d == &null || !isa<VariableDecl>(d) {
-                return ""
-            }
-
-            var *v = cast<VariableDecl>(d)
-            var nm = "'" + self._tu.decl_name(d) + "'"
-            if is_global_storage(v) {
-                return "is stored to the static variable " + nm
-            }
-
-            if self._outer_local(d, origin) {
-                return "is stored to " + nm + ", which is declared outside the scope's block"
-            }
-
-            return ""
-        }
-
-        if isa<UnaryOperatorExpr>(e) {
-            var *u = cast<UnaryOperatorExpr>(e)
-            if u->op_token.kind == TokenKind::OpStar && u->fix == UnaryOperatorExpr::Fix::Prefix {
-                return self._base_outlives(u->operand, origin)
-            }
-
-            return ""
-        }
-
-        if isa<SubscriptExpr>(e) {
-            return self._base_outlives(cast<SubscriptExpr>(e)->base, origin)
-        }
-
-        if isa<ChainExpr>(e) {
-            var *ch = cast<ChainExpr>(e)
-            // A static member (`T::cache`) is a global like any other.
-            if ch->steps.size() > 0 {
-                var *last? = dyn_cast_if_present<VariableDecl>(
-                    ch->steps.get(ch->steps.size() - 1)->resolved_decl,
-                )
-
-                if last != &null && is_global_storage(last) {
-                    return "is stored to the static variable '" + self._tu.decl_name(
-                        last,
-                    ) + "'"
-                }
-            }
-
-            return self._base_outlives(ch->base, origin)
-        }
-
-        return ""
-    }
-
-    /// A store through `base` (`*b = p`, `b->f = p`, `b.f = p`, `b[i] =
-    /// p`) outlives the scope at depth `origin` when b does: a global, a
-    /// parameter, or a local of an outer block.
-    priv fn _base_outlives(self, base_in: *Expr?, origin: u32) -> string {
-        if base_in == &null {
-            return ""
-        }
-
-        var *b? = self._tu.strip_parens(base_in)
-        if b == &null {
-            return ""
-        }
-
-        if isa<ChainExpr>(b) {
-            return self._outlives(b, origin)
-        }
-
-        if !isa<NamedIdentExpr>(b) {
-            return ""
-        }
-
-        var *d? = cast<NamedIdentExpr>(b)->resolved_decl
-        if d == &null {
-            return ""
-        }
-
-        var nm = "'" + self._tu.decl_name(d) + "'"
-        if isa<ParamDecl>(d) {
-            return "is stored through the parameter " + nm + ", which outlives the scope"
-        }
-
-        if !isa<VariableDecl>(d) {
-            return ""
-        }
-
-        if is_global_storage(cast<VariableDecl>(d)) {
-            return "is stored through the static variable " + nm
-        }
-
-        if self._outer_local(d, origin) {
-            return "is stored through " + nm + ", which is declared outside the scope's block"
-        }
-
-        return ""
-    }
-
-    /// A local of this function declared in a block outside the one of the
-    /// scope at depth `origin` (that scope's own block, and deeper, die with
-    /// it).
-    priv fn _outer_local(self, d: *Decl, origin: u32) -> bool {
+        var outer: [*Decl?] = []
         for var i: usize = 0; i < self._locals.size(); ++i {
-            if self._locals[i].decl == d {
-                return self._locals[i].depth < origin
+            if self._locals[i].depth < origin {
+                outer.push(self._locals[i].decl)
             }
         }
 
-        return false
+        var r = place_home(&self._tu, target, outer, PlaceRules {})
+        if r.home == PlaceHome::Param && r.whole {
+            return ""
+        }
+
+        return store_phrase(&self._tu, r, "the scope", "the scope's block")
     }
 
     /// A call whose result comes from the allocator in effect.
@@ -540,8 +438,8 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     /// `var s = AllocatorScope<A>()`: by its type, written or inferred. An
     /// object's arena is not such a scope: closing it at the end of a
     /// method frees nothing.
-    priv fn _is_scope_guard(self, v: unsafe *VariableDecl) -> bool {
-        return scope_guard_kind(self.sc, unsafe &self._tu, v) == ScopeGuardKind::Scope
+    priv fn _is_scope_guard(self, v: *VariableDecl) -> bool {
+        return scope_guard_kind(self.sc, &self._tu, v) == ScopeGuardKind::Scope
     }
 
     priv fn _from_builtin(self, d: *Decl) -> bool {

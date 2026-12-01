@@ -1086,6 +1086,11 @@ pub class FunctionDecl
         return self.params.size() > 0 && self.params[0]->is_self
     }
 
+    /// A method that may change its receiver: a method that is not `const`.
+    pub fn mutates_receiver(self) -> bool {
+        return self.is_method() && !self.is_const()
+    }
+
     pub fn is_out_of_line(self) -> bool {
         return self.qualifier != &null
     }

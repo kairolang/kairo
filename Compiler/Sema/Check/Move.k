@@ -8597,7 +8597,7 @@ pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
             c->steps.get(c->steps.size() - 1)->resolved_decl,
         )
 
-        if f != &null && f->is_method() && !f->is_const() {
+        if f != &null && f->mutates_receiver() {
             self._note(n, c->base)
         }
 

@@ -226,7 +226,7 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
             return true
         }
 
-        if !f->is_method() || f->is_const() {
+        if !f->mutates_receiver() {
             self._approve(ce->base)
         }
 

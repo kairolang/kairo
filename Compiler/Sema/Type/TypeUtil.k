@@ -2217,7 +2217,7 @@ pub class TypeUtil {
         var ms = decl_methods(rd)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if m == &null || m->is_operator || !m->is_method() || m->is_const() {
+            if m == &null || m->is_operator || !m->mutates_receiver() {
                 continue
             }
 
