@@ -74,8 +74,13 @@
 ///     ParamPassInference (which then leaves an inferred-const function's
 ///     parameters by value, as for a written one), so it sees every call a
 ///     lowering minted; a node kind it does not know makes the function
-///     impure. A callee in a TU whose Sema has not run yet (an import
-///     cycle) has no inferred purity yet and counts as impure.
+///     impure. A callee's verdicts (level, proof, speculation) count only
+///     when it is in this TU or in a file that does not import this TU
+///     (_settled): those are done before this TU's Sema runs in every
+///     graph. A callee in this TU's import cycle counts as impure,
+///     whichever of the two ran first: that order follows the entry, and
+///     the verdict is spelled in every TU that declares the callee, so it
+///     must be the same in every graph that holds them.
 ///
 ///   \par Termination (settle)
 ///     `willreturn` is a promise the rules above do not check: a body that
@@ -145,9 +150,11 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "vector"
 
 import AST::AttrFacts::AttrFacts
+import AST::Context::DeclContext::DeclContext
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
@@ -156,6 +163,7 @@ import AST::DeclFacts::{
     fn_keeps_value_params,
     is_global_storage,
     param_is_plain_value,
+    tu_of,
     type_may_be_destructive,
     value_param_rule,
 }
@@ -284,6 +292,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     pub var n_pure:      usize = 0
     pub var n_lost_loop: usize = 0
     pub var n_lost_call: usize = 0
+    /// _settled's answer per callee file: 1 settled, 2 not.
+    priv var _settled_fid: llvm::DenseMap<u64, u8>
 
     pub fn FnPurityCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -612,7 +622,44 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// `f`'s speculation verdict, from whichever link carries it.
     priv fn _speculatable(self, f: *FunctionDecl) -> bool {
         var unsafe *c = f->canonical_decl()
-        return f->speculatable || c != &null && c->speculatable
+        return f->speculatable && self._settled(f->lexical_dc)
+            || c != &null && c->speculatable && self._settled(c->lexical_dc)
+    }
+
+    /// The verdicts of a function written in `dc` are final and the same in
+    /// every graph: it is in this TU (its fixpoint is this one), or in a file
+    /// that does not import this
+    /// one, transitively (an import of this TU, the builtin root's implicit
+    /// one included, is done before this TU's Sema begins). A file that
+    /// imports this one back shares its import cycle, and which of the two
+    /// settled first follows the entry. A C or C++ declaration has no
+    /// verdict to read and counts as settled.
+    priv fn _settled(self, dc: *DeclContext?) -> bool {
+        var *own? = self.sc->tu
+        var *ft?  = tu_of(dc)
+        if own == &null || ft == &null || ft == own {
+            return true
+        }
+
+        var key = ft->fid as u64
+        var it  = self._settled_fid.find(key)
+        if it != self._settled_fid.end() {
+            return it->second == (1 as u8)
+        }
+
+        var yes = !self.sc->imports_reach(ft->fid, own->fid, false)
+        self._settled_fid[key] = if (yes) => (1) else => 2
+        return yes
+    }
+
+    /// Inferred level `p` of a function written in `dc`, as this TU may read
+    /// it (_settled); None otherwise.
+    priv fn _inferred(self, p: u8, dc: *DeclContext?) -> u8 {
+        if !self._settled(dc) {
+            return PurityLevel::None as u8
+        }
+
+        return p
     }
 
     /// Every link of `f`'s redeclaration chain, `f` included.
@@ -655,9 +702,9 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return PurityLevel::Pure
         }
 
-        var p = f->inferred_purity
+        var p = self._inferred(f->inferred_purity, f->lexical_dc)
         if p == (PurityLevel::None as u8) && c != &null {
-            p = c->inferred_purity
+            p = self._inferred(c->inferred_purity, c->lexical_dc)
         }
 
         return p as PurityLevel
@@ -666,8 +713,9 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// `f`'s termination proof, from whichever link carries it.
     priv fn _proof_of(self, f: *FunctionDecl) -> PurityProof {
         var unsafe *c = f->canonical_decl()
-        var        p  = f->purity_proof
-        if p == (PurityProof::Unproven as u8) && c != &null {
+        var p = if (self._settled(f->lexical_dc)) => (f->purity_proof)
+                else => (PurityProof::Unproven as u8)
+        if p == (PurityProof::Unproven as u8) && c != &null && self._settled(c->lexical_dc) {
             p = c->purity_proof
         }
 
@@ -2162,23 +2210,34 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         var unsafe *c = f->canonical_decl()
-        if f->is_eval() || f->is_const_fn || f->inferred_purity == (PurityLevel::Const as u8) {
+        if f->is_eval()
+            || f->is_const_fn
+            || self._inferred(f->inferred_purity, f->lexical_dc) == (PurityLevel::Const as u8) {
             return true
         }
 
         if c != &null
             && (c->is_eval()
                 || c->is_const_fn
-                || c->inferred_purity == (PurityLevel::Const as u8)) {
+                || self._inferred(
+                    c->inferred_purity,
+                    c->lexical_dc,
+                ) == (PurityLevel::Const as u8)) {
             return true
         }
 
         if self._level == PurityLevel::Pure {
-            if f->is_pure || f->inferred_purity == (PurityLevel::Pure as u8) {
+            if f->is_pure
+                || self._inferred(f->inferred_purity, f->lexical_dc) == (PurityLevel::Pure as u8) {
                 return true
             }
 
-            if c != &null && (c->is_pure || c->inferred_purity == (PurityLevel::Pure as u8)) {
+            if c != &null
+                && (c->is_pure
+                    || self._inferred(
+                        c->inferred_purity,
+                        c->lexical_dc,
+                    ) == (PurityLevel::Pure as u8)) {
                 return true
             }
         }

@@ -71,6 +71,7 @@ import AST::DeclFacts::{
     decl_requires_clause,
     is_global_storage,
     param_type_pack_param,
+    peel_ref,
 }
 import AST::LangItems::{
     ALLOC_FN_OVERLOADS,
@@ -102,6 +103,7 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations::{
     ClassDecl,
+    FieldDecl,
     FnBodyKind,
     FunctionDecl,
     GenericParamDecl,
@@ -2408,7 +2410,16 @@ pub class <T: type> CallTyping {
                     // Not for a member reached through a conversion or an
                     // array's view (hop_type): its receiver is that result,
                     // never the subscript's own type.
+                    // A C++ subscript (`m[k]` on a DenseMap) is a `V&`: the
+                    // chain's receiver is its referee (MemberTyping peels
+                    // it), and so is the form compared and resolved here,
+                    // or `[T]&` never unifies with an `extend <T> [T]`.
                     var rb: *Expr? = self.dyn()->tu.strip_parens(ce->base)
+                    var rbt: unsafe *Type = &null
+                    if rb != &null {
+                        rbt = peel_ref(rb->type_)
+                    }
+
                     var sel:    *Decl?        = last->resolved_decl
                     var sel_dc: *DeclContext? = null
                     if sel != &null {
@@ -2421,18 +2432,16 @@ pub class <T: type> CallTyping {
                         && sel_dc->dc_kind == DeclContextKind::Extension
                         && rb != &null
                         && isa<SubscriptExpr>(rb)
-                        && rb->type_ != &null
+                        && rbt != &null
                         && info->receiver != &null
-                        && canon_unqual(rb->type_) != canon_unqual(
-                            info->receiver,
-                        ) {
+                        && canon_unqual(rbt) != canon_unqual(info->receiver) {
                         self._set_explicit(&last->generic_args)
                         self.dyn()->ovl.recv_cat = info->receiver_cat
                         r = self._call_candidates(
                             n,
                             ccands,
                             info->has_receiver,
-                            rb->type_,
+                            rbt,
                             nm,
                             &null,
                             last,
@@ -3263,6 +3272,13 @@ pub class <T: type> CallTyping {
             }
         }
 
+        // No candidate takes the arguments either way: some other argument
+        // is wrong. A proven place a candidate is rejected at as written,
+        // and at which none is once it is read as its value, is read so all
+        // the same, so the candidate notes name the argument that is wrong
+        // and not a nullable the flow already narrowed. Any other place is
+        // left as it is, its note too. Only when `cands` is the whole set
+        // (`must`): a partial set taking nothing says nothing about the call.
         if !self.dyn()->ovl.any_viable(
             cands,
             &alt,
@@ -3271,6 +3287,35 @@ pub class <T: type> CallTyping {
             fp,
             recv,
         ) {
+            if must {
+                var was = self.dyn()->ovl.blamed_args(
+                    cands,
+                    args,
+                    has_receiver,
+                    frees,
+                    fargs,
+                    recv,
+                )
+
+                var now = self.dyn()->ovl.blamed_args(
+                    cands,
+                    &alt,
+                    has_receiver,
+                    frees,
+                    fp,
+                    recv,
+                )
+
+                var read: [usize]
+                for var j: usize = 0; j < idx.size(); ++j {
+                    if was[idx[j]] && !now[idx[j]] {
+                        read.push(idx[j])
+                    }
+                }
+
+                self._read_args(args, fargs, unsafe &read, false)
+            }
+
             return true
         }
 
@@ -3304,9 +3349,22 @@ pub class <T: type> CallTyping {
             need.push(idx[j])
         }
 
+        return self._read_args(args, fargs, unsafe &need, must)
+    }
+
+    /// Read the nullable places `which` of `args` as their values
+    /// (NullnessFlow::read_value): a proven one is narrowed, in `fargs` too
+    /// (`fargs[i + 1]` is `args[i]`); an unproven one is the nullness
+    /// error when `must`, else left as it is. False when one was reported.
+    priv fn _read_args(self,
+                       args:  unsafe *[ArgInfo],
+                       fargs: unsafe *[ArgInfo],
+                       which: unsafe *[usize],
+                       must:  bool) -> bool {
         var ok = true
-        for var j: usize = 0; j < need.size(); ++j {
-            var *a = &(*args)[need[j]]
+        for var j: usize = 0; j < which->size(); ++j {
+            var k  = (*which)[j]
+            var *a = &(*args)[k]
             var o  = self.dyn()->flow.read_value(a->expr, must)
             if o == NULL_READ_REFUSED {
                 ok = false
@@ -3316,7 +3374,7 @@ pub class <T: type> CallTyping {
             if o == NULL_READ_NARROWED {
                 a->ty = unwrap!(a->expr)->type_
                 if fargs != &null {
-                    (*fargs)[need[j] + 1].ty = a->ty
+                    (*fargs)[k + 1].ty = a->ty
                 }
             }
         }
@@ -3882,6 +3940,77 @@ pub class <T: type> CallTyping {
         return true
     }
 
+    /// `v.len()`: a length field (`len`, `length`, `count`) called as if
+    /// it were a method, on a receiver whose length is its `size()`. One
+    /// SC062E naming `size()`, with the fix-it; the chain is poisoned so
+    /// AccessCheck does not add the private field's SC242E to it. False,
+    /// with nothing reported, for any other callee: the plain SC062E stands.
+    priv fn _size_field_called(self, n: *CallExpr) -> bool {
+        var *ce? = dyn_cast_if_present<ChainExpr>(
+            self.dyn()->tu.strip_parens(n->callee),
+        )
+
+        if ce == &null || unwrap!(ce)->steps.size() == 0 {
+            return false
+        }
+
+        var unsafe *st = unwrap!(ce)->steps.get(unwrap!(ce)->steps.size() - 1)
+        if st->name == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
+            return false
+        }
+
+        var unsafe *info = self.dyn()->chain_info(unwrap!(ce))
+        if info == &null || info->receiver == &null || !info->has_receiver {
+            return false
+        }
+
+        var nm = self.dyn()->sc->ctx->get_spelling(unwrap!(st->name)->name)
+        if nm != "len" && nm != "length" && nm != "count" {
+            return false
+        }
+
+        // Interned, not probed: a file that never spells `size` has no imm
+        // for it, and the lookup re-keys it into each scope's own table.
+        var im = self.dyn()->sc->imm_table()->intern_ident_copy("size")
+
+        var cands: [*Decl]
+        self.dyn()->ml.lookup(
+            info->receiver,
+            DeclName::ident(im),
+            unsafe &cands,
+        )
+
+        var found = false
+        for var i: usize = 0; i < cands.size() && !found; ++i {
+            var *f? = dyn_cast_if_present<FunctionDecl>(cands[i])
+            if f == &null || f->is_poisoned() || f->params.size() != 1 {
+                continue
+            }
+
+            var *p? = f->params[0]
+            found = p != &null && unwrap!(p)->is_self
+        }
+
+        if !found {
+            return false
+        }
+
+        var at  = unwrap!(st->name)->range
+        var rec = self.dyn()->tu.str(canon_unqual(info->receiver))
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC062E,
+            at.start,
+            f"'{nm}' is a field of '{rec}', not a method; its length is 'size()'",
+        )
+
+        b.first(at)
+        b.fix(at, "size", "call 'size()'")
+        b.emit()
+        self.dyn()->poison_only(unwrap!(ce))
+        self.dyn()->poison_only(n)
+        return true
+    }
+
     /// Call through a function-pointer-typed value.
     priv fn _call_through(self, n: *CallExpr, t: unsafe *Type) -> unsafe *Type {
         if t == &null {
@@ -3931,6 +4060,10 @@ pub class <T: type> CallTyping {
         ft = canon_unqual(ft) // a `const` callable calls the same code.
         if ft == &null || !isa<FunctionPointerType>(ft) {
             self._type_args_blind(n)
+            if self._size_field_called(n) {
+                return &null
+            }
+
             self.dyn()->fail(
                 n,
                 DiagID::SC062E,

@@ -819,6 +819,72 @@ pub class SemaContext {
         }
     }
 
+    /// The TU of file `fid`; null without a global table, or for a file
+    /// that is no TU (a header).
+    pub fn tu_of_fid(self, fid: u32) -> *TranslationUnit? {
+        if self.g == &null {
+            return &null
+        }
+
+        var *c? = self.g->get_context(fid)
+        if c == &null {
+            return &null
+        }
+
+        return c->tu
+    }
+
+    /// File `from` imports `target`, transitively. `pub_only`: through
+    /// `pub import`s of Kairo modules alone, the only edges that carry a
+    /// file to an importer outside its module (a re-export chain).
+    pub fn imports_reach(self, from: u32, target: u32, pub_only: bool) -> bool {
+        if from == u32::MAX {
+            return false
+        }
+
+        var *start? = self.tu_of_fid(from)
+        if start == &null {
+            return false
+        }
+
+        var seen                     = llvm::DenseSet<u64>()
+        var work: [*TranslationUnit]
+        work.push(start)
+        seen.insert(from as u64)
+        while !work.is_empty() {
+            var *t = work[work.size() - 1]
+            work.pop()
+            for var i: usize = 0; i < t->import_edges.size(); ++i {
+                var unsafe *ed = t->import_edges.get(i)
+                if ed == &null {
+                    continue
+                }
+
+                if pub_only {
+                    var *eid? = dyn_cast_if_present<ImportDecl>(ed->decl)
+                    if eid == &null || !eid->is_public() || eid->has_ffi_linkage() {
+                        continue
+                    }
+                }
+
+                if ed->target_fid == target {
+                    return true
+                }
+
+                if !seen.insert(ed->target_fid as u64).second {
+                    continue
+                }
+
+                var *nt? = self.tu_of_fid(ed->target_fid)
+                if nt != &null {
+                    work.push(nt)
+                }
+            }
+        }
+
+        return false
+    }
+
     pub fn require_phase(self, min: SemaPhase) {
         eval if defined!(DEBUG) {
             if !((self.phase as u8) >= (min as u8)) {

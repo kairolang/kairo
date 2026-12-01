@@ -529,6 +529,9 @@ pub class Candidate {
     pub var arg_to_param: [usize]
     /// per arg: how it was judged (ArgJudgment), one entry per argument.
     pub var judged: [ArgJudgment]
+    /// The argument whose conversion rejected this candidate (the one its
+    /// "candidate not viable" note names), or usize::MAX.
+    pub var fail_arg: usize = usize::MAX
     /// The implicit object parameter, judged like one more reference
     /// argument: ConstLRef `const self`, LRef plain `self`, RRef a `q() &&`,
     /// None not judged (no receiver object known). recv_const is the
@@ -820,12 +823,14 @@ pub class OverloadResolution {
             return true
         }
 
-        var cs: [Candidate]
-        self._collect(&cs, members, margs, has_receiver, receiver, false, false)
-
-        if fargs != &null {
-            self._collect(&cs, frees, fargs, false, &null, true, false)
-        }
+        var cs = self._judge_all(
+            members,
+            margs,
+            has_receiver,
+            frees,
+            fargs,
+            receiver,
+        )
 
         for var i: usize = 0; i < cs.size(); ++i {
             if cs[i].viable() {
@@ -834,6 +839,72 @@ pub class OverloadResolution {
         }
 
         return false
+    }
+
+    /// Per argument of `margs`, whether some candidate is rejected at it
+    /// (Candidate::fail_arg), reporting nothing: the arguments a "candidate
+    /// not viable" note would name. A free candidate's `fargs[k]` is
+    /// `margs[k - 1]` (the receiver operand first).
+    fn blamed_args(self,
+                   members:      unsafe *[*Decl],
+                   margs:        unsafe *[ArgInfo],
+                   has_receiver: bool,
+                   frees:        unsafe *[*Decl],
+                   fargs:        unsafe *[ArgInfo],
+                   receiver:     unsafe *Type = &null) -> [bool] {
+        var out: [bool]
+        for var i: usize = 0; i < margs->size(); ++i {
+            out.push(false)
+        }
+
+        var cs = self._judge_all(
+            members,
+            margs,
+            has_receiver,
+            frees,
+            fargs,
+            receiver,
+        )
+
+        for var i: usize = 0; i < cs.size(); ++i {
+            var k = cs[i].fail_arg
+            if k == usize::MAX || cs[i].viable() {
+                continue
+            }
+
+            if cs[i].free {
+                if k == 0 {
+                    continue
+                }
+
+                k -= 1
+            }
+
+            if k < out.size() {
+                out[k] = true
+            }
+        }
+
+        return out
+    }
+
+    /// Every candidate of `members` judged against `margs`, then every one
+    /// of `frees` against `fargs` (null for none), reporting nothing.
+    priv fn _judge_all(self,
+                       members:      unsafe *[*Decl],
+                       margs:        unsafe *[ArgInfo],
+                       has_receiver: bool,
+                       frees:        unsafe *[*Decl],
+                       fargs:        unsafe *[ArgInfo],
+                       receiver:     unsafe *Type) -> [Candidate] {
+        var cs: [Candidate]
+        self._collect(&cs, members, margs, has_receiver, receiver, false, false)
+
+        if fargs != &null {
+            self._collect(&cs, frees, fargs, false, &null, true, false)
+        }
+
+        return cs
     }
 
     /// target.usize_is_fixed / isize_is_fixed; true for a hand-built
@@ -3549,6 +3620,7 @@ pub class OverloadResolution {
             }
 
             if r == ImplicitRank::None {
+                c->fail_arg = i
                 var pn = self.tu.param_name(p)
                 var got = if (a->ty != &null) => (self.tu.str(a->ty)) else => "<literal>"
                 if a->lit == LitKind::Variant {
