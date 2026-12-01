@@ -35,7 +35,11 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c" import "signal.h"
+// signal.h declares its own C linkage. Imported as C++: an `ffi "c"` import
+// wraps the header in extern "C" for the whole graph, which puts it in the
+// object key of every TU that reaches it, so kairo and kals (which hold this
+// module) would key those TUs apart from kcc and kfmt (which do not).
+ffi "c++" import "signal.h"
 ffi "c" import "stdio.h"
 ffi "c" import "stdlib.h"
 ffi "c++" import "Native/Types.hh"

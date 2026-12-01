@@ -546,12 +546,38 @@ pub class InstantiationRegistry {
     /// or not a registry node at all).
     pub fn entry_of(self, node: *Decl?) -> *InstanceEntry? {
         var rlock = kairo::std::SharedLock(self._mu)
+        return self._entry_of_locked(node)
+    }
+
+    /// entry_of's lookup. Caller holds the lock (either mode).
+    priv fn _entry_of_locked(self, node: *Decl?) -> *InstanceEntry? {
         var it = self._by_node.find((if (node != null) => (unwrap!(node) as usize) else => (0 as usize)) as u64)
         if it == self._by_node.end() {
             return &null
         }
 
         return it->second
+    }
+
+    /// The partial an IMPLICIT node's body comes from (InstanceEntry::pattern),
+    /// null for the primary's or a non-registry node; its parameters'
+    /// bindings are appended to `out` when it is non-null. Read under the
+    /// lock: register_partial re-selects an entry (clears and refills both)
+    /// under the write lock while kals workers read them.
+    pub fn pattern_of(self, node: *Decl?, out: unsafe *[unsafe *Type]) -> *Decl? {
+        var rlock = kairo::std::SharedLock(self._mu)
+        var *e?   = self._entry_of_locked(node)
+        if e == &null || e->pattern == &null {
+            return &null
+        }
+
+        if out != &null {
+            for var i: usize = 0; i < e->pattern_args.size(); ++i {
+                out->push(e->pattern_args[i])
+            }
+        }
+
+        return e->pattern
     }
 
     /// Get-or-create. On create, mints the implicit instantiation node.

@@ -1284,16 +1284,29 @@ pub fn decl_context(d: *Decl?) -> *DeclContext? {
 /// (`@copy` / `@move`) and an enum variant's constructor (`adt_role`) are
 /// constructors here; a caller that excludes them tests that itself.
 pub fn decl_is_ctor(f: *Declarations::FunctionDecl?, fallback: *ASTContext? = null) -> bool {
-    if f == &null || f->is_operator || !f->is_method() {
+    if f == &null {
         return false
     }
 
     var *dc? = f->semantic_dc
-    if dc == &null || !dc->is_type_scope() || dc->dc_owner == &null {
+    if dc == &null || !dc->is_type_scope() {
         return false
     }
 
-    var ot = decl_name_tok(dc->dc_owner)
+    return decl_is_ctor_of(f, dc->dc_owner, fallback)
+}
+
+/// `f` would be a constructor of `owner`: a method that is not an operator,
+/// named after `owner`. decl_is_ctor's test with the owner given, for a
+/// method written outside the owner's body (an extension member).
+pub fn decl_is_ctor_of(f:        *Declarations::FunctionDecl?,
+                       owner:    *Decl?,
+                       fallback: *ASTContext? = null) -> bool {
+    if f == &null || owner == &null || f->is_operator || !f->is_method() {
+        return false
+    }
+
+    var ot = decl_name_tok(owner)
     if ot.kind == TokenKind::TkUnknown {
         return false
     }
@@ -1303,7 +1316,7 @@ pub fn decl_is_ctor(f: *Declarations::FunctionDecl?, fallback: *ASTContext? = nu
         fc = fallback
     }
 
-    var *oc? = decl_ctx(dc->dc_owner)
+    var *oc? = decl_ctx(owner)
     if oc == &null {
         oc = fallback
     }

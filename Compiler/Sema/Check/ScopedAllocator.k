@@ -54,10 +54,6 @@ import AST::Node::Base::{
     Decl,
     Stmt,
 }
-import AST::Node::CanonicalNodes::{
-    RecordType,
-    canon_unqual,
-}
 import AST::Node::Casting::{
     cast,
     dyn_cast,
@@ -290,7 +286,7 @@ pub class ScopedAllocatorCheck {
         )
 
         b.first(e->range)
-        var *rd? = self._extended(ext)
+        var *rd? = self._tu.extended_record(ext)
         if rd != &null {
             var nm = self._tu.decl_name(rd)
             b.note(
@@ -302,24 +298,6 @@ pub class ScopedAllocatorCheck {
 
         b.remove(e->range, "remove " + an)
         b.emit()
-    }
-
-    /// The record an `extend` extends, its pattern for a generic one; null
-    /// when the target is no record (or did not resolve).
-    priv fn _extended(self, ext: *ExtensionDecl) -> *Decl? {
-        if ext->target == &null || ext->target->canonical == &null {
-            return &null
-        }
-
-        var unsafe *rt = dyn_cast<RecordType>(
-            canon_unqual(ext->target->canonical),
-        )
-
-        if rt == &null || rt->decl == &null {
-            return &null
-        }
-
-        return self._tu.pattern_of(rt->decl)
     }
 
     priv fn _name_range(self, d: *Decl) -> SourceRange {

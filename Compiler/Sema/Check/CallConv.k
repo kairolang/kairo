@@ -42,6 +42,7 @@
 
 import AST::DeclFacts::{
     decl_extension_of,
+    decl_is_ctor_of,
     decl_is_imported,
 }
 import AST::LangItems::{
@@ -60,6 +61,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     AbiKind,
     ClassDecl,
+    EnumDecl,
     FunctionDecl,
 }
 import AST::Node::Expressions::{
@@ -131,6 +133,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
         }
 
         self._dispatch_in_extension(n)
+        self._ctor_in_extension(n)
         if n->call_conv == 0 {
             return true
         }
@@ -420,12 +423,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
         )
 
         b.first(n->range)
-        // the written target resolves through its canonical type
-        var unsafe *tt = ext->target
-        var *td? = if (tt != &null && tt->canonical != &null) => (self._tu.record_decl(
-                       tt->canonical,
-                   ))
-                   else => &null
+        var *td? = self._tu.extended_record(ext)
 
         // only a class body takes a virtual method; a struct or enum has no
         // methods in its body (extends.mdx)
@@ -446,6 +444,46 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
             b.child_first(td->range)
         }
 
+        b.emit()
+    }
+
+    /// A method an extension declares named after the type it extends
+    /// (`extend S { fn S(self) }`): an extension adds no constructor
+    /// (extends.mdx). Left alone it would be an ordinary method that no
+    /// construction of the type ever runs.
+    priv fn _ctor_in_extension(self, n: *FunctionDecl) {
+        var *ext? = decl_extension_of(n)
+        if ext == &null || decl_is_imported(n) {
+            return
+        }
+
+        var *td? = self._tu.extended_record(ext)
+        if td == &null || !decl_is_ctor_of(n, td, self.sc->ctx) {
+            return
+        }
+
+        var tn = self._tu.decl_name(td)
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            n->range.start,
+            f"a constructor of '{tn}' cannot be declared in an extension; an extension adds no constructors",
+        )
+
+        b.first(n->range)
+        // an enum's body declares variants, never a constructor
+        if isa<EnumDecl>(td) {
+            b.note(
+                td->range.start,
+                f"'{tn}' is declared here; give the extension a static factory function instead",
+            )
+        } else {
+            b.note(
+                td->range.start,
+                f"declare the constructor in the body of '{tn}', or give the extension a static factory function",
+            )
+        }
+
+        b.child_first(td->range)
         b.emit()
     }
 

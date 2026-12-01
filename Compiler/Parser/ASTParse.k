@@ -450,7 +450,7 @@ pub class ASTParse
             self.tu = existing // PP-built TU: imports/macros already in it
         } else {
             // ParseSource / test-harness path: no PP ran
-            self.tu = unsafe (ctx->alloc_init_pp<TranslationUnit>(
+            self.tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
                 ctx,
                 ctx->fid,
                 ctx->hoisted,
@@ -486,10 +486,8 @@ pub class ASTParse
     /// their hoisted DisambigNodes so sema lookup_local works.
     pub fn parse(self) -> *TranslationUnit {
         // A reparse of a PP-built TU (release_from(Parsing), then parse_one)
-        // reuses it: its decl list still names the previous parse's decls,
-        // which died with ast_alloc. Its storage is the TU's (pp_alloc, GH
-        // #71), so clearing it is safe, and this parse refills it.
-        self.tu->dc_decls.clear()
+        // reuses it; TranslationUnit::rewind_to_preprocessed emptied what the
+        // previous parse wrote on it.
         self._kept_closer = &null // a token of an earlier parse's stream
 
         self.tu->advance(TUStage::Parsing)

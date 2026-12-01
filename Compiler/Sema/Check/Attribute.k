@@ -1114,7 +1114,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 return
             }
 
-            if e->args.size() != 0 {
+            if !AttrFacts::bare(e) {
                 self._bad_arg(
                     e,
                     e->range,

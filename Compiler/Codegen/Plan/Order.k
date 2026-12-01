@@ -286,10 +286,12 @@ extend EmitPlan {
                 e.is_home = false
             }
 
-            // Tie-break on the instance's home, so two TUs list one
-            // instance in the same relative order.
-            e.fid = hf
-            e.own = e.fid == self._home // own was computed from the primary's fid, before the override.
+            // Sorted by the primary's place (_entry's fid and offset), never by
+            // the home: the home is decided over every TU of the graph, and a
+            // TU that only lists the instance `extern` must write the same
+            // stream (so key the same object) in every graph that holds it.
+            // Instances of one primary keep the order this TU admitted them in.
+            e.own = hf == self._home
             t3.push(e)
         }
 

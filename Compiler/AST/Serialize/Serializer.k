@@ -632,7 +632,7 @@ pub class ASTBinReader {
         }
 
         var home: *ASTContext = ctx
-        var *tu = unsafe (ctx->alloc_init_pp<TranslationUnit>(
+        var *tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
             home,
             ctx->fid,
             ctx->hoisted,

@@ -2708,8 +2708,8 @@ pub class <T: type> StmtParse {
 
     /// maps an inline-block or ffi language string token to FFILang.
     ///
-    /// recognizes "asm", "c", "c++". Unrecognized strings are reported
-    /// with a diagnostic; sema makes the final call. A prefixed
+    /// recognizes "asm", "c", "c++". An unrecognized string after `inline`
+    /// is S060W here; after `ffi` the caller reports it. A prefixed
     /// string is reported (S064E after `ffi`, S060E after `inline`)
     /// and classified by its text, so nothing cascades.
     pub fn parse_ffi_lang(self,
@@ -2782,6 +2782,12 @@ pub class <T: type> StmtParse {
         // The one table (Statements::ffi_lang_of), matched without case.
         var lang = Statements::ffi_lang_of(spelling)
         if lang != Statements::FFILang::None {
+            return lang
+        }
+
+        // after `ffi` the caller reports every word but c / c++ as S064E;
+        // the inline warning on top would be a second report of one problem
+        if after_ffi {
             return lang
         }
 

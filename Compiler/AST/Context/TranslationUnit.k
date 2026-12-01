@@ -343,9 +343,9 @@ pub class TranslationUnit derives DeclContext {
     /// priv/internal decls an inline or template body of this file names.
     /// Such a body is compiled wherever this file is included, so what it
     /// names keeps external linkage rather than go in the unnamed namespace
-    /// (Speller::is_anon). Filled once, by this
+    /// (Speller::is_anon). Filled once per parse, by this
     /// TU's first EmitPlan (EmitPlan::_find_escaping), from the file alone,
-    /// so every run spells them the same.
+    /// so every run spells them the same; rewind_to_preprocessed empties it.
     pub var cxx_escaping:      [*Decl]
     pub var cxx_escaping_done: bool    = false
 
@@ -408,11 +408,11 @@ pub class TranslationUnit derives DeclContext {
         self.init_dc(DeclContextKind::TranslationUnit, ctx, &null, &null)
         // init_dc puts a scope's decl list in ast_alloc, which is right for
         // every scope but this one: the TU lives in pp_alloc and SURVIVES
-        // release_from(Parsing) / reset_for_reparse, which reset ast_alloc.
+        // release_from(Parsing), which resets ast_alloc.
         // The list's chunk table and slabs would dangle into the reset arena
         // and the reparse's first push would write into whatever the new AST
         // put there (GH #71). Its storage lives as long as the TU; its
-        // CONTENTS are the parse's, dropped by ASTParse::parse.
+        // CONTENTS are the parse's, dropped by rewind_to_preprocessed.
         self.dc_decls.set_allocator(unsafe &ctx->pp_alloc, 64)
         self.ctx          = ctx
         self.fid          = fid
@@ -460,7 +460,58 @@ pub class TranslationUnit derives DeclContext {
     /// The one backward transition: ASTContext::release_from(Parsing) (a
     /// reparse) dropped the tree, and this TU, which lives in pp_alloc,
     /// survives it with only the preprocessor's work.
+    ///
+    /// The one place a TU forgets its tree (GH #70): every slot the parser,
+    /// Sema, the driver or codegen wrote goes back to its unparsed value,
+    /// because a pointer among them names the reset ast_alloc and a fact
+    /// among them describes a tree that is gone. The next parse reads some
+    /// of them before writing: a non-null dc_symbols is reused as this
+    /// file's table, a kept pin turns the file's first pin into a second.
+    /// What the preprocessor wrote (imports, macros, import_edges,
+    /// deferred_macro_errors) and the file's own facts (is_foreign,
+    /// header_set, the visibility stamp) stay. A slot added to this class
+    /// that a parse or a later stage writes is reset here too.
     pub fn rewind_to_preprocessed(self) {
         self._stage = TUStage::Preprocessing
+
+        // DeclContext: the lists' storage is the TU's (pp_alloc), their
+        // contents and both tables are the parse's.
+        self.dc_decls.clear()
+        self.dc_scope   = &null
+        self.dc_symbols = &null
+
+        // the parser's
+        self.program     = &null
+        self.error_count = 0
+        self.warn_count  = 0
+        self.tu_attrs.clear()
+        self.body_ranges.clear()
+        self.recovered_bodies.clear()
+        self.recovered_errors = 0
+        self.out_of_line.clear()
+        self.module_self     = &null
+        self.has_eval_if     = false
+        self.has_eval_for    = false
+        self.has_prim_member = false
+        self.has_alloc_sugar = false
+        self.pin_segments.clear()
+        self.pin_range       = SourceRange::invalid()
+        self.pin_extra_range = SourceRange::invalid()
+        self.global_alloc    = &null
+        self.global_alloc_at = SourceRange::invalid()
+
+        // Sema's and the driver's: the overlay and the dep log sit in
+        // pp_alloc and die with it, but name decls of the dropped tree.
+        self.import_overlay  = &null
+        self.dep_log         = &null
+        self.cxx_module      = &null
+        self.no_extensions   = false
+        self.has_eval_string = false
+        self.panic_sites.clear()
+
+        // codegen's: decls of the dropped tree, and the flag that stops the
+        // next EmitPlan from finding the new tree's set
+        self.cxx_escaping.clear()
+        self.cxx_escaping_done = false
     }
 }

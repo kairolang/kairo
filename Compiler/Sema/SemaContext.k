@@ -1150,9 +1150,9 @@ pub class SemaContext {
         }
 
         if self.instances != &null {
-            var *e? = self.instances->entry_of(d)
-            if e != &null && e->pattern != &null {
-                return e->pattern
+            var *pat? = self.instances->pattern_of(d, &null)
+            if pat != &null {
+                return pat
             }
         }
 
@@ -1201,16 +1201,7 @@ pub class SemaContext {
         }
 
         if decl_is_instance(d) {
-            var *e? = self.instances->entry_of(d)
-            if e == &null || e->pattern == &null {
-                return &null
-            }
-
-            for var i: usize = 0; i < e->pattern_args.size(); ++i {
-                out->push(e->pattern_args[i])
-            }
-
-            return e->pattern
+            return self.instances->pattern_of(d, out)
         }
 
         if r->args.size() == 0

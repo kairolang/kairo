@@ -955,19 +955,35 @@ pub class CodegenJob {
     }
 }
 
+/// What CodegenQueue::work does with each TU: compile it, make its
+/// Preamble plan (CodegenJob::make_plan), or hash the stream its fill
+/// would write (CodegenJob::hash_stream).
+pub enum QueueStep derives u8 {
+    Compile = 0,
+    Plan,
+    HashStream,
+}
+
 /// The TUs of one fan-out, handed out one at a time to whichever
 /// worker asks next (work()). Biggest first: the user's TU is often
 /// several times the rest, and started last it would be the whole
 /// tail. Which worker ran a TU never shows: each writes only its own
 /// CodegenJob, and the driver reads them in TU order after the join.
 pub class CodegenQueue {
-    pub var  run:    *CodegenRun
-    priv var _jobs:  [*CodegenJob]
-    priv var _order: [usize]
-    priv var _next:  kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(0)
+    pub var run:  *CodegenRun
+    pub var step: QueueStep   = QueueStep::Compile
+    /// HashStream only: hash token positions too (ObjectCache::with_locs).
+    pub var  with_locs: bool                      = false
+    priv var _jobs:     [*CodegenJob]
+    priv var _order:    [usize]
+    priv var _next:     kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(0)
 
     pub fn add(self, j: *CodegenJob) {
         self._jobs.push(j)
+    }
+
+    pub fn size(self) -> usize {
+        return self._jobs.size()
     }
 
     /// By Kairo byte size, descending; ties in TU order. A proxy for the
@@ -993,6 +1009,16 @@ pub class CodegenQueue {
             }
 
             var *job = self._jobs[self._order[(i)]]
+            if self.step == QueueStep::Plan {
+                job->make_plan(self.run)
+                continue
+            }
+
+            if self.step == QueueStep::HashStream {
+                job->hash_stream(self.run, self.with_locs)
+                continue
+            }
+
             job->run(self.run)
             // Phase 2 is codegen (ProgressMeter::Phase); Codegen cannot import Driver/.
             ProgressMeter::tick(2, job->path.c_str())

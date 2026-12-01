@@ -317,17 +317,6 @@ pub class ASTContext {
         return kairo::construct_at<T>(mem)
     }
 
-    pub fn <T, A0, A1, A2, A3> alloc_init_pp(self, a0: A0, a1: A1, a2: A2, a3: A3) -> unsafe *T {
-        var mem: unsafe *void = self.pp_alloc.alloc(sizeof(T), alignof(T))
-        return kairo::construct_at<T>(
-            mem,
-            std::move(a0),
-            std::move(a1),
-            std::move(a2),
-            std::move(a3),
-        )
-    }
-
     pub fn mem_profile(self) -> (usize, usize, usize) {
         var pp  = self.pp_alloc.profile()
         var ix  = self.index_alloc.profile()
@@ -419,9 +408,15 @@ pub class ASTContext {
         if (from as u8) <= (TUStage::Sema as u8) {
             self._run_cleanups(&self._cleanup_sema)
             self.sema_alloc.reset_fast()
+            // facts about the Sema run that just died; a stale sema_errored
+            // makes codegen refuse the file after a clean re-check
+            self.sema_errored  = false
+            self.refold_rounds = 0
         }
 
         if (from as u8) <= (TUStage::Parsing as u8) {
+            // before the reset: the TU (pp_alloc) survives it, and every
+            // slot it holds into ast_alloc must be gone first
             if self.tu != &null {
                 self.tu->rewind_to_preprocessed()
             }
@@ -449,21 +444,6 @@ pub class ASTContext {
         self._run_cleanups(&self._cleanup_ast)
         self._run_cleanups(&self._cleanup_index)
         self._run_cleanups(&self._cleanup_pp)
-    }
-
-    /// Drops the parsed AST and the disambig table, keeping the PP's work
-    /// (TU, imports, macro defs) so the file can be re-parsed in place.
-    ///
-    /// Before the arena split this was reset_fast() on the single shared
-    /// arena, which also freed the TranslationUnit and left ctx->tu dangling.
-    ///
-    /// Unlike release_from(Parsing) this DOES drop index_alloc: the file's
-    /// bytes changed, so the hoisted table has to be rebuilt from the new
-    /// token stream rather than kept for dependents. Callers holding a
-    /// cross-fid DisambigTable pointer must re-fetch after this.
-    fn reset_for_reparse(self) {
-        self.release_from(TUStage::Parsing)
-        self.index_alloc.reset_fast()
     }
 
     pub fn make_token(self, range: SourceRange, kind: TokenKind, const s: string) -> Token {

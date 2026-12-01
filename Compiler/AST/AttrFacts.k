@@ -12,8 +12,9 @@
 ///   from another TU is spelled in that TU's table.
 ///
 ///   An attribute AttributeCheck rejects (an `@align` whose argument is not
-///   a power-of-two integer literal) reads here as absent: the error is
-///   the checker's, and nothing downstream lays out a guess.
+///   a power-of-two integer literal, a `@packed` or `@relocatable` written
+///   with arguments) reads here as absent: the error is the checker's, and
+///   nothing downstream lays out a guess.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -216,14 +217,21 @@ pub class AttrFacts {
         )
     }
 
+    /// `e` is a flag attribute written bare. `@packed(x)` and
+    /// `@relocatable(x)` are SC144E and must not act, so a flag with
+    /// arguments reads as absent.
+    pub static fn bare(e: unsafe *AnnotationEntry) -> bool {
+        return e != &null && e->args.size() == 0
+    }
+
     /// `@packed` on `d` (a record).
     pub static fn is_packed(d: *Decl?) -> bool {
-        return AttrFacts::find(d, LangAttrs::packed()) != &null
+        return AttrFacts::bare(AttrFacts::find(d, LangAttrs::packed()))
     }
 
     /// `@relocatable` on `d` (a record).
     pub static fn is_relocatable(d: *Decl?) -> bool {
-        return AttrFacts::find(d, LangAttrs::relocatable()) != &null
+        return AttrFacts::bare(AttrFacts::find(d, LangAttrs::relocatable()))
     }
 
     /// `t` is a record that is `@relocatable` itself (the attribute on it,

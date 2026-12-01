@@ -694,6 +694,16 @@ pub class TypeUtil {
         return cast<RecordType>(u)->decl
     }
 
+    /// The record an `extend` extends, its pattern for a generic one; null
+    /// when the target is no record (or did not resolve).
+    pub fn extended_record(self, ext: *Declarations::ExtensionDecl?) -> *Decl? {
+        if ext == &null || ext->target == &null || ext->target->canonical == &null {
+            return &null
+        }
+
+        return self.pattern_of(self.record_decl(ext->target->canonical))
+    }
+
     /// The interfaces a bounded generic parameter `t` promises, as their
     /// canonical instances (`T impl Same`, `T impl Container<U>`), or none
     /// when `t` is not a bare parameter or has no interface bound. The

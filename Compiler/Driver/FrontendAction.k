@@ -128,6 +128,7 @@ import Codegen::Backend::CodegenBackend::{
     CodegenJob,
     CodegenQueue,
     CodegenRun,
+    QueueStep,
 }
 import Codegen::Backend::EmitHeader::EmitCXXHeader
 import Codegen::Backend::InterfacePCH::InterfacePCH
@@ -3887,15 +3888,19 @@ pub class FrontendAction {
             // Each TU's plan, side by side, for the instances it admits; the
             // plans are thrown away (their tier 3 was ordered by the old homes).
             {
-                var *cr = &crun
+                var _tp = TimeRegion("Plans")
+                var q   = CodegenQueue()
+                q.run  = &crun
+                q.step = QueueStep::Plan
                 for var j: *CodegenJob in jobs {
-                    self._ci->pool()->enqueue(
-                        kairo::SmallFunction<64>(
-                            fn () |j, cr| { j->make_plan(cr) },
-                        ),
-                        CODEGEN_GROUP,
-                    )
+                    q.add(j)
                 }
+
+                self._enqueue_queue(
+                    &q,
+                    self._ci->pool()->get_thread_count(),
+                    _tp.record(),
+                )
 
                 self._ci->pool()->wait_group(CODEGEN_GROUP)
             }
@@ -4083,20 +4088,26 @@ pub class FrontendAction {
             )
 
             {
-                var *cr  = &crun
-                var locs = ocache.with_locs
+                var _th = TimeRegion("HashStreams")
+                var q   = CodegenQueue()
+                q.run       = &crun
+                q.step      = QueueStep::HashStream
+                q.with_locs = ocache.with_locs
                 for var j: *CodegenJob in jobs {
-                    self._ci->pool()->enqueue(
-                        kairo::SmallFunction<64>(
-                            fn () |j, cr, locs| { j->hash_stream(cr, locs) },
-                        ),
-                        CODEGEN_GROUP,
-                    )
+                    q.add(j)
                 }
+
+                self._enqueue_queue(
+                    &q,
+                    self._ci->pool()->get_thread_count(),
+                    _th.record(),
+                )
 
                 self._ci->pool()->wait_group(CODEGEN_GROUP)
             }
 
+            // Serial: each TU's headers, key and store lookup.
+            var _tl = TimeRegion("Lookup")
             for var ji: usize = 0; ji < jobs.size(); ++ji {
                 var *j = jobs[ji]
                 var writer = if (j->iface_on) => (iface_first[flavours[ji] as usize].copy())
@@ -4380,25 +4391,12 @@ pub class FrontendAction {
                     q.add(j)
                 }
 
-                q.schedule()
                 kairo::Logger::info(
                     kairo::Logger::Stage::Driver,
                     f"codegen: {todo.size()} TU(s) on {workers} worker(s)",
                 )
 
-                var        *qp  = &q
-                var unsafe *rec = _tr.record()
-                for var w: usize = 0; w < workers; ++w {
-                    self._ci->pool()->enqueue(
-                        kairo::SmallFunction<64>(
-                            fn () |qp, rec| {
-                                var _kt = TimeReport::Worker(rec)
-                                qp->work()
-                            },
-                        ),
-                        CODEGEN_GROUP,
-                    )
-                }
+                self._enqueue_queue(&q, workers, _tr.record())
 
                 var unsafe *wrec = time_region("Join")
                 time_mark_idle(wrec)
@@ -4652,6 +4650,37 @@ pub class FrontendAction {
         }
 
         return out
+    }
+
+    /// Schedules `q` (biggest TU first) and hands it to `workers` pool
+    /// tasks, at most one per TU, each billing its time to `rec`. The caller
+    /// joins CODEGEN_GROUP.
+    priv fn _enqueue_queue(self,
+                           q:       *CodegenQueue,
+                           workers: usize,
+                           rec:     unsafe *TimeReport::Record) {
+        q->schedule()
+        var n = workers
+        if n > q->size() {
+            n = q->size()
+        }
+
+        // A pool that reports no threads still runs what it is given.
+        if n == 0 && q->size() > 0 {
+            n = 1
+        }
+
+        for var w: usize = 0; w < n; ++w {
+            self._ci->pool()->enqueue(
+                kairo::SmallFunction<64>(
+                    fn () |q, rec| {
+                        var _kt = TimeReport::Worker(rec)
+                        q->work()
+                    },
+                ),
+                CODEGEN_GROUP,
+            )
+        }
     }
 
     /// --interface-pch: auto = 3 (IFACE_PCH_MIN_BYTES); off = 0; on = 1

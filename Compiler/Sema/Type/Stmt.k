@@ -4329,6 +4329,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         if fr == &null || fr->closure != &null || !fr->is_generator {
             if n->value != &null {
                 self.dyn()->type_of(n->value, &null)
+                // re-read: a closure in the value pushes its frame, and a
+                // `frames` that grew moved this one
+                fr = self.cur_frame()
             }
 
             if fr == &null {

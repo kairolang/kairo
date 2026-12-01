@@ -1,7 +1,7 @@
-ffi "c++" import "<mutex>";
+ffi "c++" import "<functional>";
 
 pub class Holder {
-    pub var guard: cxx::std::lock_guard<cxx::std::mutex>
+    pub var guard: cxx::std::reference_wrapper<i32>
 
     pub fn Holder(self) { }
 }
@@ -11,7 +11,9 @@ pub class Holder {
 // a Kairo user and are dropped: a "'X' declared here" note about a Kairo
 // module namespace that lands in a .k file, and the filler fix-it message
 // "apply the change suggested by the backend". The member note and the
-// note into the C++ library header stay.
+// note into the C++ library header stay. `guard`'s only constructors are a
+// template and a copy, so whether it has a default is clang's to decide
+// and the error stays the backend's.
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s -c -o %t.o --error-format=pretty --no-color 2>&1 || true; } | %FileCheck %s --implicit-check-not='apply the change suggested' --implicit-check-not="clang_diag_noise_dropped' declared here"
