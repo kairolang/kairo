@@ -212,7 +212,7 @@ pub class ParsedUnit {
 
 /// Defined at the bottom of this file; OwnedUnit's teardown calls it, and a
 /// class body cannot forward-reference a free function.
-pub fn release_all(ci: *CompilerInstance, from: TUStage) -> usize
+pub fn release_all(ci: *CompilerInstance?, from: TUStage) -> usize
 
 /// a ParsedUnit that owns the CompilerInstance behind it.
 ///
